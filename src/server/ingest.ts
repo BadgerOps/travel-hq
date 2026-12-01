@@ -1,3 +1,4 @@
+import { AiUsageRepo } from "./repos/ai-usage.js";
 import { HouseholdSettingsRepo } from "./repos/household-settings.js";
 import { DuplicateInboundEmailError, InboundEmailRepo } from "./repos/inbound-email.js";
 import type { InboundEmail } from "./repos/inbound-email.js";
@@ -31,13 +32,15 @@ export type EmailIngestEnv = {
   /** Test seam only; production resolves DKIM TXT keys through DNS over HTTPS. */
   dkimResolver?: DnsTxtResolver;
   /**
-   * Optional Email Routing destination address. Every message that is NOT
-   * stored as `received` (unclaimed recipient, rejected sender, internal
-   * failure) is forwarded here best-effort so mail is never silently lost.
+   * Optional destination for confirmed unclaimed recipients only. Tenant
+   * mail and recipient lookup failures are never forwarded here.
    * Must be a verified destination address in Email Routing or forward()
    * itself fails (which is logged and swallowed — still fail-soft).
    */
   FALLBACK_FORWARD_TO?: string;
+  INGEST_DOMAIN?: string;
+  AI_DAILY_EXTRACTION_LIMIT?: string;
+  AI_MONTHLY_EXTRACTION_LIMIT?: string;
 };
 
 /**
@@ -84,13 +87,13 @@ export type SenderVerdict =
  *   primary path. When Email Routing omits those verdicts, an exact-address
  *   allowlist entry may use independent, aligned DKIM verification of the raw
  *   message. Anything less is stored as a metadata-only `rejected` row and
- *   forwarded to the fallback.
+ *   never forwarded outside the household.
  * - Storage: the verified message is stored raw (headers + body, truncated at
  *   MAX_RAW_BYTES) with parsed metadata as a `received` row — the durable
  *   record the extractor (#6) and review queue (#7) read. Storing raw before
  *   extraction makes a failed extraction retryable.
  * - Any error after the household is known is recorded as a `failed` row
- *   (best-effort) and the message is forwarded to the fallback.
+ *   (best-effort), without forwarding the message.
  */
 export async function handleInboundEmail(
   message: ForwardableEmailMessage,
@@ -102,9 +105,8 @@ export async function handleInboundEmail(
     match = await HouseholdSettingsRepo.findHouseholdByForwardAddress(env.DB, message.to);
   } catch (err) {
     // Even resolution can fail (D1 outage). No household is known, so there
-    // is nowhere to write a failed row — log, forward, done.
+    // is nowhere to write a failed row. Do not forward an unresolved recipient.
     console.error("[email-ingest] recipient resolution failed", err);
-    await forwardToFallback(message, env);
     return;
   }
 
@@ -159,7 +161,6 @@ export async function handleInboundEmail(
       // forwarding address is public by design; storing up to 1 MB for every
       // rejected message lets any spammer exhaust D1 cheaply.
       await repo.create({ ...meta, raw: "", status: "rejected", error: verdict.reason });
-      await forwardToFallback(message, env);
       return;
     }
 
@@ -202,7 +203,6 @@ export async function handleInboundEmail(
       if (!dkim.ok) {
         console.warn("[email-ingest] independent DKIM fallback rejected message", dkim.reason);
         await repo.create({ ...meta, raw: "", status: "rejected", error: dkim.reason });
-        await forwardToFallback(message, env);
         return;
       }
       console.info("[email-ingest] accepted via independent aligned DKIM fallback");
@@ -257,7 +257,7 @@ export async function handleInboundEmail(
     {
       db: env.DB,
       householdId: match.householdId,
-      provider,
+      provider: new AiUsageRepo(env.DB, { householdId: match.householdId, userId: "email-ingest", role: "owner" }).limit(provider, env),
       extractionInstructions: match.settings.extractionInstructions,
     },
     stored,

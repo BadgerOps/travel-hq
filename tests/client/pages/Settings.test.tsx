@@ -203,24 +203,23 @@ describe("Settings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/256 to 8192/);
   });
 
-  it("sends null for a cleared forward address", async () => {
-    const api = renderSettings();
-    await userEvent.clear(await screen.findByLabelText("Forward address"));
-    await userEvent.click(screen.getByRole("button", { name: /save settings/i }));
-    expect(await screen.findByText(/settings saved/i)).toBeInTheDocument();
-    expect(api.settings.update).toHaveBeenCalledWith(
-      expect.objectContaining({ forwardAddress: null }),
-    );
+  it("shows usage and lets only the owner regenerate a read-only address", async () => {
+    const regenerateForwardAddress = vi.fn(async () => ({ ...SETTINGS, forwardAddress: "h-new@ingest.example.com" }));
+    renderSettings(makeApi({
+      aiUsage: vi.fn(async () => ({ monthly: 12, monthlyLimit: 200, daily: 2, dailyLimit: 20 })),
+      regenerateForwardAddress,
+    }));
+    expect(await screen.findByText(/12 \/ 200 extractions this month/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Forward address")).toHaveAttribute("readonly");
+    await userEvent.click(await screen.findByRole("button", { name: /regenerate forward address/i }));
+    expect(await screen.findByDisplayValue("h-new@ingest.example.com")).toBeInTheDocument();
+    expect(regenerateForwardAddress).toHaveBeenCalledOnce();
   });
 
-  it("rejects an obviously malformed forward address before calling the server", async () => {
-    const api = renderSettings();
-    const address = await screen.findByLabelText("Forward address");
-    await userEvent.clear(address);
-    await userEvent.type(address, "not-an-address");
-    await userEvent.click(screen.getByRole("button", { name: /save settings/i }));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(api.settings.update).not.toHaveBeenCalled();
+  it("does not offer address regeneration to admins", async () => {
+    renderSettings(makeApi(), "admin");
+    await screen.findByLabelText("Forward address");
+    expect(screen.queryByRole("button", { name: /regenerate forward address/i })).not.toBeInTheDocument();
   });
 
   it("shows the owners-and-admins card to a viewer (server 403), not the form", async () => {

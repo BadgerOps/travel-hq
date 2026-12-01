@@ -10,7 +10,7 @@ import type {
   InboundEmailMetadata,
 } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
-import { useCanWrite } from "../api/identity.js";
+import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
@@ -71,9 +71,29 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [testError, setTestError] = useState<string | null>(null);
   const [testBookings, setTestBookings] = useState<ExtractedBooking[]>([]);
   const canWrite = useCanWrite();
+  const isOwner = useIdentity()?.role === "owner";
+  const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
+  const [usageError, setUsageError] = useState<string | null>(null);
+  async function refreshUsage() {
+    if (!api.settings.aiUsage) return;
+    try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
+    catch { setUsageError("AI usage is unavailable"); }
+  }
+  async function regenerateAddress() {
+    setBusy(true);
+    setSaveError(null);
+    try {
+      const next = await api.settings.regenerateForwardAddress();
+      setSettings(next);
+      setForwardAddress(next.forwardAddress ?? "");
+    } catch (err) { setSaveError(errorMessage(err)); }
+    finally { setBusy(false); }
+  }
+
 
   useEffect(() => {
     let cancelled = false;
+    void refreshUsage();
     api.settings.get().then(
       (s) => {
         if (cancelled) return;
@@ -228,6 +248,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       setTestError(errorMessage(err));
     } finally {
       setTestBusy(false);
+      void refreshUsage();
     }
   }
 
@@ -290,9 +311,13 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               <div className="field">
                 <label htmlFor="st-forward">Forward address</label>
                 <input id="st-forward" className="input" placeholder="trips@example.com"
-                  value={forwardAddress} onChange={(e) => setForwardAddress(e.target.value)}
-                  readOnly={!canWrite} />
+                  value={forwardAddress} readOnly />
               </div>
+              {isOwner && <div>
+                <button type="button" className="btn btn-secondary" disabled={busy}
+                  onClick={regenerateAddress}>Regenerate forward address</button>
+                <p className="text-muted">Regenerating stops delivery to the previous address. Update your forwarding rules afterward.</p>
+              </div>}
               <div className="field">
                 <label htmlFor="st-allowlist">Sender allowlist</label>
                 <textarea id="st-allowlist" className="input" rows={4}
@@ -330,6 +355,10 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
               <hr className="hr" />
               <h6 className="section-kicker">Extraction model</h6>
+              {usage && <p>Workers AI: {usage.monthly} / {usage.monthlyLimit} extractions this month;
+                {" "}{usage.daily} / {usage.dailyLimit} today. Limits reset at midnight UTC.
+                Extractions using your Anthropic key are exempt.</p>}
+              {usageError && <p className="text-muted">{usageError}</p>}
               <div className="field">
                 <label htmlFor="st-provider">AI provider</label>
                 <select id="st-provider" className="input" value={aiProvider}
@@ -431,7 +460,8 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             <form onSubmit={runTest} className="card settings-form">
               <h4><Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction</h4>
               <p className="text-muted" style={{ margin: 0 }}>
-                Paste a confirmation to preview extraction. Nothing is saved.
+                Paste a confirmation to preview extraction. No bookings are saved.
+                Workers AI tests count toward your household limits.
               </p>
               <div className="field">
                 <label htmlFor="test-subject">Subject</label>

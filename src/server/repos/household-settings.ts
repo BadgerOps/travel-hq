@@ -24,7 +24,7 @@ export const MAX_EXTRACTION_INSTRUCTIONS_CHARS = 2_000;
  * it — a different message would be the only visible trace of a race the
  * caller can do nothing about.
  */
-const FORWARD_ADDRESS_TAKEN = "That forward address is already in use by another household";
+const FORWARD_ADDRESS_TAKEN = "Unable to configure forward address";
 
 export type HouseholdSettings = {
   /** Where mail for this household is sent; null = ingest not configured. */
@@ -119,6 +119,39 @@ export class HouseholdSettingsRepo extends TenantRepo {
     private readonly ring?: Keyring,
   ) {
     super(db, ctx);
+  }
+
+  async provisionForwardAddress(domain: string | undefined, regenerate = false): Promise<HouseholdSettings> {
+    this.requireOwnerOrAdmin();
+    if (regenerate) this.requireOwner();
+    if (!domain) {
+      if (regenerate) throw new ValidationError("Email ingest domain is not configured");
+      return this.getSettings();
+    }
+    const normalized = domain.trim().toLowerCase();
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(normalized)) {
+      throw new Error("Invalid INGEST_DOMAIN configuration");
+    }
+    const address = `h-${crypto.randomUUID().replace(/-/g, "")}@${normalized}`;
+    const now = new Date().toISOString();
+    // Only populate an absent address. Concurrent first visits preserve the
+    // winning address and never overwrite other settings.
+    await this.unscopedRun(
+      "Initialize only this context's settings row, preserving concurrent writes",
+      `INSERT INTO household_settings (household_id, created_at, updated_at)
+       VALUES (?, ?, ?) ON CONFLICT(household_id) DO NOTHING`,
+      this.ctx.householdId, now, now,
+    );
+    await this.run(
+      `UPDATE household_settings SET forward_address = ?2, updated_at = ?3
+       WHERE {scope}${regenerate ? "" : " AND forward_address IS NULL"}`,
+      address, now,
+    );
+    return this.getSettings();
+  }
+
+  private requireOwner(): void {
+    if (this.ctx.role !== "owner") throw new ForbiddenError("Only owners may regenerate the forward address");
   }
 
   /**
@@ -239,7 +272,8 @@ export class HouseholdSettingsRepo extends TenantRepo {
       if (current) {
         await this.run(
           `UPDATE household_settings
-              SET forward_address = ?2, sender_allowlist = ?3, ai_model = ?4,
+              SET forward_address = CASE WHEN ?11 THEN ?2 ELSE forward_address END,
+                  sender_allowlist = ?3, ai_model = ?4,
                   ai_max_tokens = ?5, ai_provider = ?6, anthropic_model = ?7,
                   anthropic_api_key = ?8, extraction_instructions = ?9, updated_at = ?10
             WHERE {scope}`,
@@ -252,6 +286,7 @@ export class HouseholdSettingsRepo extends TenantRepo {
           anthropicApiKey,
           extractionInstructions,
           now,
+          input.forwardAddress !== undefined ? 1 : 0,
         );
       } else {
         await this.insert("household_settings", {

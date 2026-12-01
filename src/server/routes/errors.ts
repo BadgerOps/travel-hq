@@ -1,3 +1,4 @@
+import { AiQuotaError } from "../repos/ai-usage.js";
 import { ZodError } from "zod";
 import {
   ConflictError,
@@ -9,7 +10,7 @@ import {
 import { AuthError, HouseholdAccessError } from "../auth.js";
 
 export type MappedError = {
-  status: 400 | 401 | 403 | 404 | 409 | 500;
+  status: 400 | 401 | 403 | 404 | 409 | 429 | 500;
   body: { error: string; details?: unknown };
 };
 
@@ -37,6 +38,7 @@ export type MappedError = {
  * tests/server/logging.test.ts.
  */
 export function mapError(err: unknown): MappedError {
+  if (err instanceof AiQuotaError) return { status: 429, body: { error: err.message } };
   // HouseholdAccessError before AuthError: it's a subclass, and the household
   // selection failure it represents is an authorization problem (403), not
   // an authentication one — every *other* AuthError (missing/invalid token,

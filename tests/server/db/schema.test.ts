@@ -17,6 +17,7 @@ describe("migrated schema", () => {
 
   it("creates every core table, including extraction drafts", async () => {
     expect(await tableNames()).toEqual([
+      "ai_usage",
       "audit_log",
       "booking",
       "booking_duplicate_dismissal",

@@ -415,7 +415,7 @@ describe("email() ingest", () => {
     // makes a public forward address an unbounded D1 storage-amplification
     // endpoint.
     expect(rows[0]!.raw).toBe("");
-    expect(forward).toHaveBeenCalledWith("owner@example.com");
+    expect(forward).not.toHaveBeenCalled();
   });
 
   it("rejects before touching an untrusted raw stream", async () => {
@@ -685,7 +685,7 @@ describe("email() ingest", () => {
       ),
     ).resolves.toBeUndefined();
     expect(setReject).not.toHaveBeenCalled();
-    expect(forward).toHaveBeenCalledWith("owner@example.com");
+    expect(forward).not.toHaveBeenCalled();
   });
 
   it("survives a failing fallback forward without throwing", async () => {
