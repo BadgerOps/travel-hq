@@ -44,8 +44,8 @@ one this file records.
   updates. See `docs/cloudflare-github-setup.md` §4.
 - **Trip check (#86).** The passport banner above a trip's tabs is now a Trip
   Linter that reads the whole itinerary and says what looks wrong before it
-  becomes a problem at the airport: nights with no lodging (an overnight flight
-  counts as a night), two stays for the same people on the same night, a
+  becomes a problem at the airport: nights where any traveller has no lodging
+  (worked out per person; an overnight flight counts as a night), two stays for the same people on the same night, a
   traveller booked on two things at once (compared as real instants, so time
   zones cannot hide it), connections under an hour or between two different
   airports, a rental car collected before the flight lands or returned after
@@ -56,7 +56,9 @@ one this file records.
   for each; every row links to the booking, tab or Cards page it is about, and
   can be dismissed and later restored. Dismissals are remembered per trip in
   this browser only — they are one person's "I know", not trip data — so no
-  migration and no new endpoint.
+  migration and no new endpoint. A dismissal reappears if the problem changes
+  (a dismissed 55-minute connection rescheduled to 5 minutes comes back), and
+  what is stored never includes a passport's expiry date.
 
 ## 0.9.0 — 2026-08-02
 

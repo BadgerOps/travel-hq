@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TripWarnings } from "../../../src/client/trip/TripWarnings.js";
+import { lintTrip } from "../../../src/client/lib/trip-linter.js";
 import {
   dismissalKey,
   loadDismissed,
@@ -34,6 +35,10 @@ function booking(overrides: Record<string, unknown>) {
 }
 
 const UNDATED = { id: "t1", startsOn: null, endsOn: null };
+
+// An undated booking with nobody attached covers the whole party, so the
+// passport-only tests below are not also about unbooked travellers.
+const WHOLE_PARTY = [booking({ id: "w", kind: "activity", title: "Welcome dinner" })] as never;
 const DATED = { id: "t1", startsOn: "2026-10-09", endsOn: "2026-10-11" };
 
 // Two overlapping stays (error) + a free night with a planned stay (tip) +
@@ -59,6 +64,12 @@ const CARDS = [
 ];
 
 type Props = Parameters<typeof TripWarnings>[0];
+
+// Ids carry a fingerprint of the condition, so take them from the engine
+// rather than hard-coding them.
+const OVERLAP_ID = lintTrip({
+  trip: DATED, bookings: [HOTEL_A, HOTEL_B] as never, travelers: [], today: "2026-07-21",
+}).find((f) => f.code === "lodging_overlap")!.id;
 
 function renderWarnings(props: Partial<Props> = {}) {
   const storage = props.storage === undefined ? memoryStorage() : props.storage;
@@ -90,7 +101,10 @@ beforeEach(() => {
 
 describe("TripWarnings — passports (carried over from the banner)", () => {
   it("renders nothing when every passport is comfortable", () => {
-    const { container } = renderWarnings({ travelers: [person("p1", "Badger", "2028-01-01")] as never });
+    const { container } = renderWarnings({
+      travelers: [person("p1", "Badger", "2028-01-01")] as never,
+      bookings: WHOLE_PARTY,
+    });
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -112,6 +126,7 @@ describe("TripWarnings — passports (carried over from the banner)", () => {
         person("p2", "Maya", "2026-01-01"),
         person("p3", "Badger", "2028-01-01"),
       ] as never,
+      bookings: WHOLE_PARTY,
     });
     const panel = screen.getByTestId("trip-linter");
     expect(panel).toHaveTextContent(/Finn/);
@@ -130,7 +145,7 @@ describe("TripWarnings — grouping and badges", () => {
     fullTrip();
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("1 conflict");
-    expect(status).toHaveTextContent("1 gap");
+    expect(status).toHaveTextContent("2 gaps");
     expect(status).toHaveTextContent("1 tip");
   });
 
@@ -141,6 +156,7 @@ describe("TripWarnings — grouping and badges", () => {
       .toEqual(["Conflicts", "Gaps", "Tips"]);
     expect(within(groups[0]!).getByText(/Inn A and Inn B overlap/)).toBeInTheDocument();
     expect(within(groups[1]!).getByText(/Maya is on the trip but not on any booking/)).toBeInTheDocument();
+    expect(within(groups[1]!).getByText(/No lodging booked yet for Maya/)).toBeInTheDocument();
     expect(within(groups[2]!).getByText(/\$250\.00 Hotel credit on Venture/)).toBeInTheDocument();
   });
 
@@ -149,6 +165,7 @@ describe("TripWarnings — grouping and badges", () => {
     const rows = screen.getAllByRole("listitem");
     expect(rows.map((r) => r.className)).toEqual([
       expect.stringContaining("sev-error"),
+      expect.stringContaining("sev-gap"),
       expect.stringContaining("sev-gap"),
       expect.stringContaining("sev-tip"),
     ]);
@@ -164,7 +181,7 @@ describe("TripWarnings — dismiss and restore", () => {
     expect(screen.queryByText(/Inn A and Inn B overlap/)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent(/conflict/);
     expect(JSON.parse((storage as ReturnType<typeof memoryStorage>).data.get(dismissalKey("t1"))!))
-      .toEqual(["lodging_overlap:hA+hB"]);
+      .toEqual([OVERLAP_ID]);
   });
 
   it("moves focus to the panel heading after a dismissal", async () => {
@@ -174,20 +191,20 @@ describe("TripWarnings — dismiss and restore", () => {
   });
 
   it("remembers dismissals across remounts", () => {
-    const storage = memoryStorage({ [dismissalKey("t1")]: JSON.stringify(["lodging_overlap:hA+hB"]) });
+    const storage = memoryStorage({ [dismissalKey("t1")]: JSON.stringify([OVERLAP_ID]) });
     fullTrip({ storage });
     expect(screen.queryByText(/Inn A and Inn B overlap/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show dismissed (1)" })).toBeInTheDocument();
   });
 
   it("keeps dismissals separate per trip", () => {
-    const storage = memoryStorage({ [dismissalKey("other")]: JSON.stringify(["lodging_overlap:hA+hB"]) });
+    const storage = memoryStorage({ [dismissalKey("other")]: JSON.stringify([OVERLAP_ID]) });
     fullTrip({ storage });
     expect(screen.getByText(/Inn A and Inn B overlap/)).toBeInTheDocument();
   });
 
   it("shows dismissed findings on request and restores one", async () => {
-    const storage = memoryStorage({ [dismissalKey("t1")]: JSON.stringify(["lodging_overlap:hA+hB"]) });
+    const storage = memoryStorage({ [dismissalKey("t1")]: JSON.stringify([OVERLAP_ID]) });
     fullTrip({ storage });
 
     const toggle = screen.getByRole("button", { name: "Show dismissed (1)" });
@@ -206,7 +223,7 @@ describe("TripWarnings — dismiss and restore", () => {
 
   it("restores everything at once", async () => {
     const storage = memoryStorage({
-      [dismissalKey("t1")]: JSON.stringify(["lodging_overlap:hA+hB", "unspent_perk:k1"]),
+      [dismissalKey("t1")]: JSON.stringify([OVERLAP_ID, "unspent_perk:k1"]),
     });
     fullTrip({ storage });
     await userEvent.click(screen.getByRole("button", { name: "Show dismissed (2)" }));
@@ -217,11 +234,11 @@ describe("TripWarnings — dismiss and restore", () => {
 
   it("says all clear when every finding is dismissed, rather than vanishing", async () => {
     fullTrip();
-    for (const name of [/^Dismiss: Inn A/, /^Dismiss: Maya/, /^Dismiss: \$250/]) {
+    for (const name of [/^Dismiss: Inn A/, /^Dismiss: Maya/, /^Dismiss: No lodging/, /^Dismiss: \$250/]) {
       await userEvent.click(screen.getByRole("button", { name }));
     }
-    expect(screen.getByRole("status")).toHaveTextContent("All clear — 3 dismissed");
-    expect(screen.getByRole("button", { name: "Show dismissed (3)" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("All clear — 4 dismissed");
+    expect(screen.getByRole("button", { name: "Show dismissed (4)" })).toBeInTheDocument();
   });
 
   it("uses window.localStorage by default", async () => {
@@ -234,7 +251,7 @@ describe("TripWarnings — dismiss and restore", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: /^Dismiss: Inn A/ }));
-    expect(window.localStorage.getItem(dismissalKey("t1"))).toBe('["lodging_overlap:hA+hB"]');
+    expect(window.localStorage.getItem(dismissalKey("t1"))).toBe(JSON.stringify([OVERLAP_ID]));
   });
 
   it("survives storage that throws", async () => {
@@ -299,5 +316,46 @@ describe("lint-dismissals", () => {
   it("is a no-op without storage", () => {
     expect(loadDismissed("t1", null)).toEqual([]);
     expect(() => saveDismissed("t1", ["x"], null)).not.toThrow();
+  });
+});
+
+describe("TripWarnings — review regressions", () => {
+  it("never writes a passport expiry date into localStorage (review #3)", async () => {
+    render(
+      <TripWarnings
+        trip={{ id: "t1", startsOn: "2026-10-09", endsOn: null }}
+        travelers={[person("p1", "Finn", "2027-01-15"), person("p2", "Maya", "2026-01-01")] as never}
+        bookings={WHOLE_PARTY}
+        today="2026-07-21"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Dismiss: Finn/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Dismiss: Maya/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("All clear — 2 dismissed");
+
+    const stored: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i)!;
+      stored.push(key, window.localStorage.getItem(key) ?? "");
+    }
+    const all = stored.join("\n");
+    expect(all).toContain("passport:p1:short");
+    expect(all).not.toContain("2027-01-15");
+    expect(all).not.toContain("2026-01-01");
+    expect(all).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it("renders rather than crashing on an overflowing stay (review #1)", () => {
+    const hostile = booking({
+      id: "h", kind: "lodging", title: "Hotel",
+      details: { propertyName: "Hotel", checkInDate: "2027-07-12", nights: 1_000_000_000 },
+    });
+    expect(() =>
+      renderWarnings({
+        trip: { id: "t1", startsOn: "0001-01-01", endsOn: "9999-12-31" },
+        bookings: [hostile] as never,
+      }),
+    ).not.toThrow();
+    expect(screen.getByTestId("trip-linter")).toHaveTextContent(/Lodging gap/);
   });
 });
