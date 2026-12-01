@@ -23,6 +23,16 @@ one this file records.
   card beside the trip hero was more noise than help, so the hero now has the
   row to itself. Nothing about checklists themselves changed: the full list is
   still on the Checklist page and on each trip's Checklist tab.
+- **Every dependency is on its latest release, and every open Dependabot
+  alert is closed.** That clears 31 alerts: hono (CSRF, `mount()`, router
+  and form-validator bypasses), zod (memory exhaustion), Vite's dev-server
+  file and editor-launch issues, and dev-only issues in undici, sharp and
+  @vitest/mocker. The majors are Vite 8 with plugin-react 6, Vitest 5,
+  jsdom 31 (which moves undici to 8), jest-dom 8, TypeScript 7 and the
+  Anthropic SDK 1.x; none needed source changes. `@types/node` deliberately
+  stays on 22 to match the Node 22 runtime. The server test pool moved from
+  the deprecated `@cloudflare/vitest-pool-workers` to its renamed successor
+  `@cloudflare/vitest-plugin`.
 
 ## 0.9.0 — 2026-08-02
 
