@@ -173,13 +173,26 @@ Defined in `.github/workflows/` (added by the CI/CD plan):
 - **Every PR** runs the full suite — server tests on `@cloudflare/vitest-plugin`
   (local D1), client tests on jsdom, typecheck, and the client build. This is
   the gate; nothing deploys if it is red.
-- **A PR from a branch in this repo** whose tests passed deploys to the
-  **testing** Worker, so you can try it live.
-- **A PR from a fork** runs tests only. The deploy job is skipped and the
-  Cloudflare token is never exposed to fork code — deliberate, because this is a
-  public repo. Deploy a fork's preview by hand after reviewing it.
-- **Merge to `master`** re-runs the full suite, then deploys to **production**.
-  A red suite blocks the production deploy.
+- **A PR from a branch in this repo** whose tests passed queues a deploy to
+  the **testing** Worker. It waits until the owner approves it (the `testing`
+  GitHub environment requires a reviewer), so you can try it live on demand.
+- **A PR from a fork** runs tests only, and only after the owner approves the
+  workflow run (Actions setting: approval required for all external
+  contributors). The deploy job is skipped and the Cloudflare token is never
+  exposed to fork code — deliberate, because this is a public repo. Deploy a
+  fork's preview by hand after reviewing it.
+- **Merge to `master`** re-runs the full suite, then queues the **production**
+  deploy, which waits for the owner's approval (the `production` environment
+  requires a reviewer and only accepts deployments from `master`). A red suite
+  blocks it.
+
+`master` is protected by the **Protect master** ruleset: no direct pushes,
+force-pushes or deletion; changes land only through a PR with one approving
+review (stale approvals dismissed on push, threads resolved) and a green
+`test` check. The repository admin may bypass the review requirement only when
+merging a PR — needed because GitHub never lets an author approve their own
+PR — never by pushing. Actions in the workflows are pinned to commit SHAs and
+run with `contents: read`.
 
 ## 5. Email ingest (Email Routing → Worker)
 
