@@ -19,6 +19,11 @@ one this file records.
 
 ## Unreleased
 
+- **Home no longer shows the Next best actions panel.** The ranked checklist
+  card beside the trip hero was more noise than help, so the hero now has the
+  row to itself. Nothing about checklists themselves changed: the full list is
+  still on the Checklist page and on each trip's Checklist tab.
+
 ## 0.9.0 — 2026-08-02
 
 - **Your data is yours.** A new **You** section (`/me`) holds your own name,
