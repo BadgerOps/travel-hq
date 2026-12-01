@@ -10,10 +10,18 @@ import { env } from "cloudflare:test";
 function migrationStatements(): { dedupe: string; createIndex: string } {
   const migration = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0021_"));
   if (!migration) throw new Error("migration 0021 not found");
-  const dedupe = migration.queries.find((q) => /^\s*UPDATE inbound_email\s+SET message_id = NULL/i.test(q));
-  const createIndex = migration.queries.find((q) => /CREATE UNIQUE INDEX idx_inbound_email_stored_message_id/.test(q));
+  // The migration reader may keep a statement's leading `--` comment block
+  // attached to it (the one in use after the dependency upgrades does), so
+  // match on the SQL that follows the comments.
+  const statements = migration.queries.map(withoutLeadingComments);
+  const dedupe = statements.find((q) => /^UPDATE inbound_email\s+SET message_id = NULL/i.test(q));
+  const createIndex = statements.find((q) => /^CREATE UNIQUE INDEX idx_inbound_email_stored_message_id/.test(q));
   if (!dedupe || !createIndex) throw new Error("expected statements missing from migration 0021");
   return { dedupe, createIndex };
+}
+
+function withoutLeadingComments(sql: string): string {
+  return sql.replace(/^(?:\s*--[^\n]*(?:\n|$))*\s*/, "");
 }
 
 async function insert(id: string, household: string, messageId: string, receivedAt: string, extra: Partial<{ status: string; raw: string }> = {}) {
