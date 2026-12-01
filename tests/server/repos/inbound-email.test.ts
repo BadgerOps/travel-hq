@@ -19,15 +19,26 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
 });
 
+let seq = 0;
+/**
+ * Each call is a DIFFERENT message: a household stores one copy per
+ * Message-ID (idx_inbound_email_stored_message_id, migration 0021), so
+ * fixtures that create several rows need distinct ids. The first call in a
+ * test still gets the plain id the assertions below name.
+ */
 function baseInput() {
   return {
     from: "badger@example.com",
     to: "trips@badgerops.foo",
     subject: "Flight confirmation ABC123",
-    messageId: "<abc123@example.com>",
+    messageId: seq++ === 0 ? "<abc123@example.com>" : `<abc123-${seq}@example.com>`,
     raw: "From: badger@example.com\r\nSubject: Flight confirmation ABC123\r\n\r\nBody",
   };
 }
+
+beforeEach(() => {
+  seq = 0;
+});
 
 describe("InboundEmailRepo", () => {
   it("creates a received row by default and round-trips every field", async () => {

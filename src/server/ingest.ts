@@ -1,5 +1,5 @@
 import { HouseholdSettingsRepo } from "./repos/household-settings.js";
-import { InboundEmailRepo } from "./repos/inbound-email.js";
+import { DuplicateInboundEmailError, InboundEmailRepo } from "./repos/inbound-email.js";
 import type { InboundEmail } from "./repos/inbound-email.js";
 import { extractInboundEmail } from "./ingest/extract.js";
 import type { ExtractionAi } from "./ingest/extract.js";
@@ -122,8 +122,8 @@ export async function handleInboundEmail(
   // window this change exists to close. Extraction reuses the same ring
   // below. A missing or malformed secret is still fail-soft, but no longer
   // by writing plaintext (#95): the row is kept as metadata only, marked
-  // `failed` with the reason, and the message is forwarded to the fallback
-  // address so it is not lost.
+  // `failed` with the reason, and the sender is asked (via the row) to
+  // resend. It is NOT forwarded anywhere — see the !ring branch below.
   let ring;
   try {
     if (env.ENCRYPTION_KEY) ring = loadKeyring(env.ENCRYPTION_KEY);
@@ -209,8 +209,14 @@ export async function handleInboundEmail(
     }
     stored = await repo.create({ ...meta, raw, status: "received" });
   } catch (err) {
-    // If a concurrent invocation stored this Message-ID first, this delivery
-    // is complete—not a failed message to store or forward.
+    // A concurrent delivery of this Message-ID stored it first: the unique
+    // index refused this INSERT and create() already removed our R2 object.
+    // This delivery is complete — no failed row, no second extraction.
+    if (err instanceof DuplicateInboundEmailError) {
+      console.info("[email-ingest] ignored concurrently duplicated Message-ID");
+      return;
+    }
+    // The same race seen from a different failure (or a pre-index database).
     if (meta.messageId) {
       try {
         if (await repo.hasStoredMessageId(meta.messageId)) {
@@ -229,7 +235,11 @@ export async function handleInboundEmail(
     } catch (writeErr) {
       console.error("[email-ingest] could not store the failed row either", writeErr);
     }
-    await forwardToFallback(message, env);
+    // NEVER forwardToFallback() here (#95). The recipient matched a
+    // household, so this is that household's mail; FALLBACK_FORWARD_TO is a
+    // global inbox outside every tenant. That holds for every failure in this
+    // block — a key outage, a D1 error in the duplicate lookup, a failed
+    // metadata insert — and is why this catch ends without forwarding.
     return;
   }
 

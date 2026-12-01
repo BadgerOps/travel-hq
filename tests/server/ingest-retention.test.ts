@@ -4,7 +4,7 @@ import { ENCRYPTION_UNAVAILABLE, handleInboundEmail } from "../../src/server/ing
 import { ValidationError } from "../../src/server/repos/base.js";
 import { Keyring } from "../../src/server/crypto/envelope.js";
 import { HouseholdSettingsRepo } from "../../src/server/repos/household-settings.js";
-import { InboundEmailRepo } from "../../src/server/repos/inbound-email.js";
+import { DuplicateInboundEmailError, InboundEmailRepo } from "../../src/server/repos/inbound-email.js";
 import type { HouseholdContext } from "../../src/server/repos/base.js";
 import { RAW_RETENTION_UNRESOLVED_DAYS } from "../../src/shared/email-retention.js";
 
@@ -45,6 +45,7 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM inbound_email");
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM household");
+  for (const object of (await env.BLOBS.list()).objects) await env.BLOBS.delete(object.key);
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
     .bind("hh-a", "A", new Date().toISOString())
     .run();
@@ -176,6 +177,89 @@ describe("email() ingest raw lifecycle", () => {
       .run();
     await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB, ENCRYPTION_KEY });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 1 });
+  });
+
+  /** env.DB, except prepare() throws for SQL matching `fails`. */
+  function dbFailing(fails: RegExp): D1Database {
+    return new Proxy(env.DB, {
+      get(target, prop, receiver) {
+        if (prop === "prepare") {
+          return (sql: string) => {
+            if (fails.test(sql)) throw new Error("injected D1 failure");
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver) as unknown;
+        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+  }
+
+  for (const [label, fails] of [
+    ["the duplicate Message-ID lookup throws", /SELECT id FROM inbound_email[\s\S]*message_id = \?2/],
+    ["the metadata-only insert throws", /^INSERT INTO inbound_email/],
+  ] as const) {
+    it(`never forwards on a key outage when ${label}`, async () => {
+      const message = fakeMessage(BODY, { messageId: "<outage-failure@example.com>" });
+      const forward = vi.spyOn(message, "forward");
+      await expect(
+        handleInboundEmail(message, { DB: dbFailing(fails), FALLBACK_FORWARD_TO: "fallback@example.com" }),
+      ).resolves.toBeUndefined();
+      expect(forward).not.toHaveBeenCalled();
+      // Whatever got stored is metadata only.
+      const { results } = await env.DB.prepare("SELECT raw, raw_r2_key FROM inbound_email").all<{
+        raw: string;
+        raw_r2_key: string | null;
+      }>();
+      for (const row of results) expect(row).toEqual({ raw: "", raw_r2_key: null });
+    });
+  }
+
+  it("stores exactly one copy when two restored-key redeliveries race", async () => {
+    const MESSAGE_ID = "<raced-redelivery@example.com>";
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB }); // key outage first
+    const run = vi.fn(async () => ({ response: { bookings: [] } }));
+    const env2 = { DB: env.DB, ENCRYPTION_KEY, BLOBS: env.BLOBS, AI: { run } };
+
+    const info = vi.spyOn(console, "info");
+    await Promise.all([
+      handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), env2),
+      handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), env2),
+    ]);
+    // Both passed the read-side check; the unique index decided the race.
+    expect(info.mock.calls.map((c) => c[0])).toContain("[email-ingest] ignored concurrently duplicated Message-ID");
+    expect(info.mock.calls.map((c) => c[0])).not.toContain("[email-ingest] ignored duplicate Message-ID");
+    info.mockRestore();
+
+    const { results } = await env.DB.prepare(
+      "SELECT id, status, raw, raw_r2_key, error FROM inbound_email ORDER BY received_at",
+    ).all<{ id: string; status: string; raw: string; raw_r2_key: string | null; error: string | null }>();
+    const stored = results.filter((r) => r.raw_r2_key !== null);
+    expect(stored).toHaveLength(1);
+    // Two rows total: the outage's metadata-only row and the one stored
+    // copy. The losing racer wrote no row at all — not even a failed one.
+    expect(results).toHaveLength(2);
+    expect(results.filter((r) => r.raw_r2_key === null).map((r) => r.error)).toEqual([ENCRYPTION_UNAVAILABLE]);
+    // Exactly one sealed object (the loser's was removed) and one extraction.
+    const objects = (await env.BLOBS.list({ prefix: "tenants/hh-a/inbound-email/" })).objects;
+    expect(objects.map((o) => o.key)).toEqual([stored[0]!.raw_r2_key]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await InboundEmailRepo.forIngest(env.DB, "hh-a", ring, env.BLOBS).findById(stored[0]!.id))?.raw).toBe(BODY);
+    for (const o of objects) await env.BLOBS.delete(o.key);
+  });
+
+  it("refuses a second stored copy at the database, cleaning up its R2 object", async () => {
+    const repo = InboundEmailRepo.forIngest(env.DB, "hh-a", ring, env.BLOBS);
+    const input = { from: "a@example.com", to: "trips@badgerops.foo", raw: BODY, messageId: "<only-once@example.com>" };
+    const first = await repo.create(input);
+    // Skips ingest's read-side check entirely: the index alone must hold.
+    await expect(repo.create(input)).rejects.toThrow(DuplicateInboundEmailError);
+    const objects = (await env.BLOBS.list({ prefix: "tenants/hh-a/inbound-email/" })).objects;
+    expect(objects.map((o) => o.key)).toEqual([`tenants/hh-a/inbound-email/${first.id}`]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 1 });
+    // A metadata-only failed row with that Message-ID is still allowed.
+    await repo.create({ ...input, raw: "", status: "failed", error: "outage" });
+    await env.BLOBS.delete(objects[0]!.key);
   });
 
   it("refuses at the repository layer to store a new body without a key", async () => {
