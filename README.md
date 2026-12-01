@@ -135,7 +135,7 @@ Node the Worker runtime targets and supplies `wrangler`.
 ## Test and typecheck
 
 ```bash
-npm test                # server suite: @cloudflare/vitest-pool-workers (real
+npm test                # server suite: @cloudflare/vitest-plugin (real
                         # workerd + local D1, migrations applied), tests/server/**
 npx vitest run -c vitest.arch.config.ts
                         # architecture test: raw SQL confined to src/server/repos/

@@ -1,0 +1,31 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: America/Boise
+    groups:
+      npm-patch-and-minor:
+        update-types:
+          - patch
+          - minor
+    labels:
+      - dependencies
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:30"
+      timezone: America/Boise
+    groups:
+      actions-patch-and-minor:
+        update-types:
+          - patch
+          - minor
+    labels:
+      - dependencies

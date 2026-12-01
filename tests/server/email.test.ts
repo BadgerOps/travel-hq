@@ -116,6 +116,7 @@ function fakeMessage(init: FakeMessageInit = {}): ForwardableEmailMessage {
     raw,
     headers: new Headers(init.headers ?? {}),
     rawSize: rawText.length,
+    canBeForwarded: true,
     setReject: init.setReject ?? (() => {}),
     async forward(rcptTo: string) {
       await (init.forward ?? (async () => {}))(rcptTo);

@@ -12,7 +12,6 @@ import {
 import { errorMessage } from "../lib/errors.js";
 import { ActiveTripHero } from "../home/ActiveTripHero.js";
 import { IdleTripHero } from "../home/IdleTripHero.js";
-import { NextBestActions } from "../home/NextBestActions.js";
 import { TripCard } from "../home/TripCard.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import "../home/home.css";
@@ -215,7 +214,6 @@ export function Home({
             bookings={bookingsByTrip[heroTrip.id] ?? []}
           />
         )}
-        <NextBestActions api={api} today={today} />
       </div>
 
       <hr className="hr" />
