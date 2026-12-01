@@ -79,8 +79,9 @@ one this file records.
   hourly reconciliation removes objects no row references (older than a day),
   so a failed write can never strand an encrypted message. A missing or
   malformed `ENCRYPTION_KEY` no longer falls back to storing plaintext: the
-  row keeps metadata only, marked failed, and the message is forwarded to the
-  fallback address. Trip photos are now served `Cache-Control: no-store`.
+  row keeps metadata only, marked failed with a note to resend, and is never
+  handed to the global fallback forward address. The same Message-ID is
+  accepted again once the key is fixed. Trip photos are now served `Cache-Control: no-store`.
   **Deploy note:** create `travel-hq-testing-blobs` and
   `travel-hq-production-blobs` with `wrangler r2 bucket create` first, and give
   them no public access.
