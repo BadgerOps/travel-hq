@@ -142,6 +142,7 @@ export class HouseholdSettingsRepo extends TenantRepo {
        VALUES (?, ?, ?) ON CONFLICT(household_id) DO NOTHING`,
       this.ctx.householdId, now, now,
     );
+    // Migration 0022 retires the previous address in this UPDATE transaction.
     await this.run(
       `UPDATE household_settings SET forward_address = ?2, updated_at = ?3
        WHERE {scope}${regenerate ? "" : " AND forward_address IS NULL"}`,
@@ -310,6 +311,14 @@ export class HouseholdSettingsRepo extends TenantRepo {
     }
 
     return this.getSettings();
+  }
+
+  /** Recipient denylist lookup before a tenant is known; tombstones never expire. */
+  static async isRetiredForwardAddress(db: D1Database, to: string): Promise<boolean> {
+    const row = await db.prepare(
+      "SELECT forward_address FROM retired_forward_address WHERE forward_address = ?",
+    ).bind(to.trim().toLowerCase()).first();
+    return row !== null;
   }
 
   /**

@@ -14,6 +14,7 @@ const bindings = { DB: env.DB, AI: { run }, INGEST_DOMAIN: "ingest.example.com",
   AI_DAILY_EXTRACTION_LIMIT: "1", AI_MONTHLY_EXTRACTION_LIMIT: "2" } as unknown as AppBindings;
 const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 beforeEach(async () => {
+  await env.DB.exec("DELETE FROM retired_forward_address");
   await env.DB.exec("DELETE FROM draft_booking");
   await env.DB.exec("DELETE FROM inbound_email");
   await env.DB.exec("DELETE FROM household_settings");
@@ -132,4 +133,102 @@ it("does not charge calendar extraction or idempotent re-extraction", async () =
   expect(run).not.toHaveBeenCalled();
   expect(await (await app.request("/api/settings/ai-usage", {}, bindings)).json())
     .toMatchObject({ monthly: 0, daily: 0 });
+});
+
+it("never forwards retired addresses, even after the ingest domain changes or is unset", async () => {
+  const repo = new HouseholdSettingsRepo(env.DB, identity);
+  // Rotate a legacy recipient outside the managed domain to exercise the
+  // tombstone independently of the domain-wide forwarding prohibition.
+  const retired = "legacy-private@example.org";
+  await repo.updateSettings({ forwardAddress: retired });
+  await repo.provisionForwardAddress(bindings.INGEST_DOMAIN, true);
+  expect(await HouseholdSettingsRepo.isRetiredForwardAddress(env.DB, retired)).toBe(true);
+  for (const domain of [bindings.INGEST_DOMAIN, undefined, "new.example.com"]) {
+    const forward = vi.fn();
+    await handleInboundEmail({
+      to: retired.toUpperCase(), from: "sender@example.com", headers: new Headers(),
+      raw: new Blob(["Private booking"]).stream(), forward,
+    } as unknown as ForwardableEmailMessage, {
+      DB: env.DB, INGEST_DOMAIN: domain, FALLBACK_FORWARD_TO: "foreign@example.com",
+    });
+    expect(forward).not.toHaveBeenCalled();
+  }
+  expect(await env.DB.prepare("SELECT COUNT(*) n FROM inbound_email").first()).toEqual({ n: 0 });
+});
+
+it("never forwards unissued managed-domain recipients but retains fallback for other domains", async () => {
+  for (const [to, expected] of [["Unissued@INGEST.EXAMPLE.COM", 0], ["unknown@example.org", 1]] as const) {
+    const forward = vi.fn();
+    await handleInboundEmail({
+      to, from: "sender@example.com", headers: new Headers(),
+      raw: new Blob(["Private booking"]).stream(), forward,
+    } as unknown as ForwardableEmailMessage, {
+      DB: env.DB, INGEST_DOMAIN: " Ingest.Example.Com ", FALLBACK_FORWARD_TO: "foreign@example.com",
+    });
+    expect(forward).toHaveBeenCalledTimes(expected);
+  }
+});
+
+it("retains every address under concurrent rotations", async () => {
+  const repo = new HouseholdSettingsRepo(env.DB, identity);
+  const original = await repo.provisionForwardAddress(bindings.INGEST_DOMAIN);
+  await Promise.all(Array.from({ length: 5 }, () => repo.provisionForwardAddress(bindings.INGEST_DOMAIN, true)));
+  const retired = await env.DB.prepare("SELECT forward_address FROM retired_forward_address").all<{ forward_address: string }>();
+  expect(retired.results).toHaveLength(5);
+  expect(retired.results.map(row => row.forward_address)).toContain(original.forwardAddress);
+  expect(retired.results.map(row => row.forward_address)).not.toContain((await repo.getSettings()).forwardAddress);
+});
+
+it("rolls back rotation if recording the retired address fails", async () => {
+  const repo = new HouseholdSettingsRepo(env.DB, identity);
+  const original = await repo.provisionForwardAddress(bindings.INGEST_DOMAIN);
+  await env.DB.prepare(`CREATE TRIGGER fail_retirement BEFORE INSERT ON retired_forward_address
+    BEGIN SELECT RAISE(ABORT, 'injected retirement failure'); END`).run();
+  try {
+    await expect(repo.provisionForwardAddress(bindings.INGEST_DOMAIN, true)).rejects.toThrow();
+    expect((await repo.getSettings()).forwardAddress).toBe(original.forwardAddress);
+    expect(await HouseholdSettingsRepo.isRetiredForwardAddress(env.DB, original.forwardAddress!)).toBe(false);
+  } finally {
+    await env.DB.prepare("DROP TRIGGER fail_retirement").run();
+  }
+});
+
+it("rejects CSRF-compatible form posts without changing the forward address", async () => {
+  const repo = new HouseholdSettingsRepo(env.DB, identity);
+  const original = await repo.provisionForwardAddress(bindings.INGEST_DOMAIN);
+  for (const contentType of ["application/x-www-form-urlencoded", "text/plain", "multipart/form-data"]) {
+    const response = await app.request("/api/settings/forward-address/regenerate", {
+      method: "POST", headers: { "content-type": contentType }, body: "rotate=true",
+    }, bindings);
+    expect(response.status).toBe(415);
+    expect((await repo.getSettings()).forwardAddress).toBe(original.forwardAddress);
+  }
+  const missingType = await app.request("/api/settings/forward-address/regenerate", { method: "POST" }, bindings);
+  expect(missingType.status).toBe(415);
+  expect((await repo.getSettings()).forwardAddress).toBe(original.forwardAddress);
+  expect(await env.DB.prepare("SELECT COUNT(*) n FROM retired_forward_address").first()).toEqual({ n: 0 });
+});
+
+it("does not forward when rotation happens during recipient resolution", async () => {
+  const repo = new HouseholdSettingsRepo(env.DB, identity);
+  const retired = "racing-private@example.org";
+  await repo.updateSettings({ forwardAddress: retired });
+  const lookup = HouseholdSettingsRepo.findHouseholdByForwardAddress;
+  const spy = vi.spyOn(HouseholdSettingsRepo, "findHouseholdByForwardAddress")
+    .mockImplementationOnce(async (db, to) => {
+      await repo.provisionForwardAddress(bindings.INGEST_DOMAIN, true);
+      return lookup(db, to);
+    });
+  const forward = vi.fn();
+  try {
+    await handleInboundEmail({
+      to: retired, from: "sender@example.com", headers: new Headers(),
+      raw: new Blob(["Private booking"]).stream(), forward,
+    } as unknown as ForwardableEmailMessage, {
+      DB: env.DB, FALLBACK_FORWARD_TO: "foreign@example.com",
+    });
+    expect(forward).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
 });

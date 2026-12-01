@@ -56,7 +56,7 @@ This path is privacy-relevant, so it is stated plainly:
 1. Email Routing hands the message to the Worker. The sender must be on the
    household's allowlist **and** authenticated (a Cloudflare DMARC/SPF verdict,
    or a deliberately narrow independent DKIM check). Anything else is stored as
-   a metadata-only `rejected` row and forwarded to the fallback address.
+   a metadata-only `rejected` row without forwarding household mail.
 2. The **raw message is stored in D1** as an `inbound_email` row (truncated at
    ~1 MB) before anything is parsed. That row is the durable record the review
    queue reads.
@@ -219,7 +219,9 @@ do not already have one. Existing addresses are preserved. Only household owners
 can regenerate an address; they must then update their forwarding rules.
 Addresses cannot be chosen through the settings API.
 
-`FALLBACK_FORWARD_TO` applies only to confirmed unclaimed recipients. Mail for a
+`FALLBACK_FORWARD_TO` applies only to confirmed unclaimed recipients outside
+`INGEST_DOMAIN`. Retired addresses are retained atomically when rotated and
+never forwarded, even if the ingest domain later changes. Mail for a
 known household, including rejected or failed mail, is never forwarded there.
 Recipient lookup failures also do not forward.
 

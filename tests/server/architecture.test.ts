@@ -126,6 +126,12 @@ function collectTsFiles(dir: string): string[] {
 }
 
 describe("architecture", () => {
+  it("documents that rejected household mail is metadata-only and never forwarded", () => {
+    const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
+    expect(readme).toMatch(/metadata-only `rejected` row without forwarding household mail/);
+    expect(readme).not.toMatch(/metadata-only `rejected` row and forwarded/);
+  });
+
   it("bans raw db.prepare(...)/db.exec(...) outside repos/, auth.ts, and db/", () => {
     const offenders = collectTsFiles(SERVER_ROOT)
       .filter((file) => !isAllowed(relative(SERVER_ROOT, file)))

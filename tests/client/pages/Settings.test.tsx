@@ -77,6 +77,18 @@ function renderSettings(api = makeApi(), role: Identity["role"] = "owner") {
 }
 
 describe("Settings", () => {
+  it("explains how to recover when an extraction test exhausts quota", async () => {
+    renderSettings(makeApi({
+      testExtraction: vi.fn(async () => { throw new ApiError("quota", 429); }),
+    }));
+    await userEvent.type(await screen.findByLabelText("Email body"), "A booking");
+    await userEvent.click(screen.getByRole("button", { name: /run test/i }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/quota is exhausted/i);
+    expect(alert).toHaveTextContent(/reset.*Anthropic API key/i);
+    expect(alert).not.toHaveTextContent(/went wrong reaching/i);
+  });
+
   it("states how long forwarded mail is kept, using the enforced constants", async () => {
     // The point is not the wording but that the numbers on screen are the
     // same ones the purge uses — a hard-coded "30 days" in JSX is how a

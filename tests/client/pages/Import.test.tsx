@@ -40,6 +40,18 @@ function setup(role: Identity["role"] = "owner") {
 }
 
 describe("Import page", () => {
+  it("explains quota exhaustion after a file upload", async () => {
+    const { file } = setup();
+    file.mockRejectedValueOnce(new ApiError("quota", 429));
+    await userEvent.upload(screen.getByLabelText("Itinerary file"),
+      new File(["%PDF"], "trip.pdf", { type: "application/pdf" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import file" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/quota is exhausted/i);
+    expect(alert).toHaveTextContent(/reset.*Anthropic API key/i);
+    expect(alert).not.toHaveTextContent(/went wrong reaching/i);
+  });
+
   it("uploads a PDF and previews every extracted draft", async () => {
     const { file } = setup();
     const pdf = new File(["%PDF-1.4"], "delta-trip.pdf", { type: "application/pdf" });
