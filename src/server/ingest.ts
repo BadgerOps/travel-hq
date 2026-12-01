@@ -8,6 +8,7 @@ import {
 } from "./ingest/providers.js";
 import type { AnthropicClientFactory } from "./ingest/providers.js";
 import { loadKeyring } from "./crypto/envelope.js";
+import { householdCipher } from "./repos/household-key.js";
 import { resolveDnsTxt, verifyAlignedDkim } from "./ingest/dkim.js";
 import type { DnsTxtResolver } from "./ingest/dkim.js";
 
@@ -48,6 +49,10 @@ export type EmailIngestEnv = {
  * length limit, keeps multi-byte UTF-8 mail under the D1 row limit too.
  */
 export const MAX_RAW_BYTES = 1_000_000;
+
+/** The `error` on a row whose body was not stored because no key was available. */
+export const ENCRYPTION_UNAVAILABLE =
+  "Encryption key unavailable; the message body was not stored and was forwarded instead";
 const TRUNCATION_MARKER = "\n[truncated by travel-hq ingest]";
 
 /** Keep stored reasons short and single-purpose; #8 renders them verbatim. */
@@ -115,8 +120,10 @@ export async function handleInboundEmail(
   // repository at insert time, so the ring has to be in hand for create() —
   // storing plaintext first and encrypting later would leave exactly the
   // window this change exists to close. Extraction reuses the same ring
-  // below. A missing or malformed secret is still fail-soft: the message is
-  // stored as legacy plaintext rather than being lost.
+  // below. A missing or malformed secret is still fail-soft, but no longer
+  // by writing plaintext (#95): the row is kept as metadata only, marked
+  // `failed` with the reason, and the message is forwarded to the fallback
+  // address so it is not lost.
   let ring;
   try {
     if (env.ENCRYPTION_KEY) ring = loadKeyring(env.ENCRYPTION_KEY);
@@ -163,6 +170,14 @@ export async function handleInboundEmail(
     // semantic booking deduplication during import review.
     if (meta.messageId && await repo.findByMessageId(meta.messageId)) {
       console.info("[email-ingest] ignored duplicate Message-ID");
+      return;
+    }
+
+    if (!ring) {
+      // Checked before the stream is read: without a key there is nowhere
+      // safe to put the body, so it is never read into this Worker at all.
+      await repo.create({ ...meta, raw: "", status: "failed", error: ENCRYPTION_UNAVAILABLE });
+      await forwardToFallback(message, env);
       return;
     }
 
@@ -213,7 +228,7 @@ export async function handleInboundEmail(
   const provider = await resolveExtractionProvider({
     settings: match.settings,
     ai: env.AI,
-    ring,
+    cipher: ring ? householdCipher(env.DB, match.householdId, ring) : undefined,
     anthropicClientFactory: env.anthropicClientFactory,
     logContext: `inbound email ${stored.id}`,
   });

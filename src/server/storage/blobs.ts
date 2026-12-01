@@ -79,6 +79,23 @@ export function parseTenantBlobKey(
   return { category, id };
 }
 
+/**
+ * Parse a key without knowing its household in advance — for the orphan
+ * sweep, which walks the whole bucket. Null for anything that is not exactly
+ * canonical; the household it returns then binds every later operation.
+ */
+export function parseAnyTenantBlobKey(
+  key: string,
+): { householdId: string; category: BlobCategory; id: string } | null {
+  const owner = typeof key === "string" ? key.split("/")[1] : undefined;
+  if (owner === undefined) return null;
+  try {
+    return { householdId: owner, ...parseTenantBlobKey(owner, key) };
+  } catch {
+    return null;
+  }
+}
+
 function blobRef(category: BlobCategory, id: string): FieldRef {
   return { table: `r2/${category}`, rowId: id, field: "body" };
 }

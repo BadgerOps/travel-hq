@@ -82,7 +82,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,starts_on,ends_on,created_at) VALUES (?,?,?,?,?,?)")
     .bind("t1", "hh-a", "Tokyo", "2026-09-01", "2026-09-10", now).run();
-  await new InboundEmailRepo(env.DB, ctx).create({
+  await new InboundEmailRepo(env.DB, ctx, ring).create({
     from: "delta@example.com",
     to: "trips@example.com",
     subject: "Your itinerary",

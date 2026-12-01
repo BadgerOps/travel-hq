@@ -6,6 +6,7 @@ import { normalizeExtractedBooking } from "../ingest/extracted.js";
 import type { ExtractedBooking } from "../ingest/extracted.js";
 import { extractInboundEmail } from "../ingest/extract.js";
 import { resolveExtractionProvider } from "../ingest/providers.js";
+import { householdCipher } from "../repos/household-key.js";
 import type { ExtractionProvider } from "../ingest/providers.js";
 import { parseMime } from "../ingest/mime.js";
 import { MAX_RAW_BYTES } from "../ingest.js";
@@ -224,7 +225,7 @@ imports.post("/file", async (c) => {
   const provider = await resolveExtractionProvider({
     settings: configured,
     ai: c.env.AI,
-    ring: c.get("ring"),
+    cipher: householdCipher(c.get("db"), identity.householdId, c.get("ring")),
     anthropicClientFactory: c.get("anthropicClientFactory"),
     logContext: `file import for household ${identity.householdId}`,
   });
@@ -295,7 +296,7 @@ imports.post("/:inboundEmailId/reextract", async (c) => {
   const provider = await resolveExtractionProvider({
     settings: configured,
     ai: c.env.AI,
-    ring: c.get("ring"),
+    cipher: householdCipher(c.get("db"), identity.householdId, c.get("ring")),
     anthropicClientFactory: c.get("anthropicClientFactory"),
     logContext: `re-extraction of inbound email ${email.id}`,
   });

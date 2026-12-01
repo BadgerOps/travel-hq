@@ -3,6 +3,8 @@ import { env } from "cloudflare:test";
 import { InboundEmailRepo } from "../../../src/server/repos/inbound-email.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
+import { ORPHAN_GRACE_MS, sweepOrphanedInboundEmailBlobs } from "../../../src/server/storage/orphans.js";
+import { runScheduledTasks } from "../../../src/server/notifications/cron.js";
 import { RAW_RETENTION_EXTRACTED_DAYS, RAW_RETENTION_UNRESOLVED_DAYS } from "../../../src/shared/email-retention.js";
 
 // Issue #95: new raw mail lives DEK-sealed in the private BLOBS bucket, with
@@ -219,5 +221,120 @@ describe("retention purge with R2", () => {
     expect((await columns(a.id))?.raw_r2_key).toBe(bKey);
     // B's object survived a delete issued on A's behalf.
     expect(await objectExists(bKey)).toBe(true);
+  });
+});
+
+describe("adversarial: sibling-object substitution against the retention sweeps (#95 finding 2)", () => {
+  async function tamperedPair(repo: InboundEmailRepo) {
+    const expired = await repo.create(input({ subject: "expired" }));
+    const fresh = await repo.create(input({ subject: "fresh", raw: "fresh message" }));
+    await arrivedDaysAgo(expired.id, RAW_RETENTION_UNRESOLVED_DAYS + 1);
+    const expiredKey = (await columns(expired.id))!.raw_r2_key!;
+    const freshKey = (await columns(fresh.id))!.raw_r2_key!;
+    // Point the EXPIRED row at the FRESH sibling's object (same household, so
+    // a household-ownership check alone would pass).
+    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?").bind(freshKey, expired.id).run();
+    return { expired, fresh, expiredKey, freshKey };
+  }
+
+  it("the per-household sweep refuses to delete the sibling's object", async () => {
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS);
+    const { expired, fresh, freshKey } = await tamperedPair(repo);
+
+    expect(await repo.purgeExpiredRaw()).toEqual([]);
+    expect(await objectExists(freshKey)).toBe(true);
+    expect((await repo.findById(fresh.id))?.raw).toBe("fresh message");
+    // The tampered row is skipped, not marked purged.
+    expect((await columns(expired.id))?.raw_purged_at).toBeNull();
+  });
+
+  it("the cron sweep refuses to delete the sibling's object", async () => {
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS);
+    const { expired, fresh, freshKey } = await tamperedPair(repo);
+
+    expect(await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, new Date(), env.BLOBS)).toBe(0);
+    expect(await objectExists(freshKey)).toBe(true);
+    expect((await repo.findById(fresh.id))?.raw).toBe("fresh message");
+    expect((await columns(expired.id))?.raw_purged_at).toBeNull();
+  });
+
+  it("the expired row's own, now-unreferenced object is reclaimed by the orphan sweep", async () => {
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS);
+    const { expiredKey, freshKey } = await tamperedPair(repo);
+    const later = new Date(Date.now() + ORPHAN_GRACE_MS + 60_000);
+    const stats = await sweepOrphanedInboundEmailBlobs(env.BLOBS, referenced, { now: later });
+    expect(stats.deleted).toBe(1);
+    expect(await objectExists(expiredKey)).toBe(false);
+    expect(await objectExists(freshKey)).toBe(true);
+  });
+});
+
+const referenced = (householdId: string, id: string, key: string) =>
+  InboundEmailRepo.blobReferenced(env.DB, householdId, id, key);
+
+/** env.BLOBS, except delete() fails — the compensating cleanup's failure mode. */
+function bucketWithFailingDelete(): R2Bucket {
+  return new Proxy(env.BLOBS, {
+    get(target, prop, receiver) {
+      if (prop === "delete") return () => Promise.reject(new Error("injected: R2 delete failed"));
+      const value = Reflect.get(target, prop, receiver) as unknown;
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+describe("orphaned R2 objects (#95 finding 3)", () => {
+  /** A failed insert whose compensating delete ALSO fails leaves an orphan. */
+  async function strandOrphan(): Promise<string> {
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring, bucketWithFailingDelete());
+    await expect(repo.create(input({ subject: { not: "bindable" } }))).rejects.toThrow();
+    const { objects } = await env.BLOBS.list({ prefix: "tenants/hh-a/inbound-email/" });
+    expect(objects).toHaveLength(1);
+    const key = objects[0]!.key;
+    // No row references it, so neither retention sweep can ever find it.
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 0 });
+    return key;
+  }
+
+  it("leaves the orphan alone inside the grace period, then deletes it", async () => {
+    const orphan = await strandOrphan();
+    const kept = await new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS).create(input());
+    const keptKey = (await columns(kept.id))!.raw_r2_key!;
+
+    expect((await sweepOrphanedInboundEmailBlobs(env.BLOBS, referenced)).deleted).toBe(0);
+    expect(await objectExists(orphan)).toBe(true);
+
+    const later = new Date(Date.now() + ORPHAN_GRACE_MS + 60_000);
+    const stats = await sweepOrphanedInboundEmailBlobs(env.BLOBS, referenced, { now: later });
+    expect(stats.deleted).toBe(1);
+    expect(await objectExists(orphan)).toBe(false);
+    // A referenced object, however old, is never touched.
+    expect(await objectExists(keptKey)).toBe(true);
+    expect((await new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS).findById(kept.id))?.raw).toBe(MESSAGE);
+  });
+
+  it("ignores objects outside the canonical inbound-email layout", async () => {
+    await env.BLOBS.put("tenants/hh-a/inbound-email/../escape", "x");
+    await env.BLOBS.put("tenants/hh-a/other-category/x1", "x");
+    await env.BLOBS.put("tenants/hh-a/inbound-email/x1/extra", "x");
+    const later = new Date(Date.now() + ORPHAN_GRACE_MS + 60_000);
+    const stats = await sweepOrphanedInboundEmailBlobs(env.BLOBS, referenced, { now: later });
+    expect(stats).toMatchObject({ deleted: 0, skipped: 3 });
+    expect((await env.BLOBS.list()).objects).toHaveLength(3);
+  });
+
+  it("is run by the scheduled handler on the first tick of an hour", async () => {
+    const orphan = await strandOrphan();
+    const later = new Date(Date.now() + ORPHAN_GRACE_MS + 2 * 3_600_000);
+    later.setUTCMinutes(0, 0, 0);
+    const offTick = new Date(later.getTime() + 10 * 60_000);
+
+    const skipped = await runScheduledTasks({ DB: env.DB, BLOBS: env.BLOBS }, { now: offTick });
+    expect(skipped.orphanedBlobsDeleted).toBeNull();
+    expect(await objectExists(orphan)).toBe(true);
+
+    const ran = await runScheduledTasks({ DB: env.DB, BLOBS: env.BLOBS }, { now: later });
+    expect(ran.orphanedBlobsDeleted).toBe(1);
+    expect(await objectExists(orphan)).toBe(false);
   });
 });

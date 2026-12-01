@@ -1,7 +1,7 @@
 import { TenantRepo, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import type { HouseholdCipher, Keyring } from "../crypto/envelope.js";
-import { TenantBlobStore } from "../storage/blobs.js";
+import { TenantBlobStore, tenantBlobKey } from "../storage/blobs.js";
 import { newId } from "../ids.js";
 import { rawRetentionCutoffs, rawRetentionExpiresAt } from "../../shared/email-retention.js";
 
@@ -133,12 +133,12 @@ export class InboundEmailRepo extends TenantRepo {
    * Optional rather than required, and deliberately so. Making it mandatory
    * would force it through ImportReviewRepo and the extractor, neither of
    * which ever reads or writes raw, and would break every call site that only
-   * moves a status. A repo built without a ring writes plaintext — which is
-   * precisely the shape every pre-0015 row already has, and which reads back
-   * correctly — while every path that actually stores a message (the email
-   * ingest handler, the file import route) passes one. `raw_encryption`
-   * records which of the two happened per row, so the two can coexist
-   * forever without a backfill.
+   * moves a status. A repo built without a ring can still read legacy
+   * plaintext rows and write metadata-only rows (raw ""), but refuses to
+   * store a non-empty body (#95) — every path that actually stores a message
+   * (the email ingest handler, the file import route) passes one.
+   * `raw_encryption` records how each row is stored, so legacy plaintext and
+   * sealed rows coexist forever without a backfill.
    */
   private readonly ring: Keyring | undefined;
 
@@ -216,12 +216,17 @@ export class InboundEmailRepo extends TenantRepo {
     // Three outcomes, best first (issue #95):
     //  - bucket + ring: DEK-sealed object in private R2; D1 holds only its key.
     //  - ring only:     v2 envelope (household DEK, AAD-bound to this row) in D1.
-    //  - neither:       legacy plaintext, exactly as before migration 0015.
+    //  - no ring:       refused. Legacy plaintext rows still read; none are written.
     const cipher = this.cipher();
     const blobs = this.blobs();
     let sealed: { raw: string; raw_encryption: RawEncryption; raw_r2_key: string | null };
-    if (input.raw === "" || !cipher) {
-      sealed = { raw: input.raw, raw_encryption: "plaintext", raw_r2_key: null };
+    if (input.raw === "") {
+      sealed = { raw: "", raw_encryption: "plaintext", raw_r2_key: null };
+    } else if (!cipher) {
+      // Never write a NEW plaintext body (#95). Legacy plaintext rows still
+      // read (openRaw trusts raw_encryption), but nothing creates them now:
+      // a caller without a key stores metadata only, as ingest does.
+      throw new ValidationError("A message body cannot be stored without an encryption key");
     } else if (blobs) {
       const key = await blobs.put(BLOB_CATEGORY, id, input.raw);
       sealed = { raw: "", raw_encryption: "envelope", raw_r2_key: key };
@@ -401,6 +406,13 @@ export class InboundEmailRepo extends TenantRepo {
     );
     const purged: string[] = [];
     for (const row of expired) {
+      // Exact equality with the row's OWN canonical key, not just "some key
+      // in this household": a tampered expired row naming a fresh sibling's
+      // object must not get that sibling's message deleted early.
+      if (row.raw_r2_key !== eraser.key(BLOB_CATEGORY, row.id)) {
+        console.error(`[inbound-email] retention sweep skipped ${row.id}: stored blob key is not its own`);
+        continue;
+      }
       await eraser.deleteByKey(row.raw_r2_key);
       await this.run(
         `UPDATE inbound_email
@@ -453,6 +465,12 @@ export class InboundEmailRepo extends TenantRepo {
         .all<{ household_id: string; id: string; raw_r2_key: string }>();
       for (const row of results) {
         try {
+          // The row's own canonical key, exactly — see purgeExpiredBlobs().
+          // tenantBlobKey() also validates the segments, so a malformed
+          // household id or row id throws here and is skipped below.
+          if (row.raw_r2_key !== tenantBlobKey(row.household_id, BLOB_CATEGORY, row.id)) {
+            throw new Error("stored blob key is not this row's own");
+          }
           await new TenantBlobStore(bucket, row.household_id).deleteByKey(row.raw_r2_key);
         } catch (err) {
           // One bad row (a key that names another tenant, a transient R2
@@ -484,6 +502,21 @@ export class InboundEmailRepo extends TenantRepo {
       .bind(now.toISOString(), cutoffs.extracted, cutoffs.unresolved)
       .run();
     return purged + (result.meta.changes ?? 0);
+  }
+
+  /**
+   * The orphan sweep's question to D1 (#95): does row `id` of `householdId`
+   * still name exactly `key`? Static and unscoped for the same reason as
+   * purgeExpiredRawEverywhere() — a cron has no household context — and safe
+   * for the same reason: it discloses one bit, about a key the caller already
+   * holds, and every parameter is bound.
+   */
+  static async blobReferenced(db: D1Database, householdId: string, id: string, key: string): Promise<boolean> {
+    const row = await db
+      .prepare("SELECT 1 AS hit FROM inbound_email WHERE household_id = ? AND id = ? AND raw_r2_key = ?")
+      .bind(householdId, id, key)
+      .first<{ hit: number }>();
+    return row !== null;
   }
 
   /** received → extracted. The extractor (#6) calls this on success. */

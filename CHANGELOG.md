@@ -68,13 +68,20 @@ one this file records.
   naming the household, table, row and field — so a sealed value copied into
   another household, another row or another column no longer decrypts.
   Existing `v1.` values keep reading exactly as before; nothing is backfilled.
-  The Anthropic API key in household settings is still `v1` for now.
+  The household's Anthropic API key is sealed the same way, so a key copied
+  into another household's settings cannot be decrypted or used there.
 - **Forwarded mail moves to private object storage.** New raw messages are
   sealed with the household key and written to the new private `BLOBS` R2
   bucket under `tenants/{household}/inbound-email/{id}`; D1 keeps only the
   object key (`inbound_email.raw_r2_key`). Older rows stored in D1 still read,
   and the retention sweep (per-household and cron) deletes the object before
-  clearing the row. **Deploy note:** create `travel-hq-testing-blobs` and
+  clearing the row, and only ever deletes the row's own canonical object. An
+  hourly reconciliation removes objects no row references (older than a day),
+  so a failed write can never strand an encrypted message. A missing or
+  malformed `ENCRYPTION_KEY` no longer falls back to storing plaintext: the
+  row keeps metadata only, marked failed, and the message is forwarded to the
+  fallback address. Trip photos are now served `Cache-Control: no-store`.
+  **Deploy note:** create `travel-hq-testing-blobs` and
   `travel-hq-production-blobs` with `wrangler r2 bucket create` first, and give
   them no public access.
 

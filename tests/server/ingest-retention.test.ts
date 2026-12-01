@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
-import { handleInboundEmail } from "../../src/server/ingest.js";
+import { ENCRYPTION_UNAVAILABLE, handleInboundEmail } from "../../src/server/ingest.js";
+import { ValidationError } from "../../src/server/repos/base.js";
 import { Keyring } from "../../src/server/crypto/envelope.js";
 import { HouseholdSettingsRepo } from "../../src/server/repos/household-settings.js";
 import { InboundEmailRepo } from "../../src/server/repos/inbound-email.js";
@@ -81,16 +82,48 @@ describe("email() ingest raw lifecycle", () => {
     await env.BLOBS.delete(row!.raw_r2_key!);
   });
 
-  it("still stores readable mail when no keyring is configured, rather than losing it", async () => {
-    // A Worker deployed without the secret must not start dropping
-    // confirmations; it falls back to the pre-0015 behaviour and says so in
-    // the column, so a later read knows not to try decrypting it.
-    await handleInboundEmail(fakeMessage(), { DB: env.DB });
+  for (const [label, key] of [
+    ["missing", undefined],
+    ["malformed", "k1 not-base64!!"],
+  ] as const) {
+    it(`keeps metadata only and forwards, never writing plaintext, when the key is ${label}`, async () => {
+      // #95 finding 6: the old fallback stored the body as plaintext in D1.
+      // Now nothing new is written in the clear: the row records what
+      // arrived and why its body is absent, and the message itself goes to
+      // the fallback address so it is still not lost.
+      const message = fakeMessage();
+      const forward = vi.spyOn(message, "forward");
+      await handleInboundEmail(message, {
+        DB: env.DB,
+        ENCRYPTION_KEY: key,
+        FALLBACK_FORWARD_TO: "fallback@example.com",
+      });
 
-    const row = await env.DB.prepare("SELECT raw, raw_encryption FROM inbound_email")
-      .first<{ raw: string; raw_encryption: string }>();
-    expect(row?.raw_encryption).toBe("plaintext");
-    expect(row?.raw).toBe(BODY);
+      const row = await env.DB.prepare("SELECT raw, raw_encryption, raw_r2_key, status, error FROM inbound_email")
+        .first<{ raw: string; raw_encryption: string; raw_r2_key: string | null; status: string; error: string }>();
+      expect(row).toMatchObject({ raw: "", raw_r2_key: null, status: "failed", error: ENCRYPTION_UNAVAILABLE });
+      expect(JSON.stringify(row)).not.toContain("ABC123");
+      expect(forward).toHaveBeenCalledWith("fallback@example.com");
+    });
+  }
+
+  it("refuses at the repository layer to store a new body without a key", async () => {
+    await expect(
+      InboundEmailRepo.forIngest(env.DB, "hh-a").create({ from: "a@example.com", to: "trips@example.foo", raw: BODY }),
+    ).rejects.toThrow(ValidationError);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 0 });
+  });
+
+  it("still reads a legacy plaintext row written before encryption existed", async () => {
+    await env.DB.prepare(
+      `INSERT INTO inbound_email (id, household_id, from_address, to_address, raw, status, received_at)
+       VALUES ('legacy', 'hh-a', 'a@example.com', 'trips@example.foo', ?, 'received', ?)`,
+    )
+      .bind(BODY, new Date().toISOString())
+      .run();
+    for (const reader of [InboundEmailRepo.forIngest(env.DB, "hh-a"), InboundEmailRepo.forIngest(env.DB, "hh-a", ring)]) {
+      expect((await reader.findById("legacy"))?.raw).toBe(BODY);
+    }
   });
 
   it("sweeps expired raw as a side effect of new mail arriving", async () => {
