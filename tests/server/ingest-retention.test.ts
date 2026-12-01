@@ -24,6 +24,7 @@ function fakeMessage(rawText = BODY): ForwardableEmailMessage {
     raw: new Response(rawText).body ?? new ReadableStream(),
     headers: new Headers({ "Authentication-Results": AUTH_PASS }),
     rawSize: rawText.length,
+    canBeForwarded: true,
     setReject: () => {},
     async forward() {
       return { messageId: "test-message-id" };

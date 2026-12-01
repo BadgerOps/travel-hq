@@ -25,7 +25,7 @@ jobs:
 
       - run: npm run typecheck
 
-      # Server suite on @cloudflare/vitest-pool-workers: workerd is
+      # Server suite on @cloudflare/vitest-plugin: workerd is
       # downloaded as a package dependency and runs fine on a stock
       # ubuntu-latest runner -- no extra setup (no Docker, no additional
       # runner permissions) is required beyond `npm ci`.
