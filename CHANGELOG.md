@@ -33,6 +33,12 @@ one this file records.
   stays on 22 to match the Node 22 runtime. The server test pool moved from
   the deprecated `@cloudflare/vitest-pool-workers` to its renamed successor
   `@cloudflare/vitest-plugin`.
+- **Nothing deploys without the owner's say-so.** The testing and production
+  deploy jobs now run in GitHub environments that require the owner's
+  approval, production only from `master`; `master` itself only changes
+  through a reviewed PR with a green `test` check. Workflow actions are pinned
+  to commit SHAs and run with read-only repository permissions. See
+  `docs/cloudflare-github-setup.md` §4.
 
 ## 0.9.0 — 2026-08-02
 

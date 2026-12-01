@@ -1,0 +1,2440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Travel HQ — Multi-Tenant &amp; Trip Tools Interactive Mockup</title>
+  <style>
+    /* ── Nocturne Design System Tokens (from src/client/styles.css) ───────── */
+    :root {
+      --color-bg: #161826;
+      --color-surface: #232532;
+      --color-surface-2: #2a2d3d;
+      --color-text: #e9e9ed;
+      --color-accent: #9184d9;
+      --color-accent-2: #a7a1db;
+      --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
+
+      --color-neutral-100: #f3f5fe;
+      --color-neutral-200: #e4e7f5;
+      --color-neutral-300: #cfd3e5;
+      --color-neutral-400: #b2b6ca;
+      --color-neutral-500: #9397ab;
+      --color-neutral-600: #75798c;
+      --color-neutral-700: #595d6c;
+      --color-neutral-800: #3f424d;
+      --color-neutral-900: #292b31;
+
+      --color-accent-100: #f5f4ff;
+      --color-accent-200: #e7e5fe;
+      --color-accent-300: #d2cefd;
+      --color-accent-400: #b5abfc;
+      --color-accent-500: #968ae0;
+      --color-accent-600: #796cbf;
+      --color-accent-700: #5d5294;
+      --color-accent-800: #423a6a;
+      --color-accent-900: #2b2741;
+
+      --color-warn: #d9b98a;
+      --color-warn-bg: rgba(217, 185, 138, 0.11);
+      --color-danger: #e58a8a;
+      --color-danger-bg: rgba(229, 138, 138, 0.12);
+      --color-ok: #88cfa6;
+      --color-ok-bg: rgba(136, 207, 166, 0.12);
+      --color-shared: #8eb8ff;
+      --color-shared-bg: rgba(142, 184, 255, 0.13);
+
+      --font-heading: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+      --space-1: 3px;
+      --space-2: 6px;
+      --space-3: 9px;
+      --space-4: 12px;
+      --space-6: 18px;
+      --space-8: 24px;
+
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 14px;
+
+      --shadow-sm: 0 0 0 1px #3f424d;
+      --shadow-md: 0 0 0 1px #595d6c, 0 6px 18px rgba(0,0,0,0.55);
+      --shadow-lg: 0 0 0 1px #9397ab, 0 16px 40px rgba(0,0,0,0.65);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--color-bg);
+      color: var(--color-text);
+      font-family: var(--font-body);
+      font-size: 14.5px;
+      line-height: 1.52;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      font-family: var(--font-heading);
+      font-weight: 500;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      margin: 0 0 6px;
+    }
+    h3 { font-size: 24px; }
+    h4 { font-size: 18px; }
+    h5 { font-size: 15px; }
+    h6 { font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--color-neutral-500); }
+    p { margin: 0 0 10px; }
+    a { color: var(--color-accent); text-underline-offset: 3px; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: rgba(255,255,255,0.06);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .text-muted { color: color-mix(in srgb, var(--color-text) 56%, transparent); }
+    .warning { color: var(--color-warn); }
+    .danger { color: var(--color-danger); }
+    .ok { color: var(--color-ok); }
+    .hr {
+      height: 1px; border: 0; margin: 18px 0;
+      background: linear-gradient(to right, transparent, var(--color-divider) 48px, var(--color-divider) calc(100% - 48px), transparent);
+    }
+
+    /* ── Prototype Simulator Top Strip ────────────────────────────────────── */
+    .sim-bar {
+      position: sticky;
+      top: 0;
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 20px;
+      background: linear-gradient(90deg, #1f1b38 0%, #1c2238 100%);
+      border-bottom: 1px solid var(--color-accent-700);
+      font-size: 12.5px;
+    }
+    .sim-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--color-accent-200);
+      background: var(--color-accent-800);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .sim-select {
+      background: var(--color-surface);
+      color: var(--color-text);
+      border: 1px solid var(--color-accent-600);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .sim-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.06);
+      color: var(--color-neutral-300);
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+    }
+    .sim-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* ── App Top Nav ──────────────────────────────────────────────────────── */
+    .top-nav {
+      display: flex;
+      align-items: center;
+      gap: clamp(14px, 2.2vw, 26px);
+      padding: 13px 28px;
+      border-bottom: 1px solid var(--color-divider);
+      flex-wrap: wrap;
+      background: var(--color-bg);
+    }
+    .nav-brand {
+      display: flex; align-items: center; gap: 8px; margin-right: auto;
+      font-size: 16px; font-weight: 600; color: var(--color-text); text-decoration: none; cursor: pointer;
+    }
+    .top-nav button.nav-link {
+      background: none; border: 0; color: inherit; font: inherit; font-size: 13.5px;
+      padding: 2px 0 4px; border-bottom: 2px solid transparent; cursor: pointer;
+    }
+    .top-nav button.nav-link:hover { color: var(--color-accent); }
+    .top-nav button.nav-link[aria-current="page"] { color: var(--color-accent); border-bottom-color: var(--color-accent); }
+
+    .nav-user-wrap { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+    .household-pill-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--color-surface); border: 1px solid var(--color-divider);
+      color: var(--color-neutral-200); border-radius: 999px;
+      padding: 4px 11px 4px 9px; font-size: 12px; cursor: pointer; font-family: inherit;
+    }
+    .household-pill-btn:hover { border-color: var(--color-accent); }
+    .nav-user {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--color-accent-800); color: var(--color-accent-100);
+      font-size: 11px; font-weight: 600; border: 0; cursor: pointer;
+    }
+    .nav-user-menu {
+      position: absolute; top: calc(100% + 10px); right: 0; z-index: 60;
+      min-width: 248px; display: flex; flex-direction: column; gap: 2px;
+      padding: 8px; background: var(--color-surface);
+      border-radius: var(--radius-md); box-shadow: var(--shadow-md);
+    }
+    .nav-user-header {
+      padding: 6px 10px 9px; border-bottom: 1px solid var(--color-divider); margin-bottom: 4px;
+    }
+    .nav-menu-section { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-neutral-500); padding: 6px 10px 3px; }
+    .nav-menu-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: var(--radius-sm); background: transparent; border: 0;
+      color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; width: 100%;
+    }
+    .nav-menu-item:hover { background: rgba(255,255,255,0.06); }
+    .nav-menu-item.active { color: var(--color-accent-200); background: rgba(145,132,217,0.14); }
+
+    /* ── Main Layout & Primitives ─────────────────────────────────────────── */
+    .page { padding: 26px 28px 64px; max-width: 1220px; margin: 0 auto; }
+    .page-header { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .page-title-group { margin-right: auto; min-width: 0; }
+    .page-subline { margin: 0; font-size: 13px; color: var(--color-neutral-400); }
+    .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; text-decoration: none; font-family: inherit; font-weight: 500;
+      font-size: 13px; line-height: 1.2; color: var(--color-text);
+      background: transparent; border: 1px solid transparent;
+      padding: 7px 13px; border-radius: var(--radius-md); transition: background 0.12s, border-color 0.12s;
+    }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-sm { font-size: 12px; padding: 5px 10px; }
+    .btn-primary { color: var(--color-accent-200); border-color: var(--color-accent); background: rgba(145,132,217,0.10); }
+    .btn-primary:hover:not(:disabled) { background: rgba(145,132,217,0.20); }
+    .btn-secondary { border-color: var(--color-divider); }
+    .btn-secondary:hover:not(:disabled) { background: rgba(255,255,255,0.06); }
+    .btn-ghost { color: var(--color-accent); padding-inline: 7px; }
+    .btn-ghost:hover:not(:disabled) { background: rgba(145,132,217,0.10); }
+    .btn-danger { color: var(--color-danger); border-color: rgba(229,138,138,0.4); }
+    .btn-danger:hover:not(:disabled) { background: var(--color-danger-bg); }
+
+    .card {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 18px; border-radius: var(--radius-md); background: var(--color-surface);
+    }
+    .card-kicker { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accent); font-weight: 600; }
+    .card-title { font-size: 16.5px; font-weight: 500; line-height: 1.2; }
+    .card-body { margin: 0; font-size: 13px; color: var(--color-neutral-300); }
+    .card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; color: var(--color-neutral-400); }
+
+    .tag {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500;
+      letter-spacing: 0.02em; padding: 3px 9px; border-radius: 6px; white-space: nowrap;
+    }
+    .tag-accent { background: var(--color-accent-800); color: var(--color-accent-100); }
+    .tag-neutral { background: var(--color-neutral-800); color: var(--color-neutral-100); }
+    .tag-warn { background: var(--color-warn-bg); color: var(--color-warn); border: 1px solid rgba(217,185,138,0.3); }
+    .tag-danger { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid rgba(229,138,138,0.3); }
+    .tag-ok { background: var(--color-ok-bg); color: var(--color-ok); border: 1px solid rgba(136,207,166,0.3); }
+    .tag-shared { background: var(--color-shared-bg); color: var(--color-shared); border: 1px solid rgba(142,184,255,0.35); }
+    .tag-private { background: rgba(255,255,255,0.06); color: var(--color-neutral-300); border: 1px solid var(--color-neutral-700); }
+
+    .seg {
+      display: inline-flex; overflow-x: auto; max-width: 100%;
+      border: 1px solid var(--color-divider); border-radius: var(--radius-md);
+      background: rgba(255,255,255,0.02);
+    }
+    .seg-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; font: inherit; font-size: 13px; color: var(--color-neutral-300);
+      background: transparent; border: 0; border-left: 1px solid var(--color-divider);
+      cursor: pointer; white-space: nowrap;
+    }
+    .seg-btn:first-child { border-left: 0; }
+    .seg-btn:hover { background: rgba(255,255,255,0.05); }
+    .seg-btn[aria-selected="true"] {
+      color: var(--color-accent-100);
+      background: rgba(145,132,217,0.16);
+      box-shadow: inset 0 0 0 1px var(--color-accent);
+    }
+
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--color-neutral-400); }
+    .input, select.input, textarea.input {
+      width: 100%; min-height: 36px; padding: 7px 10px; font: inherit; font-size: 13.5px;
+      color: var(--color-text); background: var(--color-bg);
+      border: 1px solid var(--color-divider); border-radius: var(--radius-md);
+    }
+    .input:focus { outline: none; border-color: var(--color-accent); }
+
+    .person-chip {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; border-radius: 50%;
+      font-size: 10.5px; font-weight: 600; flex: none;
+    }
+    .person-chips { display: inline-flex; align-items: center; gap: 4px; }
+
+    .hero-active {
+      background: linear-gradient(135deg, #262a60 0%, #1a1c33 58%, var(--color-bg) 100%);
+      border: 1px solid var(--color-accent-800);
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .split-main-rail { display: grid; grid-template-columns: 1.65fr 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 900px) { .split-main-rail { grid-template-columns: 1fr; } }
+
+    /* ── Clearly Obvious Private <-> Shared Slider ────────────────────────── */
+    .vis-slider {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--color-bg);
+      border: 1px solid var(--color-neutral-700);
+      gap: 2px;
+      user-select: none;
+    }
+    .vis-slider button {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: var(--color-neutral-500);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .vis-slider button.is-private {
+      background: var(--color-neutral-800);
+      color: var(--color-neutral-100);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+    .vis-slider button.is-shared {
+      background: linear-gradient(135deg, #5469d4 0%, #7d6ce0 100%);
+      color: #ffffff;
+      box-shadow: 0 1px 8px rgba(125,108,224,0.45);
+    }
+    .vis-slider.readonly { opacity: 0.72; }
+    .vis-slider.readonly button { cursor: default; }
+
+    /* ── Booking Cards ────────────────────────────────────────────────────── */
+    .booking-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 15px 17px;
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      border: 1px solid var(--color-divider);
+      border-left: 3px solid var(--color-neutral-600);
+      transition: border-color 0.15s;
+    }
+    .booking-card.is-shared { border-left-color: var(--color-shared); }
+    .booking-card.is-private { border-left-color: var(--color-warn); background: color-mix(in srgb, var(--color-surface) 92%, #11121c); }
+    .booking-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .booking-subtoggles {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      padding-top: 8px; border-top: 1px solid var(--color-divider); font-size: 12px; color: var(--color-neutral-400);
+    }
+    .booking-subtoggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+    /* ── Linter Warnings Panel ────────────────────────────────────────────── */
+    .linter-panel {
+      display: grid; gap: 8px; padding: 14px 16px; margin-bottom: 18px;
+      border-radius: var(--radius-md);
+      background: rgba(35, 37, 50, 0.85);
+      border: 1px solid rgba(217, 185, 138, 0.35);
+    }
+    .linter-row {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.03);
+      font-size: 13px;
+    }
+    .linter-row.sev-error { border-left: 3px solid var(--color-danger); }
+    .linter-row.sev-gap { border-left: 3px solid var(--color-warn); }
+    .linter-row.sev-tip { border-left: 3px solid var(--color-accent); }
+
+    /* ── Cancellation Radar Strip ─────────────────────────────────────────── */
+    .radar-strip {
+      display: grid; gap: 10px; padding: 16px 18px; margin-bottom: 20px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, rgba(217,185,138,0.09) 0%, var(--color-surface) 60%);
+      border: 1px solid rgba(217,185,138,0.35);
+    }
+    .radar-item {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 10px 12px; border-radius: 6px; background: rgba(22,24,38,0.55);
+    }
+
+    /* ── Decision Board Cards ─────────────────────────────────────────────── */
+    .option-card {
+      display: flex; flex-direction: column; gap: 10px; padding: 16px;
+      border-radius: var(--radius-md); background: var(--color-surface);
+      border: 1px solid var(--color-divider);
+    }
+    .option-card.is-winner { border-color: var(--color-ok); box-shadow: 0 0 0 1px var(--color-ok); }
+    .option-card.is-archived { opacity: 0.48; }
+    .vote-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .vote-btn {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+      border-radius: 6px; border: 1px solid var(--color-divider);
+      background: transparent; color: var(--color-neutral-300); font: inherit; font-size: 12px; cursor: pointer;
+    }
+    .vote-btn:hover { background: rgba(255,255,255,0.06); }
+    .vote-btn.active { border-color: var(--color-accent); color: var(--color-accent-100); background: rgba(145,132,217,0.18); }
+
+    /* ── Masked Value ─────────────────────────────────────────────────────── */
+    .masked-btn {
+      background: none; border: 0; padding: 0; font: inherit; font-family: var(--font-mono);
+      font-size: 12.5px; color: var(--color-neutral-200); cursor: pointer;
+      border-bottom: 1px dotted var(--color-neutral-500);
+    }
+    .masked-btn:hover { color: var(--color-accent); }
+    .masked-btn:disabled { cursor: not-allowed; opacity: 0.6; border-bottom-style: solid; }
+
+    /* ── Dialog / Modal ───────────────────────────────────────────────────── */
+    .dialog-backdrop {
+      position: fixed; inset: 0; z-index: 120;
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+      background: rgba(10, 12, 20, 0.72); backdrop-filter: blur(4px);
+    }
+    .dialog {
+      width: min(560px, 100%); max-height: 90vh; display: flex; flex-direction: column; gap: 14px;
+      padding: 20px; border-radius: var(--radius-lg); background: var(--color-surface);
+      box-shadow: var(--shadow-lg); overflow-y: auto;
+    }
+    .dialog-wide { width: min(780px, 100%); }
+    .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
+
+    /* ── Quota Meter & Tables ─────────────────────────────────────────────── */
+    .meter-track { height: 8px; border-radius: 999px; background: var(--color-neutral-800); overflow: hidden; }
+    .meter-fill { height: 100%; border-radius: 999px; background: var(--color-accent); transition: width 0.2s; }
+    .table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .table th {
+      text-align: left; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--color-neutral-500); padding: 8px; border-bottom: 1px solid var(--color-divider);
+    }
+    .table td { padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+
+    /* ── Toast / Status Notice ────────────────────────────────────────────── */
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 150;
+      padding: 10px 16px; border-radius: var(--radius-md);
+      background: #2b2741; border: 1px solid var(--color-accent);
+      color: var(--color-accent-100); font-size: 13px; box-shadow: var(--shadow-md);
+      max-width: 380px;
+    }
+
+    /* ── Printable Travel Packet ──────────────────────────────────────────── */
+    .packet-sheet {
+      background: #1b1e2e; border: 1px solid var(--color-divider);
+      border-radius: var(--radius-lg); padding: 22px 24px; display: grid; gap: 18px;
+    }
+    @media print {
+      .sim-bar, .top-nav, .no-print { display: none !important; }
+      body { background: #fff; color: #111; }
+      .packet-sheet, .card { background: #fff; color: #111; border: 1px solid #ccc; }
+      .text-muted, .card-meta { color: #555; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+    /* ══════════════════════════════════════════════════════════════════════
+       Travel HQ Interactive Multi-Tenant + Trip Tools Mockup
+       Zero external dependencies — state lives in memory so every click works.
+       ══════════════════════════════════════════════════════════════════════ */
+
+    const HOUSEHOLDS = {
+      hh_rivera: {
+        id: "hh_rivera",
+        name: "Rivera Family",
+        dekId: "dek_rivera_v2",
+        r2Prefix: "tenants/hh_rivera/",
+        forwardAddress: "h-9f3a2c@trips.example.foo",
+        aiUsed: 14,
+        aiLimit: 50,
+        byoAnthropic: false,
+        members: [
+          { userId: "u_sid", name: "Sid Rivera", email: "sid@example.com", role: "owner", authSubject: "google|10849201" },
+          { userId: "u_alex", name: "Alex Rivera", email: "alex@example.com", role: "adult", authSubject: "google|10849255" },
+          { userId: "u_pat", name: "Grandma Pat", email: "pat.rivera@example.com", role: "viewer", authSubject: "google|10849302" },
+        ],
+        invites: [
+          { id: "inv_1", email: "sister.jules@example.com", role: "adult", kind: "join_household", expiresIn: "6 days", token: "inv_jules_8a9f" },
+        ],
+        auditLog: [
+          { at: "2026-11-30 20:41", actor: "Sid Rivera", event: "key_rotated", detail: "Wrapped household DEK under KEK server-v2" },
+          { at: "2026-11-29 18:12", actor: "Alex Rivera", event: "document_reveal", detail: "Revealed passport number for Sid Rivera" },
+          { at: "2026-11-27 09:05", actor: "Sid Rivera", event: "member_invited", detail: "Invited sister.jules@example.com as adult" },
+        ],
+        icsFeeds: [
+          { id: "ics_1", scope: "Whole household (Rivera Family)", includeConfirmations: false, url: "https://travelhq.example.foo/api/calendar/tok_rob_91x8a.ics", createdAt: "2026-11-15" },
+          { id: "ics_2", scope: "Grandma Pat only", includeConfirmations: false, url: "https://travelhq.example.foo/api/calendar/tok_pat_44k2m.ics", createdAt: "2026-11-20" },
+        ],
+        cards: [
+          {
+            id: "card_csr",
+            name: "Chase Sapphire Reserve",
+            issuer: "Chase",
+            pointsProgram: "Chase UR",
+            pointsBalance: 148500,
+            protections: {
+              cdw: "Primary Rental CDW (up to $75,000)",
+              tripDelay: "After 6h or overnight · up to $500 / ticket",
+              baggageDelay: "After 6h · $100 / day up to 5 days",
+              hotline: "1-888-320-9961",
+            },
+            perks: [
+              { id: "perk_hotel", name: "Annual Hotel Credit", kind: "statement_credit", valueCents: 20000, cadence: "annual", reset: "01-01", used: false },
+              { id: "perk_travel", name: "$300 Travel Credit", kind: "statement_credit", valueCents: 30000, cadence: "annual", reset: "06-15", used: true },
+            ],
+          },
+          {
+            id: "card_amex",
+            name: "Amex Platinum",
+            issuer: "American Express",
+            pointsProgram: "Amex MR",
+            pointsBalance: 92400,
+            protections: {
+              cdw: "Secondary Rental CDW",
+              tripDelay: "After 6h · up to $500 / trip (round-trip required)",
+              baggageDelay: "Baggage Insurance Plan (lost/damaged)",
+              hotline: "1-844-933-0648",
+            },
+            perks: [
+              { id: "perk_fhr", name: "Fine Hotels + Resorts Credit", kind: "statement_credit", valueCents: 20000, cadence: "annual", reset: "01-01", used: false },
+            ],
+          },
+        ],
+      },
+      hh_lee: {
+        id: "hh_lee",
+        name: "Lee Family",
+        dekId: "dek_lee_v2",
+        r2Prefix: "tenants/hh_chen/",
+        forwardAddress: "h-4c8e71@trips.example.foo",
+        aiUsed: 6,
+        aiLimit: 50,
+        byoAnthropic: true,
+        members: [
+          { userId: "u_maya", name: "Maya Lee", email: "maya.lee@example.com", role: "owner", authSubject: "google|20991104" },
+          { userId: "u_dan", name: "Dan Lee", email: "dan.lee@example.com", role: "adult", authSubject: "google|20991188" },
+        ],
+        invites: [],
+        auditLog: [
+          { at: "2026-11-28 14:22", actor: "Maya Lee", event: "trip_joined", detail: "Accepted household invite to Maui Family Reunion 2027" },
+        ],
+        icsFeeds: [
+          { id: "ics_c1", scope: "Whole household (Lee Family)", includeConfirmations: false, url: "https://travelhq.example.foo/api/calendar/tok_chn_77b1z.ics", createdAt: "2026-11-28" },
+        ],
+        cards: [
+          {
+            id: "card_vx",
+            name: "Capital One Venture X",
+            issuer: "Capital One",
+            pointsProgram: "Capital One Miles",
+            pointsBalance: 112000,
+            protections: {
+              cdw: "Primary Rental CDW",
+              tripDelay: "After 6h · up to $500 / ticket",
+              baggageDelay: "Lost luggage up to $3,000",
+              hotline: "1-800-825-4062",
+            },
+            perks: [
+              { id: "perk_c1", name: "Annual Travel Portal Credit", kind: "statement_credit", valueCents: 30000, cadence: "annual", reset: "09-01", used: false },
+            ],
+          },
+        ],
+      },
+      hh_ski: {
+        id: "hh_ski",
+        name: "Extended Ski Crew",
+        dekId: "dek_ski_v2",
+        r2Prefix: "tenants/hh_ski/",
+        forwardAddress: "h-7d1b09@trips.example.foo",
+        aiUsed: 2,
+        aiLimit: 50,
+        byoAnthropic: false,
+        members: [
+          { userId: "u_sid", name: "Sid Rivera", email: "sid@example.com", role: "owner", authSubject: "google|10849201" },
+          { userId: "u_maya", name: "Maya Lee", email: "maya.lee@example.com", role: "adult", authSubject: "google|20991104" },
+        ],
+        invites: [],
+        auditLog: [],
+        icsFeeds: [],
+        cards: [],
+      },
+    };
+
+    const PERSONAS = [
+      { id: "p_sid", userId: "u_sid", name: "Sid Rivera", email: "sid@example.com", initials: "SR", color: "#5d5294", households: ["hh_rivera", "hh_ski"], defaultHousehold: "hh_rivera" },
+      { id: "p_alex", userId: "u_alex", name: "Alex Rivera", email: "alex@example.com", initials: "AR", color: "#3d6b7d", households: ["hh_rivera"], defaultHousehold: "hh_rivera" },
+      { id: "p_pat", userId: "u_pat", name: "Grandma Pat", email: "pat.rivera@example.com", initials: "GP", color: "#7d5b4c", households: ["hh_rivera"], defaultHousehold: "hh_rivera" },
+      { id: "p_maya", userId: "u_maya", name: "Maya Lee", email: "maya.lee@example.com", initials: "MC", color: "#3f7a62", households: ["hh_lee", "hh_ski"], defaultHousehold: "hh_lee" },
+    ];
+
+    const STATE = {
+      personaId: "p_sid",
+      activeHouseholdId: "hh_rivera",
+      route: "trip",          // 'today' | 'trip' | 'cards' | 'settings'
+      tripTab: "overview",    // 'overview' | 'decisions' | 'costs' | 'packet'
+      accountMenuOpen: false,
+      modal: null,            // 'collaborators' | 'addBooking' | 'authDemo' | 'icsPreview' | null
+      icsPreviewFeedId: null,
+      revealedIds: new Set(),
+      dismissedWarnings: new Set(),
+      showDismissedWarnings: false,
+      showRawPassportInPacket: false,
+      toast: null,
+      toastTimer: null,
+
+      // Auth simulator settings
+      authSignupMode: "invite_only",
+      authTestEmail: "stranger@gmail.com",
+      authResult: null,
+      preloadedSignups: ["brother.mike@example.com", "sister.jules@example.com"],
+
+      // Checklist items added from Cancellation Radar
+      checklistReminders: [],
+
+      // Trips across households (demonstrates isolation!)
+      trips: [
+        {
+          id: "trip_maui",
+          ownerHouseholdId: "hh_rivera",
+          title: "Maui Family Reunion 2027",
+          destination: "Maui, HI (OGG)",
+          startsOn: "2027-07-12",
+          endsOn: "2027-07-18",
+          status: "planning",
+          collaboratorHouseholds: [
+            { householdId: "hh_lee", role: "contributor" },
+          ],
+          collaboratorUsers: [
+            { email: "uncle.sam@example.com", name: "Uncle Sam", role: "viewer" },
+          ],
+          travelers: [
+            { id: "tr_sid", name: "Sid Rivera", initials: "SR", householdId: "hh_rivera", phone: "+1 555-0142", color: "#5d5294" },
+            { id: "tr_alex", name: "Alex Rivera", initials: "AR", householdId: "hh_rivera", phone: "+1 555-0143", color: "#3d6b7d" },
+            { id: "tr_pat", name: "Grandma Pat", initials: "GP", householdId: "hh_rivera", phone: "+1 555-0199", color: "#7d5b4c" },
+            { id: "tr_maya", name: "Maya Lee", initials: "MC", householdId: "hh_lee", phone: "+1 555-0181", color: "#3f7a62" },
+            { id: "tr_dan", name: "Dan Lee", initials: "DC", householdId: "hh_lee", phone: "+1 555-0182", color: "#4e6d8a" },
+          ],
+        },
+        {
+          id: "trip_tokyo",
+          ownerHouseholdId: "hh_rivera",
+          title: "Tokyo Anniversary",
+          destination: "Tokyo, Japan (HND)",
+          startsOn: "2027-10-08",
+          endsOn: "2027-10-16",
+          status: "planning",
+          collaboratorHouseholds: [],
+          collaboratorUsers: [],
+          travelers: [
+            { id: "tr_sid", name: "Sid Rivera", initials: "SR", householdId: "hh_rivera", color: "#5d5294" },
+            { id: "tr_alex", name: "Alex Rivera", initials: "AR", householdId: "hh_rivera", color: "#3d6b7d" },
+          ],
+        },
+        {
+          id: "trip_banff",
+          ownerHouseholdId: "hh_lee",
+          title: "Banff Summer Weekend",
+          destination: "Banff, AB (YYC)",
+          startsOn: "2027-08-20",
+          endsOn: "2027-08-24",
+          status: "planning",
+          collaboratorHouseholds: [],
+          collaboratorUsers: [],
+          travelers: [
+            { id: "tr_maya", name: "Maya Lee", initials: "MC", householdId: "hh_lee", color: "#3f7a62" },
+            { id: "tr_dan", name: "Dan Lee", initials: "DC", householdId: "hh_lee", color: "#4e6d8a" },
+          ],
+        },
+      ],
+
+      // Maui bookings (showing Private vs Shared slider, owner_household_id, cancel_by, paid_with_card_id)
+      bookings: [
+        {
+          id: "bk_dl412",
+          tripId: "trip_maui",
+          ownerHouseholdId: "hh_rivera",
+          visibility: "shared",
+          shareCost: false,
+          shareConfirmation: false,
+          kind: "flight",
+          status: "booked",
+          title: "Delta DL 412 · DEN → OGG",
+          subtitle: "Jul 12 · Dep 9:15 AM MDT → Arr 2:40 PM HST",
+          location: "Kahului Airport (OGG)",
+          confirmation: "HX8K2P",
+          costCents: 184000,
+          pointsUsed: 0,
+          pointsProgram: null,
+          paidWithCardId: "card_csr",
+          refundability: "credit_only",
+          cancelBy: null,
+          cancellationTerms: "Main Cabin — free eCredit cancellation before departure",
+          travelerIds: ["tr_sid", "tr_alex", "tr_pat"],
+          lintFlags: [],
+        },
+        {
+          id: "bk_hertz",
+          tripId: "trip_maui",
+          ownerHouseholdId: "hh_rivera",
+          visibility: "shared",
+          shareCost: true,
+          shareConfirmation: true,
+          kind: "car",
+          status: "booked",
+          title: "Hertz 7-Passenger SUV · OGG",
+          subtitle: "Jul 12 · Pickup 12:30 PM HST → Jul 18 · Dropoff 4:00 PM HST",
+          location: "OGG Consolidated Rental Car Facility",
+          confirmation: "HZ992104",
+          costCents: 68500,
+          pointsUsed: 0,
+          pointsProgram: null,
+          paidWithCardId: "card_csr",
+          refundability: "refundable",
+          cancelBy: "2026-12-02",
+          cancelDaysLeft: 2,
+          cancellationTerms: "Pay later rate — free cancellation until 48h prior; re-check prices!",
+          travelerIds: ["tr_sid", "tr_alex", "tr_pat", "tr_maya", "tr_dan"],
+          lintFlags: ["car_before_flight"],
+        },
+        {
+          id: "bk_luau",
+          tripId: "trip_maui",
+          ownerHouseholdId: "hh_rivera",
+          visibility: "private",
+          shareCost: false,
+          shareConfirmation: false,
+          kind: "activity",
+          status: "booked",
+          title: "Surprise Anniversary Dinner @ Mama's Fish House",
+          subtitle: "Jul 15 · 6:30 PM HST · Table for 2",
+          location: "799 Poho Pl, Paia, HI 96779",
+          confirmation: "MFH7741",
+          costCents: 38000,
+          pointsUsed: 0,
+          pointsProgram: null,
+          paidWithCardId: "card_amex",
+          refundability: "refundable",
+          cancelBy: "2026-12-06",
+          cancelDaysLeft: 6,
+          cancellationTerms: "Free cancellation up to 72h prior; $50/person fee after",
+          travelerIds: ["tr_sid", "tr_alex"],
+          lintFlags: [],
+        },
+        {
+          id: "bk_dl419",
+          tripId: "trip_maui",
+          ownerHouseholdId: "hh_rivera",
+          visibility: "shared",
+          shareCost: false,
+          shareConfirmation: false,
+          kind: "flight",
+          status: "booked",
+          title: "Delta DL 419 · OGG → DEN",
+          subtitle: "Jul 18 · Dep 5:55 PM HST → Arr 6:10 AM+1 MDT",
+          location: "Kahului Airport (OGG)",
+          confirmation: "HX8K2P",
+          costCents: 122000,
+          pointsUsed: 0,
+          pointsProgram: null,
+          paidWithCardId: "card_csr",
+          refundability: "credit_only",
+          cancelBy: null,
+          cancellationTerms: "Main Cabin eCredit",
+          travelerIds: ["tr_sid", "tr_alex"], // Grandma Pat intentionally missing to trigger Trip Linter!
+          lintFlags: ["missing_traveler"],
+        },
+        {
+          id: "bk_ua771",
+          tripId: "trip_maui",
+          ownerHouseholdId: "hh_lee",
+          visibility: "shared",
+          shareCost: false,
+          shareConfirmation: false,
+          kind: "flight",
+          status: "booked",
+          title: "United UA 771 · SFO → OGG",
+          subtitle: "Jul 12 · Dep 11:05 AM PDT → Arr 1:45 PM HST",
+          location: "Kahului Airport (OGG)",
+          confirmation: "UN4M8Q",
+          costCents: 118000,
+          pointsUsed: 45000,
+          pointsProgram: "United MileagePlus",
+          paidWithCardId: "card_vx",
+          refundability: "refundable",
+          cancelBy: null,
+          cancellationTerms: "Award ticket — free redeposit",
+          travelerIds: ["tr_maya", "tr_dan"],
+          lintFlags: [],
+        },
+        {
+          id: "bk_lee_spa",
+          tripId: "trip_maui",
+          ownerHouseholdId: "hh_lee",
+          visibility: "private",
+          shareCost: false,
+          shareConfirmation: false,
+          kind: "activity",
+          status: "booked",
+          title: "Private Couples Snorkel Charter",
+          subtitle: "Jul 14 · 8:00 AM HST · Maalaea Harbor",
+          location: "Maalaea Harbor Slip 42",
+          confirmation: "SNK3029",
+          costCents: 46000,
+          pointsUsed: 0,
+          pointsProgram: null,
+          paidWithCardId: "card_vx",
+          refundability: "refundable",
+          cancelBy: "2026-12-04",
+          cancelDaysLeft: 4,
+          cancellationTerms: "Full refund up to 48h prior",
+          travelerIds: ["tr_maya", "tr_dan"],
+          lintFlags: [],
+        },
+      ],
+
+      // Pre-Booking Decision Board (#88)
+      decisionGroup: {
+        id: "dg_maui_lodging",
+        tripId: "trip_maui",
+        title: "Maui Lodging (6 nights · Jul 12–18)",
+        status: "open", // 'open' | 'decided'
+        chosenOptionId: null,
+        options: [
+          {
+            id: "opt_wailea_villa",
+            ownerHouseholdId: "hh_rivera",
+            visibility: "shared",
+            title: "Wailea Beach 3BR Ocean Villa (Airbnb)",
+            location: "3750 Wailea Alanui Dr, Wailea, HI",
+            costCents: 384000,
+            pointsUsed: 0,
+            pointsProgram: null,
+            perkEligible: false,
+            cancelText: "Free cancel until Jun 12 (30 days prior)",
+            pros: "Full kitchen, 3 bedrooms, walk to beach, easiest for 5 people",
+            cons: "No daily housekeeping; $350 cleaning fee",
+            votes: { u_sid: "favorite", u_alex: "up", u_maya: "favorite" },
+          },
+          {
+            id: "opt_andaz",
+            ownerHouseholdId: "hh_rivera",
+            visibility: "shared",
+            title: "Andaz Maui at Wailea Resort (2 Rooms)",
+            location: "3550 Wailea Alanui Dr, Wailea, HI",
+            costCents: 240000,
+            pointsUsed: 180000,
+            pointsProgram: "World of Hyatt",
+            perkEligible: true, // qualifies for Rivera' $200 hotel credit!
+            cancelText: "Free cancel until Jul 5 (7 days prior)",
+            pros: "Pools + beach chairs included, breakfast with status",
+            cons: "Split across 2 rooms; resort fee if cash",
+            votes: { u_sid: "up", u_alex: "favorite" },
+          },
+          {
+            id: "opt_backup_condo",
+            ownerHouseholdId: "hh_rivera",
+            visibility: "private",
+            title: "Kihei Budget Condo Backup (Rivera-only fallback)",
+            location: "South Kihei Rd, Kihei, HI",
+            costCents: 195000,
+            pointsUsed: 0,
+            pointsProgram: null,
+            perkEligible: true,
+            cancelText: "Free cancel until Jul 10 (48h prior)",
+            pros: "Cheap backup if Lee family can't make dates",
+            cons: "Smaller 2BR; across road from beach",
+            votes: { u_sid: "up" },
+          },
+        ],
+      },
+    };
+
+    /* ── Helpers ──────────────────────────────────────────────────────────── */
+    const $ = (s) => document.querySelector(s);
+    const fmtMoney = (cents) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function currentPersona() {
+      return PERSONAS.find((p) => p.id === STATE.personaId);
+    }
+    function currentHousehold() {
+      return HOUSEHOLDS[STATE.activeHouseholdId];
+    }
+    function currentRole() {
+      const hh = currentHousehold();
+      const p = currentPersona();
+      const m = hh.members.find((x) => x.userId === p.userId);
+      return m ? m.role : "viewer";
+    }
+    function canWrite() { return currentRole() !== "viewer"; }
+    function isOwner() { return currentRole() === "owner"; }
+
+    function showToast(msg) {
+      STATE.toast = msg;
+      clearTimeout(STATE.toastTimer);
+      STATE.toastTimer = setTimeout(() => { STATE.toast = null; render(); }, 3400);
+      render();
+    }
+
+    function visibleTripsForActiveHousehold() {
+      const hhId = STATE.activeHouseholdId;
+      return STATE.trips.filter((t) =>
+        t.ownerHouseholdId === hhId ||
+        t.collaboratorHouseholds.some((c) => c.householdId === hhId)
+      );
+    }
+
+    function visibleBookingsForTrip(tripId) {
+      const hhId = STATE.activeHouseholdId;
+      return STATE.bookings.filter((b) =>
+        b.tripId === tripId && (b.ownerHouseholdId === hhId || b.visibility === "shared")
+      );
+    }
+
+    function visibleOptions() {
+      const hhId = STATE.activeHouseholdId;
+      return STATE.decisionGroup.options.filter((o) =>
+        o.ownerHouseholdId === hhId || o.visibility === "shared"
+      );
+    }
+
+    function computeLinterWarnings(trip) {
+      const bookings = visibleBookingsForTrip(trip.id);
+      const hh = currentHousehold();
+      const warnings = [];
+
+      // 1. Car pickup before flight landing
+      if (bookings.some((b) => b.id === "bk_hertz") && bookings.some((b) => b.id === "bk_dl412")) {
+        warnings.push({
+          id: "w_car_time",
+          sev: "error",
+          label: "Timing Conflict",
+          text: "Hertz SUV pickup (12:30 PM HST) is 2h 10m BEFORE Delta DL 412 lands at OGG (2:40 PM HST).",
+          action: "Inspect Hertz SUV",
+        });
+      }
+
+      // 2. Lodging gap (unless Decision Board winner was chosen!)
+      const hasLodging = bookings.some((b) => b.kind === "lodging");
+      if (!hasLodging) {
+        warnings.push({
+          id: "w_no_lodging",
+          sev: "gap",
+          label: "Lodging Gap",
+          text: "No lodging booked yet for 6 nights (Jul 12–18). 3 options are waiting on the Compare / Decisions tab.",
+          action: "Open Decisions",
+          actionTab: "decisions",
+        });
+      }
+
+      // 3. Missing traveler on return flight (only visible to Rivera household)
+      if (STATE.activeHouseholdId === "hh_rivera") {
+        warnings.push({
+          id: "w_missing_pat",
+          sev: "gap",
+          label: "Traveler Coverage",
+          text: "Grandma Pat is on the outbound flight (DL 412) and trip roster, but missing from return flight DL 419.",
+          action: "Check DL 419",
+        });
+      }
+
+      // 4. Unspent card perk nudge (strictly scoped to active household's own cards!)
+      const unspentHotelCredit = hh.cards
+        .flatMap((c) => c.perks.map((p) => ({ card: c, perk: p })))
+        .find((x) => !x.perk.used && x.perk.valueCents > 0);
+      if (unspentHotelCredit && !hasLodging) {
+        warnings.push({
+          id: "w_card_perk_" + hh.id,
+          sev: "tip",
+          label: "Unspent Card Perk",
+          text: `Your household (${hh.name}) has an unspent ${fmtMoney(unspentHotelCredit.perk.valueCents)} ${unspentHotelCredit.perk.name} on ${unspentHotelCredit.card.name} — apply it when picking Maui lodging.`,
+          action: "View Cards",
+          actionRoute: "cards",
+        });
+      }
+
+      return warnings;
+    }
+
+    function cardForBooking(booking) {
+      // Strictly isolated: you NEVER see another household's credit card!
+      if (booking.ownerHouseholdId !== STATE.activeHouseholdId) return null;
+      return currentHousehold().cards.find((c) => c.id === booking.paidWithCardId) || null;
+    }
+
+    /* ── SVG Icons (tiny inline phosphor-style icons) ─────────────────────── */
+    const ICON = {
+      plane: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>`,
+      lock: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+      users: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      shield: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+      clock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+      spark: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg>`,
+      calendar: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
+      home: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>`,
+    };
+
+    /* ── Render Pieces ────────────────────────────────────────────────────── */
+    function renderSimBar() {
+      const p = currentPersona();
+      const hh = currentHousehold();
+      const role = currentRole();
+      return `
+        <div class="sim-bar">
+          <span class="sim-badge">Interactive Mockup</span>
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <span class="text-muted">Acting as:</span>
+            <select class="sim-select" id="sim-persona">
+              ${PERSONAS.map((x) => {
+                const defaultHh = HOUSEHOLDS[x.defaultHousehold];
+                const r = defaultHh.members.find((m) => m.userId === x.userId)?.role ?? "viewer";
+                return `<option value="${x.id}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)} (${esc(defaultHh.name)} · ${r})</option>`;
+              }).join("")}
+            </select>
+          </label>
+          <span class="sim-pill" title="Active tenant header sent to API">X-Travel-HQ-Household: ${hh.id}</span>
+          <span class="sim-pill" title="Active encryption key & R2 isolation prefix">${ICON.shield} ${hh.dekId} · ${hh.r2Prefix}</span>
+          <div class="sim-actions">
+            <button class="btn btn-sm btn-primary" data-action="openAuthDemo">Preview Google SSO &amp; Invite Gate</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderNav() {
+      const p = currentPersona();
+      const hh = currentHousehold();
+      const role = currentRole();
+      return `
+        <nav class="top-nav">
+          <a class="nav-brand" data-route="today">
+            <span style="color:var(--color-accent)">${ICON.plane}</span>
+            <span>Travel HQ</span>
+          </a>
+          <button class="nav-link" data-route="today" aria-current="${STATE.route === "today" ? "page" : ""}">Today</button>
+          <button class="nav-link" data-route="trip" aria-current="${STATE.route === "trip" ? "page" : ""}">Maui Reunion (Shared)</button>
+          <button class="nav-link" data-route="cards" aria-current="${STATE.route === "cards" ? "page" : ""}">Cards</button>
+          <button class="nav-link" data-route="settings" aria-current="${STATE.route === "settings" ? "page" : ""}">Settings &amp; Tenancy</button>
+
+          <div class="nav-user-wrap">
+            <button class="household-pill-btn" data-action="toggleAccountMenu" title="Switch active household (X-Travel-HQ-Household)">
+              ${ICON.home}
+              <span>${esc(hh.name)}</span>
+              <span class="tag tag-neutral" style="padding:1px 6px;font-size:10px;">${role}</span>
+            </button>
+            <button class="nav-user" data-action="toggleAccountMenu" style="background:${p.color}">${p.initials}</button>
+            ${STATE.accountMenuOpen ? `
+              <div class="nav-user-menu">
+                <div class="nav-user-header">
+                  <div style="font-size:13.5px;font-weight:500;">${esc(p.name)}</div>
+                  <div class="text-muted" style="font-size:11.5px;">${esc(p.email)}</div>
+                </div>
+                <div class="nav-menu-section">Switch Household (GET /api/households)</div>
+                ${p.households.map((hid) => {
+                  const h = HOUSEHOLDS[hid];
+                  const hr = h.members.find((m) => m.userId === p.userId)?.role ?? "viewer";
+                  return `
+                    <button class="nav-menu-item ${hid === hh.id ? "active" : ""}" data-switch-hh="${hid}">
+                      <span>${esc(h.name)}</span>
+                      <span class="tag tag-neutral" style="font-size:10px;">${hr}</span>
+                    </button>
+                  `;
+                }).join("")}
+                <div class="nav-menu-section">Quick Actions</div>
+                <button class="nav-menu-item" data-route="settings">Members, Invites &amp; Security</button>
+                <button class="nav-menu-item" data-action="openAuthDemo">Sign-In / Invite-Only Flow</button>
+              </div>
+            ` : ""}
+          </div>
+        </nav>
+      `;
+    }
+
+    function renderVisibilitySlider(item, type) {
+      const owned = item.ownerHouseholdId === STATE.activeHouseholdId;
+      const editable = owned && canWrite();
+      const ownerName = HOUSEHOLDS[item.ownerHouseholdId].name;
+      const isShared = item.visibility === "shared";
+
+      if (!owned) {
+        return `
+          <span class="tag tag-shared" title="Owned by ${esc(ownerName)} and shared with everyone on this trip">
+            ${ICON.users} Shared by ${esc(ownerName)}
+          </span>
+        `;
+      }
+      return `
+        <div class="vis-slider ${editable ? "" : "readonly"}" role="group" aria-label="Booking visibility">
+          <button
+            type="button"
+            class="${!isShared ? "is-private" : ""}"
+            ${editable ? `data-set-vis="${type}:${item.id}:private"` : "disabled"}
+            title="Only ${esc(ownerName)} can see this item"
+          >${ICON.lock} Private</button>
+          <button
+            type="button"
+            class="${isShared ? "is-shared" : ""}"
+            ${editable ? `data-set-vis="${type}:${item.id}:shared"` : "disabled"}
+            title="Shared with all trip collaborators"
+          >${ICON.users} Shared</button>
+        </div>
+      `;
+    }
+
+    /* ── View 1: Today (Home + Free-Cancellation Radar) ───────────────────── */
+    function renderToday() {
+      const p = currentPersona();
+      const hh = currentHousehold();
+      const trips = visibleTripsForActiveHousehold();
+      const firstName = p.name.split(" ")[0];
+
+      // Cancellation deadlines visible to current household
+      const upcomingDeadlines = STATE.bookings
+        .filter((b) => b.cancelBy && (b.ownerHouseholdId === hh.id || b.visibility === "shared"))
+        .sort((a, b) => a.cancelDaysLeft - b.cancelDaysLeft);
+
+      return `
+        <header class="page-header">
+          <div class="page-title-group">
+            <h3>Good evening, ${esc(firstName)}</h3>
+            <p class="page-subline">Active household: <strong>${esc(hh.name)}</strong> · Isolated via <code>${hh.dekId}</code></p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" data-route="trip">Open Maui Reunion →</button>
+          </div>
+        </header>
+
+        <section class="radar-strip">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div class="card-kicker" style="color:var(--color-warn);">Free-Cancellation Radar (#87)</div>
+              <h5 style="margin:3px 0 0;">Deadlines coming up in the next 14 days</h5>
+            </div>
+            <span class="tag tag-warn">${upcomingDeadlines.length} active cutoff${upcomingDeadlines.length === 1 ? "" : "s"}</span>
+          </div>
+          ${upcomingDeadlines.map((b) => {
+            const added = STATE.checklistReminders.includes(b.id);
+            return `
+              <div class="radar-item">
+                <span class="tag ${b.cancelDaysLeft <= 3 ? "tag-danger" : "tag-warn"}">Ends in ${b.cancelDaysLeft}d · ${b.cancelBy}</span>
+                <div style="flex:1;min-width:200px;">
+                  <div style="font-weight:500;font-size:13.5px;">${esc(b.title)} ${b.visibility === "private" ? `<span class="tag tag-private" style="margin-left:6px;">${ICON.lock} Private</span>` : ""}</div>
+                  <div class="text-muted" style="font-size:12px;">${esc(b.cancellationTerms)}</div>
+                </div>
+                <button class="btn btn-sm ${added ? "btn-secondary" : "btn-primary"}" data-add-reminder="${b.id}" ${added || !canWrite() ? "disabled" : ""}>
+                  ${added ? "✓ Reminder on Checklist" : "+ Add 48h checklist reminder"}
+                </button>
+              </div>
+            `;
+          }).join("")}
+        </section>
+
+        <div class="hero-active" style="margin-bottom:22px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <span class="card-kicker">Next Collaborative Trip</span>
+              <h3 style="margin:4px 0 6px;">Maui Family Reunion 2027</h3>
+              <p class="card-body">Jul 12–18, 2027 · Maui, HI (OGG) · Owned by Rivera Family · Shared with Lee Family &amp; Uncle Sam</p>
+            </div>
+            <button class="btn btn-primary" data-route="trip">Open Trip Workspace →</button>
+          </div>
+        </div>
+
+        <h6 style="margin-bottom:10px;">Trips visible to ${esc(hh.name)} (tenant-scoped)</h6>
+        <div class="grid-2">
+          ${trips.map((t) => {
+            const isCollab = t.collaboratorHouseholds.length > 0 || t.collaboratorUsers.length > 0;
+            const isOwnerHh = t.ownerHouseholdId === hh.id;
+            return `
+              <article class="card" style="border:1px solid var(--color-divider);cursor:${t.id === "trip_maui" ? "pointer" : "default"};" ${t.id === "trip_maui" ? 'data-route="trip"' : ""}>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span class="card-title">${esc(t.title)}</span>
+                  ${isCollab
+                    ? `<span class="tag tag-shared">${ICON.users} Collaborative</span>`
+                    : `<span class="tag tag-private">${ICON.lock} Private to ${esc(hh.name)}</span>`
+                  }
+                </div>
+                <div class="card-meta">${esc(t.destination)} · ${t.startsOn} → ${t.endsOn}</div>
+                <div class="card-meta">
+                  ${isOwnerHh ? "Owned by your household" : `Invited household (owned by ${esc(HOUSEHOLDS[t.ownerHouseholdId].name)})`}
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+        <p class="text-muted" style="font-size:12px;margin-top:12px;">
+          Try switching <strong>Acting as</strong> in the top bar from <strong>Sid (Rivera Family)</strong> to <strong>Maya (Lee Family)</strong>:
+          <em>Tokyo Anniversary</em> disappears completely and <em>Banff Summer Weekend</em> appears—strict tenant isolation in action.
+        </p>
+      `;
+    }
+
+    /* ── View 2: Trip Detail (All 4 Tools + Collaboration + Shared/Private Slider) ── */
+    function renderTrip() {
+      const trip = STATE.trips[0];
+      const hh = currentHousehold();
+      const allWarnings = computeLinterWarnings(trip);
+      const activeWarnings = allWarnings.filter((w) => !STATE.dismissedWarnings.has(w.id));
+      const dismissedCount = allWarnings.length - activeWarnings.length;
+      const isTripOwnerHh = trip.ownerHouseholdId === hh.id;
+
+      return `
+        <header class="page-header">
+          <div class="page-title-group">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <h3 style="margin:0;">${esc(trip.title)}</h3>
+              <span class="tag tag-shared">${ICON.users} ${1 + trip.collaboratorHouseholds.length} households · ${trip.collaboratorUsers.length} guest</span>
+              <span class="tag tag-neutral">${trip.startsOn} → ${trip.endsOn}</span>
+            </div>
+            <p class="page-subline" style="margin-top:6px;">
+              ${esc(trip.destination)} · Viewing as <strong>${esc(hh.name)}</strong> (${currentRole()}) · Private bookings &amp; cards of other households are hidden and cryptographically isolated.
+            </p>
+          </div>
+          <div class="page-actions no-print">
+            <button class="btn btn-secondary" data-action="openCollaborators">${ICON.users} Share &amp; Collaborators</button>
+            <button class="btn btn-secondary" data-trip-tab="packet">${ICON.shield} Travel Packet</button>
+            <button class="btn btn-primary" data-action="openAddBooking" ${canWrite() ? "" : "disabled"}>+ Add Booking</button>
+          </div>
+        </header>
+
+        ${allWarnings.length > 0 ? `
+          <section class="linter-panel no-print" aria-label="Trip Linter warnings">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="card-kicker" style="color:var(--color-warn);">Trip Linter (#86)</span>
+                <span class="text-muted" style="font-size:12px;">${activeWarnings.length} active check${activeWarnings.length === 1 ? "" : "s"}</span>
+              </div>
+              ${dismissedCount > 0 ? `
+                <button class="btn btn-sm btn-ghost" data-action="toggleDismissedWarnings">
+                  ${STATE.showDismissedWarnings ? "Hide" : "Show"} dismissed (${dismissedCount})
+                </button>
+              ` : ""}
+            </div>
+            ${activeWarnings.map((w) => `
+              <div class="linter-row sev-${w.sev}">
+                <span class="tag ${w.sev === "error" ? "tag-danger" : w.sev === "gap" ? "tag-warn" : "tag-accent"}">${esc(w.label)}</span>
+                <span style="flex:1;min-width:220px;">${esc(w.text)}</span>
+                ${w.actionTab ? `<button class="btn btn-sm btn-secondary" data-trip-tab="${w.actionTab}">${esc(w.action)}</button>` : ""}
+                ${w.actionRoute ? `<button class="btn btn-sm btn-secondary" data-route="${w.actionRoute}">${esc(w.action)}</button>` : ""}
+                <button class="btn btn-sm btn-ghost" data-dismiss-warn="${w.id}">Dismiss</button>
+              </div>
+            `).join("")}
+            ${STATE.showDismissedWarnings ? allWarnings.filter((w) => STATE.dismissedWarnings.has(w.id)).map((w) => `
+              <div class="linter-row" style="opacity:0.55;">
+                <span class="tag tag-neutral">${esc(w.label)} (dismissed)</span>
+                <span style="flex:1;">${esc(w.text)}</span>
+                <button class="btn btn-sm btn-ghost" data-restore-warn="${w.id}">Restore</button>
+              </div>
+            `).join("") : ""}
+          </section>
+        ` : ""}
+
+        <div class="seg no-print" role="tablist" style="margin-bottom:20px;">
+          <button class="seg-btn" data-trip-tab="overview" aria-selected="${STATE.tripTab === "overview"}">Overview &amp; Bookings</button>
+          <button class="seg-btn" data-trip-tab="decisions" aria-selected="${STATE.tripTab === "decisions"}">
+            Compare / Decisions
+            <span class="tag ${STATE.decisionGroup.status === "open" ? "tag-accent" : "tag-ok"}" style="padding:1px 6px;font-size:10px;">
+              ${STATE.decisionGroup.status === "open" ? visibleOptions().length + " open" : "decided"}
+            </span>
+          </button>
+          <button class="seg-btn" data-trip-tab="costs" aria-selected="${STATE.tripTab === "costs"}">Costs (Isolated)</button>
+          <button class="seg-btn" data-trip-tab="packet" aria-selected="${STATE.tripTab === "packet"}">Travel Packet &amp; Coverage</button>
+        </div>
+
+        ${STATE.tripTab === "overview" ? renderTripOverview(trip) : ""}
+        ${STATE.tripTab === "decisions" ? renderTripDecisions() : ""}
+        ${STATE.tripTab === "costs" ? renderTripCosts(trip) : ""}
+        ${STATE.tripTab === "packet" ? renderTripPacket(trip) : ""}
+      `;
+    }
+
+    function renderTripOverview(trip) {
+      const hh = currentHousehold();
+      const bookings = visibleBookingsForTrip(trip.id);
+      const hiddenCount = STATE.bookings.filter((b) => b.tripId === trip.id).length - bookings.length;
+
+      return `
+        <div class="split-main-rail">
+          <div style="display:grid;gap:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <h5 style="margin:0;">Trip Bookings (${bookings.length} visible to ${esc(hh.name)})</h5>
+              ${hiddenCount > 0 ? `<span class="tag tag-private">${ICON.lock} ${hiddenCount} private item${hiddenCount === 1 ? "" : "s"} from other households hidden</span>` : ""}
+            </div>
+
+            ${bookings.map((b) => {
+              const owned = b.ownerHouseholdId === hh.id;
+              const isShared = b.visibility === "shared";
+              const card = cardForBooking(b);
+              const canSeeCost = owned || b.shareCost;
+              const canRevealConf = (owned && canWrite()) || (!owned && b.shareConfirmation && canWrite());
+              const isRevealed = STATE.revealedIds.has(b.id);
+              const dekLabel = isShared && b.shareConfirmation ? "trip_key (shared DEK)" : HOUSEHOLDS[b.ownerHouseholdId].dekId;
+
+              return `
+                <article class="booking-card ${isShared ? "is-shared" : "is-private"}">
+                  <div class="booking-top">
+                    <div style="min-width:0;flex:1;">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <span style="font-weight:500;font-size:15px;">${esc(b.title)}</span>
+                        <span class="tag tag-neutral" style="text-transform:uppercase;font-size:10px;">${b.kind}</span>
+                        ${b.refundability === "refundable" ? `<span class="tag tag-ok">Refundable${b.cancelBy ? ` until ${b.cancelBy}` : ""}</span>` : ""}
+                        ${b.refundability === "credit_only" ? `<span class="tag tag-warn">Credit only</span>` : ""}
+                      </div>
+                      <div class="card-meta" style="margin-top:4px;">
+                        <span>${esc(b.subtitle)}</span> · <span>${esc(b.location)}</span>
+                      </div>
+                    </div>
+                    ${renderVisibilitySlider(b, "booking")}
+                  </div>
+
+                  <div class="card-meta" style="gap:14px;">
+                    <span>
+                      Conf #:
+                      ${canRevealConf ? `
+                        <button class="masked-btn" data-reveal="${b.id}" title="Encrypted with ${dekLabel}; reveal logs to audit_log">
+                          ${isRevealed ? esc(b.confirmation) : "••••" + esc(b.confirmation.slice(-2))}
+                        </button>
+                      ` : `<span class="text-muted">${ICON.lock} Private to ${esc(HOUSEHOLDS[b.ownerHouseholdId].name)}</span>`}
+                    </span>
+                    <span>
+                      Cost:
+                      ${canSeeCost
+                        ? `<strong>${fmtMoney(b.costCents)}</strong>${b.pointsUsed ? ` + ${b.pointsUsed.toLocaleString()} ${esc(b.pointsProgram)}` : ""}`
+                        : `<span class="text-muted">${ICON.lock} Hidden by owner</span>`}
+                    </span>
+                    ${card ? `<span class="tag tag-accent">${ICON.shield} Paid w/ ${esc(card.name)}</span>` : ""}
+                    <span class="person-chips" style="margin-left:auto;">
+                      ${b.travelerIds.map((tid) => {
+                        const tr = trip.travelers.find((x) => x.id === tid);
+                        return tr ? `<span class="person-chip" style="background:${tr.color};color:#fff;" title="${esc(tr.name)}">${tr.initials}</span>` : "";
+                      }).join("")}
+                    </span>
+                  </div>
+
+                  ${owned && isShared ? `
+                    <div class="booking-subtoggles">
+                      <span style="color:var(--color-shared);font-weight:500;">Shared item controls:</span>
+                      <label>
+                        <input type="checkbox" ${b.shareCost ? "checked" : ""} ${canWrite() ? `data-toggle-sub="${b.id}:shareCost"` : "disabled"} />
+                        Share cost with collaborators
+                      </label>
+                      <label>
+                        <input type="checkbox" ${b.shareConfirmation ? "checked" : ""} ${canWrite() ? `data-toggle-sub="${b.id}:shareConfirmation"` : "disabled"} />
+                        Allow collaborators to reveal confirmation #
+                      </label>
+                      <span class="sim-pill" style="margin-left:auto;font-size:10.5px;">Key: ${dekLabel}</span>
+                    </div>
+                  ` : owned ? `
+                    <div class="booking-subtoggles">
+                      <span>${ICON.lock} Strictly private to <strong>${esc(hh.name)}</strong> — excluded from collaborators' itinerary &amp; costs.</span>
+                      <span class="sim-pill" style="margin-left:auto;font-size:10.5px;">Key: ${dekLabel}</span>
+                    </div>
+                  ` : ""}
+                </article>
+              `;
+            }).join("")}
+          </div>
+
+          <aside style="display:grid;gap:14px;">
+            <div class="card" style="border:1px solid var(--color-divider);">
+              <span class="card-kicker">How Shared vs. Private Works</span>
+              <p class="card-body">
+                Flip the <strong>Private ↔ Shared</strong> slider on any booking your household owns, then switch <strong>Acting as</strong> at the top to <strong>Maya (Lee Family)</strong> to watch isolation in real time.
+              </p>
+              <div class="card-meta" style="margin-top:4px;">• Private items never leave <code>${hh.dekId}</code></div>
+              <div class="card-meta">• Shared costs &amp; confirmation codes stay off until explicitly opted in</div>
+              <div class="card-meta">• Passports, cards &amp; emails are NEVER shared cross-household</div>
+            </div>
+
+            <div class="card" style="border:1px solid var(--color-divider);">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <span class="card-kicker">Trip Collaborators</span>
+                <button class="btn btn-sm btn-ghost" data-action="openCollaborators">Manage</button>
+              </div>
+              <div style="display:grid;gap:8px;margin-top:4px;font-size:13px;">
+                <div style="display:flex;justify-content:space-between;">
+                  <span><strong>Rivera Family</strong> (Owner)</span>
+                  <span class="tag tag-accent">3 members</span>
+                </div>
+                ${trip.collaboratorHouseholds.map((ch) => `
+                  <div style="display:flex;justify-content:space-between;">
+                    <span>${esc(HOUSEHOLDS[ch.householdId].name)} (Household)</span>
+                    <span class="tag tag-shared">${ch.role}</span>
+                  </div>
+                `).join("")}
+                ${trip.collaboratorUsers.map((cu) => `
+                  <div style="display:flex;justify-content:space-between;">
+                    <span>${esc(cu.name)} (Individual)</span>
+                    <span class="tag tag-neutral">${cu.role}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </aside>
+        </div>
+      `;
+    }
+
+    /* ── Trip Tab 2: Pre-Booking Decision Board (#88) ─────────────────────── */
+    function renderTripDecisions() {
+      const dg = STATE.decisionGroup;
+      const p = currentPersona();
+      const hh = currentHousehold();
+      const options = visibleOptions();
+
+      // Check if active household has an unspent hotel credit (private to them!)
+      const unspentCredit = hh.cards
+        .flatMap((c) => c.perks.map((pk) => ({ card: c.name, perk: pk })))
+        .find((x) => !x.perk.used && x.perk.valueCents > 0);
+
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <span class="card-kicker">Pre-Booking Decision Board (#88)</span>
+            <h4 style="margin:3px 0 2px;">${esc(dg.title)}</h4>
+            <p class="text-muted" style="margin:0;font-size:12.5px;">
+              Undecided options stay out of Day View and Costs until a winner is picked. Each option has its own Private ↔ Shared slider.
+            </p>
+          </div>
+          ${dg.status === "decided" ? `
+            <button class="btn btn-secondary" data-action="reopenDecision">↺ Reopen Decision</button>
+          ` : ""}
+        </div>
+
+        <div class="grid-3">
+          ${options.map((opt) => {
+            const isWinner = dg.status === "decided" && dg.chosenOptionId === opt.id;
+            const isArchived = dg.status === "decided" && dg.chosenOptionId !== opt.id;
+            const myVote = opt.votes[p.userId] || null;
+            const favCount = Object.values(opt.votes).filter((v) => v === "favorite").length;
+            const upCount = Object.values(opt.votes).filter((v) => v === "up").length;
+            const downCount = Object.values(opt.votes).filter((v) => v === "down").length;
+            const netAfterCredit = opt.perkEligible && unspentCredit ? Math.max(0, opt.costCents - unspentCredit.perk.valueCents) : null;
+
+            return `
+              <article class="option-card ${isWinner ? "is-winner" : ""} ${isArchived ? "is-archived" : ""}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  ${isWinner ? `<span class="tag tag-ok">✓ Chosen &amp; Added to Itinerary</span>` : `<span class="tag tag-neutral">Candidate</span>`}
+                  ${renderVisibilitySlider(opt, "option")}
+                </div>
+                <div class="card-title">${esc(opt.title)}</div>
+                <div class="card-meta">${esc(opt.location)}</div>
+
+                <div style="padding:10px 12px;border-radius:6px;background:rgba(255,255,255,0.03);">
+                  <div style="font-size:18px;font-weight:600;">
+                    ${fmtMoney(opt.costCents)}
+                    ${opt.pointsUsed ? `<span style="font-size:13px;font-weight:400;color:var(--color-accent-200);"> + ${opt.pointsUsed.toLocaleString()} ${esc(opt.pointsProgram)}</span>` : ""}
+                  </div>
+                  ${netAfterCredit !== null ? `
+                    <div style="font-size:11.5px;color:var(--color-ok);margin-top:3px;">
+                      ${ICON.spark} Net ${fmtMoney(netAfterCredit)} after your unspent ${fmtMoney(unspentCredit.perk.valueCents)} ${esc(unspentCredit.card)} credit
+                    </div>
+                  ` : ""}
+                  <div class="card-meta" style="margin-top:4px;">${esc(opt.cancelText)}</div>
+                </div>
+
+                <div style="font-size:12.5px;display:grid;gap:4px;">
+                  <div><strong class="ok">Pros:</strong> ${esc(opt.pros)}</div>
+                  <div><strong class="warning">Cons:</strong> ${esc(opt.cons)}</div>
+                </div>
+
+                <div class="vote-bar" style="margin-top:auto;padding-top:8px;border-top:1px solid var(--color-divider);">
+                  <button class="vote-btn ${myVote === "favorite" ? "active" : ""}" data-vote="${opt.id}:favorite">❤️ Top pick (${favCount})</button>
+                  <button class="vote-btn ${myVote === "up" ? "active" : ""}" data-vote="${opt.id}:up">👍 Yes (${upCount})</button>
+                  <button class="vote-btn ${myVote === "down" ? "active" : ""}" data-vote="${opt.id}:down">👎 Pass (${downCount})</button>
+                </div>
+
+                ${dg.status === "open" ? `
+                  <button class="btn btn-primary" data-choose-opt="${opt.id}" ${canWrite() ? "" : "disabled"} style="width:100%;">
+                    Choose this option &amp; add to trip
+                  </button>
+                ` : ""}
+              </article>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    /* ── Trip Tab 3: Tenant-Isolated Costs ────────────────────────────────── */
+    function renderTripCosts(trip) {
+      const hh = currentHousehold();
+      const bookings = visibleBookingsForTrip(trip.id);
+
+      const myPrivate = bookings.filter((b) => b.ownerHouseholdId === hh.id && b.visibility === "private");
+      const myShared = bookings.filter((b) => b.ownerHouseholdId === hh.id && b.visibility === "shared");
+      const othersSharedCost = bookings.filter((b) => b.ownerHouseholdId !== hh.id && b.visibility === "shared" && b.shareCost);
+      const othersHiddenCost = bookings.filter((b) => b.ownerHouseholdId !== hh.id && b.visibility === "shared" && !b.shareCost);
+
+      const sum = (arr) => arr.reduce((acc, b) => acc + (b.costCents || 0), 0);
+      const myTotal = sum(myPrivate) + sum(myShared);
+      const groupSharedTotal = sum(myShared.filter((b) => b.shareCost)) + sum(othersSharedCost);
+
+      return `
+        <div class="grid-3" style="margin-bottom:18px;">
+          <div class="card" style="border:1px solid var(--color-accent);">
+            <span class="card-kicker">${esc(hh.name)} Total</span>
+            <div style="font-size:26px;font-weight:600;">${fmtMoney(myTotal)}</div>
+            <div class="card-meta">Private (${fmtMoney(sum(myPrivate))}) + Your Shared (${fmtMoney(sum(myShared))})</div>
+          </div>
+          <div class="card" style="border:1px solid var(--color-divider);">
+            <span class="card-kicker">Shared Group Costs (Opted-In)</span>
+            <div style="font-size:26px;font-weight:600;">${fmtMoney(groupSharedTotal)}</div>
+            <div class="card-meta">Only items with both Shared + Share cost enabled</div>
+          </div>
+          <div class="card" style="border:1px solid var(--color-divider);">
+            <span class="card-kicker">Other Households' Hidden Costs</span>
+            <div style="font-size:26px;font-weight:600;">${othersHiddenCost.length} items</div>
+            <div class="card-meta">Schedule visible; spend kept private by owner</div>
+          </div>
+        </div>
+
+        <div class="card" style="border:1px solid var(--color-divider);">
+          <h5 style="margin-bottom:8px;">Visible Cost Breakdown for ${esc(hh.name)}</h5>
+          <table class="table">
+            <thead>
+              <tr><th>Booking</th><th>Owner Household</th><th>Visibility</th><th>Cost</th></tr>
+            </thead>
+            <tbody>
+              ${bookings.map((b) => {
+                const owned = b.ownerHouseholdId === hh.id;
+                const canSee = owned || b.shareCost;
+                return `
+                  <tr>
+                    <td>${esc(b.title)}</td>
+                    <td>${esc(HOUSEHOLDS[b.ownerHouseholdId].name)}</td>
+                    <td>${b.visibility === "shared" ? `<span class="tag tag-shared">Shared</span>` : `<span class="tag tag-private">Private</span>`}</td>
+                    <td>${canSee ? `<strong>${fmtMoney(b.costCents)}</strong>` : `<span class="text-muted">${ICON.lock} Private</span>`}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    /* ── Trip Tab 4: Card-Linked Travel Protection Packet (#89) ───────────── */
+    function renderTripPacket(trip) {
+      const hh = currentHousehold();
+      const bookings = visibleBookingsForTrip(trip.id);
+      const myCoveredBookings = bookings.filter((b) => b.ownerHouseholdId === hh.id && b.paidWithCardId);
+
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;" class="no-print">
+          <div>
+            <span class="card-kicker">Travel Packet &amp; Card Coverage Sheet (#89)</span>
+            <p class="text-muted" style="margin:2px 0 0;font-size:12.5px;">Offline-ready, single-page travel-day briefing tailored to <strong>${esc(hh.name)}</strong>. Credit card protections stay strictly private to your household.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" ${STATE.showRawPassportInPacket ? "checked" : ""} data-action="togglePacketPii" ${canWrite() ? "" : "disabled"} />
+              Include masked doc refs
+            </label>
+            <button class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+          </div>
+        </div>
+
+        <div class="packet-sheet">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--color-divider);padding-bottom:14px;">
+            <div>
+              <h4 style="margin:0;">${esc(trip.title)} — Travel Day Packet</h4>
+              <div class="card-meta" style="margin-top:4px;">${esc(trip.destination)} · ${trip.startsOn} → ${trip.endsOn} · Prepared for ${esc(hh.name)}</div>
+            </div>
+            <span class="tag tag-ok">Offline-safe · No raw passport #s</span>
+          </div>
+
+          <div>
+            <h6 style="margin-bottom:8px;">What's Covered? (Linked via booking.paid_with_card_id)</h6>
+            ${myCoveredBookings.length === 0 ? `<p class="text-muted" style="font-size:13px;">No bookings paid with a tracked ${esc(hh.name)} card yet.</p>` : `
+              <table class="table">
+                <thead>
+                  <tr><th>Booking</th><th>Paid With Card</th><th>Relevant Protection</th><th>Benefits Hotline</th></tr>
+                </thead>
+                <tbody>
+                  ${myCoveredBookings.map((b) => {
+                    const card = cardForBooking(b);
+                    const cov = b.kind === "car" ? card.protections.cdw : card.protections.tripDelay;
+                    return `
+                      <tr>
+                        <td><strong>${esc(b.title)}</strong></td>
+                        <td><span class="tag tag-accent">${esc(card.name)}</span></td>
+                        <td>${esc(cov)}</td>
+                        <td><code>${esc(card.protections.hotline)}</code></td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            `}
+          </div>
+
+          <div class="grid-2">
+            <div class="card" style="background:rgba(255,255,255,0.03);">
+              <h6>Key Addresses &amp; Confirmations</h6>
+              ${bookings.map((b) => `
+                <div style="font-size:12.5px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05);">
+                  <strong>${esc(b.title)}</strong><br/>
+                  <span class="text-muted">${esc(b.location)} · ${esc(b.subtitle)}</span>
+                </div>
+              `).join("")}
+            </div>
+            <div class="card" style="background:rgba(255,255,255,0.03);">
+              <h6>Traveler Emergency Contacts</h6>
+              ${trip.travelers.map((t) => `
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05);">
+                  <span><strong>${esc(t.name)}</strong> (${esc(HOUSEHOLDS[t.householdId].name)})</span>
+                  <code>${esc(t.phone)}</code>
+                </div>
+              `).join("")}
+              <div class="text-muted" style="font-size:11.5px;margin-top:6px;">
+                ${STATE.showRawPassportInPacket
+                  ? `Masked ref for ${esc(hh.name)} travelers only: Passport ••••4821 (exp 2031-04) · KTN ••••9104`
+                  : "Passport &amp; KTN numbers omitted by default for safe printing."}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /* ── View 3: Cards & Travel Protections (#89) ─────────────────────────── */
+    function renderCards() {
+      const hh = currentHousehold();
+      return `
+        <header class="page-header">
+          <div class="page-title-group">
+            <h3>${esc(hh.name)} — Cards &amp; Protections</h3>
+            <p class="page-subline">Strictly private to <strong>${esc(hh.name)}</strong>. Never visible to other households on collaborative trips.</p>
+          </div>
+        </header>
+
+        ${hh.cards.length === 0 ? `
+          <div class="card"><span class="card-title">No cards in ${esc(hh.name)}</span><p class="card-body">This household tracks shared trips without a card portfolio.</p></div>
+        ` : `
+          <div class="grid-2">
+            ${hh.cards.map((c) => `
+              <section class="card" style="border:1px solid var(--color-divider);gap:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:baseline;">
+                  <span class="card-title">${esc(c.name)}</span>
+                  <span class="tag tag-accent">${c.pointsBalance.toLocaleString()} ${esc(c.pointsProgram)}</span>
+                </div>
+
+                <div style="padding:10px 12px;border-radius:6px;background:rgba(145,132,217,0.07);border:1px solid var(--color-accent-800);font-size:12.5px;display:grid;gap:4px;">
+                  <div class="card-kicker">Travel Protections (#89)</div>
+                  <div><strong>Rental Car:</strong> ${esc(c.protections.cdw)}</div>
+                  <div><strong>Trip Delay:</strong> ${esc(c.protections.tripDelay)}</div>
+                  <div><strong>Baggage:</strong> ${esc(c.protections.baggageDelay)}</div>
+                  <div><strong>Benefits Hotline:</strong> <code>${esc(c.protections.hotline)}</code></div>
+                </div>
+
+                <div style="display:grid;gap:6px;">
+                  <h6>Credits &amp; Perks (toggle to test Trip Linter &amp; Decision Board!)</h6>
+                  ${c.perks.map((pk) => `
+                    <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,0.03);cursor:pointer;">
+                      <span><strong>${esc(pk.name)}</strong> · ${fmtMoney(pk.valueCents)} (${pk.cadence}, resets ${pk.reset})</span>
+                      <span style="display:inline-flex;align-items:center;gap:6px;">
+                        <input type="checkbox" ${pk.used ? "checked" : ""} ${canWrite() ? `data-toggle-perk="${c.id}:${pk.id}"` : "disabled"} />
+                        <span class="text-muted">${pk.used ? "Used" : "Unspent"}</span>
+                      </span>
+                    </label>
+                  `).join("")}
+                </div>
+              </section>
+            `).join("")}
+          </div>
+        `}
+      `;
+    }
+
+    /* ── View 4: Settings & Tenancy (Members, Invites, R2/DEK, AI Quota, .ics) ── */
+    function renderSettings() {
+      const hh = currentHousehold();
+      const owner = isOwner();
+      const pct = Math.min(100, Math.round((hh.aiUsed / hh.aiLimit) * 100));
+
+      return `
+        <header class="page-header">
+          <div class="page-title-group">
+            <h3>Settings &amp; Tenancy — ${esc(hh.name)}</h3>
+            <p class="page-subline">Your role: <strong>${currentRole()}</strong> ${owner ? "(full household administration)" : "(owner-only controls locked via requireOwner() — #92)"}</p>
+          </div>
+        </header>
+
+        <div class="grid-2">
+          <!-- Household Members & Invites (#85, #92) -->
+          <section class="card" style="border:1px solid var(--color-divider);">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="card-kicker">Household Members &amp; Invites (#85, #92)</span>
+              ${!owner ? `<span class="tag tag-warn">${ICON.lock} Owner only</span>` : `<span class="tag tag-ok">Owner controls unlocked</span>`}
+            </div>
+            <table class="table">
+              <thead><tr><th>Member</th><th>Role</th><th>OIDC Subject</th></tr></thead>
+              <tbody>
+                ${hh.members.map((m) => `
+                  <tr>
+                    <td><strong>${esc(m.name)}</strong><br/><span class="text-muted" style="font-size:11.5px;">${esc(m.email)}</span></td>
+                    <td><span class="tag ${m.role === "owner" ? "tag-accent" : "tag-neutral"}">${m.role}</span></td>
+                    <td><code>${esc(m.authSubject)}</code></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+
+            ${hh.invites.length > 0 ? `
+              <div style="margin-top:6px;">
+                <h6>Pending Pre-Loaded Invites</h6>
+                ${hh.invites.map((inv) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:6px;background:rgba(255,255,255,0.03);font-size:12.5px;margin-top:4px;">
+                    <span>${esc(inv.email)} · <span class="tag tag-neutral">${inv.role}</span> · exp ${inv.expiresIn}</span>
+                    <span style="display:flex;gap:6px;">
+                      <button class="btn btn-sm btn-secondary" data-copy-invite="${inv.token}">Copy Link</button>
+                      <button class="btn btn-sm btn-danger" data-revoke-invite="${inv.id}" ${owner ? "" : "disabled"}>Revoke</button>
+                    </span>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+
+            <form id="invite-member-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <input class="input" id="inv-email" type="email" placeholder="family.member@gmail.com" style="flex:1;min-width:170px;" ${owner ? "" : "disabled"} required />
+              <select class="input" id="inv-role" style="width:110px;" ${owner ? "" : "disabled"}>
+                <option value="adult">adult</option>
+                <option value="viewer">viewer</option>
+                <option value="owner">owner</option>
+              </select>
+              <button class="btn btn-primary" type="submit" ${owner ? "" : "disabled"}>Pre-load &amp; Invite</button>
+            </form>
+          </section>
+
+          <!-- Auto-Provisioned Email Ingest & AI Quota (#93, #94) -->
+          <section class="card" style="border:1px solid var(--color-divider);gap:12px;">
+            <span class="card-kicker">Email Ingest &amp; Workers AI Quota (#93, #94)</span>
+            <div class="field">
+              <label>Auto-provisioned household forward address (catch-all subdomain)</label>
+              <div style="display:flex;gap:8px;">
+                <input class="input" value="${esc(hh.forwardAddress)}" readonly />
+                <button class="btn btn-secondary" data-action="regenAddress" ${owner ? "" : "disabled"}>Regenerate</button>
+              </div>
+              <span class="text-muted" style="font-size:11.5px;">
+                Unguessable per-tenant address prevents address squatting &amp; existence oracles. Rejected/failed mail is logged here and <strong>never</strong> forwarded to a global operator inbox.
+              </span>
+            </div>
+
+            <div style="padding:12px;border-radius:6px;background:rgba(255,255,255,0.03);display:grid;gap:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;">
+                <span><strong>Workers AI Monthly Quota</strong></span>
+                <span>${hh.byoAnthropic ? `<span class="tag tag-ok">BYO Anthropic Key · Uncapped</span>` : `${hh.aiUsed} / ${hh.aiLimit} extractions`}</span>
+              </div>
+              <div class="meter-track"><div class="meter-fill" style="width:${hh.byoAnthropic ? 100 : pct}%;background:${hh.byoAnthropic ? "var(--color-ok)" : "var(--color-accent)"};"></div></div>
+              <div class="text-muted" style="font-size:11.5px;">Shared Workers AI extractions are capped per household to protect billing; BYO Anthropic API key is encrypted under <code>${hh.dekId}</code>.</div>
+            </div>
+          </section>
+
+          <!-- Encryption, R2 Isolation & Audit Log (#95) -->
+          <section class="card" style="border:1px solid var(--color-divider);gap:10px;">
+            <span class="card-kicker">Tenant Isolation: D1 + R2 + Per-Household DEK (#95)</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px;">
+              <div style="padding:10px;border-radius:6px;background:rgba(255,255,255,0.03);">
+                <div class="text-muted" style="font-size:11px;">Household DEK (Wrapped)</div>
+                <code>${hh.dekId}</code>
+                <div class="ok" style="font-size:11px;margin-top:3px;">AES-256-GCM + AAD bound</div>
+              </div>
+              <div style="padding:10px;border-radius:6px;background:rgba(255,255,255,0.03);">
+                <div class="text-muted" style="font-size:11px;">Private R2 Blob Prefix</div>
+                <code>${hh.r2Prefix}*</code>
+                <div class="ok" style="font-size:11px;margin-top:3px;">Encrypted before R2.put()</div>
+              </div>
+            </div>
+
+            <h6 style="margin-top:4px;">Household Audit Log (tap a masked confirmation # to see it append live!)</h6>
+            ${hh.auditLog.length === 0 ? `<p class="text-muted" style="font-size:12.5px;">No audit events recorded yet.</p>` : `
+              <div style="display:grid;gap:6px;max-height:170px;overflow-y:auto;">
+                ${hh.auditLog.map((e) => `
+                  <div style="font-size:12px;padding:6px 8px;border-radius:5px;background:rgba(255,255,255,0.03);display:flex;justify-content:space-between;gap:8px;">
+                    <span><code>${esc(e.event)}</code> · <strong>${esc(e.actor)}</strong> — ${esc(e.detail)}</span>
+                    <span class="text-muted" style="white-space:nowrap;">${esc(e.at)}</span>
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </section>
+
+          <!-- Private .ics Calendar Subscription Feeds (#89) -->
+          <section class="card" style="border:1px solid var(--color-divider);gap:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="card-kicker">Private .ics Calendar Feeds (#89)</span>
+              <button class="btn btn-sm btn-primary" data-action="createIcsFeed" ${canWrite() ? "" : "disabled"}>+ New Feed URL</button>
+            </div>
+            <p class="card-body">Subscribe once in Apple Calendar or Google Calendar for automatic IANA-zoned trip sync. Revocable anytime; confirmation #s &amp; costs omitted by default.</p>
+            ${hh.icsFeeds.map((f) => `
+              <div style="padding:10px;border-radius:6px;background:rgba(255,255,255,0.03);display:grid;gap:6px;font-size:12.5px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>${esc(f.scope)}</strong>
+                  <span class="tag tag-ok">No PII / No Costs</span>
+                </div>
+                <code style="word-break:break-all;">${esc(f.url)}</code>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn btn-sm btn-secondary" data-preview-ics="${f.id}">${ICON.calendar} Preview .ics</button>
+                  <button class="btn btn-sm btn-danger" data-revoke-ics="${f.id}" ${owner ? "" : "disabled"}>Revoke</button>
+                </div>
+              </div>
+            `).join("")}
+          </section>
+        </div>
+      `;
+    }
+
+    /* ── Modals ───────────────────────────────────────────────────────────── */
+    function renderModal() {
+      if (!STATE.modal) return "";
+      const trip = STATE.trips[0];
+      const hh = currentHousehold();
+
+      if (STATE.modal === "collaborators") {
+        const isTripOwnerHh = trip.ownerHouseholdId === hh.id;
+        return `
+          <div class="dialog-backdrop" data-close-modal="1">
+            <div class="dialog" onclick="event.stopPropagation()">
+              <div class="dialog-header">
+                <h4 style="margin:0;">Share &amp; Collaborators — ${esc(trip.title)}</h4>
+                <button class="btn btn-sm btn-ghost" data-close-modal="1">✕</button>
+              </div>
+              <p class="card-body">
+                Invite an <strong>individual</strong> OR an <strong>entire household</strong> to collaborate on this trip.
+                Invited households keep their own private bookings, cards, and passports completely isolated.
+              </p>
+
+              <div style="display:grid;gap:8px;">
+                <h6>Current Collaborators</h6>
+                ${trip.collaboratorHouseholds.map((ch) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:6px;background:rgba(255,255,255,0.04);font-size:13px;">
+                    <div>
+                      <strong>${esc(HOUSEHOLDS[ch.householdId].name)}</strong> <span class="tag tag-shared">Entire Household</span>
+                      <div class="text-muted" style="font-size:11.5px;">Dynamic access · effective role = min(household role, ${ch.role})</div>
+                    </div>
+                    ${isTripOwnerHh && isOwner() ? `<button class="btn btn-sm btn-danger" data-remove-collab-hh="${ch.householdId}">Revoke</button>` : ""}
+                  </div>
+                `).join("")}
+                ${trip.collaboratorUsers.map((cu) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:6px;background:rgba(255,255,255,0.04);font-size:13px;">
+                    <div>
+                      <strong>${esc(cu.name)}</strong> (${esc(cu.email)}) <span class="tag tag-neutral">Individual · ${cu.role}</span>
+                    </div>
+                    ${isTripOwnerHh && isOwner() ? `<button class="btn btn-sm btn-danger" data-remove-collab-user="${esc(cu.email)}">Revoke</button>` : ""}
+                  </div>
+                `).join("")}
+              </div>
+
+              ${isTripOwnerHh && isOwner() ? `
+                <hr class="hr" style="margin:6px 0;" />
+                <form id="add-collab-form" style="display:grid;gap:10px;">
+                  <h6>Invite Individual or Household</h6>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <div class="field">
+                      <label>Invite Type</label>
+                      <select class="input" id="collab-type">
+                        <option value="individual">Individual (by email)</option>
+                        <option value="household">Entire Household (owner accepts)</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>Trip Role</label>
+                      <select class="input" id="collab-role">
+                        <option value="contributor">Contributor (add/vote)</option>
+                        <option value="viewer">Viewer (read-only)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label>Email or Household Name</label>
+                    <input class="input" id="collab-target" placeholder="cousin.lea@gmail.com or Extended Ski Crew" required />
+                  </div>
+                  <div class="dialog-actions">
+                    <button type="button" class="btn btn-secondary" data-close-modal="1">Close</button>
+                    <button type="submit" class="btn btn-primary">Send Trip Invite</button>
+                  </div>
+                </form>
+              ` : `
+                <p class="text-muted" style="font-size:12px;">Only the trip's owning household owner (${esc(HOUSEHOLDS[trip.ownerHouseholdId].name)}) can invite or revoke collaborators.</p>
+                <div class="dialog-actions"><button class="btn btn-secondary" data-close-modal="1">Close</button></div>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      if (STATE.modal === "addBooking") {
+        return `
+          <div class="dialog-backdrop" data-close-modal="1">
+            <div class="dialog" onclick="event.stopPropagation()">
+              <div class="dialog-header">
+                <h4 style="margin:0;">Add Booking to Maui Reunion</h4>
+                <button class="btn btn-sm btn-ghost" data-close-modal="1">✕</button>
+              </div>
+              <form id="add-booking-form" style="display:grid;gap:12px;">
+                <div style="padding:12px;border-radius:8px;background:rgba(145,132,217,0.08);border:1px solid var(--color-accent-700);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div style="font-size:13px;font-weight:600;">Visibility on this collaborative trip</div>
+                    <div class="text-muted" style="font-size:11.5px;">Defaults to Private to prevent accidental leaks.</div>
+                  </div>
+                  <div class="vis-slider" id="new-bk-vis">
+                    <button type="button" class="is-private" data-new-vis="private">${ICON.lock} Private</button>
+                    <button type="button" data-new-vis="shared">${ICON.users} Shared</button>
+                  </div>
+                  <input type="hidden" id="nb-vis" value="private" />
+                </div>
+
+                <div class="field">
+                  <label>Title</label>
+                  <input class="input" id="nb-title" placeholder="Road to Hana Guided Tour" required />
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div class="field">
+                    <label>Kind</label>
+                    <select class="input" id="nb-kind">
+                      <option value="activity">Activity</option>
+                      <option value="lodging">Lodging</option>
+                      <option value="flight">Flight</option>
+                      <option value="car">Car</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Cost ($ USD)</label>
+                    <input class="input" id="nb-cost" type="number" value="280" />
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div class="field">
+                    <label>Refundability (#87)</label>
+                    <select class="input" id="nb-refund">
+                      <option value="refundable">Refundable</option>
+                      <option value="credit_only">Credit only</option>
+                      <option value="non_refundable">Non-refundable</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Free Cancel By (#87)</label>
+                    <input class="input" id="nb-cancel" type="date" value="2026-12-05" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Paid With Card (#89 · private to ${esc(hh.name)})</label>
+                  <select class="input" id="nb-card">
+                    <option value="">None / Cash</option>
+                    ${hh.cards.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="dialog-actions">
+                  <button type="button" class="btn btn-secondary" data-close-modal="1">Cancel</button>
+                  <button type="submit" class="btn btn-primary">Save Booking</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+      }
+
+      if (STATE.modal === "authDemo") {
+        return `
+          <div class="dialog-backdrop" data-close-modal="1">
+            <div class="dialog" onclick="event.stopPropagation()">
+              <div class="dialog-header">
+                <h4 style="margin:0;">Google SSO &amp; Invite-Only Gate Preview (#85)</h4>
+                <button class="btn btn-sm btn-ghost" data-close-modal="1">✕</button>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.04);">
+                <span style="font-size:12.5px;"><code>SIGNUP_MODE</code> env var:</span>
+                <div class="vis-slider">
+                  <button type="button" class="${STATE.authSignupMode === "invite_only" ? "is-private" : ""}" data-auth-mode="invite_only">${ICON.lock} invite_only</button>
+                  <button type="button" class="${STATE.authSignupMode === "open" ? "is-shared" : ""}" data-auth-mode="open">${ICON.users} open</button>
+                </div>
+              </div>
+
+              <div style="font-size:12px;color:var(--color-neutral-400);">
+                Pre-loaded invite allowlist: ${STATE.preloadedSignups.map((e) => `<code>${esc(e)}</code>`).join(", ")}
+              </div>
+
+              <form id="auth-sim-form" style="display:grid;gap:10px;">
+                <div class="field">
+                  <label>Simulate verified Google OIDC email (try <code>stranger@gmail.com</code> vs <code>Brother.Mike@Gmail.com</code>)</label>
+                  <input class="input" id="auth-sim-email" value="${esc(STATE.authTestEmail)}" required />
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Continue with Google (Simulated OIDC Callback)</button>
+              </form>
+
+              ${STATE.authResult ? `
+                <div style="padding:12px;border-radius:8px;background:${STATE.authResult.ok ? "var(--color-ok-bg)" : "var(--color-danger-bg)"};border:1px solid ${STATE.authResult.ok ? "var(--color-ok)" : "var(--color-danger)"};font-size:13px;">
+                  <strong>${esc(STATE.authResult.title)}</strong>
+                  <div style="margin-top:4px;opacity:0.9;">${esc(STATE.authResult.detail)}</div>
+                </div>
+              ` : ""}
+
+              <div class="dialog-actions"><button class="btn btn-secondary" data-close-modal="1">Close</button></div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (STATE.modal === "icsPreview") {
+        const feed = hh.icsFeeds.find((f) => f.id === STATE.icsPreviewFeedId) || hh.icsFeeds[0];
+        const bks = visibleBookingsForTrip("trip_maui").slice(0, 3);
+        const icsText = [
+          "BEGIN:VCALENDAR",
+          "VERSION:2.0",
+          "PRODID:-//Travel HQ//Calendar Feed//EN",
+          `X-WR-CALNAME:Travel HQ — ${hh.name}`,
+          ...bks.flatMap((b) => [
+            "BEGIN:VEVENT",
+            `UID:${b.id}@travelhq.example.foo`,
+            `SUMMARY:${b.title}`,
+            `LOCATION:${b.location}`,
+            `DESCRIPTION:Booked via Travel HQ (confirmation & costs omitted by default)\\nhttps://travelhq.example.foo/trips/trip_maui#days`,
+            "END:VEVENT",
+          ]),
+          "END:VCALENDAR",
+        ].join("\n");
+        return `
+          <div class="dialog-backdrop" data-close-modal="1">
+            <div class="dialog dialog-wide" onclick="event.stopPropagation()">
+              <div class="dialog-header">
+                <h4 style="margin:0;">RFC 5545 .ics Feed Preview</h4>
+                <button class="btn btn-sm btn-ghost" data-close-modal="1">✕</button>
+              </div>
+              <div class="card-meta">URL: <code>${esc(feed?.url || "")}</code></div>
+              <pre style="margin:0;padding:14px;border-radius:8px;background:var(--color-bg);border:1px solid var(--color-divider);font-family:var(--font-mono);font-size:12px;overflow:auto;color:var(--color-neutral-200);">${esc(icsText)}</pre>
+              <div class="dialog-actions"><button class="btn btn-primary" data-close-modal="1">Done</button></div>
+            </div>
+          </div>
+        `;
+      }
+      return "";
+    }
+
+    /* ── Main Render & Event Wiring ───────────────────────────────────────── */
+    function render() {
+      const root = $("#root");
+      root.innerHTML = `
+        ${renderSimBar()}
+        ${renderNav()}
+        <main class="page">
+          ${STATE.route === "today" ? renderToday() : ""}
+          ${STATE.route === "trip" ? renderTrip() : ""}
+          ${STATE.route === "cards" ? renderCards() : ""}
+          ${STATE.route === "settings" ? renderSettings() : ""}
+        </main>
+        ${renderModal()}
+        ${STATE.toast ? `<div class="toast" role="status">${esc(STATE.toast)}</div>` : ""}
+      `;
+      wireEvents();
+    }
+
+    function wireEvents() {
+      // Persona switch
+      const simSel = $("#sim-persona");
+      if (simSel) {
+        simSel.onchange = (e) => {
+          STATE.personaId = e.target.value;
+          const p = currentPersona();
+          STATE.activeHouseholdId = p.defaultHousehold;
+          STATE.accountMenuOpen = false;
+          STATE.revealedIds.clear();
+          showToast(`Switched to ${p.name} (${currentHousehold().name} · ${currentRole()})`);
+        };
+      }
+
+      // Routes
+      document.querySelectorAll("[data-route]").forEach((el) => {
+        el.onclick = () => {
+          STATE.route = el.dataset.route;
+          STATE.accountMenuOpen = false;
+          render();
+        };
+      });
+
+      // Trip tabs
+      document.querySelectorAll("[data-trip-tab]").forEach((el) => {
+        el.onclick = () => {
+          STATE.route = "trip";
+          STATE.tripTab = el.dataset.tripTab;
+          render();
+        };
+      });
+
+      // Account menu & household switcher
+      document.querySelectorAll('[data-action="toggleAccountMenu"]').forEach((el) => {
+        el.onclick = () => { STATE.accountMenuOpen = !STATE.accountMenuOpen; render(); };
+      });
+      document.querySelectorAll("[data-switch-hh]").forEach((el) => {
+        el.onclick = () => {
+          STATE.activeHouseholdId = el.dataset.switchHh;
+          STATE.accountMenuOpen = false;
+          STATE.revealedIds.clear();
+          showToast(`Switched active household → ${currentHousehold().name} (X-Travel-HQ-Household: ${STATE.activeHouseholdId})`);
+        };
+      });
+
+      // Private <-> Shared slider!
+      document.querySelectorAll("[data-set-vis]").forEach((el) => {
+        el.onclick = () => {
+          const [type, id, vis] = el.dataset.setVis.split(":");
+          const list = type === "booking" ? STATE.bookings : STATE.decisionGroup.options;
+          const item = list.find((x) => x.id === id);
+          if (!item || item.visibility === vis) return;
+          item.visibility = vis;
+          if (vis === "private") {
+            item.shareCost = false;
+            item.shareConfirmation = false;
+          }
+          showToast(
+            vis === "shared"
+              ? `"${item.title}" is now SHARED with trip collaborators.`
+              : `"${item.title}" is now PRIVATE to ${currentHousehold().name} only.`
+          );
+        };
+      });
+
+      // Shared sub-toggles (shareCost / shareConfirmation)
+      document.querySelectorAll("[data-toggle-sub]").forEach((el) => {
+        el.onchange = () => {
+          const [id, field] = el.dataset.toggleSub.split(":");
+          const b = STATE.bookings.find((x) => x.id === id);
+          if (!b) return;
+          b[field] = el.checked;
+          if (field === "shareConfirmation") {
+            showToast(el.checked ? "Confirmation # re-encrypted under trip_key for collaborators." : "Confirmation # re-encrypted under your private household DEK.");
+          } else {
+            render();
+          }
+        };
+      });
+
+      // Tap-to-reveal confirmation # (also writes live audit_log entry!)
+      document.querySelectorAll("[data-reveal]").forEach((el) => {
+        el.onclick = () => {
+          const id = el.dataset.reveal;
+          const b = STATE.bookings.find((x) => x.id === id);
+          if (STATE.revealedIds.has(id)) {
+            STATE.revealedIds.delete(id);
+            render();
+            return;
+          }
+          STATE.revealedIds.add(id);
+          const hh = HOUSEHOLDS[b.ownerHouseholdId];
+          hh.auditLog.unshift({
+            at: "just now",
+            actor: currentPersona().name,
+            event: "confirmation_reveal",
+            detail: `Revealed confirmation # for "${b.title}"`,
+          });
+          showToast(`Decrypted & logged confirmation_reveal to ${hh.name} audit_log.`);
+        };
+      });
+
+      // Trip Linter dismiss / restore
+      document.querySelectorAll("[data-dismiss-warn]").forEach((el) => {
+        el.onclick = () => { STATE.dismissedWarnings.add(el.dataset.dismissWarn); render(); };
+      });
+      document.querySelectorAll("[data-restore-warn]").forEach((el) => {
+        el.onclick = () => { STATE.dismissedWarnings.delete(el.dataset.restoreWarn); render(); };
+      });
+      const toggleDismissed = $('[data-action="toggleDismissedWarnings"]');
+      if (toggleDismissed) toggleDismissed.onclick = () => { STATE.showDismissedWarnings = !STATE.showDismissedWarnings; render(); };
+
+      // Cancellation Radar -> Checklist reminder
+      document.querySelectorAll("[data-add-reminder]").forEach((el) => {
+        el.onclick = () => {
+          STATE.checklistReminders.push(el.dataset.addReminder);
+          showToast("Added 48h pre-cancellation reminder to trip checklist.");
+        };
+      });
+
+      // Decision Board voting & choosing winner
+      document.querySelectorAll("[data-vote]").forEach((el) => {
+        el.onclick = () => {
+          const [optId, vote] = el.dataset.vote.split(":");
+          const opt = STATE.decisionGroup.options.find((o) => o.id === optId);
+          const uid = currentPersona().userId;
+          opt.votes[uid] = opt.votes[uid] === vote ? undefined : vote;
+          render();
+        };
+      });
+      document.querySelectorAll("[data-choose-opt]").forEach((el) => {
+        el.onclick = () => {
+          const opt = STATE.decisionGroup.options.find((o) => o.id === el.dataset.chooseOpt);
+          STATE.decisionGroup.status = "decided";
+          STATE.decisionGroup.chosenOptionId = opt.id;
+          STATE.bookings.push({
+            id: "bk_from_" + opt.id,
+            tripId: "trip_maui",
+            ownerHouseholdId: opt.ownerHouseholdId,
+            visibility: opt.visibility,
+            shareCost: true,
+            shareConfirmation: false,
+            kind: "lodging",
+            status: "planned",
+            title: opt.title,
+            subtitle: "Jul 12 – Jul 18 · 6 nights (promoted from Decision Board)",
+            location: opt.location,
+            confirmation: "PENDING",
+            costCents: opt.costCents,
+            pointsUsed: opt.pointsUsed,
+            pointsProgram: opt.pointsProgram,
+            paidWithCardId: "card_csr",
+            refundability: "refundable",
+            cancelBy: "2027-06-12",
+            cancelDaysLeft: 194,
+            cancellationTerms: opt.cancelText,
+            travelerIds: ["tr_sid", "tr_alex", "tr_pat", "tr_maya", "tr_dan"],
+            lintFlags: [],
+          });
+          showToast(`Promoted "${opt.title}" to Maui itinerary & cleared the Lodging Gap warning!`);
+        };
+      });
+      const reopenBtn = $('[data-action="reopenDecision"]');
+      if (reopenBtn) {
+        reopenBtn.onclick = () => {
+          const prevId = "bk_from_" + STATE.decisionGroup.chosenOptionId;
+          STATE.bookings = STATE.bookings.filter((b) => b.id !== prevId);
+          STATE.decisionGroup.status = "open";
+          STATE.decisionGroup.chosenOptionId = null;
+          showToast("Reopened lodging decision and removed promoted booking.");
+        };
+      }
+
+      // Card perk checkboxes
+      document.querySelectorAll("[data-toggle-perk]").forEach((el) => {
+        el.onchange = () => {
+          const [cid, pid] = el.dataset.togglePerk.split(":");
+          const card = currentHousehold().cards.find((c) => c.id === cid);
+          const perk = card.perks.find((p) => p.id === pid);
+          perk.used = el.checked;
+          showToast(`${perk.name} marked ${perk.used ? "used" : "unspent"} — Trip Linter & Decision Board updated.`);
+        };
+      });
+
+      // Packet PII toggle
+      const piiToggle = $('[data-action="togglePacketPii"]');
+      if (piiToggle) piiToggle.onchange = () => { STATE.showRawPassportInPacket = piiToggle.checked; render(); };
+
+      // Settings: invite household member, revoke, regenerate forward address, .ics feeds
+      const invForm = $("#invite-member-form");
+      if (invForm) {
+        invForm.onsubmit = (e) => {
+          e.preventDefault();
+          const email = $("#inv-email").value.trim().toLowerCase();
+          const role = $("#inv-role").value;
+          const hh = currentHousehold();
+          hh.invites.push({ id: "inv_" + Date.now(), email, role, kind: "join_household", expiresIn: "7 days", token: "inv_" + Math.random().toString(36).slice(2, 8) });
+          hh.auditLog.unshift({ at: "just now", actor: currentPersona().name, event: "member_invited", detail: `Invited ${email} as ${role}` });
+          showToast(`Pre-loaded invite for ${email} (${role}).`);
+        };
+      }
+      document.querySelectorAll("[data-copy-invite]").forEach((el) => {
+        el.onclick = () => showToast(`Copied invite link: https://travelhq.example.foo/invite/${el.dataset.copyInvite}`);
+      });
+      document.querySelectorAll("[data-revoke-invite]").forEach((el) => {
+        el.onclick = () => {
+          const hh = currentHousehold();
+          hh.invites = hh.invites.filter((i) => i.id !== el.dataset.revokeInvite);
+          showToast("Invite revoked.");
+        };
+      });
+      const regenBtn = $('[data-action="regenAddress"]');
+      if (regenBtn) {
+        regenBtn.onclick = () => {
+          const hh = currentHousehold();
+          hh.forwardAddress = `h-${Math.random().toString(16).slice(2, 8)}@trips.example.foo`;
+          showToast(`Rotated forward address → ${hh.forwardAddress}`);
+        };
+      }
+      const createIcsBtn = $('[data-action="createIcsFeed"]');
+      if (createIcsBtn) {
+        createIcsBtn.onclick = () => {
+          const hh = currentHousehold();
+          const tok = "tok_" + Math.random().toString(36).slice(2, 10);
+          hh.icsFeeds.unshift({ id: "ics_" + Date.now(), scope: `${currentPersona().name} only`, includeConfirmations: false, url: `https://travelhq.example.foo/api/calendar/${tok}.ics`, createdAt: "2026-11-30" });
+          showToast("Created revocable private .ics feed URL.");
+        };
+      }
+      document.querySelectorAll("[data-revoke-ics]").forEach((el) => {
+        el.onclick = () => {
+          const hh = currentHousehold();
+          hh.icsFeeds = hh.icsFeeds.filter((f) => f.id !== el.dataset.revokeIcs);
+          showToast("Calendar feed token revoked (now returns 404).");
+        };
+      });
+      document.querySelectorAll("[data-preview-ics]").forEach((el) => {
+        el.onclick = () => { STATE.icsPreviewFeedId = el.dataset.previewIcs; STATE.modal = "icsPreview"; render(); };
+      });
+
+      // Open / Close Modals
+      const openCollab = $('[data-action="openCollaborators"]');
+      if (openCollab) openCollab.onclick = () => { STATE.modal = "collaborators"; render(); };
+      const openAddBk = $('[data-action="openAddBooking"]');
+      if (openAddBk) openAddBk.onclick = () => { STATE.modal = "addBooking"; render(); };
+      document.querySelectorAll('[data-action="openAuthDemo"]').forEach((el) => {
+        el.onclick = () => { STATE.accountMenuOpen = false; STATE.authResult = null; STATE.modal = "authDemo"; render(); };
+      });
+      document.querySelectorAll("[data-close-modal]").forEach((el) => {
+        el.onclick = () => { STATE.modal = null; render(); };
+      });
+
+      // Modal: Collaborators form & revoke
+      const addCollabForm = $("#add-collab-form");
+      if (addCollabForm) {
+        addCollabForm.onsubmit = (e) => {
+          e.preventDefault();
+          const type = $("#collab-type").value;
+          const role = $("#collab-role").value;
+          const target = $("#collab-target").value.trim();
+          const trip = STATE.trips[0];
+          if (type === "household") {
+            if (!trip.collaboratorHouseholds.some((c) => c.householdId === "hh_ski")) {
+              trip.collaboratorHouseholds.push({ householdId: "hh_ski", role });
+            }
+            showToast(`Invited entire household ("Extended Ski Crew") as ${role}.`);
+          } else {
+            trip.collaboratorUsers.push({ email: target.toLowerCase(), name: target.split("@")[0], role });
+            showToast(`Invited individual ${target} as ${role}.`);
+          }
+        };
+      }
+      document.querySelectorAll("[data-remove-collab-hh]").forEach((el) => {
+        el.onclick = () => {
+          STATE.trips[0].collaboratorHouseholds = STATE.trips[0].collaboratorHouseholds.filter((c) => c.householdId !== el.dataset.removeCollabHh);
+          showToast("Revoked household collaborator access immediately.");
+        };
+      });
+      document.querySelectorAll("[data-remove-collab-user]").forEach((el) => {
+        el.onclick = () => {
+          STATE.trips[0].collaboratorUsers = STATE.trips[0].collaboratorUsers.filter((c) => c.email !== el.dataset.removeCollabUser);
+          showToast("Revoked individual collaborator access.");
+        };
+      });
+
+      // Modal: Add Booking visibility slider + submit
+      document.querySelectorAll("[data-new-vis]").forEach((el) => {
+        el.onclick = () => {
+          const val = el.dataset.newVis;
+          $("#nb-vis").value = val;
+          document.querySelectorAll("[data-new-vis]").forEach((b) => {
+            b.className = b.dataset.newVis === val ? (val === "shared" ? "is-shared" : "is-private") : "";
+          });
+        };
+      });
+      const addBkForm = $("#add-booking-form");
+      if (addBkForm) {
+        addBkForm.onsubmit = (e) => {
+          e.preventDefault();
+          const vis = $("#nb-vis").value;
+          STATE.bookings.unshift({
+            id: "bk_" + Date.now(),
+            tripId: "trip_maui",
+            ownerHouseholdId: STATE.activeHouseholdId,
+            visibility: vis,
+            shareCost: false,
+            shareConfirmation: false,
+            kind: $("#nb-kind").value,
+            status: "booked",
+            title: $("#nb-title").value.trim(),
+            subtitle: "Jul 15 · 9:00 AM HST",
+            location: "Maui, HI",
+            confirmation: "NEW" + Math.floor(1000 + Math.random() * 9000),
+            costCents: Math.round(Number($("#nb-cost").value || 0) * 100),
+            pointsUsed: 0,
+            pointsProgram: null,
+            paidWithCardId: $("#nb-card").value || null,
+            refundability: $("#nb-refund").value,
+            cancelBy: $("#nb-cancel").value || null,
+            cancelDaysLeft: 5,
+            cancellationTerms: "User-entered cancellation cutoff",
+            travelerIds: STATE.activeHouseholdId === "hh_rivera" ? ["tr_sid", "tr_alex"] : ["tr_maya", "tr_dan"],
+            lintFlags: [],
+          });
+          STATE.modal = null;
+          STATE.tripTab = "overview";
+          showToast(`Added "${STATE.bookings[0].title}" as ${vis.toUpperCase()}.`);
+        };
+      }
+
+      // Modal: Auth simulator
+      document.querySelectorAll("[data-auth-mode]").forEach((el) => {
+        el.onclick = () => { STATE.authSignupMode = el.dataset.authMode; STATE.authResult = null; render(); };
+      });
+      const authForm = $("#auth-sim-form");
+      if (authForm) {
+        authForm.onsubmit = (e) => {
+          e.preventDefault();
+          const raw = $("#auth-sim-email").value;
+          STATE.authTestEmail = raw;
+          const norm = raw.trim().toLowerCase();
+          const existing = PERSONAS.find((p) => p.email === norm);
+          const invited = STATE.preloadedSignups.includes(norm);
+
+          if (existing) {
+            STATE.authResult = {
+              ok: true,
+              title: "200 OK · Signed in via pinned Google auth_subject",
+              detail: `Matched existing user ${existing.name} (${norm}). Session cookie issued (HttpOnly; Secure; SameSite=Lax).`,
+            };
+          } else if (invited) {
+            STATE.authResult = {
+              ok: true,
+              title: "201 Created · Pre-loaded invite redeemed!",
+              detail: `Normalized "${raw}" → "${norm}", verified email_verified=true, bound Google sub to user.auth_subject, provisioned new household + wrapped DEK atomically.`,
+            };
+          } else if (STATE.authSignupMode === "open") {
+            STATE.authResult = {
+              ok: true,
+              title: "201 Created · Open signup → New Household Provisioned",
+              detail: `Created user (${norm}), new household, wrapped DEK (v2), R2 prefix tenants/hh_new/, and auto-provisioned forward address.`,
+            };
+          } else {
+            STATE.authResult = {
+              ok: false,
+              title: "403 Forbidden · Invite Only (No Public Signups)",
+              detail: `"${norm}" is not on the pre-loaded invite list and has no existing account. Zero rows created in D1.`,
+            };
+          }
+          render();
+        };
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
