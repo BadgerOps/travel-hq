@@ -1,4 +1,4 @@
-# Local-only worker configuration for @cloudflare/vitest-pool-workers.
+# Local-only worker configuration for @cloudflare/vitest-plugin.
 #
 # Production wrangler.toml intentionally declares Workers AI in every deploy
 # environment. AI is remote-only, so loading that file makes the test pool

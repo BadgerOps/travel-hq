@@ -170,7 +170,7 @@ and nothing else.
 
 Defined in `.github/workflows/` (added by the CI/CD plan):
 
-- **Every PR** runs the full suite — server tests on `vitest-pool-workers`
+- **Every PR** runs the full suite — server tests on `@cloudflare/vitest-plugin`
   (local D1), client tests on jsdom, typecheck, and the client build. This is
   the gate; nothing deploys if it is red.
 - **A PR from a branch in this repo** whose tests passed deploys to the
