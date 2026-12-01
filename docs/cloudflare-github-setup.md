@@ -170,16 +170,38 @@ and nothing else.
 
 Defined in `.github/workflows/` (added by the CI/CD plan):
 
-- **Every PR** runs the full suite — server tests on `vitest-pool-workers`
+- **Every PR** runs the full suite — server tests on `@cloudflare/vitest-plugin`
   (local D1), client tests on jsdom, typecheck, and the client build. This is
   the gate; nothing deploys if it is red.
-- **A PR from a branch in this repo** whose tests passed deploys to the
-  **testing** Worker, so you can try it live.
-- **A PR from a fork** runs tests only. The deploy job is skipped and the
-  Cloudflare token is never exposed to fork code — deliberate, because this is a
-  public repo. Deploy a fork's preview by hand after reviewing it.
-- **Merge to `master`** re-runs the full suite, then deploys to **production**.
-  A red suite blocks the production deploy.
+- **A PR from a branch in this repo** whose tests passed queues a deploy to
+  the **testing** Worker. It waits until the owner approves it (the `testing`
+  GitHub environment requires a reviewer), so you can try it live on demand.
+  Dependabot PRs are excluded and never queue a testing deploy.
+- **A PR from a fork** runs tests only, and only after the owner approves the
+  workflow run (Actions setting: approval required for all external
+  contributors). The deploy job is skipped and the Cloudflare token is never
+  exposed to fork code — deliberate, because this is a public repo. Deploy a
+  fork's preview by hand after reviewing it.
+- **Merge to `master`** re-runs the full suite, then queues the **production**
+  deploy, which waits for the owner's approval (the `production` environment
+  requires a reviewer and only accepts deployments from `master`). A red suite
+  blocks it.
+
+`master` is protected by the **Protect master** ruleset (modelled on
+`BadgerOps/terraform-provider-unifi`): no direct pushes, force-pushes or
+deletion; changes land only through a PR with one approving code-owner review
+(`.github/CODEOWNERS`; stale approvals dismissed on push, last push approved,
+threads resolved) and a green `test` check on a branch that is up to date with
+`master`. The repository admin may bypass the review requirement only when
+merging a PR — needed because GitHub never lets an author approve their own
+PR — never by pushing.
+
+Actions are restricted to GitHub-owned actions and must be pinned to a full
+commit SHA (repo setting, enforced), workflows run with `contents: read`,
+checkouts do not persist credentials, and the deploy jobs never restore a
+dependency cache (a PR run can write it, and the deploy jobs hold the
+Cloudflare token). `.github/dependabot.yml` groups weekly npm and
+GitHub Actions updates, so the pinned SHAs stay current.
 
 ## 5. Email ingest (Email Routing → Worker)
 

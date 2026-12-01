@@ -19,6 +19,30 @@ one this file records.
 
 ## Unreleased
 
+- **Home no longer shows the Next best actions panel.** The ranked checklist
+  card beside the trip hero was more noise than help, so the hero now has the
+  row to itself. Nothing about checklists themselves changed: the full list is
+  still on the Checklist page and on each trip's Checklist tab.
+- **Every dependency is on its latest release, and every open Dependabot
+  alert is closed.** That clears 31 alerts: hono (CSRF, `mount()`, router
+  and form-validator bypasses), zod (memory exhaustion), Vite's dev-server
+  file and editor-launch issues, and dev-only issues in undici, sharp and
+  @vitest/mocker. The majors are Vite 8 with plugin-react 6, Vitest 5,
+  jsdom 31 (which moves undici to 8), jest-dom 8, TypeScript 7 and the
+  Anthropic SDK 1.x; none needed source changes. `@types/node` deliberately
+  stays on 22 to match the Node 22 runtime. The server test pool moved from
+  the deprecated `@cloudflare/vitest-pool-workers` to its renamed successor
+  `@cloudflare/vitest-plugin`.
+- **Nothing deploys without the owner's say-so.** The testing and production
+  deploy jobs now run in GitHub environments that require the owner's
+  approval, production only from `master`; `master` itself only changes
+  through a code-owner-reviewed PR with a green `test` check on an up-to-date
+  branch. Workflows may only use GitHub-owned actions pinned to commit SHAs
+  (now v7 of checkout and setup-node), run with read-only repository
+  permissions, and the deploy jobs no longer restore an npm cache that a PR
+  could have poisoned. Dependabot now sends grouped weekly npm and Actions
+  updates. See `docs/cloudflare-github-setup.md` §4.
+
 ## 0.9.0 — 2026-08-02
 
 - **Your data is yours.** A new **You** section (`/me`) holds your own name,

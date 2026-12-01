@@ -12,6 +12,11 @@ name: Deploy
 # `github.event.pull_request.head.repo.full_name == github.repository`,
 # which is false for a fork, so the job (and the secrets it references) is
 # skipped entirely for fork PRs.
+#
+# APPROVAL: each deploy job runs in a GitHub environment (`testing`,
+# `production`) whose protection rules require the repo owner to approve
+# the run before it starts -- tests run on their own, deploys never do.
+# `production` additionally only accepts deployments from master.
 on:
   pull_request:
   push:
@@ -23,24 +28,38 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
   deploy-testing:
     needs: test
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Dependabot PRs never deploy: they would run third-party code next to
+    # the Cloudflare token, and an approval clicked by habit would allow it.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    environment: testing
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
+          # No dependency cache in a job that holds deploy secrets: PR runs
+          # can write the cache, so restoring it here would let a PR plant
+          # code that runs with the Cloudflare token.
+          package-manager-cache: false
 
       - run: npm ci
 
@@ -56,16 +75,22 @@ jobs:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
+          # No dependency cache in a job that holds deploy secrets: PR runs
+          # can write the cache, so restoring it here would let a PR plant
+          # code that runs with the Cloudflare token.
+          package-manager-cache: false
 
       - run: npm ci
 

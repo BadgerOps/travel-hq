@@ -74,10 +74,6 @@ function renderHome(
       revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
     },
     people: { list: vi.fn(async () => PEOPLE), reveal: vi.fn() },
-    // Home now renders NextBestActions, which calls this on mount. Plan 3
-    // made the identical addition to its own fixtures when ChecklistTab was
-    // built; this is the one edit task 8 makes to an earlier plan's test file.
-    checklist: { list: vi.fn(async () => []), setDone: vi.fn() },
     imports: {
       pending: vi.fn(async () => []),
       createTrip: vi.fn(),

@@ -1,4 +1,4 @@
-import type { D1Migration } from "@cloudflare/vitest-pool-workers";
+import type { D1Migration } from "@cloudflare/vitest-plugin";
 
 // `env` from cloudflare:test is typed as `Cloudflare.Env`, an ambient
 // namespace declared (empty, for merging) by @cloudflare/workers-types. This
