@@ -176,6 +176,7 @@ Defined in `.github/workflows/` (added by the CI/CD plan):
 - **A PR from a branch in this repo** whose tests passed queues a deploy to
   the **testing** Worker. It waits until the owner approves it (the `testing`
   GitHub environment requires a reviewer), so you can try it live on demand.
+  Dependabot PRs are excluded and never queue a testing deploy.
 - **A PR from a fork** runs tests only, and only after the owner approves the
   workflow run (Actions setting: approval required for all external
   contributors). The deploy job is skipped and the Cloudflare token is never

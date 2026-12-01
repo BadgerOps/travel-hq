@@ -37,7 +37,12 @@ jobs:
 
   deploy-testing:
     needs: test
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Dependabot PRs never deploy: they would run third-party code next to
+    # the Cloudflare token, and an approval clicked by habit would allow it.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment: testing
     env:
