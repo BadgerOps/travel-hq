@@ -45,10 +45,11 @@ export type AppBindings = {
   TRAVEL_HQ_DEV_EMAIL?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
-  // Where the email() ingest handler forwards anything it does not store as
-  // `received` (see src/server/ingest.ts). Optional -- unset means such mail
-  // is dropped after being recorded/logged.
+  // Optional forwarding destination for confirmed unclaimed recipients only.
   FALLBACK_FORWARD_TO?: string;
+  INGEST_DOMAIN?: string;
+  AI_DAILY_EXTRACTION_LIMIT?: string;
+  AI_MONTHLY_EXTRACTION_LIMIT?: string;
   // Web Push (issue #61). The public key is handed to the browser as
   // `applicationServerKey`; the private key is a secret and never leaves the
   // Worker; the subject is the `mailto:`/`https:` contact RFC 8292 requires.
