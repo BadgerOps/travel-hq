@@ -377,7 +377,11 @@ function derivesFromR2Bucket(checker: Checker, type: Type, seen = new Set<number
 /** True when any declaration of `symbol` is a member of class/interface R2Bucket. */
 function declaredOnR2Bucket(project: Project, symbol: TsSymbol | undefined): boolean {
   return (symbol?.declarations ?? []).some((handle) => {
-    const owner = handle.resolve(project)?.parent;
+    // An unresolvable handle must fail the test, not quietly read as "not
+    // declared on R2Bucket" and weaken the detector.
+    const decl = handle.resolve(project);
+    if (!decl) throw new Error(`could not resolve a declaration of ${symbol?.name} in ${handle.path}`);
+    const owner = decl.parent;
     return (
       owner !== undefined &&
       (isClassDeclaration(owner) || isInterfaceDeclaration(owner)) &&
@@ -392,10 +396,13 @@ function nonNullableTypeAt(checker: Checker, node: Node): Type | undefined {
   return type && checker.getNonNullableType(type);
 }
 
-/** `node`'s type (minus null/undefined) is, or is built from, R2Bucket. */
+/**
+ * `node`'s type (minus null/undefined) is, or is built from, R2Bucket. A node
+ * the checker returns no type for is "unknown", never "not R2".
+ */
 function r2Verdict(checker: Checker, node: Node): R2Verdict {
   const type = nonNullableTypeAt(checker, node);
-  return type === undefined ? false : derivesFromR2Bucket(checker, type);
+  return type === undefined ? "unknown" : derivesFromR2Bucket(checker, type);
 }
 
 /**
