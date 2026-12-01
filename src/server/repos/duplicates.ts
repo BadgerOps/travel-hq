@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from "./base.js";
+import { ConflictError, NotFoundError, ValidationError } from "./base.js";
 import { BookingAwareRepo, toBooking } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
 import { confirmationRef, matchableConfirmation, sealConfirmation } from "./confirmation.js";
@@ -227,8 +227,13 @@ export class DuplicateRepo extends BookingAwareRepo {
    * would make the merged confirmation number permanently unreadable.
    *
    * A value already on the keeper, and a legacy v1 envelope (no AAD), are
-   * carried as-is. If the source will not open, the stored value is carried
-   * unchanged: it was already unreadable, and merge must not fail over it.
+   * carried as-is. Anything else that cannot be opened AND re-sealed aborts
+   * the merge with a ConflictError. This runs before the batch is even built,
+   * so an abort leaves both rows exactly as they were: carrying the source
+   * ciphertext over and then deleting its row would leave a value whose AAD
+   * names a booking that no longer exists — unrecoverable even once the key
+   * problem (a D1 blip, a rotated KEK) is fixed. A retry after the transient
+   * failure merges normally.
    */
   private async rebindConfirmation(
     keeper: BookingRow,
@@ -239,17 +244,21 @@ export class DuplicateRepo extends BookingAwareRepo {
       return stored;
     }
     const source = merged.find((row) => row.confirmation_number === stored);
-    if (!source) return stored;
     try {
+      if (!source) throw new Error("moved confirmation has no source row");
       const plaintext = await this.cipher().open(confirmationRef(source.id), stored);
       return await sealConfirmation(this.cipher(), keeper.id, plaintext);
     } catch (err) {
       log.warn("unreadable_confirmation", {
-        bookingId: source.id,
+        bookingId: source?.id ?? keeper.id,
         reason: (err as Error)?.constructor?.name ?? "unknown",
         usage: "duplicate_merge",
       });
-      return stored;
+      throw new ConflictError(
+        "A confirmation number on one of these bookings could not be moved securely, " +
+          "so nothing was merged. Try again; if it keeps happening, clear that booking's " +
+          "confirmation number first.",
+      );
     }
   }
 

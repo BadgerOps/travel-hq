@@ -3,6 +3,10 @@ import { env } from "cloudflare:test";
 import { InboundEmailRepo, INBOUND_EMAIL_STATUSES } from "../../../src/server/repos/inbound-email.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { Keyring } from "../../../src/server/crypto/envelope.js";
+
+/** Seeds and reads inbound mail: new bodies are never stored without a key (#95). */
+const ring = new Keyring("test-seed", { "test-seed": crypto.getRandomValues(new Uint8Array(32)) });
 
 const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
 const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "admin" };
@@ -27,7 +31,7 @@ function baseInput() {
 
 describe("InboundEmailRepo", () => {
   it("creates a received row by default and round-trips every field", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const created = await repo.create(baseInput());
 
     expect(created.id).toBeTruthy();
@@ -43,7 +47,7 @@ describe("InboundEmailRepo", () => {
   });
 
   it("defaults optional metadata (subject, messageId, error) to null", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const created = await repo.create({ from: "a@b.com", to: "trips@badgerops.foo", raw: "raw" });
     expect(created.subject).toBeNull();
     expect(created.messageId).toBeNull();
@@ -51,7 +55,7 @@ describe("InboundEmailRepo", () => {
   });
 
   it("creates rejected and failed rows with a reason", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const rejected = await repo.create({
       ...baseInput(),
       status: "rejected",
@@ -66,27 +70,27 @@ describe("InboundEmailRepo", () => {
   });
 
   it("refuses to create a row born extracted — that state is transition-only", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     await expect(
       repo.create({ ...baseInput(), status: "extracted" as never }),
     ).rejects.toThrow(ValidationError);
   });
 
   it("is tenant-scoped: household B never sees A's mail", async () => {
-    const created = await new InboundEmailRepo(env.DB, ctxA).create(baseInput());
-    const repoB = new InboundEmailRepo(env.DB, ctxB);
+    const created = await new InboundEmailRepo(env.DB, ctxA, ring).create(baseInput());
+    const repoB = new InboundEmailRepo(env.DB, ctxB, ring);
     expect(await repoB.findById(created.id)).toBeUndefined();
     expect(await repoB.list()).toEqual([]);
     expect(await repoB.listByStatus("received")).toEqual([]);
   });
 
   it("forIngest writes scoped to the resolved household with a synthetic context", async () => {
-    const created = await InboundEmailRepo.forIngest(env.DB, "hh-a").create(baseInput());
+    const created = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create(baseInput());
     const rows = await env.DB.prepare("SELECT household_id FROM inbound_email WHERE id = ?")
       .bind(created.id)
       .all<{ household_id: string }>();
     expect(rows.results).toEqual([{ household_id: "hh-a" }]);
-    expect(await new InboundEmailRepo(env.DB, ctxB).findById(created.id)).toBeUndefined();
+    expect(await new InboundEmailRepo(env.DB, ctxB, ring).findById(created.id)).toBeUndefined();
   });
 
   it("blocks a viewer from creating rows", async () => {
@@ -95,7 +99,7 @@ describe("InboundEmailRepo", () => {
   });
 
   it("lists newest first; listByStatus filters and returns queue (oldest-first) order", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const first = await repo.create({ ...baseInput(), subject: "first" });
     const second = await repo.create({ ...baseInput(), subject: "second" });
     const rejected = await repo.create({ ...baseInput(), subject: "spam", status: "rejected", error: "nope" });
@@ -107,12 +111,12 @@ describe("InboundEmailRepo", () => {
   });
 
   it("rejects an unknown status in listByStatus", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     await expect(repo.listByStatus("bogus" as never)).rejects.toThrow(ValidationError);
   });
 
   it("marks a received row extracted (the #6 success transition)", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const created = await repo.create(baseInput());
     const extracted = await repo.markExtracted(created.id);
     expect(extracted.status).toBe("extracted");
@@ -121,7 +125,7 @@ describe("InboundEmailRepo", () => {
   });
 
   it("marks a received row failed with a reason (the #6 failure transition)", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const created = await repo.create(baseInput());
     const failed = await repo.markFailed(created.id, "extractor returned no JSON");
     expect(failed.status).toBe("failed");
@@ -130,22 +134,22 @@ describe("InboundEmailRepo", () => {
   });
 
   it("requires a non-empty reason for markFailed", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const created = await repo.create(baseInput());
     await expect(repo.markFailed(created.id, "  ")).rejects.toThrow(ValidationError);
   });
 
   it("throws NotFoundError when transitioning a row that is not in this household", async () => {
-    const created = await new InboundEmailRepo(env.DB, ctxA).create(baseInput());
-    const repoB = new InboundEmailRepo(env.DB, ctxB);
+    const created = await new InboundEmailRepo(env.DB, ctxA, ring).create(baseInput());
+    const repoB = new InboundEmailRepo(env.DB, ctxB, ring);
     await expect(repoB.markExtracted(created.id)).rejects.toThrow(NotFoundError);
     await expect(repoB.markFailed(created.id, "x")).rejects.toThrow(NotFoundError);
     // And the row in A is untouched.
-    expect((await new InboundEmailRepo(env.DB, ctxA).findById(created.id))?.status).toBe("received");
+    expect((await new InboundEmailRepo(env.DB, ctxA, ring).findById(created.id))?.status).toBe("received");
   });
 
   it("only transitions out of received — terminal states never move again", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const extracted = await repo.create(baseInput());
     await repo.markExtracted(extracted.id);
     await expect(repo.markExtracted(extracted.id)).rejects.toThrow(ValidationError);
@@ -156,7 +160,7 @@ describe("InboundEmailRepo", () => {
   });
 
   it("blocks a viewer from transitioning rows", async () => {
-    const created = await new InboundEmailRepo(env.DB, ctxA).create(baseInput());
+    const created = await new InboundEmailRepo(env.DB, ctxA, ring).create(baseInput());
     const viewer = new InboundEmailRepo(env.DB, { ...ctxA, role: "viewer" });
     await expect(viewer.markExtracted(created.id)).rejects.toThrow(ForbiddenError);
   });

@@ -49,7 +49,7 @@ function patchDraft(
 }
 
 async function seedDraft(householdId = "hh-a") {
-  const email = await InboundEmailRepo.forIngest(env.DB, householdId).create({
+  const email = await InboundEmailRepo.forIngest(env.DB, householdId, ring).create({
     from: "receipts@delta.example",
     to: "trips@example.com",
     subject: "Delta.com Trip Information",

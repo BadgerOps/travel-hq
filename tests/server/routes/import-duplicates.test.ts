@@ -39,7 +39,7 @@ const FLIGHT = {
 };
 
 async function seedDrafts(count: number, confirmationNumber = "HX7T2Q"): Promise<string[]> {
-  const email = await new InboundEmailRepo(env.DB, ctx).create({
+  const email = await new InboundEmailRepo(env.DB, ctx, ring).create({
     from: "delta@example.com",
     to: "trips@example.com",
     subject: "Your itinerary",

@@ -179,6 +179,17 @@ describe("trip cover photo (photoUrl)", () => {
     expect(await served.text()).toBe("jpeg bytes");
   });
 
+  it("serves the photo with Cache-Control: no-store, like every other /api response", async () => {
+    const id = await createTrip();
+    const form = new FormData();
+    form.set("photo", new File(["jpeg bytes"], "glacier.jpg", { type: "image/jpeg" }));
+    await request(app, `/api/trips/${id}/photo`, { method: "POST", body: form });
+
+    const served = await request(app, `/api/trips/${id}/photo`);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("rejects unsupported photo uploads and viewer writes", async () => {
     const id = await createTrip();
     const form = new FormData();

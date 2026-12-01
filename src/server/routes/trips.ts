@@ -235,7 +235,10 @@ trips.get("/:tripId/photo", async (c) => {
   return new Response(object.body, {
     headers: {
       "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
-      "Cache-Control": "private, max-age=3600",
+      // no-store, like every other /api response: a household photo is
+      // household data, and a cached copy outlives a revoked membership or a
+      // trip share on a shared device.
+      "Cache-Control": "no-store",
       ETag: object.httpEtag,
     },
   });

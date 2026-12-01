@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 // tests/server/architecture.test.ts -> src/server
 const SERVER_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "server");
@@ -130,51 +131,65 @@ describe("architecture", () => {
   /**
    * Issue #95: R2 is reached only through src/server/storage/. TenantBlobStore
    * is what enforces the tenants/{householdId}/... prefix, rejects traversal,
-   * and seals with the household DEK before put(); a route or repo calling a
-   * bucket directly would skip all three. Passing a bucket THROUGH (a
-   * constructor argument, an env field) is fine — calling it is not.
+   * and seals with the household DEK before put(); a route or repo touching a
+   * bucket directly would skip all three. Passing a bucket THROUGH (an
+   * argument, an env field) is fine — touching its members is not.
+   *
+   * Uses the TypeScript checker rather than text matching, so an alias the
+   * compiler infers (`const b = env.BLOBS; b.put(...)`), renamed
+   * destructuring, bracket access and alias chains are all seen for what
+   * they are: member access on a value whose type is R2Bucket.
    */
-  it("bans direct R2 bucket calls outside src/server/storage/", () => {
-    const bindings = r2BindingNames();
-    // Sanity: if this parse ever finds nothing, the rule silently bans nothing.
-    expect(bindings).toEqual(expect.arrayContaining(["BLOBS", "TRIP_PHOTOS"]));
-
-    const offenders = collectTsFiles(SERVER_ROOT)
-      .filter((file) => !relative(SERVER_ROOT, file).startsWith(`storage${sep}`))
-      .filter((file) => directR2Calls(stripComments(readFileSync(file, "utf8")), bindings).length > 0)
-      .map((file) => relative(SERVER_ROOT, file));
+  it("bans R2 bucket member access outside src/server/storage/", () => {
+    const { options, fileNames } = serverTsConfig();
+    const program = ts.createProgram(fileNames, options);
+    const offenders = program
+      .getSourceFiles()
+      .filter((sf) => {
+        const rel = relative(SERVER_ROOT, sf.fileName);
+        return !rel.startsWith("..") && !rel.startsWith(`storage${sep}`) && !rel.startsWith("storage/");
+      })
+      .flatMap((sf) =>
+        r2MemberAccesses(program, sf).map((hit) => `${relative(SERVER_ROOT, sf.fileName)}: ${hit}`),
+      );
 
     if (offenders.length > 0) {
       throw new Error(
-        `Direct R2 bucket call(s) outside src/server/storage/ in: ${offenders.join(", ")}. ` +
+        `R2 bucket access outside src/server/storage/:\n  ${offenders.join("\n  ")}\n` +
           `Use TenantBlobStore (src/server/storage/blobs.ts) or another storage/ module.`,
       );
     }
     expect(offenders).toEqual([]);
-  });
+  }, 60_000);
 
-  it("detects the direct-R2 shapes it claims to ban (and not pass-throughs)", () => {
-    const bindings = ["BLOBS", "TRIP_PHOTOS"];
-    for (const bad of [
-      "await c.env.BLOBS.put(key, body)",
-      "env.TRIP_PHOTOS.get(k)",
-      "env.BLOBS?.delete(k)",
-      "const { BLOBS } = env; await BLOBS.list()",
-      "function f(bucket: R2Bucket) { return bucket.head(k); }",
-      "class X { constructor(private readonly store: R2Bucket) {} go() { return this.store.get(k); } }",
-      "const b = env.BLOBS as R2Bucket; b.createMultipartUpload(k)",
-    ]) {
-      expect(directR2Calls(bad, bindings), bad).not.toEqual([]);
+  it("the R2 detector catches aliases, destructuring and bracket access, and not pass-throughs", () => {
+    const header = "declare const env: { BLOBS: R2Bucket; OTHER?: R2Bucket };\nexport {};\n";
+    const bad: Record<string, string> = {
+      direct: "env.BLOBS.put('k', 'plaintext');",
+      inferredAlias: "const b = env.BLOBS;\nexport async function f() { await b.put('k', 'plaintext'); }",
+      renamedDestructuring: "const { BLOBS: bucket } = env;\nbucket.get('k');",
+      bracketBinding: "env['BLOBS'].delete('k');",
+      bracketMethod: "const m = 'put' as const;\nenv.BLOBS[m]('k', 'v');",
+      chainedAliases: "const a = env.BLOBS;\nconst b2 = a;\nconst c2 = b2;\nc2.list();",
+      optionalChain: "env.OTHER?.head('k');",
+      destructuredMethod: "const { put } = env.BLOBS;\nput('k', 'v');",
+      inferredParam: "export function g(x: typeof env.BLOBS) { return x.get('k'); }",
+      returnedAlias: "const get = () => env.BLOBS;\nget().put('k', 'v');",
+    };
+    const good: Record<string, string> = {
+      passThrough: "declare function take(b: R2Bucket): void;\ntake(env.BLOBS);",
+      optionalPassThrough: "declare function take(b?: R2Bucket): void;\ntake(env.OTHER);",
+      unrelatedGet: "const m = new Map<string, string>();\nm.get('k');\nnew Headers().get('x');",
+      typeOnly: "export type E = { BLOBS?: R2Bucket };",
+    };
+    const results = r2FixtureHits({ ...prefix(bad, header), ...prefix(good, header) });
+    for (const name of Object.keys(bad)) {
+      expect(results[name], `fixture "${name}" should be flagged`).not.toEqual([]);
     }
-    for (const ok of [
-      "new InboundEmailRepo(db, ctx, ring, c.env.BLOBS)",
-      "type Env = { BLOBS?: R2Bucket }",
-      "TenantBlobStore.forCipher(this.bucket, cipher)",
-      "map.get(key); headers.get('x'); repo.delete(id)",
-    ]) {
-      expect(directR2Calls(ok, bindings), ok).toEqual([]);
+    for (const name of Object.keys(good)) {
+      expect(results[name], `fixture "${name}" should pass`).toEqual([]);
     }
-  });
+  }, 60_000);
 
   it("never caches authenticated API responses in the service worker", () => {
     const source = readFileSync(join(REPO_ROOT, "public", "sw.js"), "utf8");
@@ -230,42 +245,90 @@ function newestReleaseInChangelog(markdown: string): string | null {
   return null;
 }
 
-const R2_METHODS = "get|put|delete|list|head|createMultipartUpload|resumeMultipartUpload";
+/** tsconfig.server.json, parsed the way tsc reads it. */
+function serverTsConfig(): ts.ParsedCommandLine {
+  const configPath = join(REPO_ROOT, "tsconfig.server.json");
+  const read = ts.readConfigFile(configPath, (p) => ts.sys.readFile(p));
+  if (read.error) throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, "\n"));
+  return ts.parseJsonConfigFileContent(read.config, ts.sys, REPO_ROOT);
+}
 
-/**
- * Every R2 binding name declared in wrangler.toml (any environment), so a
- * bucket added later is covered without editing this test.
- */
-function r2BindingNames(): string[] {
-  const toml = readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8");
-  const names = new Set<string>();
-  let inR2 = false;
-  for (const line of toml.split("\n").map((l) => l.trim())) {
-    if (line.startsWith("[")) inR2 = /^\[\[(env\.[A-Za-z0-9_-]+\.)?r2_buckets\]\]$/.test(line);
-    const binding = inR2 ? /^binding\s*=\s*"([A-Za-z0-9_]+)"/.exec(line) : null;
-    if (binding) names.add(binding[1]!);
-  }
-  return [...names];
+/** True when `node`'s type (minus null/undefined) is, or includes, R2Bucket. */
+function isR2Bucket(checker: ts.TypeChecker, node: ts.Node): boolean {
+  const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
+  const parts = type.isUnion() || type.isIntersection() ? type.types : [type];
+  return parts.some((t) => (t.getSymbol() ?? t.aliasSymbol)?.getName() === "R2Bucket");
 }
 
 /**
- * Method calls on anything that is an R2 bucket in `source`: a wrangler
- * binding name (env.BLOBS, a destructured BLOBS), or an identifier this file
- * itself declares or casts as `R2Bucket` (parameters, fields, locals).
- * Deliberately over-approximate within a file: a false positive is a reason
- * to move code into storage/, which is the point.
+ * Every member access on an R2Bucket in `sf`: `x.m`, `x[m]`, `x?.m`, and
+ * destructuring members out of one (`const { put } = x`). Calls are the
+ * dangerous case, but banning access is both simpler and stricter — there
+ * is no legitimate reason to read a bucket member outside storage/.
  */
-function directR2Calls(source: string, bindings: string[]): string[] {
-  const names = new Set(bindings);
-  for (const m of source.matchAll(/([A-Za-z_$][\w$]*)\??\s*:\s*R2Bucket\b/g)) names.add(m[1]!);
-  for (const m of source.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^;\n]*\bas\s+R2Bucket\b/g)) {
-    names.add(m[1]!);
+function r2MemberAccesses(program: ts.Program, sf: ts.SourceFile): string[] {
+  const checker = program.getTypeChecker();
+  const hits: string[] = [];
+  const record = (node: ts.Node) => {
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    hits.push(`line ${line + 1}: ${node.getText(sf).split("\n")[0]}`);
+  };
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      isR2Bucket(checker, node.expression)
+    ) {
+      record(node);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer &&
+      isR2Bucket(checker, node.initializer)
+    ) {
+      record(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+function prefix(fixtures: Record<string, string>, header: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(fixtures).map(([k, v]) => [k, header + v]));
+}
+
+/**
+ * Type-check in-memory fixtures with the server's real compiler options
+ * (so R2Bucket comes from @cloudflare/workers-types exactly as in src/) and
+ * run the detector over each. Also asserts the fixtures compile cleanly: a
+ * fixture that failed to type-check could make R2Bucket resolve to `any`
+ * and the "should be flagged" cases pass for the wrong reason.
+ */
+function r2FixtureHits(fixtures: Record<string, string>): Record<string, string[]> {
+  const { options } = serverTsConfig();
+  const dir = join(SERVER_ROOT, "__arch_fixtures__");
+  const pathOf = (name: string) => join(dir, `${name}.ts`);
+  const virtual = new Map(Object.entries(fixtures).map(([name, src]) => [pathOf(name), src]));
+  const host = ts.createCompilerHost(options);
+  const { getSourceFile, fileExists, readFile } = host;
+  host.fileExists = (f) => virtual.has(f) || fileExists.call(host, f);
+  host.readFile = (f) => virtual.get(f) ?? readFile.call(host, f);
+  host.getSourceFile = (f, lang, onError, create) => {
+    const src = virtual.get(f);
+    return src === undefined
+      ? getSourceFile.call(host, f, lang, onError, create)
+      : ts.createSourceFile(f, src, lang, true);
+  };
+  const program = ts.createProgram([...virtual.keys()], options, host);
+  const out: Record<string, string[]> = {};
+  for (const name of Object.keys(fixtures)) {
+    const sf = program.getSourceFile(pathOf(name))!;
+    const errors = program.getSemanticDiagnostics(sf).concat(program.getSyntacticDiagnostics(sf));
+    expect(
+      errors.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
+      `fixture "${name}" must type-check`,
+    ).toEqual([]);
+    out[name] = r2MemberAccesses(program, sf);
   }
-  if (names.size === 0) return [];
-  const alternation = [...names].map((n) => n.replace(/[$]/g, "\\$")).join("|");
-  const call = new RegExp(
-    `(?<![\\w$])(?:${alternation})\\s*\\??\\.\\s*(?:${R2_METHODS})\\s*\\(`,
-    "g",
-  );
-  return [...source.matchAll(call)].map((m) => m[0]);
+  return out;
 }

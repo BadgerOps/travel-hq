@@ -32,7 +32,7 @@ async function seedDraft(
   householdId = "edit-a",
   overrides: Partial<CreateDraftBookingInput> = {},
 ) {
-  const source = await InboundEmailRepo.forIngest(env.DB, householdId).create({
+  const source = await InboundEmailRepo.forIngest(env.DB, householdId, ring).create({
     from: "receipts@delta.example",
     to: "trips@example.com",
     subject: "Delta.com Trip Information",

@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { EXTRACTED_JSON_SCHEMA, ExtractionError, validateExtracted } from "./extracted.js";
 import type { ExtractedBooking } from "./extracted.js";
+import { anthropicApiKeyRef } from "../repos/household-settings.js";
 import type {
   AiProvider,
   IngestHouseholdSettings,
 } from "../repos/household-settings.js";
-import type { Keyring } from "../crypto/envelope.js";
+import type { HouseholdCipher } from "../crypto/envelope.js";
 import { DEFAULT_WORKERS_AI_MAX_TOKENS } from "../../shared/workers-ai-models.js";
 
 export type ExtractionPrompt = {
@@ -162,7 +163,13 @@ export class AnthropicProvider implements ExtractionProvider {
 export type ResolveProviderInput = {
   settings: IngestHouseholdSettings;
   ai: ExtractionAi | undefined;
-  ring: Keyring | undefined;
+  /**
+   * The cipher of the household whose settings these are (#95). Its
+   * household id is part of the AAD the key is opened under, so a ciphertext
+   * that came from any other household's settings row will not open.
+   * Legacy v1 keys still open through the cipher's KEK ring.
+   */
+  cipher: HouseholdCipher | undefined;
   anthropicClientFactory?: AnthropicClientFactory;
   logContext: string;
 };
@@ -175,7 +182,7 @@ export type ResolveProviderInput = {
 export async function resolveExtractionProvider({
   settings,
   ai,
-  ring,
+  cipher,
   anthropicClientFactory,
   logContext,
 }: ResolveProviderInput): Promise<ExtractionProvider | undefined> {
@@ -184,10 +191,13 @@ export async function resolveExtractionProvider({
       if (!settings.anthropicApiKeyCiphertext) {
         throw new Error("Anthropic API key is not configured");
       }
-      if (!ring) {
+      if (!cipher) {
         throw new Error("The encryption keyring is unavailable");
       }
-      const apiKey = await ring.decrypt(settings.anthropicApiKeyCiphertext);
+      const apiKey = await cipher.open(
+        anthropicApiKeyRef(cipher.householdId),
+        settings.anthropicApiKeyCiphertext,
+      );
       return new AnthropicProvider(apiKey, settings.anthropicModel, anthropicClientFactory);
     } catch (err) {
       console.warn(
