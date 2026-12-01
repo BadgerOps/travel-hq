@@ -114,7 +114,7 @@ export class ItineraryRepo extends BookingAwareRepo {
         // starts_at is non-null by the query; its tz is guaranteed paired
         // with it by BookingRepo.create() for any row written through the
         // API -- but not for a row inserted directly by hand.
-        booking = await toBooking(this.ring, r, peopleByBooking.get(r.id) ?? []);
+        booking = await toBooking(this.cipher(), r, peopleByBooking.get(r.id) ?? []);
         dates = itineraryDates(booking);
       } catch (err) {
         console.error(

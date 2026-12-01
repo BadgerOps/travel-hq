@@ -127,6 +127,55 @@ describe("architecture", () => {
     expect(offenders).toEqual([]);
   });
 
+  /**
+   * Issue #95: R2 is reached only through src/server/storage/. TenantBlobStore
+   * is what enforces the tenants/{householdId}/... prefix, rejects traversal,
+   * and seals with the household DEK before put(); a route or repo calling a
+   * bucket directly would skip all three. Passing a bucket THROUGH (a
+   * constructor argument, an env field) is fine — calling it is not.
+   */
+  it("bans direct R2 bucket calls outside src/server/storage/", () => {
+    const bindings = r2BindingNames();
+    // Sanity: if this parse ever finds nothing, the rule silently bans nothing.
+    expect(bindings).toEqual(expect.arrayContaining(["BLOBS", "TRIP_PHOTOS"]));
+
+    const offenders = collectTsFiles(SERVER_ROOT)
+      .filter((file) => !relative(SERVER_ROOT, file).startsWith(`storage${sep}`))
+      .filter((file) => directR2Calls(stripComments(readFileSync(file, "utf8")), bindings).length > 0)
+      .map((file) => relative(SERVER_ROOT, file));
+
+    if (offenders.length > 0) {
+      throw new Error(
+        `Direct R2 bucket call(s) outside src/server/storage/ in: ${offenders.join(", ")}. ` +
+          `Use TenantBlobStore (src/server/storage/blobs.ts) or another storage/ module.`,
+      );
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("detects the direct-R2 shapes it claims to ban (and not pass-throughs)", () => {
+    const bindings = ["BLOBS", "TRIP_PHOTOS"];
+    for (const bad of [
+      "await c.env.BLOBS.put(key, body)",
+      "env.TRIP_PHOTOS.get(k)",
+      "env.BLOBS?.delete(k)",
+      "const { BLOBS } = env; await BLOBS.list()",
+      "function f(bucket: R2Bucket) { return bucket.head(k); }",
+      "class X { constructor(private readonly store: R2Bucket) {} go() { return this.store.get(k); } }",
+      "const b = env.BLOBS as R2Bucket; b.createMultipartUpload(k)",
+    ]) {
+      expect(directR2Calls(bad, bindings), bad).not.toEqual([]);
+    }
+    for (const ok of [
+      "new InboundEmailRepo(db, ctx, ring, c.env.BLOBS)",
+      "type Env = { BLOBS?: R2Bucket }",
+      "TenantBlobStore.forCipher(this.bucket, cipher)",
+      "map.get(key); headers.get('x'); repo.delete(id)",
+    ]) {
+      expect(directR2Calls(ok, bindings), ok).toEqual([]);
+    }
+  });
+
   it("never caches authenticated API responses in the service worker", () => {
     const source = readFileSync(join(REPO_ROOT, "public", "sw.js"), "utf8");
     expect(source).toContain('url.pathname.startsWith("/api/")');
@@ -179,4 +228,44 @@ function newestReleaseInChangelog(markdown: string): string | null {
     if (heading) return heading[1] ?? null;
   }
   return null;
+}
+
+const R2_METHODS = "get|put|delete|list|head|createMultipartUpload|resumeMultipartUpload";
+
+/**
+ * Every R2 binding name declared in wrangler.toml (any environment), so a
+ * bucket added later is covered without editing this test.
+ */
+function r2BindingNames(): string[] {
+  const toml = readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8");
+  const names = new Set<string>();
+  let inR2 = false;
+  for (const line of toml.split("\n").map((l) => l.trim())) {
+    if (line.startsWith("[")) inR2 = /^\[\[(env\.[A-Za-z0-9_-]+\.)?r2_buckets\]\]$/.test(line);
+    const binding = inR2 ? /^binding\s*=\s*"([A-Za-z0-9_]+)"/.exec(line) : null;
+    if (binding) names.add(binding[1]!);
+  }
+  return [...names];
+}
+
+/**
+ * Method calls on anything that is an R2 bucket in `source`: a wrangler
+ * binding name (env.BLOBS, a destructured BLOBS), or an identifier this file
+ * itself declares or casts as `R2Bucket` (parameters, fields, locals).
+ * Deliberately over-approximate within a file: a false positive is a reason
+ * to move code into storage/, which is the point.
+ */
+function directR2Calls(source: string, bindings: string[]): string[] {
+  const names = new Set(bindings);
+  for (const m of source.matchAll(/([A-Za-z_$][\w$]*)\??\s*:\s*R2Bucket\b/g)) names.add(m[1]!);
+  for (const m of source.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=[^;\n]*\bas\s+R2Bucket\b/g)) {
+    names.add(m[1]!);
+  }
+  if (names.size === 0) return [];
+  const alternation = [...names].map((n) => n.replace(/[$]/g, "\\$")).join("|");
+  const call = new RegExp(
+    `(?<![\\w$])(?:${alternation})\\s*\\??\\.\\s*(?:${R2_METHODS})\\s*\\(`,
+    "g",
+  );
+  return [...source.matchAll(call)].map((m) => m[0]);
 }

@@ -128,7 +128,7 @@ imports.post("/accept", async (c) => {
     );
   // After the accept, never before: the sweep must not be able to delete the
   // message a failing accept would want re-read.
-  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring")));
+  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
   return c.json(result);
 });
 
@@ -139,7 +139,7 @@ imports.post("/create-trip", async (c) => {
   }
   const created = await new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring"))
     .createTripFromDrafts(parsed.data satisfies CreateTripFromDraftsInput);
-  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring")));
+  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
   return c.json(created, 201);
 });
 
@@ -153,7 +153,7 @@ imports.post("/dismiss", async (c) => {
     c.get("identity"),
     c.get("ring"),
   ).dismiss(parsed.data.draftIds);
-  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring")));
+  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
   return c.json({ dismissedDraftIds });
 });
 
@@ -241,7 +241,7 @@ imports.post("/file", async (c) => {
 
   // With the ring: an uploaded PDF or .eml is the same class of document as a
   // forwarded confirmation and is sealed at rest identically.
-  const emails = new InboundEmailRepo(c.get("db"), identity, c.get("ring"));
+  const emails = new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS);
   const email = await emails.create({
     from: prepared.value.from,
     to,
@@ -276,7 +276,7 @@ imports.post("/:inboundEmailId/reextract", async (c) => {
   if (identity.role === "viewer") {
     throw new ForbiddenError("Viewers may not re-run extraction");
   }
-  const emails = new InboundEmailRepo(c.get("db"), identity, c.get("ring"));
+  const emails = new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS);
   const email = await emails.findById(c.req.param("inboundEmailId"));
   if (!email) throw new NotFoundError("Inbound email not found in this household");
 

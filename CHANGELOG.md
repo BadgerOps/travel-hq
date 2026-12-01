@@ -59,6 +59,24 @@ one this file records.
   migration and no new endpoint. A dismissal reappears if the problem changes
   (a dismissed 55-minute connection rescheduled to 5 minutes comes back), and
   what is stored never includes a passport's expiry date.
+- **Each household's secrets now have their own key (#95).** Migration
+  `0021_household_keys_and_r2.sql` adds `household_key`: one random 256-bit
+  data key per household, stored only wrapped under the server's
+  `ENCRYPTION_KEY` ring. Passport, driver's licence, known traveler and redress
+  numbers, booking confirmation numbers and raw inbound mail are now sealed as
+  `v2.` envelopes under that household key, with AES-GCM additional data
+  naming the household, table, row and field — so a sealed value copied into
+  another household, another row or another column no longer decrypts.
+  Existing `v1.` values keep reading exactly as before; nothing is backfilled.
+  The Anthropic API key in household settings is still `v1` for now.
+- **Forwarded mail moves to private object storage.** New raw messages are
+  sealed with the household key and written to the new private `BLOBS` R2
+  bucket under `tenants/{household}/inbound-email/{id}`; D1 keeps only the
+  object key (`inbound_email.raw_r2_key`). Older rows stored in D1 still read,
+  and the retention sweep (per-household and cron) deletes the object before
+  clearing the row. **Deploy note:** create `travel-hq-testing-blobs` and
+  `travel-hq-production-blobs` with `wrangler r2 bucket create` first, and give
+  them no public access.
 
 ## 0.9.0 — 2026-08-02
 

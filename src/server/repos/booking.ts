@@ -1,7 +1,8 @@
 import { TenantRepo, NotFoundError, ValidationError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { Keyring, mask, assertNotMasked } from "../crypto/envelope.js";
-import { openConfirmation } from "./confirmation.js";
+import { openConfirmation, sealConfirmation } from "./confirmation.js";
+import type { HouseholdCipher } from "../crypto/envelope.js";
 import { newId } from "../ids.js";
 import { BOOKING_KINDS, parseDetails } from "../schemas/booking-kinds.js";
 import { assertBookingTiming, assertNonNegativeAmount } from "./validation.js";
@@ -222,7 +223,7 @@ export type BookingRow = {
  * WebCrypto envelope (see `openConfirmation`), which is itself async.
  */
 export async function toBooking(
-  ring: Keyring,
+  cipher: HouseholdCipher,
   row: BookingRow,
   personIds: string[],
 ): Promise<Booking> {
@@ -237,7 +238,7 @@ export async function toBooking(
     startsAtTz: row.starts_at_tz,
     endsAt: row.ends_at,
     endsAtTz: row.ends_at_tz,
-    confirmationNumberMasked: mask(await openConfirmation(ring, row.confirmation_number)),
+    confirmationNumberMasked: mask(await openConfirmation(cipher, row.id, row.confirmation_number)),
     costCents: row.cost_cents,
     pointsUsed: row.points_used,
     pointsProgram: row.points_program,
@@ -269,6 +270,11 @@ export abstract class BookingAwareRepo extends TenantRepo {
     protected readonly ring: Keyring,
   ) {
     super(db, ctx);
+  }
+
+  /** The household cipher every subclass seals/opens confirmation numbers with. */
+  protected cipher(): HouseholdCipher {
+    return this.householdCipher(this.ring);
   }
 
   /**
@@ -365,7 +371,7 @@ export class BookingRepo extends BookingAwareRepo {
       ends_at: input.endsAt ?? null,
       ends_at_tz: input.endsAtTz ?? null,
       confirmation_number: input.confirmationNumber
-        ? await this.ring.encrypt(input.confirmationNumber)
+        ? await sealConfirmation(this.cipher(), id, input.confirmationNumber)
         : null,
       cost_cents: input.costCents ?? null,
       points_used: input.pointsUsed ?? null,
@@ -455,7 +461,7 @@ export class BookingRepo extends BookingAwareRepo {
         } catch (err) {
           throw new ValidationError(err instanceof Error ? err.message : String(err));
         }
-        confirmation = await this.ring.encrypt(patch.confirmationNumber);
+        confirmation = await sealConfirmation(this.cipher(), id, patch.confirmationNumber);
       }
     }
 
@@ -512,7 +518,7 @@ export class BookingRepo extends BookingAwareRepo {
 
   async findById(id: string): Promise<Booking | undefined> {
     const row = await this.get<BookingRow>("SELECT * FROM booking WHERE {scope} AND id = ?2", id);
-    return row ? toBooking(this.ring, row, await this.personIdsFor(row.id)) : undefined;
+    return row ? toBooking(this.cipher(), row, await this.personIdsFor(row.id)) : undefined;
   }
 
   /**
@@ -545,7 +551,7 @@ export class BookingRepo extends BookingAwareRepo {
     const peopleByBooking = await this.personIdsByBooking(rows.map((row) => row.id));
     const converted = await Promise.all(rows.map(async (row): Promise<Booking | null> => {
       try {
-        return await toBooking(this.ring, row, peopleByBooking.get(row.id) ?? []);
+        return await toBooking(this.cipher(), row, peopleByBooking.get(row.id) ?? []);
       } catch (err) {
         // A single row that can't be unmasked/formatted (e.g. an envelope
         // encrypted under a key no longer in the keyring) must not take
@@ -707,7 +713,7 @@ export class BookingRepo extends BookingAwareRepo {
           bookingId,
         );
     if (!row) throw new NotFoundError("Booking not found on this trip in this household");
-    return openConfirmation(this.ring, row.value);
+    return openConfirmation(this.cipher(), bookingId, row.value);
   }
 }
 

@@ -12,6 +12,8 @@ import type { CreateDraftBookingInput } from "../../../src/server/repos/draft-bo
 import { ImportReviewRepo } from "../../../src/server/repos/import-review.js";
 import { InboundEmailRepo } from "../../../src/server/repos/inbound-email.js";
 import { TripRepo } from "../../../src/server/repos/trip.js";
+import { householdCipher } from "../../../src/server/repos/household-key.js";
+import { confirmationRef } from "../../../src/server/repos/confirmation.js";
 
 const ctx: HouseholdContext = { householdId: "edit-a", userId: "u1", role: "owner" };
 const ring = new Keyring("test", { test: crypto.getRandomValues(new Uint8Array(32)) });
@@ -162,13 +164,14 @@ describe("DraftBookingRepo.update", () => {
     await new ImportReviewRepo(env.DB, ctx, ring).acceptIntoTrip([draft.id], trip.id);
 
     const booking = await env.DB.prepare(
-      "SELECT title, starts_at, cost_cents, details, confirmation_number FROM booking",
+      "SELECT id, title, starts_at, cost_cents, details, confirmation_number FROM booking",
     ).first<{
       title: string;
       starts_at: string;
       cost_cents: number;
       details: string;
       confirmation_number: string;
+      id: string;
     }>();
     expect(booking).toMatchObject({
       title: "Delta 2586 (rebooked)",
@@ -178,7 +181,14 @@ describe("DraftBookingRepo.update", () => {
     expect(JSON.parse(booking!.details)).toMatchObject({ seat: "14C" });
     // Encrypted by the accept, exactly as it was before edits existed.
     expect(booking!.confirmation_number).not.toBe("ABC123");
-    expect(await ring.decrypt(booking!.confirmation_number)).toBe("ABC123");
+    // Sealed under the household DEK, bound to this booking row (#95).
+    expect(booking!.confirmation_number).toMatch(/^v2\./);
+    expect(
+      await householdCipher(env.DB, ctx.householdId, ring).open(
+        confirmationRef(booking!.id),
+        booking!.confirmation_number,
+      ),
+    ).toBe("ABC123");
   });
 
   it("edits a lodging without demanding a propertyName the accept would have supplied", async () => {

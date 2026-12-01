@@ -12,6 +12,7 @@ import { isValidCalendarDate, isValidInstant, isValidTimezone } from "../time.js
 import { ForbiddenError, NotFoundError } from "../repos/base.js";
 import type { AppEnv } from "../index.js";
 import { isJsonAction } from "./request.js";
+import { TripPhotoStore } from "../storage/trip-photos.js";
 import {
   TripAccessRepo,
   TRIP_MEMBER_ROLES,
@@ -211,9 +212,6 @@ const TRIP_PHOTO_TYPES = new Set([
   "image/avif",
 ]);
 
-function tripPhotoKey(householdId: string, tripId: string): string {
-  return `trip-covers/${householdId}/${tripId}`;
-}
 
 trips.get("/", async (c) => c.json(await new TripRepo(c.get("db"), c.get("identity")).list()));
 
@@ -232,9 +230,7 @@ trips.get("/:tripId/photo", async (c) => {
   const identity = c.get("identity");
   const trip = await new TripRepo(c.get("db"), identity).findById(c.req.param("tripId"));
   if (!trip) throw new NotFoundError("Trip not found in this household");
-  const object = await c.env.TRIP_PHOTOS.get(
-    tripPhotoKey(identity.householdId, trip.id),
-  );
+  const object = await new TripPhotoStore(c.env.TRIP_PHOTOS, identity.householdId).get(trip.id);
   if (!object) throw new NotFoundError("Trip photo not found");
   return new Response(object.body, {
     headers: {
@@ -272,10 +268,10 @@ trips.post("/:tripId/photo", async (c) => {
     return c.json({ error: "Trip photos must be between 1 byte and 10 MB" }, 400);
   }
 
-  await c.env.TRIP_PHOTOS.put(
-    tripPhotoKey(identity.householdId, trip.id),
+  await new TripPhotoStore(c.env.TRIP_PHOTOS, identity.householdId).put(
+    trip.id,
     photo.stream(),
-    { httpMetadata: { contentType: photo.type } },
+    photo.type,
   );
   return c.json(await repo.update(trip.id, {
     photoUrl: `/api/trips/${encodeURIComponent(trip.id)}/photo?v=${Date.now()}`,

@@ -32,7 +32,10 @@ import type { Logger } from "../logging.js";
 import { runNotificationSweep } from "./sweep.js";
 import type { SweepEnv, SweepStats } from "./sweep.js";
 
-export type CronEnv = SweepEnv;
+export type CronEnv = SweepEnv & {
+  /** The private blob bucket, so the purge can erase R2-held raw mail (#95). */
+  BLOBS?: R2Bucket;
+};
 
 export type CronOptions = {
   now?: Date;
@@ -66,7 +69,7 @@ export async function runScheduledTasks(
   }
 
   try {
-    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, now);
+    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, now, env.BLOBS);
     if (result.purgedRawEmails > 0) {
       logger.info("raw_email_purge", { rows: result.purgedRawEmails, source: "cron" });
     }

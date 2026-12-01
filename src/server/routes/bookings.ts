@@ -129,7 +129,7 @@ bookings.get("/:bookingId/artifact", async (c) => {
   }
   // With the ring: since migration 0015 a stored message is sealed with the
   // envelope crypto, and without the key this artifact would render blank.
-  const email = await new InboundEmailRepo(c.get("db"), identity, c.get("ring"))
+  const email = await new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS)
     .findById(booking.sourceInboundEmailId);
   if (!email) throw new NotFoundError("Source email not found in this household");
   const parsed = parseMime(email.raw);

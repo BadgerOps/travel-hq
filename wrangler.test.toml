@@ -4,7 +4,7 @@
 # environment. AI is remote-only, so loading that file makes the test pool
 # establish an authenticated Cloudflare proxy before tests start. CI is
 # secret-free and model behavior is covered with injected fakes, so this
-# harness contains only the locally emulated D1 binding the suite requires.
+# harness contains only locally emulated bindings (D1, and the BLOBS R2 bucket).
 name = "travel-hq-test"
 main = "src/server/worker.ts"
 compatibility_date = "2025-06-01"
@@ -15,3 +15,10 @@ binding = "DB"
 database_name = "travel-hq-test"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# The private blob store (issue #95). R2 is emulated locally by miniflare, so
+# unlike Workers AI this needs no remote proxy; tests exercise the real
+# TenantBlobStore against it.
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "travel-hq-test-blobs"

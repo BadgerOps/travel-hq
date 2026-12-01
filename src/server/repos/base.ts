@@ -1,4 +1,6 @@
 import { log } from "../logging.js";
+import type { HouseholdCipher, Keyring } from "../crypto/envelope.js";
+import { householdCipher } from "./household-key.js";
 
 export type Role = "owner" | "admin" | "viewer";
 
@@ -218,6 +220,23 @@ export abstract class TenantRepo {
     }
     this.db = db;
     this.ctx = ctx;
+  }
+
+  private cipherMemo: { ring: Keyring; cipher: HouseholdCipher } | undefined;
+
+  /**
+   * The per-household cipher (issue #95) for this repository's household:
+   * seals with the household DEK, AAD-bound to table/row/field, and still
+   * opens legacy `v1.` envelopes through `ring`. The household id comes from
+   * the validated context, never from a caller, so a repository cannot seal
+   * or open under another tenant's key. Memoized so one repository instance
+   * unwraps its DEK at most once.
+   */
+  protected householdCipher(ring: Keyring): HouseholdCipher {
+    if (this.cipherMemo?.ring !== ring) {
+      this.cipherMemo = { ring, cipher: householdCipher(this.db, this.ctx.householdId, ring) };
+    }
+    return this.cipherMemo.cipher;
   }
 
   /**
