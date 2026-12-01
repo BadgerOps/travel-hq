@@ -10,6 +10,7 @@ declare global {
     interface Env {
       DB: D1Database;
       AI: Ai;
+      BLOBS: R2Bucket;
       ENCRYPTION_KEY: string;
       TEST_MIGRATIONS: D1Migration[];
     }

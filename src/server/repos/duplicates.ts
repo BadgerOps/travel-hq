@@ -1,7 +1,8 @@
 import { NotFoundError, ValidationError } from "./base.js";
 import { BookingAwareRepo, toBooking } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
-import { matchableConfirmation } from "./confirmation.js";
+import { confirmationRef, matchableConfirmation, sealConfirmation } from "./confirmation.js";
+import { isV2Envelope } from "../crypto/envelope.js";
 import { findDuplicates, pairKey } from "../dedupe.js";
 import type { DuplicateCandidate, DuplicateGroup } from "../dedupe.js";
 import { log } from "../logging.js";
@@ -58,7 +59,7 @@ export class DuplicateRepo extends BookingAwareRepo {
         // returns, and unmasking stays behind the audited reveal route.
         // Unreadable rows degrade to no-signal instead of failing the request
         // — see matchableConfirmation.
-        confirmation: await matchableConfirmation(this.ring, row.confirmation_number, row.id),
+        confirmation: await matchableConfirmation(this.cipher(), row.confirmation_number, row.id),
       })),
     );
 
@@ -82,7 +83,7 @@ export class DuplicateRepo extends BookingAwareRepo {
       const settled = await Promise.allSettled(
         group.bookingIds.map((id) => {
           const row = byId.get(id)!;
-          return toBooking(this.ring, row, peopleByBooking.get(id) ?? []);
+          return toBooking(this.cipher(), row, peopleByBooking.get(id) ?? []);
         }),
       );
       const failed = settled.find((result) => result.status === "rejected");
@@ -148,6 +149,7 @@ export class DuplicateRepo extends BookingAwareRepo {
     });
 
     const patch = mergePatch(keeper, merged);
+    patch.confirmationNumber = await this.rebindConfirmation(keeper, merged, patch.confirmationNumber);
     const householdId = this.ctx.householdId;
     const placeholders = targets.map(() => "?").join(", ");
 
@@ -214,7 +216,41 @@ export class DuplicateRepo extends BookingAwareRepo {
       keepId,
     );
     if (!result) throw new Error("Merged booking disappeared immediately after the merge");
-    return toBooking(this.ring, result, await this.personIdsFor(keepId));
+    return toBooking(this.cipher(), result, await this.personIdsFor(keepId));
+  }
+
+  /**
+   * A confirmation number moved onto the survivor from a merged row has to be
+   * re-sealed for the survivor (issue #95). v2 envelopes are AAD-bound to
+   * `booking:<id>:confirmation_number`, so the stored bytes of booking B do
+   * not open as booking A's — copying them verbatim, which was correct for v1,
+   * would make the merged confirmation number permanently unreadable.
+   *
+   * A value already on the keeper, and a legacy v1 envelope (no AAD), are
+   * carried as-is. If the source will not open, the stored value is carried
+   * unchanged: it was already unreadable, and merge must not fail over it.
+   */
+  private async rebindConfirmation(
+    keeper: BookingRow,
+    merged: BookingRow[],
+    stored: string | null,
+  ): Promise<string | null> {
+    if (stored === null || keeper.confirmation_number === stored || !isV2Envelope(stored)) {
+      return stored;
+    }
+    const source = merged.find((row) => row.confirmation_number === stored);
+    if (!source) return stored;
+    try {
+      const plaintext = await this.cipher().open(confirmationRef(source.id), stored);
+      return await sealConfirmation(this.cipher(), keeper.id, plaintext);
+    } catch (err) {
+      log.warn("unreadable_confirmation", {
+        bookingId: source.id,
+        reason: (err as Error)?.constructor?.name ?? "unknown",
+        usage: "duplicate_merge",
+      });
+      return stored;
+    }
   }
 
   /**

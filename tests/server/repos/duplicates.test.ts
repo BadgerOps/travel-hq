@@ -160,8 +160,10 @@ describe("DuplicateRepo.merge", () => {
 
     const list = await bookings().listByTrip("t1");
     expect(list.map((b) => b.id)).toEqual([keep.id]);
-    // The moved confirmation number is still readable — it was copied as its
-    // stored envelope, not re-encrypted or truncated to its mask.
+    // The moved confirmation number is still readable, not truncated to its
+    // mask. Since #95 it is RE-SEALED for the keeper: v2 envelopes are
+    // AAD-bound to their booking row, so copying the merged row's stored
+    // bytes verbatim would leave it permanently unreadable on the keeper.
     expect(await bookings().revealConfirmation(keep.id)).toBe("HX7T2Q");
   });
 

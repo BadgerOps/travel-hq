@@ -52,11 +52,33 @@ describe("email() ingest raw lifecycle", () => {
   it("seals the message before it reaches D1 when a keyring is configured", async () => {
     await handleInboundEmail(fakeMessage(), { DB: env.DB, ENCRYPTION_KEY });
 
-    const row = await env.DB.prepare("SELECT raw, raw_encryption FROM inbound_email")
-      .first<{ raw: string; raw_encryption: string }>();
+    const row = await env.DB.prepare("SELECT id, raw, raw_encryption FROM inbound_email")
+      .first<{ id: string; raw: string; raw_encryption: string }>();
     expect(row?.raw_encryption).toBe("envelope");
     expect(row?.raw).not.toContain("ABC123");
-    expect(await ring.decrypt(row!.raw)).toBe(BODY);
+    // No BLOBS binding in this env: sealed v2 (household DEK) in D1 instead.
+    expect(row?.raw).toMatch(/^v2\./);
+    expect((await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).findById(row!.id))?.raw).toBe(BODY);
+  });
+
+  it("writes the message to private R2, DEK-sealed, when the BLOBS bucket is bound", async () => {
+    await handleInboundEmail(fakeMessage(), { DB: env.DB, ENCRYPTION_KEY, BLOBS: env.BLOBS });
+
+    const row = await env.DB.prepare("SELECT id, raw, raw_encryption, raw_r2_key FROM inbound_email")
+      .first<{ id: string; raw: string; raw_encryption: string; raw_r2_key: string | null }>();
+    // D1 holds only the pointer; the message is nowhere in the row.
+    expect(row?.raw).toBe("");
+    expect(row?.raw_r2_key).toBe(`tenants/hh-a/inbound-email/${row!.id}`);
+
+    const object = await env.BLOBS.get(row!.raw_r2_key!);
+    const stored = new TextDecoder().decode(await object!.arrayBuffer());
+    expect(stored).not.toContain("ABC123");
+
+    const reader = InboundEmailRepo.forIngest(env.DB, "hh-a", ring, env.BLOBS);
+    const email = await reader.findById(row!.id);
+    expect(email?.raw).toBe(BODY);
+    expect(email?.rawState).toBe("retained");
+    await env.BLOBS.delete(row!.raw_r2_key!);
   });
 
   it("still stores readable mail when no keyring is configured, rather than losing it", async () => {

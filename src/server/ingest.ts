@@ -18,6 +18,11 @@ export type EmailIngestEnv = {
   DB: D1Database;
   /** Same keyring secret used by authenticated routes; decrypts provider keys. */
   ENCRYPTION_KEY?: string;
+  /**
+   * Private blob bucket (#95). When present (with ENCRYPTION_KEY), the raw
+   * message is DEK-sealed into R2 instead of D1.
+   */
+  BLOBS?: R2Bucket;
   /** Workers AI JSON-mode fallback for messages without calendar parts. */
   AI?: ExtractionAi;
   /** Test seam only; production uses the official SDK's client. */
@@ -119,7 +124,7 @@ export async function handleInboundEmail(
     console.warn("[email-ingest] encryption keyring unavailable", err);
   }
 
-  const repo = InboundEmailRepo.forIngest(env.DB, match.householdId, ring);
+  const repo = InboundEmailRepo.forIngest(env.DB, match.householdId, ring, env.BLOBS);
   const meta = {
     from: message.from,
     to: message.to,

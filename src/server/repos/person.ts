@@ -2,6 +2,7 @@ import { TenantRepo, TenantScopeError, NotFoundError, ValidationError } from "./
 import type { HouseholdContext } from "./base.js";
 import { AuditRepo } from "./audit.js";
 import { Keyring, mask, assertNotMasked } from "../crypto/envelope.js";
+import type { FieldRef } from "../crypto/envelope.js";
 import { newId } from "../ids.js";
 import { assertCalendarDate } from "./validation.js";
 
@@ -223,12 +224,12 @@ export class PersonRepo extends TenantRepo {
       notes: input.notes ?? null,
       passport_expiry: input.passportExpiry ?? null,
       passport_country: input.passportCountry ?? null,
-      passport_number: await this.seal(input.passportNumber),
+      passport_number: await this.seal(id, "passport_number", input.passportNumber),
       driver_license_expiry: input.driverLicenseExpiry ?? null,
       driver_license_jurisdiction: input.driverLicenseJurisdiction ?? null,
-      driver_license_number: await this.seal(input.driverLicenseNumber),
-      known_traveler_number: await this.seal(input.knownTravelerNumber),
-      redress_number: await this.seal(input.redressNumber),
+      driver_license_number: await this.seal(id, "driver_license_number", input.driverLicenseNumber),
+      known_traveler_number: await this.seal(id, "known_traveler_number", input.knownTravelerNumber),
+      redress_number: await this.seal(id, "redress_number", input.redressNumber),
       created_at: new Date().toISOString(),
     });
     const created = await this.findById(id);
@@ -371,7 +372,7 @@ export class PersonRepo extends TenantRepo {
       }
       rejectMasked(key, value);
       sets.push(`${column} = ?${next++}`);
-      params.push(await this.ring.encrypt(value));
+      params.push(await this.cipher().seal(personRef(id, column), value));
     }
 
     if (sets.length > 0) {
@@ -484,7 +485,7 @@ export class PersonRepo extends TenantRepo {
     const selfService = this.isOwnRow(row.user_id);
     if (!selfService) this.requireReveal();
     return {
-      value: row.value === null ? null : await this.ring.decrypt(row.value),
+      value: row.value === null ? null : await this.cipher().open(personRef(personId, field), row.value),
       selfService,
     };
   }
@@ -511,12 +512,30 @@ export class PersonRepo extends TenantRepo {
     );
   }
 
-  private async seal(plaintext: string | undefined): Promise<string | null> {
-    return plaintext ? this.ring.encrypt(plaintext) : null;
+  /**
+   * The household cipher (issue #95): v2 envelopes under the household DEK,
+   * AAD-bound to `person:<id>:<column>`, so a sealed passport number copied
+   * onto another person row — or into another household — will not open.
+   * Legacy v1 values still read transparently.
+   */
+  private cipher() {
+    return this.householdCipher(this.ring);
   }
 
-  private async unsealAndMask(envelope: string | null): Promise<string | null> {
-    return envelope === null ? null : mask(await this.ring.decrypt(envelope));
+  private async seal(
+    personId: string,
+    column: DocumentField,
+    plaintext: string | undefined,
+  ): Promise<string | null> {
+    return plaintext ? this.cipher().seal(personRef(personId, column), plaintext) : null;
+  }
+
+  private async unsealAndMask(
+    personId: string,
+    column: DocumentField,
+    envelope: string | null,
+  ): Promise<string | null> {
+    return envelope === null ? null : mask(await this.cipher().open(personRef(personId, column), envelope));
   }
 
   private async toPerson(r: PersonRow): Promise<Person> {
@@ -529,12 +548,12 @@ export class PersonRepo extends TenantRepo {
       notes: r.notes,
       passportExpiry: r.passport_expiry,
       passportCountry: r.passport_country,
-      passportNumberMasked: await this.unsealAndMask(r.passport_number),
+      passportNumberMasked: await this.unsealAndMask(r.id, "passport_number", r.passport_number),
       driverLicenseExpiry: r.driver_license_expiry,
       driverLicenseJurisdiction: r.driver_license_jurisdiction,
-      driverLicenseNumberMasked: await this.unsealAndMask(r.driver_license_number),
-      knownTravelerNumberMasked: await this.unsealAndMask(r.known_traveler_number),
-      redressNumberMasked: await this.unsealAndMask(r.redress_number),
+      driverLicenseNumberMasked: await this.unsealAndMask(r.id, "driver_license_number", r.driver_license_number),
+      knownTravelerNumberMasked: await this.unsealAndMask(r.id, "known_traveler_number", r.known_traveler_number),
+      redressNumberMasked: await this.unsealAndMask(r.id, "redress_number", r.redress_number),
     };
   }
 }
@@ -548,6 +567,11 @@ export class PersonRepo extends TenantRepo {
  * Derived from the same two maps update() uses, so a column added to a map is
  * audited without a second edit here.
  */
+/** The v2 AAD location of one sealed person column. */
+function personRef(personId: string, column: DocumentField): FieldRef {
+  return { table: "person", rowId: personId, field: column };
+}
+
 function providedColumns(input: CreatePersonInput): string[] {
   const columns = ["display_name"];
   for (const [key, column] of Object.entries({ ...PLAIN_COLUMNS, ...ENCRYPTED_COLUMNS })) {

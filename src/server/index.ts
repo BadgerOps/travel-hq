@@ -33,6 +33,13 @@ export type AppBindings = {
   DB: D1Database;
   AI: Ai;
   TRIP_PHOTOS: R2Bucket;
+  /**
+   * Private, tenant-prefixed, DEK-sealed object storage (issue #95). Only
+   * src/server/storage/ may call it; everything else passes it through.
+   * Optional so a deployment (or a test env) without the bucket still
+   * serves every route, falling back to sealed-in-D1 storage.
+   */
+  BLOBS?: R2Bucket;
   ENCRYPTION_KEY: string;
   TRAVEL_HQ_ENV?: string;
   TRAVEL_HQ_DEV_EMAIL?: string;

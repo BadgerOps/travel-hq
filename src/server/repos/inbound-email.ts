@@ -1,6 +1,7 @@
 import { TenantRepo, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
-import type { Keyring } from "../crypto/envelope.js";
+import type { HouseholdCipher, Keyring } from "../crypto/envelope.js";
+import { TenantBlobStore } from "../storage/blobs.js";
 import { newId } from "../ids.js";
 import { rawRetentionCutoffs, rawRetentionExpiresAt } from "../../shared/email-retention.js";
 
@@ -116,7 +117,14 @@ type Row = {
   received_at: string;
   raw_encryption: RawEncryption;
   raw_purged_at: string | null;
+  /** Set when the message lives in the private BLOBS bucket (migration 0021). */
+  raw_r2_key: string | null;
 };
+
+/** Where `raw` is in the household cipher's AAD space when kept in D1. */
+const RAW_REF = (id: string) => ({ table: "inbound_email", rowId: id, field: "raw" });
+
+const BLOB_CATEGORY = "inbound-email" as const;
 
 export class InboundEmailRepo extends TenantRepo {
   /**
@@ -134,9 +142,34 @@ export class InboundEmailRepo extends TenantRepo {
    */
   private readonly ring: Keyring | undefined;
 
-  constructor(db: D1Database, ctx: HouseholdContext, ring?: Keyring) {
+  /**
+   * The private BLOBS bucket (issue #95), when the caller has one. New
+   * messages go there, DEK-sealed, and D1 keeps only the object key. Without
+   * a bucket (tests, or a path that never handles bodies) a message written
+   * with a ring is sealed as a v2 envelope in `raw` instead — still under the
+   * household DEK, just in D1.
+   */
+  private readonly bucket: R2Bucket | undefined;
+
+  constructor(db: D1Database, ctx: HouseholdContext, ring?: Keyring, bucket?: R2Bucket) {
     super(db, ctx);
     this.ring = ring;
+    this.bucket = bucket;
+  }
+
+  private cipher(): HouseholdCipher | undefined {
+    return this.ring ? this.householdCipher(this.ring) : undefined;
+  }
+
+  /** Reading and writing blobs needs both the bucket and a DEK to seal with. */
+  private blobs(): TenantBlobStore | undefined {
+    const cipher = this.cipher();
+    return this.bucket && cipher ? TenantBlobStore.forCipher(this.bucket, cipher) : undefined;
+  }
+
+  /** Deleting needs only the bucket: the sweep must not depend on the ring. */
+  private eraser(): TenantBlobStore | undefined {
+    return this.bucket ? new TenantBlobStore(this.bucket, this.ctx.householdId) : undefined;
   }
 
   /**
@@ -148,9 +181,14 @@ export class InboundEmailRepo extends TenantRepo {
    * never inline at call sites. Role "admin" so writes pass requireWrite()
    * without granting owner-only powers.
    */
-  static forIngest(db: D1Database, householdId: string, ring?: Keyring): InboundEmailRepo {
+  static forIngest(
+    db: D1Database,
+    householdId: string,
+    ring?: Keyring,
+    bucket?: R2Bucket,
+  ): InboundEmailRepo {
     const ctx: HouseholdContext = { householdId, userId: "system:email-ingest", role: "admin" };
-    return new InboundEmailRepo(db, ctx, ring);
+    return new InboundEmailRepo(db, ctx, ring, bucket);
   }
 
   async create(input: CreateInboundEmailInput): Promise<InboundEmail> {
@@ -174,21 +212,46 @@ export class InboundEmailRepo extends TenantRepo {
     // sender, or an ingest failure that never read the stream) is left as ""
     // rather than encrypted to a nonempty envelope, so "" keeps meaning
     // "nothing here" for the retention sweep and the UI alike.
-    const sealed = input.raw === "" || !this.ring
-      ? { raw: input.raw, raw_encryption: "plaintext" as RawEncryption }
-      : { raw: await this.ring.encrypt(input.raw), raw_encryption: "envelope" as RawEncryption };
-    await this.insert("inbound_email", {
-      id,
-      from_address: input.from,
-      to_address: input.to,
-      subject: input.subject ?? null,
-      message_id: input.messageId ?? null,
-      ...sealed,
-      status,
-      error: input.error ?? null,
-      received_at: new Date().toISOString(),
-      raw_purged_at: null,
-    });
+    //
+    // Three outcomes, best first (issue #95):
+    //  - bucket + ring: DEK-sealed object in private R2; D1 holds only its key.
+    //  - ring only:     v2 envelope (household DEK, AAD-bound to this row) in D1.
+    //  - neither:       legacy plaintext, exactly as before migration 0015.
+    const cipher = this.cipher();
+    const blobs = this.blobs();
+    let sealed: { raw: string; raw_encryption: RawEncryption; raw_r2_key: string | null };
+    if (input.raw === "" || !cipher) {
+      sealed = { raw: input.raw, raw_encryption: "plaintext", raw_r2_key: null };
+    } else if (blobs) {
+      const key = await blobs.put(BLOB_CATEGORY, id, input.raw);
+      sealed = { raw: "", raw_encryption: "envelope", raw_r2_key: key };
+    } else {
+      sealed = { raw: await cipher.seal(RAW_REF(id), input.raw), raw_encryption: "envelope", raw_r2_key: null };
+    }
+    try {
+      await this.insert("inbound_email", {
+        id,
+        from_address: input.from,
+        to_address: input.to,
+        subject: input.subject ?? null,
+        message_id: input.messageId ?? null,
+        ...sealed,
+        status,
+        error: input.error ?? null,
+        received_at: new Date().toISOString(),
+        raw_purged_at: null,
+      });
+    } catch (err) {
+      // The object went in first so that a row never points at nothing; if
+      // the row then failed (a D1 error, a value it could not bind), take
+      // the object back out rather than leave an orphan nobody can purge.
+      if (sealed.raw_r2_key && blobs) {
+        await blobs.delete(BLOB_CATEGORY, id).catch((cleanupErr: unknown) => {
+          console.error(`[inbound-email] could not remove orphaned blob for ${id}`, cleanupErr);
+        });
+      }
+      throw err;
+    }
     const created = await this.findById(id);
     if (!created) throw new Error("Inbound email disappeared immediately after creation");
     return created;
@@ -280,6 +343,7 @@ export class InboundEmailRepo extends TenantRepo {
   async purgeExpiredRaw(now: Date = new Date()): Promise<string[]> {
     this.requireWrite();
     const cutoffs = rawRetentionCutoffs(now);
+    const purgedBlobs = await this.purgeExpiredBlobs(now, cutoffs);
     // CASE rather than OR: base.ts refuses a query with an OR at or above the
     // {scope} token's nesting depth, because that is the shape that can
     // neutralize the tenancy predicate. A CASE expression picks the same two
@@ -288,24 +352,67 @@ export class InboundEmailRepo extends TenantRepo {
       `SELECT id FROM inbound_email
         WHERE {scope}
           AND raw <> ''
+          AND raw_r2_key IS NULL
           AND raw_purged_at IS NULL
           AND received_at <= (CASE WHEN status = 'extracted' THEN ?2 ELSE ?3 END)`,
       cutoffs.extracted,
       cutoffs.unresolved,
     );
-    if (expired.length === 0) return [];
-    await this.run(
-      `UPDATE inbound_email
-          SET raw = '', raw_encryption = 'plaintext', raw_purged_at = ?2
+    if (expired.length > 0) {
+      await this.run(
+        `UPDATE inbound_email
+            SET raw = '', raw_encryption = 'plaintext', raw_purged_at = ?2
+          WHERE {scope}
+            AND raw <> ''
+            AND raw_r2_key IS NULL
+            AND raw_purged_at IS NULL
+            AND received_at <= (CASE WHEN status = 'extracted' THEN ?3 ELSE ?4 END)`,
+        now.toISOString(),
+        cutoffs.extracted,
+        cutoffs.unresolved,
+      );
+    }
+    return [...purgedBlobs, ...expired.map((row) => row.id)];
+  }
+
+  /**
+   * The R2 half of the sweep. Object first, then the row: if the delete
+   * fails the row still names the object and the next sweep retries it; if
+   * the row update fails after the delete, the next sweep's delete is a no-op
+   * (R2 delete is idempotent) and the update is retried. Either way a
+   * cleared `raw_r2_key` only ever means the object is gone. Without a
+   * bucket binding the R2 rows are left alone — clearing their key would
+   * orphan the ciphertext where no sweep could ever find it.
+   */
+  private async purgeExpiredBlobs(
+    now: Date,
+    cutoffs: { extracted: string; unresolved: string },
+  ): Promise<string[]> {
+    const eraser = this.eraser();
+    if (!eraser) return [];
+    const expired = await this.all<{ id: string; raw_r2_key: string }>(
+      `SELECT id, raw_r2_key FROM inbound_email
         WHERE {scope}
-          AND raw <> ''
+          AND raw_r2_key IS NOT NULL
           AND raw_purged_at IS NULL
-          AND received_at <= (CASE WHEN status = 'extracted' THEN ?3 ELSE ?4 END)`,
-      now.toISOString(),
+          AND received_at <= (CASE WHEN status = 'extracted' THEN ?2 ELSE ?3 END)`,
       cutoffs.extracted,
       cutoffs.unresolved,
     );
-    return expired.map((row) => row.id);
+    const purged: string[] = [];
+    for (const row of expired) {
+      await eraser.deleteByKey(row.raw_r2_key);
+      await this.run(
+        `UPDATE inbound_email
+            SET raw = '', raw_r2_key = NULL, raw_encryption = 'plaintext', raw_purged_at = ?2
+          WHERE {scope} AND id = ?3 AND raw_r2_key = ?4`,
+        now.toISOString(),
+        row.id,
+        row.raw_r2_key,
+      );
+      purged.push(row.id);
+    }
+    return purged;
   }
 
   /**
@@ -323,19 +430,60 @@ export class InboundEmailRepo extends TenantRepo {
    * directly, which the architecture test permits under repos/ — the tenancy
    * layer is allowed to be the place that knows how to bypass itself.
    */
-  static async purgeExpiredRawEverywhere(db: D1Database, now: Date = new Date()): Promise<number> {
+  static async purgeExpiredRawEverywhere(
+    db: D1Database,
+    now: Date = new Date(),
+    bucket?: R2Bucket,
+  ): Promise<number> {
     const cutoffs = rawRetentionCutoffs(now);
+    let purged = 0;
+    if (bucket) {
+      // R2-backed rows: same object-then-row order as purgeExpiredBlobs().
+      // Each object is deleted through a TenantBlobStore bound to the row's
+      // OWN household, which re-parses the stored key and refuses one that
+      // names any other tenant's prefix.
+      const { results } = await db
+        .prepare(
+          `SELECT household_id, id, raw_r2_key FROM inbound_email
+            WHERE raw_r2_key IS NOT NULL
+              AND raw_purged_at IS NULL
+              AND received_at <= (CASE WHEN status = 'extracted' THEN ? ELSE ? END)`,
+        )
+        .bind(cutoffs.extracted, cutoffs.unresolved)
+        .all<{ household_id: string; id: string; raw_r2_key: string }>();
+      for (const row of results) {
+        try {
+          await new TenantBlobStore(bucket, row.household_id).deleteByKey(row.raw_r2_key);
+        } catch (err) {
+          // One bad row (a key that names another tenant, a transient R2
+          // error) must not stop every other household's purge. It stays
+          // unpurged and is retried — and logged — on the next tick.
+          console.error(`[inbound-email] retention sweep could not erase blob for ${row.id}`, err);
+          continue;
+        }
+        const updated = await db
+          .prepare(
+            `UPDATE inbound_email
+                SET raw = '', raw_r2_key = NULL, raw_encryption = 'plaintext', raw_purged_at = ?
+              WHERE household_id = ? AND id = ? AND raw_r2_key = ?`,
+          )
+          .bind(now.toISOString(), row.household_id, row.id, row.raw_r2_key)
+          .run();
+        purged += updated.meta.changes ?? 0;
+      }
+    }
     const result = await db
       .prepare(
         `UPDATE inbound_email
             SET raw = '', raw_encryption = 'plaintext', raw_purged_at = ?
           WHERE raw <> ''
+            AND raw_r2_key IS NULL
             AND raw_purged_at IS NULL
             AND received_at <= (CASE WHEN status = 'extracted' THEN ? ELSE ? END)`,
       )
       .bind(now.toISOString(), cutoffs.extracted, cutoffs.unresolved)
       .run();
-    return result.meta.changes ?? 0;
+    return purged + (result.meta.changes ?? 0);
   }
 
   /** received → extracted. The extractor (#6) calls this on success. */
@@ -448,6 +596,7 @@ export class InboundEmailRepo extends TenantRepo {
    * booking out of the list, which reads to the user as lost data.)
    */
   private async openRaw(r: Row): Promise<{ raw: string; state: RawRetentionState }> {
+    if (r.raw_r2_key !== null) return this.openBlob(r, r.raw_r2_key);
     if (r.raw === "") {
       return { raw: "", state: r.raw_purged_at === null ? "never-stored" : "purged" };
     }
@@ -459,16 +608,49 @@ export class InboundEmailRepo extends TenantRepo {
       // envelope.
       return { raw: r.raw, state: "retained" };
     }
-    if (!this.ring) {
+    const cipher = this.cipher();
+    if (!cipher) {
       console.warn(`[inbound-email] no key ring available to open sealed raw for ${r.id}`);
       return { raw: "", state: "unreadable" };
     }
     try {
-      return { raw: await this.ring.decrypt(r.raw), state: "retained" };
+      // v1 (pre-#95, KEK ring) and v2 (household DEK + AAD) both open here.
+      return { raw: await cipher.open(RAW_REF(r.id), r.raw), state: "retained" };
     } catch (err) {
       // A key rotated out of the ring, or a corrupted column. Log it — this
       // is an operator problem, not a user one — and let the row through.
       console.error(`[inbound-email] could not open sealed raw for ${r.id}`, err);
+      return { raw: "", state: "unreadable" };
+    }
+  }
+
+  /**
+   * The R2 counterpart of the D1 path above, under the same never-throw
+   * contract. The stored key is re-validated against this household by
+   * TenantBlobStore before anything is fetched, and the object only opens
+   * under this household's DEK with AAD naming this exact row.
+   */
+  private async openBlob(r: Row, key: string): Promise<{ raw: string; state: RawRetentionState }> {
+    const blobs = this.blobs();
+    if (!blobs) {
+      console.warn(`[inbound-email] no blob store/key ring available to open raw for ${r.id}`);
+      return { raw: "", state: "unreadable" };
+    }
+    if (key !== blobs.key(BLOB_CATEGORY, r.id)) {
+      // Not this row's object: a key edited to point at a sibling message
+      // (same household, so the prefix check alone would pass) is refused.
+      console.error(`[inbound-email] stored blob key for ${r.id} does not name this row`);
+      return { raw: "", state: "unreadable" };
+    }
+    try {
+      const raw = await blobs.getTextByKey(key);
+      if (raw === null) {
+        console.error(`[inbound-email] stored blob for ${r.id} is missing`);
+        return { raw: "", state: "unreadable" };
+      }
+      return { raw, state: "retained" };
+    } catch (err) {
+      console.error(`[inbound-email] could not open stored blob for ${r.id}`, err);
       return { raw: "", state: "unreadable" };
     }
   }
