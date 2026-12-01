@@ -325,6 +325,31 @@ export class InboundEmailRepo extends TenantRepo {
   }
 
   /**
+   * Ingest's duplicate test: has a copy of this Message-ID already been
+   * STORED in this household? A metadata-only `failed` row — empty body, no
+   * object, never purged, i.e. a body that was never kept (a key outage, an
+   * unreadable stream) — does not count, so the redelivery that follows the
+   * fix is accepted instead of being dropped as a duplicate. Everything else
+   * does: received/extracted rows (even after retention purged their body —
+   * raw_purged_at is what tells those apart), rejected rows, and failed rows
+   * that kept their body.
+   */
+  async hasStoredMessageId(messageId: string): Promise<boolean> {
+    const row = await this.get<{ id: string }>(
+      `SELECT id FROM inbound_email
+        WHERE {scope}
+          AND message_id = ?2
+          AND (CASE
+                 WHEN status = 'failed' AND raw = '' AND raw_r2_key IS NULL AND raw_purged_at IS NULL
+                 THEN 0 ELSE 1
+               END) = 1
+        LIMIT 1`,
+      messageId,
+    );
+    return row !== undefined;
+  }
+
+  /**
    * Redact `raw` on every row in this household whose retention window has
    * elapsed, and return the ids it redacted.
    *

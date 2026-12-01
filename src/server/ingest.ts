@@ -52,7 +52,7 @@ export const MAX_RAW_BYTES = 1_000_000;
 
 /** The `error` on a row whose body was not stored because no key was available. */
 export const ENCRYPTION_UNAVAILABLE =
-  "Encryption key unavailable; the message body was not stored and was forwarded instead";
+  "Encryption key unavailable; the message body was not stored. Resend it after ENCRYPTION_KEY is fixed.";
 const TRUNCATION_MARKER = "\n[truncated by travel-hq ingest]";
 
 /** Keep stored reasons short and single-purpose; #8 renders them verbatim. */
@@ -168,7 +168,11 @@ export async function handleInboundEmail(
     // rereading/re-extracting it in the normal case. A separately
     // forwarded copy has a different outer Message-ID and is handled later by
     // semantic booking deduplication during import review.
-    if (meta.messageId && await repo.findByMessageId(meta.messageId)) {
+    //
+    // Only a copy that actually got stored counts (#95): a metadata-only
+    // `failed` row left by a key outage must not swallow the authenticated
+    // redelivery that follows once ENCRYPTION_KEY is fixed.
+    if (meta.messageId && await repo.hasStoredMessageId(meta.messageId)) {
       console.info("[email-ingest] ignored duplicate Message-ID");
       return;
     }
@@ -176,8 +180,15 @@ export async function handleInboundEmail(
     if (!ring) {
       // Checked before the stream is read: without a key there is nowhere
       // safe to put the body, so it is never read into this Worker at all.
+      //
+      // NOT forwarded to FALLBACK_FORWARD_TO. That address is global; once
+      // the recipient has matched a household, this mail is that
+      // household's, and handing it to whoever operates the fallback inbox
+      // would disclose one tenant's itinerary to someone outside it. The row
+      // says plainly that the body was not stored and needs resending, and
+      // the redelivery is accepted (see hasStoredMessageId).
+      console.error("[email-ingest] encryption keyring unavailable; stored metadata only");
       await repo.create({ ...meta, raw: "", status: "failed", error: ENCRYPTION_UNAVAILABLE });
-      await forwardToFallback(message, env);
       return;
     }
 
@@ -202,7 +213,7 @@ export async function handleInboundEmail(
     // is complete—not a failed message to store or forward.
     if (meta.messageId) {
       try {
-        if (await repo.findByMessageId(meta.messageId)) {
+        if (await repo.hasStoredMessageId(meta.messageId)) {
           console.info("[email-ingest] ignored concurrently duplicated Message-ID");
           return;
         }

@@ -175,12 +175,22 @@ describe("architecture", () => {
       destructuredMethod: "const { put } = env.BLOBS;\nput('k', 'v');",
       inferredParam: "export function g(x: typeof env.BLOBS) { return x.get('k'); }",
       returnedAlias: "const get = () => env.BLOBS;\nget().put('k', 'v');",
+      pickNarrowed: "const b: Pick<R2Bucket, 'put'> = env.BLOBS;\nb.put('k', 'v');",
+      omitNarrowed: "const b: Omit<R2Bucket, 'list'> = env.BLOBS;\nb.get('k');",
+      structuralNarrowed: "const b: { put: R2Bucket['put'] } = env.BLOBS;\nb.put('k', 'v');",
+      extendedInterface:
+        "interface ExtendedBucket extends R2Bucket {}\ndeclare const x: ExtendedBucket;\nx.get('k');",
+      extendedTwice:
+        "interface A extends R2Bucket {}\ninterface B extends A { extra(): void }\ndeclare const y: B;\ny.delete('k');",
+      readonlyWrapped: "const r: Readonly<R2Bucket> = env.BLOBS;\nr.head('k');",
+      pickDestructured: "const b: Pick<R2Bucket, 'put'> = env.BLOBS;\nconst { put } = b;\nput('k', 'v');",
     };
     const good: Record<string, string> = {
       passThrough: "declare function take(b: R2Bucket): void;\ntake(env.BLOBS);",
       optionalPassThrough: "declare function take(b?: R2Bucket): void;\ntake(env.OTHER);",
       unrelatedGet: "const m = new Map<string, string>();\nm.get('k');\nnew Headers().get('x');",
       typeOnly: "export type E = { BLOBS?: R2Bucket };",
+      ownStructuralType: "const store = { put: (k: string) => k };\nstore.put('k');",
     };
     const results = r2FixtureHits({ ...prefix(bad, header), ...prefix(good, header) });
     for (const name of Object.keys(bad)) {
@@ -253,11 +263,75 @@ function serverTsConfig(): ts.ParsedCommandLine {
   return ts.parseJsonConfigFileContent(read.config, ts.sys, REPO_ROOT);
 }
 
-/** True when `node`'s type (minus null/undefined) is, or includes, R2Bucket. */
+const R2_NAME = "R2Bucket";
+
+/**
+ * True when `type` is R2Bucket or is BUILT FROM it: a union or intersection
+ * containing it, a class/interface that extends it (`interface X extends
+ * R2Bucket {}`), or an alias instantiated over it (`Pick<R2Bucket, "put">`,
+ * `Omit<...>`, `Readonly<...>`). Recursive with a visited set, because those
+ * nest and can be self-referential.
+ */
+function derivesFromR2Bucket(checker: ts.TypeChecker, type: ts.Type, seen = new Set<ts.Type>()): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  if (type.getSymbol()?.getName() === R2_NAME || type.aliasSymbol?.getName() === R2_NAME) return true;
+  const related: ts.Type[] = [];
+  if (type.isUnionOrIntersection()) related.push(...type.types);
+  if (type.aliasTypeArguments) related.push(...type.aliasTypeArguments);
+  const objectFlags = (type as ts.ObjectType).objectFlags ?? 0;
+  if (objectFlags & ts.ObjectFlags.Reference) {
+    related.push((type as ts.TypeReference).target);
+    related.push(...checker.getTypeArguments(type as ts.TypeReference));
+  }
+  if (objectFlags & ts.ObjectFlags.ClassOrInterface) {
+    related.push(...(checker.getBaseTypes(type as ts.InterfaceType) ?? []));
+  }
+  return related.some((t) => derivesFromR2Bucket(checker, t, seen));
+}
+
+/** True when any declaration of `symbol` is a member of class/interface R2Bucket. */
+function declaredOnR2Bucket(symbol: ts.Symbol | undefined): boolean {
+  return (symbol?.getDeclarations() ?? []).some((decl) => {
+    const owner = decl.parent;
+    return (
+      owner !== undefined &&
+      (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) &&
+      owner.name?.text === R2_NAME
+    );
+  });
+}
+
+/** `node`'s type (minus null/undefined) is, or is built from, R2Bucket. */
 function isR2Bucket(checker: ts.TypeChecker, node: ts.Node): boolean {
-  const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
-  const parts = type.isUnion() || type.isIntersection() ? type.types : [type];
-  return parts.some((t) => (t.getSymbol() ?? t.aliasSymbol)?.getName() === "R2Bucket");
+  return derivesFromR2Bucket(checker, checker.getNonNullableType(checker.getTypeAtLocation(node)));
+}
+
+/**
+ * The member being reached, resolved by name against the receiver's type.
+ * Two independent signals: the receiver derives from R2Bucket, OR the member
+ * symbol is DECLARED on R2Bucket — which still holds after the type has been
+ * narrowed, mapped or re-wrapped beyond what derivesFromR2Bucket can see,
+ * because mapped/inherited members keep their original declarations.
+ */
+function memberIsR2(checker: ts.TypeChecker, receiver: ts.Expression, name: string | undefined): boolean {
+  if (isR2Bucket(checker, receiver)) return true;
+  if (name === undefined) return false;
+  const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
+  const member = checker.getPropertyOfType(type, name);
+  if (declaredOnR2Bucket(member)) return true;
+  // Third signal: the member's own TYPE is an R2Bucket method's type, even
+  // though the member was re-declared elsewhere (`{ put: R2Bucket["put"] }`).
+  if (!member) return false;
+  const memberType = checker.getNonNullableType(checker.getTypeOfSymbol(member));
+  return declaredOnR2Bucket(memberType.getSymbol());
+}
+
+function accessedName(checker: ts.TypeChecker, node: ts.ElementAccessExpression): string | undefined {
+  const arg = node.argumentExpression;
+  if (ts.isStringLiteralLike(arg) || ts.isNumericLiteral(arg)) return arg.text;
+  const t = checker.getTypeAtLocation(arg);
+  return t.isStringLiteral() ? t.value : undefined;
 }
 
 /**
@@ -274,18 +348,20 @@ function r2MemberAccesses(program: ts.Program, sf: ts.SourceFile): string[] {
     hits.push(`line ${line + 1}: ${node.getText(sf).split("\n")[0]}`);
   };
   const visit = (node: ts.Node): void => {
-    if (
-      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-      isR2Bucket(checker, node.expression)
-    ) {
+    if (ts.isPropertyAccessExpression(node) && memberIsR2(checker, node.expression, node.name.text)) {
       record(node);
     } else if (
-      ts.isVariableDeclaration(node) &&
-      ts.isObjectBindingPattern(node.name) &&
-      node.initializer &&
-      isR2Bucket(checker, node.initializer)
+      ts.isElementAccessExpression(node) &&
+      memberIsR2(checker, node.expression, accessedName(checker, node))
     ) {
       record(node);
+    } else if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer) {
+      const init = node.initializer;
+      const names = node.name.elements.map((el) => {
+        const key = el.propertyName ?? el.name;
+        return ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined;
+      });
+      if (isR2Bucket(checker, init) || names.some((n) => memberIsR2(checker, init, n))) record(node);
     }
     ts.forEachChild(node, visit);
   };

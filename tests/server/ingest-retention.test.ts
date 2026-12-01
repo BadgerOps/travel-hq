@@ -18,12 +18,17 @@ const ring = new Keyring("k1", { k1: KEY_BYTES });
 const AUTH_PASS = "mx.cloudflare.net; dkim=pass; spf=pass smtp.mailfrom=example.com; dmarc=pass";
 const BODY = "Subject: Trip\r\n\r\nConfirmation ABC123 at the Grand Hotel";
 
-function fakeMessage(rawText = BODY): ForwardableEmailMessage {
+function fakeMessage(
+  rawText = BODY,
+  { to = "trips@badgerops.foo", messageId }: { to?: string; messageId?: string } = {},
+): ForwardableEmailMessage {
+  const headers = new Headers({ "Authentication-Results": AUTH_PASS });
+  if (messageId) headers.set("Message-ID", messageId);
   return {
     from: "badger@example.com",
-    to: "trips@badgerops.foo",
+    to,
     raw: new Response(rawText).body ?? new ReadableStream(),
-    headers: new Headers({ "Authentication-Results": AUTH_PASS }),
+    headers,
     rawSize: rawText.length,
     canBeForwarded: true,
     setReject: () => {},
@@ -86,26 +91,92 @@ describe("email() ingest raw lifecycle", () => {
     ["missing", undefined],
     ["malformed", "k1 not-base64!!"],
   ] as const) {
-    it(`keeps metadata only and forwards, never writing plaintext, when the key is ${label}`, async () => {
-      // #95 finding 6: the old fallback stored the body as plaintext in D1.
-      // Now nothing new is written in the clear: the row records what
-      // arrived and why its body is absent, and the message itself goes to
-      // the fallback address so it is still not lost.
+    it(`keeps metadata only, never plaintext, when the key is ${label}`, async () => {
+      // #95: the old fallback stored the body as plaintext in D1. Now nothing
+      // new is written in the clear: the row records what arrived and that
+      // the body was NOT stored and must be resent.
       const message = fakeMessage();
-      const forward = vi.spyOn(message, "forward");
-      await handleInboundEmail(message, {
-        DB: env.DB,
-        ENCRYPTION_KEY: key,
-        FALLBACK_FORWARD_TO: "fallback@example.com",
-      });
+      await handleInboundEmail(message, { DB: env.DB, ENCRYPTION_KEY: key });
 
       const row = await env.DB.prepare("SELECT raw, raw_encryption, raw_r2_key, status, error FROM inbound_email")
         .first<{ raw: string; raw_encryption: string; raw_r2_key: string | null; status: string; error: string }>();
       expect(row).toMatchObject({ raw: "", raw_r2_key: null, status: "failed", error: ENCRYPTION_UNAVAILABLE });
       expect(JSON.stringify(row)).not.toContain("ABC123");
-      expect(forward).toHaveBeenCalledWith("fallback@example.com");
     });
   }
+
+  it("never forwards a matched household's mail to the global fallback on a key outage", async () => {
+    // Two tenants, one global FALLBACK_FORWARD_TO. Whoever reads that inbox
+    // is not a member of either household, so neither household's mail may
+    // be handed to it just because the key is broken.
+    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+      .bind("hh-b", "B", new Date().toISOString())
+      .run();
+    await new HouseholdSettingsRepo(env.DB, { householdId: "hh-b", userId: "u2", role: "owner" }).updateSettings({
+      forwardAddress: "trips-b@badgerops.foo",
+      senderAllowlist: ["badger@example.com"],
+    });
+
+    for (const to of ["trips@badgerops.foo", "trips-b@badgerops.foo"]) {
+      const message = fakeMessage(BODY, { to });
+      const forward = vi.spyOn(message, "forward");
+      await handleInboundEmail(message, { DB: env.DB, FALLBACK_FORWARD_TO: "fallback@example.com" });
+      expect(forward, to).not.toHaveBeenCalled();
+    }
+
+    const { results } = await env.DB.prepare(
+      "SELECT household_id, raw, status, error FROM inbound_email ORDER BY household_id",
+    ).all<{ household_id: string; raw: string; status: string; error: string }>();
+    expect(results.map((r) => r.household_id)).toEqual(["hh-a", "hh-b"]);
+    for (const row of results) {
+      expect(row).toMatchObject({ raw: "", status: "failed" });
+      // Honest wording: says it was not stored and must be resent, and never
+      // claims a forward that did not happen.
+      expect(row.error).toBe(ENCRYPTION_UNAVAILABLE);
+      expect(row.error).toMatch(/not stored/);
+      expect(row.error).toMatch(/resend/i);
+      expect(row.error).not.toMatch(/forward/i);
+    }
+  });
+
+  it("accepts the same Message-ID redelivered after the key is restored", async () => {
+    const MESSAGE_ID = "<outage-redelivery@example.com>";
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB });
+    expect(
+      await env.DB.prepare("SELECT status, raw FROM inbound_email").all(),
+    ).toMatchObject({ results: [{ status: "failed", raw: "" }] });
+
+    // Key fixed; the sender (or Email Routing) redelivers the identical message.
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB, ENCRYPTION_KEY });
+
+    const { results } = await env.DB.prepare(
+      "SELECT id, status, raw, raw_encryption FROM inbound_email WHERE status <> 'failed'",
+    ).all<{ id: string; status: string; raw: string; raw_encryption: string }>();
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ raw_encryption: "envelope" });
+    expect(results[0]!.raw).toMatch(/^v2\./);
+    expect(results[0]!.raw).not.toContain("ABC123");
+    expect((await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).findById(results[0]!.id))?.raw).toBe(BODY);
+  });
+
+  it("still suppresses a redelivery of a message that WAS stored", async () => {
+    const MESSAGE_ID = "<stored-once@example.com>";
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB, ENCRYPTION_KEY });
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB, ENCRYPTION_KEY });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 1 });
+  });
+
+  it("still suppresses a redelivery of a stored message whose body retention purged", async () => {
+    const MESSAGE_ID = "<purged-later@example.com>";
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB, ENCRYPTION_KEY });
+    await env.DB.prepare(
+      "UPDATE inbound_email SET status = 'failed', raw = '', raw_encryption = 'plaintext', raw_purged_at = ?",
+    )
+      .bind(new Date().toISOString())
+      .run();
+    await handleInboundEmail(fakeMessage(BODY, { messageId: MESSAGE_ID }), { DB: env.DB, ENCRYPTION_KEY });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 1 });
+  });
 
   it("refuses at the repository layer to store a new body without a key", async () => {
     await expect(
