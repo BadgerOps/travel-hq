@@ -598,10 +598,9 @@ textarea.input { min-height: 90px; resize: vertical; }
   color: var(--color-neutral-500); margin: 0 0 10px;
 }
 
-/* Layout: hero row (panel + rail) and the trips grid. */
+/* Layout: hero row and the trips grid. */
 .hero-row { display: flex; gap: 24px; align-items: stretch; flex-wrap: wrap; }
 .hero-row > .hero-main { flex: 1.5 1 480px; min-width: 0; }
-.hero-row > .hero-rail { flex: 1 1 340px; min-width: 0; }
 .grid-cards {
   display: grid; gap: 14px;
   grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
@@ -644,19 +643,6 @@ textarea.input { min-height: 90px; resize: vertical; }
 .booking-row--planned .booking-title { color: var(--color-neutral-400); }
 .booking-row--planned .booking-sub { color: var(--color-neutral-500); }
 .booking-group { display: grid; gap: 8px; }
-
-/* Ranked next-best-action rows. */
-.action-row { display: flex; align-items: center; gap: 12px; padding: 9px 2px; min-width: 0; }
-.action-rank {
-  width: 22px; height: 22px; flex: none; border-radius: var(--radius-sm);
-  display: grid; place-items: center;
-  background: var(--color-neutral-800); color: var(--color-neutral-200);
-  font-size: 11px; font-weight: 600;
-}
-.action-rank--now { background: var(--color-accent-800); color: var(--color-accent-200); }
-.action-row .action-title { font-size: 13px; font-weight: 500; }
-.action-row .action-sub { font-size: 11px; color: var(--color-neutral-500); }
-.action-row .action-due { margin-left: auto; flex: none; font-size: 11px; color: var(--color-neutral-500); }
 
 /* Trip-detail photo banner: cover with a scrim so the title sits on the photo. */
 .detail-banner {
