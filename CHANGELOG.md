@@ -36,9 +36,12 @@ one this file records.
 - **Nothing deploys without the owner's say-so.** The testing and production
   deploy jobs now run in GitHub environments that require the owner's
   approval, production only from `master`; `master` itself only changes
-  through a reviewed PR with a green `test` check. Workflow actions are pinned
-  to commit SHAs and run with read-only repository permissions. See
-  `docs/cloudflare-github-setup.md` §4.
+  through a code-owner-reviewed PR with a green `test` check on an up-to-date
+  branch. Workflows may only use GitHub-owned actions pinned to commit SHAs
+  (now v7 of checkout and setup-node), run with read-only repository
+  permissions, and the deploy jobs no longer restore an npm cache that a PR
+  could have poisoned. Dependabot now sends grouped weekly npm and Actions
+  updates. See `docs/cloudflare-github-setup.md` §4.
 
 ## 0.9.0 — 2026-08-02
 

@@ -186,13 +186,21 @@ Defined in `.github/workflows/` (added by the CI/CD plan):
   requires a reviewer and only accepts deployments from `master`). A red suite
   blocks it.
 
-`master` is protected by the **Protect master** ruleset: no direct pushes,
-force-pushes or deletion; changes land only through a PR with one approving
-review (stale approvals dismissed on push, threads resolved) and a green
-`test` check. The repository admin may bypass the review requirement only when
+`master` is protected by the **Protect master** ruleset (modelled on
+`BadgerOps/terraform-provider-unifi`): no direct pushes, force-pushes or
+deletion; changes land only through a PR with one approving code-owner review
+(`.github/CODEOWNERS`; stale approvals dismissed on push, last push approved,
+threads resolved) and a green `test` check on a branch that is up to date with
+`master`. The repository admin may bypass the review requirement only when
 merging a PR — needed because GitHub never lets an author approve their own
-PR — never by pushing. Actions in the workflows are pinned to commit SHAs and
-run with `contents: read`.
+PR — never by pushing.
+
+Actions are restricted to GitHub-owned actions and must be pinned to a full
+commit SHA (repo setting, enforced), workflows run with `contents: read`,
+checkouts do not persist credentials, and the deploy jobs never restore a
+dependency cache (a PR run can write it, and the deploy jobs hold the
+Cloudflare token). `.github/dependabot.yml` groups weekly npm and
+GitHub Actions updates, so the pinned SHAs stay current.
 
 ## 5. Email ingest (Email Routing → Worker)
 

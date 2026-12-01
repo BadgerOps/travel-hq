@@ -1,0 +1,11 @@
+# Default ownership and review routing.
+* @BadgerOps
+
+# CI, deploy, dependency, auth, and schema surfaces are security-sensitive.
+/.github/ @BadgerOps
+/package.json @BadgerOps
+/package-lock.json @BadgerOps
+/wrangler.toml @BadgerOps
+/migrations/ @BadgerOps
+/src/server/auth.ts @BadgerOps
+/src/server/crypto/ @BadgerOps
