@@ -32,7 +32,7 @@ export type EmailIngestEnv = {
   /** Test seam only; production resolves DKIM TXT keys through DNS over HTTPS. */
   dkimResolver?: DnsTxtResolver;
   /**
-   * Optional destination for confirmed unclaimed recipients only. Tenant
+   * Optional destination for unclaimed recipients outside INGEST_DOMAIN. Tenant
    * mail and recipient lookup failures are never forwarded here.
    * Must be a verified destination address in Email Routing or forward()
    * itself fails (which is logged and swallowed — still fail-soft).
@@ -79,8 +79,9 @@ export type SenderVerdict =
  * bounced by an internal problem.
  *
  * - Recipient → household: the envelope To: is matched against
- *   household_settings.forward_address. No match → forward to the fallback
- *   (if configured) and NEVER write — an unclaimed address must not be able
+ *   household_settings.forward_address. No match outside INGEST_DOMAIN and
+ *   no retirement record → forward to the fallback (if configured). NEVER
+ *   write for an unclaimed address — it must not be able
  *   to create rows anywhere.
  * - Sender verification: the envelope From: must be on the household's
  *   allowlist AND authenticated. A Cloudflare-authored DMARC/SPF pass is the
@@ -103,6 +104,9 @@ export async function handleInboundEmail(
   let stored: InboundEmail;
   try {
     match = await HouseholdSettingsRepo.findHouseholdByForwardAddress(env.DB, message.to);
+    // Check retirement AFTER resolution: if a rotation removes the active
+    // address during lookup, its atomically committed tombstone is now visible.
+    if (await HouseholdSettingsRepo.isRetiredForwardAddress(env.DB, message.to)) return;
   } catch (err) {
     // Even resolution can fail (D1 outage). No household is known, so there
     // is nowhere to write a failed row. Do not forward an unresolved recipient.
@@ -424,6 +428,10 @@ function trustedCloudflareResults(headers: Headers): string[] {
 }
 
 async function forwardToFallback(message: ForwardableEmailMessage, env: EmailIngestEnv): Promise<void> {
+  // Managed-domain mail stays private even if its recipient was never issued,
+  // or its household/settings row has been removed.
+  const recipientDomain = message.to.trim().toLowerCase().split("@").at(-1);
+  if (env.INGEST_DOMAIN && recipientDomain === env.INGEST_DOMAIN.trim().toLowerCase()) return;
   if (!env.FALLBACK_FORWARD_TO) return;
   try {
     await message.forward(env.FALLBACK_FORWARD_TO);

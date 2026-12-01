@@ -14,6 +14,7 @@ const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "admin
 const ring = new Keyring("test-v1", { "test-v1": crypto.getRandomValues(new Uint8Array(32)) });
 
 beforeEach(async () => {
+  await env.DB.exec("DELETE FROM retired_forward_address");
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();

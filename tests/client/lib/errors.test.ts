@@ -3,6 +3,13 @@ import { ApiError } from "../../../src/client/api/client.js";
 import { errorMessage } from "../../../src/client/lib/errors.js";
 
 describe("errorMessage", () => {
+  it("offers quota recovery rather than a connectivity retry for 429", () => {
+    const message = errorMessage(new ApiError("internal details", 429));
+    expect(message).toMatch(/quota is exhausted/i);
+    expect(message).toMatch(/reset.*Anthropic API key/i);
+    expect(message).not.toMatch(/internal details|went wrong reaching/i);
+  });
+
   it("frames a 401 as an expired session", () => {
     expect(errorMessage(new ApiError("/api/trips failed: Unauthorized", 401))).toMatch(
       /session has expired/i,

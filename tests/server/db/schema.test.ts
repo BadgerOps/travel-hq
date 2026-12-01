@@ -37,6 +37,7 @@ describe("migrated schema", () => {
       "notification_subscription",
       "person",
       "push_subscription",
+      "retired_forward_address",
       "trip",
       "trip_member",
       "trip_person",
