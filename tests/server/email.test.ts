@@ -642,7 +642,7 @@ describe("email() ingest", () => {
     ]);
   });
 
-  it("stores a failed row and forwards to the fallback when the raw stream cannot be read", async () => {
+  it("stores a failed row and does NOT forward a matched household's mail when the raw stream cannot be read", async () => {
     const forward = vi.fn(async () => {});
     const setReject = vi.fn();
     await expect(
@@ -663,7 +663,9 @@ describe("email() ingest", () => {
       ["hh-a", "failed", "Broken", ""],
     ]);
     expect(rows[0]!.error).toBe("Ingest failed: stream burped");
-    expect(forward).toHaveBeenCalledWith("owner@example.com");
+    // #95: the recipient matched hh-a, so this is that household's mail and
+    // must not be handed to the global fallback inbox on ANY failure.
+    expect(forward).not.toHaveBeenCalled();
     expect(setReject).not.toHaveBeenCalled();
   });
 

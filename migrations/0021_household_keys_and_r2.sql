@@ -48,3 +48,39 @@ CREATE TABLE household_key (
 -- The retention sweep deletes the object first and then clears this column,
 -- so a cleared column always means the object is gone (or never existed).
 ALTER TABLE inbound_email ADD COLUMN raw_r2_key TEXT;
+
+-- ONE STORED COPY PER MESSAGE-ID. Ingest skips a Message-ID this household
+-- already stored (InboundEmailRepo.hasStoredMessageId), but two concurrent
+-- redeliveries can both pass that read before either writes. This index makes
+-- the second INSERT fail instead, and the repository turns that failure into
+-- "already stored" (DuplicateInboundEmailError): its R2 object is removed,
+-- and no second row or extraction happens.
+--
+-- The WHERE clause is exactly hasStoredMessageId's notion of "stored": a
+-- metadata-only `failed` row (no body, no object, never purged -- a key
+-- outage or an unreadable stream) is excluded, so the authenticated
+-- redelivery that follows a fixed ENCRYPTION_KEY can still be stored.
+--
+-- Nothing enforced this before, so a database may already hold such
+-- duplicates from that same race, and CREATE UNIQUE INDEX would fail on
+-- them. Keep the earliest stored copy's Message-ID and clear it on the later
+-- ones first: the rows, their bodies and their drafts are all kept; they just
+-- stop claiming the same Message-ID.
+UPDATE inbound_email
+   SET message_id = NULL
+ WHERE message_id IS NOT NULL
+   AND NOT (status = 'failed' AND raw = '' AND raw_r2_key IS NULL AND raw_purged_at IS NULL)
+   AND EXISTS (
+     SELECT 1 FROM inbound_email AS earlier
+      WHERE earlier.household_id = inbound_email.household_id
+        AND earlier.message_id = inbound_email.message_id
+        AND NOT (earlier.status = 'failed' AND earlier.raw = '' AND earlier.raw_r2_key IS NULL
+                 AND earlier.raw_purged_at IS NULL)
+        AND (earlier.received_at < inbound_email.received_at
+             OR (earlier.received_at = inbound_email.received_at AND earlier.id < inbound_email.id))
+   );
+
+CREATE UNIQUE INDEX idx_inbound_email_stored_message_id
+  ON inbound_email(household_id, message_id)
+  WHERE message_id IS NOT NULL
+    AND NOT (status = 'failed' AND raw = '' AND raw_r2_key IS NULL AND raw_purged_at IS NULL);

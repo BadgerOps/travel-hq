@@ -80,8 +80,12 @@ one this file records.
   so a failed write can never strand an encrypted message. A missing or
   malformed `ENCRYPTION_KEY` no longer falls back to storing plaintext: the
   row keeps metadata only, marked failed with a note to resend, and is never
-  handed to the global fallback forward address. The same Message-ID is
-  accepted again once the key is fixed. Trip photos are now served `Cache-Control: no-store`.
+  handed to the global fallback forward address — nor is a matched
+  household's mail on any other ingest failure. The same Message-ID is
+  accepted again once the key is fixed, and a new partial unique index
+  (`idx_inbound_email_stored_message_id`) guarantees concurrent redeliveries
+  store exactly one copy. The migration first clears the Message-ID on any
+  later duplicate stored copies already present, so the index can be built. Trip photos are now served `Cache-Control: no-store`.
   **Deploy note:** create `travel-hq-testing-blobs` and
   `travel-hq-production-blobs` with `wrangler r2 bucket create` first, and give
   them no public access.

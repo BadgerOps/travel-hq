@@ -1,4 +1,4 @@
-import { TenantRepo, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
+import { TenantRepo, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import type { HouseholdCipher, Keyring } from "../crypto/envelope.js";
 import { TenantBlobStore, tenantBlobKey } from "../storage/blobs.js";
@@ -125,6 +125,17 @@ type Row = {
 const RAW_REF = (id: string) => ({ table: "inbound_email", rowId: id, field: "raw" });
 
 const BLOB_CATEGORY = "inbound-email" as const;
+
+/**
+ * create() lost a race to another delivery of the same Message-ID that is
+ * already stored in this household (the partial unique index
+ * idx_inbound_email_stored_message_id, migration 0021). Not a failure: the
+ * message is stored, just not by this call. Any object this call put in R2
+ * has already been removed when this is thrown.
+ */
+export class DuplicateInboundEmailError extends ConflictError {}
+
+const STORED_MESSAGE_ID_UNIQUE = /UNIQUE constraint failed: inbound_email\.household_id, inbound_email\.message_id/;
 
 export class InboundEmailRepo extends TenantRepo {
   /**
@@ -255,6 +266,9 @@ export class InboundEmailRepo extends TenantRepo {
           console.error(`[inbound-email] could not remove orphaned blob for ${id}`, cleanupErr);
         });
       }
+      if (STORED_MESSAGE_ID_UNIQUE.test(String((err as Error)?.message ?? err))) {
+        throw new DuplicateInboundEmailError("This message is already stored in this household");
+      }
       throw err;
     }
     const created = await this.findById(id);
@@ -332,7 +346,8 @@ export class InboundEmailRepo extends TenantRepo {
    * fix is accepted instead of being dropped as a duplicate. Everything else
    * does: received/extracted rows (even after retention purged their body —
    * raw_purged_at is what tells those apart), rejected rows, and failed rows
-   * that kept their body.
+   * that kept their body. Must stay in step with the WHERE clause of
+   * idx_inbound_email_stored_message_id (migration 0021).
    */
   async hasStoredMessageId(messageId: string): Promise<boolean> {
     const row = await this.get<{ id: string }>(
