@@ -2,7 +2,26 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+// TypeScript 7: the default "typescript" export is only version metadata. The
+// checker lives behind the native tsgo process and is reached through the
+// synchronous API client; AST node guards come from the separate ast entry.
+import { API, SymbolFlags, type Checker, type Project, type Symbol as TsSymbol, type Type } from "typescript/unstable/sync";
+import type { FileSystem } from "typescript/unstable/fs";
+import {
+  type ElementAccessExpression,
+  type Expression,
+  type Node,
+  type SourceFile,
+  isClassDeclaration,
+  isElementAccessExpression,
+  isIdentifier,
+  isInterfaceDeclaration,
+  isNumericLiteral,
+  isObjectBindingPattern,
+  isPropertyAccessExpression,
+  isStringLiteralLikeNode,
+  isVariableDeclaration,
+} from "typescript/unstable/ast";
 
 // tests/server/architecture.test.ts -> src/server
 const SERVER_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "server");
@@ -141,17 +160,20 @@ describe("architecture", () => {
    * they are: member access on a value whose type is R2Bucket.
    */
   it("bans R2 bucket member access outside src/server/storage/", () => {
-    const { options, fileNames } = serverTsConfig();
-    const program = ts.createProgram(fileNames, options);
-    const offenders = program
-      .getSourceFiles()
-      .filter((sf) => {
-        const rel = relative(SERVER_ROOT, sf.fileName);
+    const offenders = withProject(join(REPO_ROOT, "tsconfig.server.json"), undefined, (project) => {
+      const files = project.program.getSourceFileNames().filter((fileName) => {
+        const rel = relative(SERVER_ROOT, fileName);
         return !rel.startsWith("..") && !rel.startsWith(`storage${sep}`) && !rel.startsWith("storage/");
-      })
-      .flatMap((sf) =>
-        r2MemberAccesses(program, sf).map((hit) => `${relative(SERVER_ROOT, sf.fileName)}: ${hit}`),
-      );
+      });
+      // Guard against a vacuous pass: a project that silently loaded none of
+      // src/server would report no offenders.
+      expect(files.length, "src/server files outside storage/ loaded").toBeGreaterThan(20);
+      return files.flatMap((fileName) => {
+        const sf = project.program.getSourceFile(fileName);
+        if (!sf) throw new Error(`TypeScript listed but did not return ${fileName}`);
+        return r2MemberAccesses({ project, checker: project.checker }, sf).map((hit) => `${relative(SERVER_ROOT, fileName)}: ${hit}`);
+      });
+    });
 
     if (offenders.length > 0) {
       throw new Error(
@@ -184,6 +206,13 @@ describe("architecture", () => {
         "interface A extends R2Bucket {}\ninterface B extends A { extra(): void }\ndeclare const y: B;\ny.delete('k');",
       readonlyWrapped: "const r: Readonly<R2Bucket> = env.BLOBS;\nr.head('k');",
       pickDestructured: "const b: Pick<R2Bucket, 'put'> = env.BLOBS;\nconst { put } = b;\nput('k', 'v');",
+      // A union receiver reached by a computed key with no single name. When
+      // the union can't be listed (the withUnlistableUnions pass below) no
+      // member symbol resolves either, so only memberIsR2's fail-closed
+      // "unknown" path can catch it.
+      unlistableUnion:
+        "declare const k: 'get' | 'list';\ndeclare const o: { get(k: string): unknown; list(): unknown };\n" +
+        "declare const s: string;\n(env.OTHER ?? Object.assign(s.match(/@/g) ?? [], o))[k]('k');",
     };
     const good: Record<string, string> = {
       passThrough: "declare function take(b: R2Bucket): void;\ntake(env.BLOBS);",
@@ -191,13 +220,21 @@ describe("architecture", () => {
       unrelatedGet: "const m = new Map<string, string>();\nm.get('k');\nnew Headers().get('x');",
       typeOnly: "export type E = { BLOBS?: R2Bucket };",
       ownStructuralType: "const store = { put: (k: string) => k };\nstore.put('k');",
+      // The same unlistable union shape src/ really has (`match(...) ?? []`):
+      // reaching names R2Bucket does not declare must not be flagged.
+      unlistableUnrelated:
+        "declare const s: string;\nexport const n = (s.match(/@/g) ?? []).length + (s.match(/b/) ?? []).slice(0).length;",
     };
-    const results = r2FixtureHits({ ...prefix(bad, header), ...prefix(good, header) });
-    for (const name of Object.keys(bad)) {
-      expect(results[name], `fixture "${name}" should be flagged`).not.toEqual([]);
-    }
-    for (const name of Object.keys(good)) {
-      expect(results[name], `fixture "${name}" should pass`).toEqual([]);
+    const all = { ...prefix(bad, header), ...prefix(good, header) };
+    for (const unlistableUnions of [false, true]) {
+      const mode = unlistableUnions ? " with every union unlistable" : "";
+      const results = r2FixtureHits(all, { unlistableUnions });
+      for (const name of Object.keys(bad)) {
+        expect(results[name], `fixture "${name}" should be flagged${mode}`).not.toEqual([]);
+      }
+      for (const name of Object.keys(good)) {
+        expect(results[name], `fixture "${name}" should pass${mode}`).toEqual([]);
+      }
     }
   }, 60_000);
 
@@ -255,56 +292,129 @@ function newestReleaseInChangelog(markdown: string): string | null {
   return null;
 }
 
-/** tsconfig.server.json, parsed the way tsc reads it. */
-function serverTsConfig(): ts.ParsedCommandLine {
-  const configPath = join(REPO_ROOT, "tsconfig.server.json");
-  const read = ts.readConfigFile(configPath, (p) => ts.sys.readFile(p));
-  if (read.error) throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, "\n"));
-  return ts.parseJsonConfigFileContent(read.config, ts.sys, REPO_ROOT);
+/**
+ * TypeScript 7 runs the compiler as a separate native process (tsgo) and
+ * exposes it to JavaScript through a synchronous client
+ * (`typescript/unstable/sync`): there is no in-process `ts.createProgram` any
+ * more. A project is opened by its tsconfig path, and every checker call is a
+ * request to that process. `fs` overlays virtual files on the real filesystem
+ * (returning `undefined` falls back to disk), which is how the fixtures below
+ * get type-checked without ever being written out.
+ *
+ * The process is always closed, even when `fn` throws, so a failing
+ * assertion cannot leave a tsgo child running.
+ */
+function withProject<T>(configPath: string, fs: FileSystem | undefined, fn: (project: Project) => T): T {
+  const api = new API({ cwd: REPO_ROOT, fs });
+  try {
+    const snapshot = api.updateSnapshot({ openProjects: [configPath] });
+    const project = snapshot.getProject(configPath);
+    if (!project) throw new Error(`TypeScript did not load a project for ${configPath}`);
+    return fn(project);
+  } finally {
+    api.close();
+  }
+}
+
+/**
+ * What the detector reads from: the project (to resolve declaration handles)
+ * and the checker it asks about types. Separate so the degraded-mode test
+ * can substitute a checker without touching the project.
+ */
+interface Detector {
+  project: Project;
+  checker: Checker;
 }
 
 const R2_NAME = "R2Bucket";
 
 /**
+ * "Is this R2Bucket?" has a third answer under TypeScript 7.0.2: tsgo panics
+ * serializing the members of some unions that contain a tuple (seen on
+ * `RegExpMatchArray | []`, from `s.match(re) ?? []`: "interface conversion:
+ * checker.TypeData is *checker.TypeReference, not *checker.TupleType"). The
+ * server recovers and the request throws. Such a union is UNKNOWN, never
+ * "not R2" — see memberIsR2 for how unknown fails closed.
+ */
+type R2Verdict = boolean | "unknown";
+
+/**
  * True when `type` is R2Bucket or is BUILT FROM it: a union or intersection
  * containing it, a class/interface that extends it (`interface X extends
  * R2Bucket {}`), or an alias instantiated over it (`Pick<R2Bucket, "put">`,
- * `Omit<...>`, `Readonly<...>`). Recursive with a visited set, because those
- * nest and can be self-referential.
+ * `Omit<...>`, `Readonly<...>`). Recursive with a visited set (by type id:
+ * the client may hand back distinct objects for one checker type), because
+ * those nest and can be self-referential. "unknown" when nothing matched but
+ * some union's members could not be listed.
  */
-function derivesFromR2Bucket(checker: ts.TypeChecker, type: ts.Type, seen = new Set<ts.Type>()): boolean {
-  if (seen.has(type)) return false;
-  seen.add(type);
-  if (type.getSymbol()?.getName() === R2_NAME || type.aliasSymbol?.getName() === R2_NAME) return true;
-  const related: ts.Type[] = [];
-  if (type.isUnionOrIntersection()) related.push(...type.types);
-  if (type.aliasTypeArguments) related.push(...type.aliasTypeArguments);
-  const objectFlags = (type as ts.ObjectType).objectFlags ?? 0;
-  if (objectFlags & ts.ObjectFlags.Reference) {
-    related.push((type as ts.TypeReference).target);
-    related.push(...checker.getTypeArguments(type as ts.TypeReference));
+function derivesFromR2Bucket(checker: Checker, type: Type, seen = new Set<number>()): R2Verdict {
+  if (seen.has(type.id)) return false;
+  seen.add(type.id);
+  if (type.getSymbol()?.name === R2_NAME || type.getAliasSymbol()?.name === R2_NAME) return true;
+  let unknown = false;
+  const related: Type[] = [];
+  if (type.isUnionType() || type.isIntersectionType()) {
+    try {
+      related.push(...type.getTypes());
+    } catch {
+      unknown = true;
+    }
   }
-  if (objectFlags & ts.ObjectFlags.ClassOrInterface) {
-    related.push(...(checker.getBaseTypes(type as ts.InterfaceType) ?? []));
+  related.push(...type.getAliasTypeArguments());
+  if (type.isTypeReference()) {
+    related.push(type.getTarget());
+    related.push(...checker.getTypeArguments(type));
   }
-  return related.some((t) => derivesFromR2Bucket(checker, t, seen));
+  if (type.isClassOrInterface()) related.push(...checker.getBaseTypes(type));
+  for (const t of related) {
+    const verdict = derivesFromR2Bucket(checker, t, seen);
+    if (verdict === true) return true;
+    if (verdict === "unknown") unknown = true;
+  }
+  return unknown ? "unknown" : false;
 }
 
 /** True when any declaration of `symbol` is a member of class/interface R2Bucket. */
-function declaredOnR2Bucket(symbol: ts.Symbol | undefined): boolean {
-  return (symbol?.getDeclarations() ?? []).some((decl) => {
-    const owner = decl.parent;
+function declaredOnR2Bucket(project: Project, symbol: TsSymbol | undefined): boolean {
+  return (symbol?.declarations ?? []).some((handle) => {
+    const owner = handle.resolve(project)?.parent;
     return (
       owner !== undefined &&
-      (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) &&
+      (isClassDeclaration(owner) || isInterfaceDeclaration(owner)) &&
       owner.name?.text === R2_NAME
     );
   });
 }
 
+/** `node`'s type minus null/undefined; undefined only if the checker has none. */
+function nonNullableTypeAt(checker: Checker, node: Node): Type | undefined {
+  const type = checker.getTypeAtLocation(node);
+  return type && checker.getNonNullableType(type);
+}
+
 /** `node`'s type (minus null/undefined) is, or is built from, R2Bucket. */
-function isR2Bucket(checker: ts.TypeChecker, node: ts.Node): boolean {
-  return derivesFromR2Bucket(checker, checker.getNonNullableType(checker.getTypeAtLocation(node)));
+function r2Verdict(checker: Checker, node: Node): R2Verdict {
+  const type = nonNullableTypeAt(checker, node);
+  return type === undefined ? false : derivesFromR2Bucket(checker, type);
+}
+
+/**
+ * The names R2Bucket declares (get, put, list, ...), read from the real
+ * @cloudflare/workers-types declaration rather than hard-coded, so a new
+ * bucket method is covered the day the types gain it.
+ */
+const r2MemberNameCache = new WeakMap<Project, ReadonlySet<string>>();
+function r2MemberNames(project: Project): ReadonlySet<string> {
+  let names = r2MemberNameCache.get(project);
+  if (!names) {
+    const symbol = project.checker.resolveName(R2_NAME, SymbolFlags.Type);
+    if (!symbol) throw new Error(`${R2_NAME} is not declared in this project`);
+    const props = project.checker.getPropertiesOfType(project.checker.getDeclaredTypeOfSymbol(symbol));
+    names = new Set(props.map((p) => p.name));
+    if (!names.has("put")) throw new Error(`${R2_NAME} resolved without its members`);
+    r2MemberNameCache.set(project, names);
+  }
+  return names;
 }
 
 /**
@@ -313,25 +423,33 @@ function isR2Bucket(checker: ts.TypeChecker, node: ts.Node): boolean {
  * symbol is DECLARED on R2Bucket — which still holds after the type has been
  * narrowed, mapped or re-wrapped beyond what derivesFromR2Bucket can see,
  * because mapped/inherited members keep their original declarations.
+ *
+ * A receiver whose composition is "unknown" (see R2Verdict) fails closed:
+ * reaching any name R2Bucket declares, or a name that can't be determined,
+ * counts as an R2 access.
  */
-function memberIsR2(checker: ts.TypeChecker, receiver: ts.Expression, name: string | undefined): boolean {
-  if (isR2Bucket(checker, receiver)) return true;
+function memberIsR2(ctx: Detector, receiver: Expression, name: string | undefined): boolean {
+  const { project, checker } = ctx;
+  const verdict = r2Verdict(checker, receiver);
+  if (verdict === true) return true;
+  if (verdict === "unknown" && (name === undefined || r2MemberNames(project).has(name))) return true;
   if (name === undefined) return false;
-  const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
-  const member = checker.getPropertyOfType(type, name);
-  if (declaredOnR2Bucket(member)) return true;
+  const type = nonNullableTypeAt(checker, receiver);
+  const member = type && checker.getPropertyOfType(type, name);
+  if (declaredOnR2Bucket(project, member)) return true;
   // Third signal: the member's own TYPE is an R2Bucket method's type, even
   // though the member was re-declared elsewhere (`{ put: R2Bucket["put"] }`).
   if (!member) return false;
-  const memberType = checker.getNonNullableType(checker.getTypeOfSymbol(member));
-  return declaredOnR2Bucket(memberType.getSymbol());
+  const memberType = checker.getTypeOfSymbol(member);
+  const nonNullable = memberType && checker.getNonNullableType(memberType);
+  return declaredOnR2Bucket(project, nonNullable?.getSymbol());
 }
 
-function accessedName(checker: ts.TypeChecker, node: ts.ElementAccessExpression): string | undefined {
+function accessedName(checker: Checker, node: ElementAccessExpression): string | undefined {
   const arg = node.argumentExpression;
-  if (ts.isStringLiteralLike(arg) || ts.isNumericLiteral(arg)) return arg.text;
+  if (isStringLiteralLikeNode(arg) || isNumericLiteral(arg)) return arg.text;
   const t = checker.getTypeAtLocation(arg);
-  return t.isStringLiteral() ? t.value : undefined;
+  return t?.isStringLiteralType() ? t.value : undefined;
 }
 
 /**
@@ -340,30 +458,30 @@ function accessedName(checker: ts.TypeChecker, node: ts.ElementAccessExpression)
  * dangerous case, but banning access is both simpler and stricter — there
  * is no legitimate reason to read a bucket member outside storage/.
  */
-function r2MemberAccesses(program: ts.Program, sf: ts.SourceFile): string[] {
-  const checker = program.getTypeChecker();
+function r2MemberAccesses(ctx: Detector, sf: SourceFile): string[] {
+  const { checker } = ctx;
   const hits: string[] = [];
-  const record = (node: ts.Node) => {
+  const record = (node: Node) => {
     const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
     hits.push(`line ${line + 1}: ${node.getText(sf).split("\n")[0]}`);
   };
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAccessExpression(node) && memberIsR2(checker, node.expression, node.name.text)) {
+  const visit = (node: Node): void => {
+    if (isPropertyAccessExpression(node) && memberIsR2(ctx, node.expression, node.name.text)) {
       record(node);
     } else if (
-      ts.isElementAccessExpression(node) &&
-      memberIsR2(checker, node.expression, accessedName(checker, node))
+      isElementAccessExpression(node) &&
+      memberIsR2(ctx, node.expression, accessedName(checker, node))
     ) {
       record(node);
-    } else if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer) {
+    } else if (isVariableDeclaration(node) && isObjectBindingPattern(node.name) && node.initializer) {
       const init = node.initializer;
       const names = node.name.elements.map((el) => {
         const key = el.propertyName ?? el.name;
-        return ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined;
+        return key && (isIdentifier(key) || isStringLiteralLikeNode(key)) ? key.text : undefined;
       });
-      if (isR2Bucket(checker, init) || names.some((n) => memberIsR2(checker, init, n))) record(node);
+      if (r2Verdict(checker, init) === true || names.some((n) => memberIsR2(ctx, init, n))) record(node);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sf);
   return hits;
@@ -376,35 +494,85 @@ function prefix(fixtures: Record<string, string>, header: string): Record<string
 /**
  * Type-check in-memory fixtures with the server's real compiler options
  * (so R2Bucket comes from @cloudflare/workers-types exactly as in src/) and
- * run the detector over each. Also asserts the fixtures compile cleanly: a
- * fixture that failed to type-check could make R2Bucket resolve to `any`
- * and the "should be flagged" cases pass for the wrong reason.
+ * run the detector over each. The fixtures live in a virtual directory whose
+ * virtual tsconfig.json extends tsconfig.server.json and includes only them;
+ * everything else (the base config, node_modules) is read from disk.
+ *
+ * Also asserts the fixtures compile cleanly: a fixture that failed to
+ * type-check could make R2Bucket resolve to an error type and the "should be
+ * flagged" cases pass for the wrong reason.
  */
-function r2FixtureHits(fixtures: Record<string, string>): Record<string, string[]> {
-  const { options } = serverTsConfig();
+function r2FixtureHits(
+  fixtures: Record<string, string>,
+  { unlistableUnions = false }: { unlistableUnions?: boolean } = {},
+): Record<string, string[]> {
   const dir = join(SERVER_ROOT, "__arch_fixtures__");
   const pathOf = (name: string) => join(dir, `${name}.ts`);
-  const virtual = new Map(Object.entries(fixtures).map(([name, src]) => [pathOf(name), src]));
-  const host = ts.createCompilerHost(options);
-  const { getSourceFile, fileExists, readFile } = host;
-  host.fileExists = (f) => virtual.has(f) || fileExists.call(host, f);
-  host.readFile = (f) => virtual.get(f) ?? readFile.call(host, f);
-  host.getSourceFile = (f, lang, onError, create) => {
-    const src = virtual.get(f);
-    return src === undefined
-      ? getSourceFile.call(host, f, lang, onError, create)
-      : ts.createSourceFile(f, src, lang, true);
+  const configPath = join(dir, "tsconfig.json");
+  const virtual = new Map<string, string>([
+    [configPath, JSON.stringify({ extends: relative(dir, join(REPO_ROOT, "tsconfig.server.json")), include: ["*.ts"] })],
+    ...Object.entries(fixtures).map(([name, src]): [string, string] => [pathOf(name), src]),
+  ]);
+  const fs: FileSystem = {
+    readFile: (f) => virtual.get(f),
+    fileExists: (f) => (virtual.has(f) ? true : undefined),
+    directoryExists: (d) => (d === dir ? true : undefined),
+    getAccessibleEntries: (d) =>
+      d === dir ? { files: [...virtual.keys()].map((f) => relative(dir, f)), directories: [] } : undefined,
   };
-  const program = ts.createProgram([...virtual.keys()], options, host);
-  const out: Record<string, string[]> = {};
-  for (const name of Object.keys(fixtures)) {
-    const sf = program.getSourceFile(pathOf(name))!;
-    const errors = program.getSemanticDiagnostics(sf).concat(program.getSyntacticDiagnostics(sf));
+  return withProject(configPath, fs, (project) => {
+    const { program } = project;
     expect(
-      errors.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
-      `fixture "${name}" must type-check`,
-    ).toEqual([]);
-    out[name] = r2MemberAccesses(program, sf);
-  }
-  return out;
+      [...program.getSourceFileNames()].filter((f) => f.startsWith(dir + sep)).sort(),
+      "the fixture project must contain exactly the fixtures",
+    ).toEqual(Object.keys(fixtures).map(pathOf).sort());
+    const out: Record<string, string[]> = {};
+    for (const name of Object.keys(fixtures)) {
+      const file = pathOf(name);
+      const sf = program.getSourceFile(file);
+      if (!sf) throw new Error(`fixture "${name}" was not loaded`);
+      const errors = program.getSemanticDiagnostics(file).concat(program.getSyntacticDiagnostics(file));
+      expect(
+        errors.map((d) => d.text),
+        `fixture "${name}" must type-check`,
+      ).toEqual([]);
+      const checker = unlistableUnions ? withUnlistableUnions(project.checker) : project.checker;
+      out[name] = r2MemberAccesses({ project, checker }, sf);
+    }
+    return out;
+  });
+}
+
+/**
+ * `checker`, except that no union or intersection it hands out (directly, or
+ * reached through another type) can list its members: getTypes() throws, as
+ * it does for real under tsgo 7.0.2 on `RegExpMatchArray | []`. Running the
+ * fixtures through this proves the detector does not depend on union
+ * listing to catch anything: wherever a union can't be read, a fail-closed
+ * path has to.
+ */
+function withUnlistableUnions(checker: Checker): Checker {
+  const isType = (v: unknown): v is Type =>
+    typeof v === "object" && v !== null && typeof (v as Partial<Type>).isUnionType === "function";
+  const wrap = (v: unknown): unknown => (Array.isArray(v) ? v.map(wrap) : isType(v) ? degrade(v) : v);
+  const forwarding = <T extends object>(target: T, override: (prop: string | symbol) => unknown): T =>
+    new Proxy(target, {
+      get(t, prop) {
+        const replaced = override(prop);
+        if (replaced !== undefined) return replaced;
+        const value: unknown = Reflect.get(t, prop, t);
+        return typeof value === "function"
+          ? (...args: unknown[]) => wrap((value as (...a: unknown[]) => unknown).apply(t, args))
+          : value;
+      },
+    });
+  const degrade = (type: Type): Type =>
+    forwarding(type, (prop) =>
+      prop === "getTypes"
+        ? () => {
+            throw new Error("simulated tsgo panic: union members unavailable");
+          }
+        : undefined,
+    );
+  return forwarding(checker, () => undefined);
 }
