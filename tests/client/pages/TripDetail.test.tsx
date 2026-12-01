@@ -227,4 +227,71 @@ describe("TripDetail", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load|could not load/i);
     expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
   });
+
+  describe("Trip Linter", () => {
+    beforeEach(() => window.localStorage.clear());
+
+    function stay(id: string, title: string, checkInDate: string, checkOutDate: string) {
+      return {
+        ...dayBooking(id, title, ""),
+        kind: "lodging" as const,
+        startsAt: null,
+        startsAtTz: null,
+        details: { propertyName: title, checkInDate, checkOutDate },
+      };
+    }
+
+    it("flags uncovered nights and opens the day view from the finding", async () => {
+      renderDetail();
+      const panel = await screen.findByTestId("trip-linter");
+      expect(panel).toHaveTextContent(/No lodging booked yet for 2 nights \(Oct 9–Oct 10\)/);
+      await userEvent.click(screen.getByRole("button", { name: "Open day view" }));
+      expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
+    });
+
+    it("opens the offending booking's details from a conflict", async () => {
+      const api = makeApi();
+      api.trips.bookings = vi.fn(async () => [
+        stay("h1", "Riverside Inn", "2026-10-09", "2026-10-11"),
+        stay("h2", "Lodge on the Hill", "2026-10-10", "2026-10-11"),
+      ]) as never;
+      const withBookings = {
+        ...api,
+        bookings: { artifact: vi.fn(async () => ({ artifact: null })) },
+      };
+      renderDetail(withBookings);
+      await userEvent.click(await screen.findByRole("button", { name: "Inspect Lodge on the Hill" }));
+      expect(await screen.findByRole("dialog")).toHaveTextContent("Lodge on the Hill");
+    });
+
+    it("adds perk tips from the household's cards", async () => {
+      const api = {
+        ...makeApi(),
+        cards: {
+          list: vi.fn(async () => [{
+            id: "c1", name: "Venture", perks: [{
+              id: "k1", name: "Hotel credit", kind: "statement_credit", valueCents: 10000,
+              category: "hotel", usedThisPeriod: false,
+            }],
+          }]),
+        },
+      };
+      api.trips.bookings = vi.fn(async () => [
+        { ...stay("h1", "Riverside Inn", "2026-10-09", "2026-10-11"), status: "planned" as const },
+      ]) as never;
+      renderDetail(api);
+      expect(await screen.findByText(/\$100\.00 Hotel credit on Venture/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "View cards" })).toHaveAttribute("href", "/cards");
+    });
+
+    it("still renders the trip when the cards fetch fails", async () => {
+      const api = {
+        ...makeApi(),
+        cards: { list: vi.fn(async () => { throw new Error("403"); }) },
+      };
+      renderDetail(api);
+      expect(await screen.findByText("Mary & Winter Wedding")).toBeInTheDocument();
+      expect(await screen.findByTestId("trip-linter")).toBeInTheDocument();
+    });
+  });
 });

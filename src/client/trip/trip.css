@@ -207,3 +207,50 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
   .trip-access-form { grid-template-columns: 1fr; }
   .trip-access-form .btn-primary { width: 100%; justify-content: center; }
 }
+
+/* ── Trip Linter (#86) ───────────────────────────────────────────────────── */
+/* Severity hues: error is a muted red, gap the app's existing warning amber
+   (`.warning`), tip the accent — the mockup's danger/warn/accent triple. */
+.trip-linter {
+  --lint-error: #e0928a;
+  --lint-gap: #d9b98a;
+  --lint-tip: var(--color-accent);
+  display: grid; gap: 12px; margin-bottom: 20px;
+  border: 1px solid color-mix(in srgb, var(--lint-gap) 40%, transparent);
+}
+.linter-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.linter-title { margin: 0; font-size: 15px; }
+.linter-title:focus { outline: none; }
+.linter-title:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.linter-summary { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
+.linter-toggle { margin-left: auto; }
+.trip-linter .btn-sm { font-size: 12px; padding: 4px 10px; min-height: 0; gap: 4px; }
+.trip-linter .btn-ghost.btn-sm { padding-inline: 8px; }
+
+.lint-tag-error { background: color-mix(in srgb, var(--lint-error) 22%, transparent); color: var(--lint-error); }
+.lint-tag-gap { background: color-mix(in srgb, var(--lint-gap) 20%, transparent); color: var(--lint-gap); }
+.lint-tag-tip { background: var(--color-accent-800); color: var(--color-accent-100); }
+.trip-linter .tag { gap: 4px; }
+
+.linter-group { display: grid; gap: 6px; }
+.linter-group-head { display: flex; align-items: center; gap: 8px; }
+.linter-group-title {
+  margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--color-neutral-400);
+}
+.linter-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.linter-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+  padding: 8px 10px; border-radius: 6px; font-size: 13px;
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  border-left: 3px solid var(--color-divider);
+}
+.linter-row.sev-error { border-left-color: var(--lint-error); }
+.linter-row.sev-gap { border-left-color: var(--lint-gap); }
+.linter-row.sev-tip { border-left-color: var(--lint-tip); }
+.linter-row.is-dismissed { opacity: 0.6; border-left-color: var(--color-divider); }
+.linter-message { flex: 1 1 220px; min-width: 0; }
+.linter-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+@media (max-width: 640px) {
+  .linter-actions { margin-left: 0; width: 100%; }
+}
