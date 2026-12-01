@@ -11,7 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { TripRoleBoundary, useCanWrite } from "../api/identity.js";
-import type { Booking, Person, Trip, TripRollup } from "../api/types.js";
+import type { Booking, CardWithPerks, Person, Trip, TripRollup } from "../api/types.js";
 import { formatDateRange, resolveTripState, tripStateBadge } from "../lib/dates.js";
 import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
 import "../trip/trip.css";
@@ -197,6 +197,9 @@ export function TripDetail({
   const [people, setPeople] = useState<Person[]>([]);
   const [travelers, setTravelers] = useState<Person[]>([]);
   const [rollup, setRollup] = useState<TripRollup | null>(null);
+  // Household cards feed only the Trip Linter's perk tips. Undefined until
+  // loaded (or if the fetch fails): the linter then simply skips perks.
+  const [cards, setCards] = useState<CardWithPerks[] | undefined>(undefined);
   const [rollupLoading, setRollupLoading] = useState(false);
   const [rollupFailed, setRollupFailed] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -253,6 +256,25 @@ export function TripDetail({
       cancelled = true;
     };
   }, [api, id, reloadKey]);
+
+  useEffect(() => {
+    // Separate from the core load and allowed to fail quietly: a perk tip is
+    // a nice-to-have, and a cards hiccup must never cost the trip page.
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => api.cards.list())
+      .then(
+        (rows) => {
+          if (!cancelled) setCards(rows);
+        },
+        () => {
+          if (!cancelled) setCards(undefined);
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, reloadKey]);
 
   useEffect(() => {
     // Overview's rail cost card shares this rollup; other tabs stay lazy.
@@ -439,7 +461,19 @@ export function TripDetail({
         </div>
       </header>
 
-      <TripWarnings people={travelers} arrivalOn={trip.startsOn} today={today} />
+      <TripWarnings
+        trip={trip}
+        travelers={travelers}
+        bookings={bookings}
+        people={people}
+        cards={cards}
+        today={today}
+        onFocusBooking={(bookingId) => {
+          const target = bookings.find((b) => b.id === bookingId);
+          if (target) setSelectedBooking(target);
+        }}
+        onOpenTab={(next) => selectTab(next)}
+      />
 
       {/* Duplicate imports are trip-level news for the same reason an expiring
           passport is: a doubled flight is wrong in the day view, the cost
