@@ -1,3 +1,7 @@
+import { calendarFeeds } from "./routes/calendar-feeds.js";
+import { decisions } from "./routes/decisions.js";
+import { CalendarFeedRepo } from "./repos/calendar-feed.js";
+import { calendar } from "./calendar.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { loadKeyring } from "./crypto/envelope.js";
@@ -185,6 +189,7 @@ function matchedRoutePattern(c: Context<AppEnv>): string | null {
  * are never logged.
  */
 export function loggablePath(pathname: string): string {
+  if (pathname.startsWith("/api/calendar/")) return "/api/calendar/[redacted].ics";
   return pathname.replace(/^\/invite\/[^/]*/, "/invite/:token");
 }
 
@@ -327,6 +332,23 @@ export function createApp(overrides: AppOverrides = {}) {
     return c.json(mapped.body, mapped.status);
   });
 
+  // Calendar clients cannot use Access cookies. This single GET authenticates
+  // through a hashed, revocable capability before the ordinary auth middleware.
+  app.get("/api/calendar/:tokenFile", async (c) => {
+    const file = c.req.param("tokenFile");
+    const feed = file.endsWith(".ics")
+      ? await CalendarFeedRepo.resolve(c.env.DB, file.slice(0, -4))
+      : null;
+    if (!feed) return c.text("Not found", 404);
+    const repo = new CalendarFeedRepo(
+      c.env.DB,
+      { householdId: feed.household_id, userId: feed.user_id, role: feed.role },
+      overrides.ring ?? loadKeyring(c.env.ENCRYPTION_KEY),
+    );
+    c.header("Content-Type", "text/calendar; charset=utf-8");
+    return c.body(calendar(await repo.events(feed)));
+  });
+
   app.use("/api/*", async (c, next) => {
     const env = c.env;
     c.set("db", env.DB);
@@ -442,6 +464,8 @@ export function createApp(overrides: AppOverrides = {}) {
   // is owner-only inside HouseholdMemberRepo. See routes/household.ts.
   app.route("/api/household", household);
   app.route("/api/trips", trips);
+  app.route("/api/trips", decisions);
+  app.route("/api/calendar-feeds", calendarFeeds);
   app.route("/api", itinerary);
   app.route("/api/bookings", bookings);
   app.route("/api/checklist", checklist);
