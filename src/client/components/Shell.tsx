@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
+import { api as defaultApi } from "../api/client.js";
+import { useHouseholds } from "../api/identity.js";
 import {
   CheckSquare,
   House,
@@ -30,14 +32,17 @@ const NAV = [
 export function Shell({
   children,
   identity,
+  api = defaultApi,
 }: {
   children: ReactNode;
   /**
    * From `GET /api/me`; null/undefined until it resolves. Typed structurally
-   * rather than importing `Identity`, so this task does not depend on Task 3's
-   * `api/types.ts` existing yet — the real `Identity` satisfies this shape.
+   * rather than importing `Identity` so a test can pass the minimum; the real
+   * `Identity` satisfies this shape.
    */
-  identity?: { email: string; role: string } | null;
+  identity?: { email: string; role: string; displayName?: string | null; authMode?: string } | null;
+  /** Test seam for sign-out. */
+  api?: Pick<typeof defaultApi, "auth">;
 }) {
   const [location] = useLocation();
   const sharedOnly = identity?.role === "viewer";
@@ -79,7 +84,15 @@ export function Shell({
           </Link>
         )}
 
-        {identity && <AccountMenu email={identity.email} sharedOnly={sharedOnly} />}
+        {identity && (
+          <AccountMenu
+            email={identity.email}
+            displayName={identity.displayName ?? null}
+            canSignOut={identity.authMode === "google"}
+            sharedOnly={sharedOnly}
+            api={api}
+          />
+        )}
       </nav>
 
       <main className="page">{children}</main>
@@ -92,8 +105,44 @@ export function Shell({
    leaves Settings and Cards with no home in the tab bar, so they live here
    (the handoff's "behind the avatar" note). Disclosure pattern, not
    role="menu" — two links don't warrant arrow-key management. */
-function AccountMenu({ email, sharedOnly }: { email: string; sharedOnly: boolean }) {
+function AccountMenu({
+  email,
+  displayName,
+  canSignOut,
+  sharedOnly,
+  api,
+}: {
+  email: string;
+  displayName: string | null;
+  canSignOut: boolean;
+  sharedOnly: boolean;
+  api: Pick<typeof defaultApi, "auth">;
+}) {
   const [open, setOpen] = useState(false);
+  const [, setLocation] = useLocation();
+  const { households, activeHouseholdId, switchHousehold } = useHouseholds();
+  const [switching, setSwitching] = useState(false);
+  const label = displayName ?? email;
+
+  /* Lands on Today rather than staying put: the page you were on (a trip, a
+     booking) belongs to the household you just left. The provider remounts
+     every page on the switch, so nothing fetched for the old one survives. */
+  async function choose(id: string) {
+    if (id === activeHouseholdId) return;
+    setSwitching(true);
+    try {
+      await switchHousehold(id);
+      setLocation("/");
+    } finally {
+      setSwitching(false);
+      setOpen(false);
+    }
+  }
+
+  async function signOut() {
+    await api.auth.logout().catch(() => undefined);
+    window.location.assign("/");
+  }
   const [location] = useLocation();
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -128,17 +177,38 @@ function AccountMenu({ email, sharedOnly }: { email: string; sharedOnly: boolean
         type="button"
         ref={buttonRef}
         className="nav-user"
-        title={email}
+        title={label}
         aria-label="Account menu"
         aria-expanded={open}
         aria-controls="nav-user-menu"
         onClick={() => setOpen((o) => !o)}
       >
-        {email.slice(0, 1).toUpperCase()}
+        {label.slice(0, 1).toUpperCase()}
       </button>
       {open && (
         <div className="nav-user-menu" id="nav-user-menu" data-testid="nav-user-menu">
+          {displayName && <span className="nav-user-name">{displayName}</span>}
           <span className="nav-user-email">{email}</span>
+          {/* Only with two or more: a switcher with one option is noise. A
+              radio group rather than links, because choosing one changes
+              which household EVERY page acts on, not where you are. */}
+          {households.length > 1 && (
+            <fieldset className="nav-household-switcher" disabled={switching}>
+              <legend>Household</legend>
+              {households.map((h) => (
+                <label key={h.id} className="nav-household-option">
+                  <input
+                    type="radio"
+                    name="active-household"
+                    value={h.id}
+                    checked={h.id === activeHouseholdId}
+                    onChange={() => void choose(h.id)}
+                  />
+                  <span>{h.name}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           {/* Outside the sharedOnly gate on purpose. Your profile is your own
               row, and the activity log is scoped by the SERVER — an owner
               reads the household's history, everyone else reads only the
@@ -162,6 +232,11 @@ function AccountMenu({ email, sharedOnly }: { email: string; sharedOnly: boolean
           <Link href="/audit" aria-current={location === "/audit" ? "page" : undefined}>
             Activity
           </Link>
+          {canSignOut && (
+            <button type="button" className="nav-sign-out" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          )}
         </div>
       )}
     </div>

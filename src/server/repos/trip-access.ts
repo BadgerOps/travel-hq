@@ -72,7 +72,7 @@ export class TripAccessRepo extends TenantRepo {
   }
 
   async list(tripId: string): Promise<TripMember[]> {
-    this.requireOwner();
+    this.requireOwner("Only household owners may manage trip invitations");
     if (!(await this.roleForTrip(tripId))) {
       throw new NotFoundError("Trip not found in this household");
     }
@@ -94,7 +94,7 @@ export class TripAccessRepo extends TenantRepo {
   }
 
   async invite(tripId: string, rawEmail: string, role: TripMemberRole): Promise<TripMember> {
-    this.requireOwner();
+    this.requireOwner("Only household owners may manage trip invitations");
     if (!TRIP_MEMBER_ROLES.includes(role)) {
       throw new ValidationError("Invalid trip member role");
     }
@@ -158,7 +158,7 @@ export class TripAccessRepo extends TenantRepo {
   }
 
   async remove(tripId: string, userId: string): Promise<void> {
-    this.requireOwner();
+    this.requireOwner("Only household owners may manage trip invitations");
     if (!(await this.roleForTrip(tripId))) {
       throw new NotFoundError("Trip not found in this household");
     }
@@ -170,9 +170,4 @@ export class TripAccessRepo extends TenantRepo {
     );
   }
 
-  private requireOwner(): void {
-    if (this.ctx.role !== "owner") {
-      throw new ForbiddenError("Only household owners may manage trip invitations");
-    }
-  }
 }

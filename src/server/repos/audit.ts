@@ -257,7 +257,7 @@ export class AuditRepo extends TenantRepo {
    * requireOwner() rather than inventing a second owner concept.
    */
   async listReveals(): Promise<AuditEntry[]> {
-    this.requireOwner();
+    this.requireOwner("Only household owners may read the audit log");
     const rows = await this.all<Row>(
       `SELECT id, event, actor_user_id, actor_email, subject_type, subject_id,
               field, trip_id, self_service, detail, at
@@ -339,11 +339,6 @@ export class AuditRepo extends TenantRepo {
     return rows.map(toAuditEntry);
   }
 
-  private requireOwner(): void {
-    if (this.ctx.role !== "owner") {
-      throw new ForbiddenError("Only household owners may read the audit log");
-    }
-  }
 
   /**
    * The insert for the one case base.ts's insert() refuses: a viewer recording
