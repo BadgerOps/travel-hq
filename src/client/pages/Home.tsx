@@ -209,7 +209,7 @@ export function Home({
           already loaded above, so it costs no extra request and sees exactly
           the trips (and the access) this dashboard does. */}
       <CancellationRadar
-        entries={radarEntries(visible, bookingsByTrip, now)}
+        entries={radarEntries(visible, bookingsByTrip, now, today)}
         api={api}
         today={today}
         canWrite={canWrite}

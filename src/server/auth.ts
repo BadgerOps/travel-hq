@@ -28,6 +28,8 @@ export type Identity = {
   tripRole?: "viewer" | "editor";
   /** `user.display_name` (#91); absent for identities built by tests/legacy callers. */
   displayName?: string | null;
+  /** See HouseholdContext.householdRole. */
+  householdRole?: Role;
 };
 
 /**

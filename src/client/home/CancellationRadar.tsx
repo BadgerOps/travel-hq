@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { Timer } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import {
+  cancelReminderKey,
   countdownText,
   countdownTone,
   formatDeadline,
@@ -24,10 +25,12 @@ type Api = typeof defaultApi;
  * Renders nothing when nothing is on the radar — an empty strip on every
  * Home load would teach people to ignore it.
  *
- * Reminders already on a trip's checklist are recognized by their label (the
- * label names the booking and the exact deadline, so a moved deadline earns a
- * fresh reminder), and the button becomes a quiet "Reminder added" rather
- * than offering to add a duplicate.
+ * Reminders are recognized by their server-assigned dedupe key — booking id
+ * plus exact deadline instant — never by label: two bookings can share a
+ * title and a formatted deadline, even on different trips. A moved deadline
+ * earns a fresh reminder. The server enforces the key atomically, so a second
+ * tab or another family member pressing the same button gets the existing
+ * item back rather than a duplicate.
  */
 export function CancellationRadar({
   entries,
@@ -56,11 +59,11 @@ export function CancellationRadar({
       .then(
         (items) => {
           if (cancelled) return;
-          const labels = new Set(items.map((item) => item.label));
+          const keys = new Set(items.map((item) => item.dedupeKey).filter(Boolean));
           setAdded(
             new Set(
               entries
-                .filter((e) => labels.has(reminderLabel(e.booking)))
+                .filter((e) => keys.has(cancelReminderKey(e.booking.id, e.booking.cancelBy!)))
                 .map((e) => e.booking.id),
             ),
           );
@@ -85,6 +88,7 @@ export function CancellationRadar({
         tripId: trip.id,
         label: reminderLabel(booking),
         dueOn: reminderDueOn(booking.cancelBy, booking.cancelByTz, today),
+        cancelReminderBookingId: booking.id,
       });
       setAdded((prev) => new Set([...prev, booking.id]));
     } catch (err) {

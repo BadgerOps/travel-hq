@@ -71,3 +71,14 @@ ALTER TABLE card ADD COLUMN rental_cdw TEXT
 ALTER TABLE card ADD COLUMN trip_delay_terms TEXT;
 ALTER TABLE card ADD COLUMN baggage_terms TEXT;
 ALTER TABLE card ADD COLUMN benefits_phone TEXT;
+
+-- The radar's one-click "decide by" reminder needs an identity that is not its
+-- label: two bookings can share a title and a formatted deadline (even on
+-- different trips), and two tabs or two family members can press the button
+-- at once. The key names the booking AND the exact deadline instant, so a
+-- moved deadline earns a fresh reminder while a repeat press returns the
+-- existing one. Uniqueness is enforced here, atomically, per household.
+ALTER TABLE checklist_item ADD COLUMN dedupe_key TEXT;
+CREATE UNIQUE INDEX idx_checklist_item_dedupe_key
+  ON checklist_item(household_id, dedupe_key)
+  WHERE dedupe_key IS NOT NULL;

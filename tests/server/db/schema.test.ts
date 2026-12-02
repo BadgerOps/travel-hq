@@ -501,3 +501,29 @@ describe("migration 0024 — cancellation and card protections", () => {
     });
   });
 });
+
+describe("migration 0024 — checklist reminder identity", () => {
+  it("gives checklist_item a nullable dedupe_key, unique per household only when set", async () => {
+    const columns = await env.DB.prepare("PRAGMA table_info(checklist_item)")
+      .all<{ name: string; notnull: number }>();
+    expect(columns.results.find((c) => c.name === "dedupe_key")?.notnull).toBe(0);
+
+    const now = new Date().toISOString();
+    for (const id of ["hh-k1", "hh-k2"]) {
+      await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(id, id, now).run();
+      await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
+        .bind(`t-${id}`, id, "Trip", now).run();
+    }
+    const insert = (id: string, household: string, key: string | null) =>
+      env.DB.prepare(
+        "INSERT INTO checklist_item (id,household_id,trip_id,label,dedupe_key,created_at) VALUES (?,?,?,?,?,?)",
+      ).bind(id, household, `t-${household}`, "x", key, now).run();
+
+    await insert("c1", "hh-k1", "cancel-by:b:t");
+    await expect(insert("c2", "hh-k1", "cancel-by:b:t")).rejects.toThrow(/UNIQUE/);
+    // Another household may hold the same key, and NULL keys never collide.
+    await insert("c3", "hh-k2", "cancel-by:b:t");
+    await insert("c4", "hh-k1", null);
+    await insert("c5", "hh-k1", null);
+  });
+});

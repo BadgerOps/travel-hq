@@ -17,6 +17,8 @@ const createSchema = z.object({
     .string()
     .refine(isValidCalendarDate, { message: "dueOn must be a well-formed YYYY-MM-DD date" })
     .optional(),
+  // The cancellation radar's reminder (#87): idempotent per booking deadline.
+  cancelReminderBookingId: z.string().min(1).optional(),
 });
 
 const doneSchema = z.object({ done: z.boolean() });
@@ -60,7 +62,10 @@ checklist.post("/", async (c) => {
   // would forward an internal message over HTTP *and* flatten 403/404 into
   // 400. Match routes/trips.ts exactly.
   const repo = new ChecklistRepo(c.get("db"), c.get("identity"));
-  return c.json(await repo.create(parsed.data), 201);
+  // 201 for a new row; 200 with the existing row when a keyed reminder was
+  // already there (a retry, a second tab, another family member).
+  const { item, created } = await repo.createIdempotent(parsed.data);
+  return c.json(item, created ? 201 : 200);
 });
 
 checklist.put("/:id/done", async (c) => {

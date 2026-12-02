@@ -1,5 +1,5 @@
 import type { Booking, Refundability, Trip } from "../api/types.js";
-import { utcToZonedLocal } from "./dates.js";
+import { resolveTripState, utcToZonedLocal } from "./dates.js";
 
 /**
  * Client-side helpers for the free-cancellation radar (#87): which bookings
@@ -32,30 +32,68 @@ export type RadarEntry = {
 };
 
 /**
- * Every non-cancelled booking whose free-cancellation deadline falls between
- * `now` and `now + days`, soonest first. A deadline already passed is not on
- * the radar: there is nothing left to decide, and keeping it would bury the
- * ones that still matter.
+ * The radar reminder's dedupe key. Kept in sync by hand with
+ * `cancelReminderKey` in src/server/repos/checklist.ts — the client may
+ * import server types but not values. The server derives the key from the
+ * booking's STORED deadline; the client only uses this to recognize the
+ * reminder in a checklist listing.
+ */
+export function cancelReminderKey(bookingId: string, cancelBy: string): string {
+  return `cancel-by:${bookingId}:${cancelBy}`;
+}
+
+/**
+ * Whether the booking itself is already over, by the same rules the rest of
+ * the app reads it: its end instant if it has one, else its start instant,
+ * else (a date-only stay) its check-out — or check-in — calendar date
+ * compared with `today`. A deadline attached to something that already
+ * happened is not a decision anyone still has to make.
+ */
+export function bookingElapsed(booking: Booking, now: Date, today: string): boolean {
+  const instant = booking.endsAt ?? booking.startsAt;
+  if (instant) {
+    const at = Date.parse(instant);
+    return Number.isFinite(at) && at < now.getTime();
+  }
+  const details =
+    booking.details !== null && typeof booking.details === "object"
+      ? (booking.details as Record<string, unknown>)
+      : {};
+  const lastDay =
+    (typeof details.checkOutDate === "string" && details.checkOutDate) ||
+    (typeof details.checkInDate === "string" && details.checkInDate) ||
+    null;
+  return lastDay !== null && lastDay < today;
+}
+
+/**
+ * Every booking still worth deciding on whose free-cancellation deadline
+ * falls between `now` and `now + days`, soonest first.
  *
- * A booking on a cancelled trip is excluded by the caller (Home never loads
- * a cancelled trip's bookings); a cancelled BOOKING is excluded here as well,
- * even though the bookings list already omits it, because a radar that nags
- * about something already cancelled is the one failure this strip must not
- * have.
+ * Excluded, because none of them is a decision anyone still has to make:
+ *  - a deadline already passed;
+ *  - a cancelled booking (the list already omits them; belt and braces);
+ *  - any booking on a trip that is cancelled, complete, or past by the app's
+ *    one trip-state resolver (`resolveTripState`) — a finished September
+ *    trip must not nag in October because some deadline was mistyped;
+ *  - a booking that has itself already happened (`bookingElapsed`).
  */
 export function radarEntries(
   trips: Trip[],
   bookingsByTrip: Record<string, Booking[]>,
   now: Date,
+  today: string,
   days: number = RADAR_DAYS,
 ): RadarEntry[] {
   const start = now.getTime();
   const horizon = start + days * DAY;
   const entries: RadarEntry[] = [];
   for (const trip of trips) {
-    if (trip.status === "cancelled") continue;
+    const state = resolveTripState(trip, today);
+    if (state === "cancelled" || state === "complete" || state === "past") continue;
     for (const booking of bookingsByTrip[trip.id] ?? []) {
       if (booking.status === "cancelled" || !booking.cancelBy || !booking.cancelByTz) continue;
+      if (bookingElapsed(booking, now, today)) continue;
       const deadline = Date.parse(booking.cancelBy);
       if (!Number.isFinite(deadline) || deadline < start || deadline > horizon) continue;
       entries.push({ booking, trip, msLeft: deadline - start });

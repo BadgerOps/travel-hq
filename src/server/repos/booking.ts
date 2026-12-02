@@ -1,4 +1,10 @@
-import { TenantRepo, NotFoundError, ValidationError } from "./base.js";
+import {
+  TenantRepo,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+  householdRoleOf,
+} from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { Keyring, mask, assertNotMasked } from "../crypto/envelope.js";
 import { openConfirmation, sealConfirmation } from "./confirmation.js";
@@ -333,6 +339,33 @@ export abstract class BookingAwareRepo extends TenantRepo {
   }
 
   /**
+   * Whether this caller may see which household card paid for a booking.
+   *
+   * Card ids are household-private: `/api/cards` is closed to household
+   * viewers, and a trip guest — a household viewer temporarily elevated to
+   * "admin" for one shared trip — must not learn them either: a leaked id is
+   * exactly what a guest would need to probe or re-link the household's
+   * cards. So the test is the caller's real HOUSEHOLD role (preserved across
+   * the elevation as `householdRole`), plus the effective role for a trip
+   * viewer. A household admin acting on a trip keeps full access.
+   */
+  protected canSeeHouseholdCards(): boolean {
+    return this.ctx.role !== "viewer" && householdRoleOf(this.ctx) !== "viewer";
+  }
+
+  /**
+   * THE way a subclass turns a row into a `Booking` for a response: the
+   * shared `toBooking` mapping, then the card id removed for callers who may
+   * not see it (see `canSeeHouseholdCards`). Every list, itinerary and
+   * duplicate result goes through here, so no read path can forget.
+   */
+  protected async bookingFrom(row: BookingRow, personIds: string[]): Promise<Booking> {
+    const booking = await toBooking(this.cipher(), row, personIds);
+    if (!this.canSeeHouseholdCards()) delete booking.paidWithCardId;
+    return booking;
+  }
+
+  /**
    * Unscoped by design: only ever called with a bookingId already proven to
    * be in this household by a scoped query in the calling subclass
    * (BookingRepo's findById/listByTrip/assignPerson, or ItineraryRepo's
@@ -602,7 +635,13 @@ export class BookingRepo extends BookingAwareRepo {
    * `null`/`undefined` pass: clearing the card, or not mentioning it.
    */
   private async requireHouseholdCard(cardId: string | null | undefined): Promise<void> {
-    if (cardId === null || cardId === undefined) return;
+    if (cardId === undefined) return;
+    // Including `null`: clearing the card is a change to household payment
+    // records too, and a trip guest cannot see which card is there to clear.
+    if (!this.canSeeHouseholdCards()) {
+      throw new ForbiddenError("Only household members may change which card paid for a booking");
+    }
+    if (cardId === null) return;
     if (typeof cardId !== "string" || cardId.trim() === "") {
       throw new ValidationError("paidWithCardId must be a card id");
     }
@@ -615,7 +654,7 @@ export class BookingRepo extends BookingAwareRepo {
 
   async findById(id: string): Promise<Booking | undefined> {
     const row = await this.get<BookingRow>("SELECT * FROM booking WHERE {scope} AND id = ?2", id);
-    return row ? toBooking(this.cipher(), row, await this.personIdsFor(row.id)) : undefined;
+    return row ? this.bookingFrom(row, await this.personIdsFor(row.id)) : undefined;
   }
 
   /**
@@ -648,7 +687,7 @@ export class BookingRepo extends BookingAwareRepo {
     const peopleByBooking = await this.personIdsByBooking(rows.map((row) => row.id));
     const converted = await Promise.all(rows.map(async (row): Promise<Booking | null> => {
       try {
-        return await toBooking(this.cipher(), row, peopleByBooking.get(row.id) ?? []);
+        return await this.bookingFrom(row, peopleByBooking.get(row.id) ?? []);
       } catch (err) {
         // A single row that can't be unmasked/formatted (e.g. an envelope
         // encrypted under a key no longer in the keyring) must not take
