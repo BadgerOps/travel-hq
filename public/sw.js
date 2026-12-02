@@ -1,4 +1,4 @@
-const CACHE = "travelhq-static-v2";
+const CACHE = "travelhq-static-v4";
 const CACHE_PREFIX = "travelhq-";
 
 self.addEventListener("install", (event) => {
@@ -30,6 +30,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/auth/") ||
     url.pathname === "/healthz"
   ) {
     return;

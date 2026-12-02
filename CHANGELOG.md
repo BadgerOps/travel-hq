@@ -19,6 +19,40 @@ one this file records.
 
 ## Unreleased
 
+- **Travel HQ can run its own Google sign-in, with invites, and one account can
+  belong to several households** (#85, #90, #91, #92). Off unless
+  `GOOGLE_CLIENT_ID` is set; Cloudflare Access deployments behave exactly as
+  before. With it on: `/auth/google/start` → Google (PKCE, signed state/nonce
+  cookie) → `/auth/google/callback` issues a D1-backed `HttpOnly; Secure;
+  SameSite=Lax` session, and `POST /auth/logout` revokes it immediately.
+  Google's `email_verified` must be `true` and its `sub` is pinned to the
+  account on first sign-in. `SIGNUP_MODE` (`invite_only`, the default and the
+  fallback for any other value, or `open`) decides whether a stranger may
+  found a household; under `invite_only` an uninvited account gets a 403 and
+  leaves nothing in the database. Owners make single-use copy-link invites
+  (`GET/POST /api/household/invites`, `DELETE /api/household/invites/:id`)
+  that only the invited Google address can redeem. A link is
+  `/invite#<token>`: the token sits in the fragment, which browsers never
+  send, and the `/invite` page posts it as JSON to `POST /auth/google/start`,
+  so it never appears in any URL a server or Cloudflare's invocation logs
+  see (`GET /auth/google/start?invite=` is refused);
+  `INSTANCE_ADMIN_EMAILS` may issue `create_household` invites
+  (`/api/admin/invites`). New `GET /api/households` and
+  `PUT /api/households/active` back a household switcher in the account
+  menu, and the client sends `X-Travel-HQ-Household` on every call (the dev
+  bypass now honours it too). Owners can rename (`PATCH /api/household`) or
+  delete (`DELETE /api/household`, name-confirmed) the household and remove
+  members (`DELETE /api/household/members/:userId`); the last owner can never
+  be removed or demoted, even by two co-owners racing. The Anthropic API key
+  is now owner-only. Writes authenticated by a browser credential (the
+  session cookie or Cloudflare Access) must come from the app's own origin,
+  and household, membership, invite, account and admin writes must be
+  `application/json` (anything else is a 415). Invites and first-time account
+  linking, and open signup, need an email Google can vouch for today: a Gmail address, or a
+  Workspace account whose `hd` matches the domain. Removing a member revokes
+  their pending invite links. Migration `0023_oidc_sessions_invites.sql` adds `user.display_name`,
+  `session` and `invite` (tokens stored only as SHA-256, at most one live
+  link per address, and a per-redemption `claim_id`).
 - **Home no longer shows the Next best actions panel.** The ranked checklist
   card beside the trip hero was more noise than help, so the hero now has the
   row to itself. Nothing about checklists themselves changed: the full list is

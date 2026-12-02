@@ -262,7 +262,15 @@ describe("API", () => {
 
   it("returns the caller's identity from /api/me", async () => {
     const body = (await (await request(app, "/api/me")).json()) as typeof identity;
-    expect(body).toEqual({ userId: "u1", email: "badger@example.com", householdId: "hh-a", role: "owner" });
+    expect(body).toEqual({
+      userId: "u1",
+      email: "badger@example.com",
+      householdId: "hh-a",
+      role: "owner",
+      displayName: null,
+      instanceAdmin: false,
+      authMode: "access",
+    });
   });
 
   describe("GET /api/trips/:tripId/rollup", () => {

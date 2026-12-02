@@ -17,10 +17,15 @@ compatibility_flags = ["nodejs_compat"]
 # which returned index.html, not JSON. run_worker_first pins /api/* (and
 # /healthz) to the Worker regardless of navigation mode, per
 # https://developers.cloudflare.com/workers/static-assets/routing/worker-script/.
+# /auth/* (Google sign-in redirects) are ALWAYS browser navigations, so
+# without this they would only ever get the SPA shell and sign-in could never
+# complete (#85). /invite is deliberately NOT here: it is an SPA page, and the
+# invite token rides in its #fragment, which no request -- and so no
+# Cloudflare invocation log -- ever contains.
 [assets]
 directory = "dist"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/healthz"]
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 [[d1_databases]]
 binding = "DB"
@@ -88,6 +93,19 @@ crons = ["*/5 * * * *"]
 # values are present, and logs `notification_sweep_unconfigured` once per tick.
 # It deliberately does NOT take claims it cannot honour -- a claim is permanent,
 # so claiming and failing would mean those reminders never re-arm.
+# App-native Google sign-in (#85) -- OFF unless GOOGLE_CLIENT_ID is set, in
+# which case it REPLACES Cloudflare Access as the authenticator (remove the
+# Access application in front of the Worker at the same time, or users sign in
+# twice). Per environment:
+#
+#     GOOGLE_CLIENT_ID       = "<id>.apps.googleusercontent.com"   ([vars])
+#     npx wrangler secret put GOOGLE_CLIENT_SECRET --env <env>      (SECRET)
+#     SIGNUP_MODE            = "invite_only"  # or "open"; anything else = invite_only
+#     INSTANCE_ADMIN_EMAILS  = "ops@example.com"  # may issue create_household invites
+#     APP_ORIGIN             = "https://trips.example.com"  # optional
+#
+# The Google OAuth client's authorized redirect URI is
+# <origin>/auth/google/callback.
 [vars]
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
 VAPID_SUBJECT = "mailto:trips@example.foo"
@@ -97,7 +115,7 @@ VAPID_SUBJECT = "mailto:trips@example.foo"
 [env.testing.assets]
 directory = "dist"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/healthz"]
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 # No Cloudflare Access application exists for the testing Worker yet, so the
 # auth vars are unset and every /api request on testing 500s (fail-closed --
@@ -161,7 +179,7 @@ persist = true
 [env.production.assets]
 directory = "dist"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/healthz"]
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 [[env.production.d1_databases]]
 binding = "DB"

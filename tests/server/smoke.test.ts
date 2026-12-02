@@ -45,6 +45,9 @@ describe("worker smoke", () => {
       email: "assets-check@example.com",
       householdId: "hh-assets",
       role: "owner",
+      displayName: null,
+      instanceAdmin: false,
+      authMode: "dev",
     });
   });
 });

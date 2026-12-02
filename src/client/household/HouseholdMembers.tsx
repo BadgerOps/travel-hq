@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { UserPlus } from "@phosphor-icons/react";
+import { Copy, LinkSimple, UserPlus } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
+import type { CreatedHouseholdInvite, HouseholdInvite } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
 import type { HouseholdMember, HouseholdMemberStatus, InvitableRole } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -80,6 +81,7 @@ export function HouseholdMembers({
 }) {
   const identity = useIdentity();
   const isOwner = (role ?? identity?.role) === "owner";
+  const googleSignIn = identity?.authMode === "google";
 
   const [members, setMembers] = useState<HouseholdMember[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -152,13 +154,20 @@ export function HouseholdMembers({
               member={member}
               api={api}
               isOwner={isOwner}
+              googleSignIn={googleSignIn}
               onChanged={upsert}
+              onRemoved={() =>
+                // The person row stays (it is household data) and becomes
+                // unclaimed; only the server knows its new state.
+                void api.household.members().then(setMembers, (err) => setError(errorMessage(err)))
+              }
             />
           ))}
         </ul>
       )}
 
-      {isOwner && <InviteForm api={api} onInvited={upsert} />}
+      {isOwner && googleSignIn && <InviteLinks api={api} />}
+      {isOwner && <InviteForm api={api} onInvited={upsert} googleSignIn={googleSignIn} />}
     </section>
   );
 }
@@ -167,16 +176,25 @@ function MemberRow({
   member,
   api,
   isOwner,
+  googleSignIn,
   onChanged,
+  onRemoved,
 }: {
   member: HouseholdMember;
   api: typeof defaultApi;
   isOwner: boolean;
+  googleSignIn: boolean;
   onChanged: (member: HouseholdMember) => void;
+  onRemoved: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const status = STATUS[member.status];
+  const [confirming, setConfirming] = useState(false);
+  const base = STATUS[member.status];
+  const status =
+    member.status === "invited" && googleSignIn
+      ? { ...base, note: "Invited, but they have not signed in yet. They can sign in with Google using this address." }
+      : base;
   const name = member.displayName ?? member.email ?? "Unnamed";
 
   /**
@@ -201,6 +219,26 @@ function MemberRow({
       setError(errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * Removing takes the ACCOUNT out of the household; the person row (their
+   * travel documents) stays as household data. The server refuses the last
+   * owner and its sentence is shown verbatim.
+   */
+  async function remove() {
+    if (!member.userId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.household.removeMember(member.userId);
+      onRemoved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
     }
   }
 
@@ -239,6 +277,29 @@ function MemberRow({
       </span>
 
       <p className="member-note text-muted">{status.note}</p>
+      {isOwner && member.userId !== null && (
+        <span className="member-remove">
+          {confirming ? (
+            <>
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void remove()}>
+                Remove {name}
+              </button>{" "}
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-label={`Remove ${name} from the household`}
+              onClick={() => setConfirming(true)}
+            >
+              Remove
+            </button>
+          )}
+        </span>
+      )}
       {error && (
         <p className="warning member-error" role="alert">
           {error}
@@ -251,9 +312,11 @@ function MemberRow({
 function InviteForm({
   api,
   onInvited,
+  googleSignIn,
 }: {
   api: typeof defaultApi;
   onInvited: (member: HouseholdMember) => void;
+  googleSignIn: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -290,7 +353,7 @@ function InviteForm({
     <>
       <div className="hr" />
       <h5 className="section-kicker" style={{ margin: 0 }}>
-        Invite someone
+        {googleSignIn ? "Add someone directly" : "Invite someone"}
       </h5>
 
       {/* THE SENTENCE THIS FORM CANNOT DO WITHOUT.
@@ -301,10 +364,17 @@ function InviteForm({
           arrives, the partner cannot get in, and the feature looks broken when
           it worked exactly as designed. Adding the address to Access is a
           manual step for whoever runs this. */}
-      <p className="member-invite-note" role="note">
-        This does not send anything. It creates their record here — you still have to add the
-        address to Cloudflare Access yourself, or they will hit a login wall instead of Travel HQ.
-      </p>
+      {googleSignIn ? (
+        <p className="member-invite-note" role="note">
+          This does not send anything. It adds them to the household now; they can sign in with
+          Google using this address whenever they like.
+        </p>
+      ) : (
+        <p className="member-invite-note" role="note">
+          This does not send anything. It creates their record here — you still have to add the
+          address to Cloudflare Access yourself, or they will hit a login wall instead of Travel HQ.
+        </p>
+      )}
 
       <div className="member-invite-form">
         <label className="field">
@@ -348,8 +418,163 @@ function InviteForm({
       )}
       {invited && (
         <p className="text-muted field-hint" style={{ margin: 0 }} role="status">
-          {invited} is in the household. Add them to Cloudflare Access so they can sign in.
+          {googleSignIn
+            ? `${invited} is in the household. They can sign in with Google.`
+            : `${invited} is in the household. Add them to Cloudflare Access so they can sign in.`}
         </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Copy-link invites (#85), Google sign-in only. A link is shown exactly once,
+ * when it is made -- the server keeps only its hash -- so a lost link is
+ * revoked and re-issued, not re-shown. Redeeming it requires signing in with
+ * the Google account for the address it was made for, so a forwarded link is
+ * useless to whoever it was forwarded to.
+ */
+function InviteLinks({ api }: { api: typeof defaultApi }) {
+  const [invites, setInvites] = useState<HouseholdInvite[] | null>(null);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<InvitableRole>("viewer");
+  const [created, setCreated] = useState<CreatedHouseholdInvite | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.household.invites.list().then(
+      (rows) => {
+        if (!cancelled) setInvites(rows);
+      },
+      (err) => {
+        if (!cancelled) setError(errorMessage(err));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  async function create() {
+    setBusy(true);
+    setError(null);
+    setCopied(false);
+    try {
+      const invite = await api.household.invites.create({ email: email.trim(), role });
+      setCreated(invite);
+      setEmail("");
+      // A re-invite revokes the previous link for that address server-side.
+      setInvites(await api.household.invites.list());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(id: string) {
+    setError(null);
+    try {
+      const updated = await api.household.invites.revoke(id);
+      setInvites((rows) => (rows ?? []).map((row) => (row.id === id ? updated : row)));
+      if (created?.id === id) setCreated(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function copy(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const pending = (invites ?? []).filter((invite) => invite.status === "pending");
+
+  return (
+    <>
+      <div className="hr" />
+      <h5 className="section-kicker" style={{ margin: 0 }}>
+        Invite links
+      </h5>
+      <p className="member-invite-note" role="note">
+        Make a link and send it however you like. It works once, for 14 days, and only for someone
+        signing in with Google as that address.
+      </p>
+      <div className="member-invite-form">
+        <label className="field">
+          <span>Email</span>
+          <input
+            type="email"
+            value={email}
+            placeholder="traveler@example.com"
+            aria-label="Invite link email"
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Role</span>
+          <select
+            value={role}
+            aria-label="Invite link role"
+            onChange={(event) => setRole(event.target.value as InvitableRole)}
+          >
+            <option value="viewer">Viewer</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || email.trim() === ""}
+          onClick={() => void create()}
+        >
+          <LinkSimple size={14} /> Create link
+        </button>
+      </div>
+
+      {created && (
+        <p className="member-invite-link" role="status">
+          <input readOnly value={created.url} aria-label={`Invite link for ${created.email}`} />{" "}
+          <button type="button" className="btn btn-secondary" onClick={() => void copy(created.url)}>
+            <Copy size={14} /> {copied ? "Copied" : "Copy link"}
+          </button>
+        </p>
+      )}
+
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
+
+      {pending.length > 0 && (
+        <ul className="member-list" aria-label="Pending invite links">
+          {pending.map((invite) => (
+            <li key={invite.id} className="member-row">
+              <span className="member-identity">
+                <span className="member-name">{invite.email}</span>
+                <span className="member-email">
+                  {ROLE_LABEL[invite.role] ?? invite.role} · expires {invite.expiresAt.slice(0, 10)}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-label={`Revoke invite for ${invite.email}`}
+                onClick={() => void revoke(invite.id)}
+              >
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );

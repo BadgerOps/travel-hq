@@ -123,7 +123,7 @@ export class HouseholdSettingsRepo extends TenantRepo {
 
   async provisionForwardAddress(domain: string | undefined, regenerate = false): Promise<HouseholdSettings> {
     this.requireOwnerOrAdmin();
-    if (regenerate) this.requireOwner();
+    if (regenerate) this.requireOwner("Only owners may regenerate the forward address");
     if (!domain) {
       if (regenerate) throw new ValidationError("Email ingest domain is not configured");
       return this.getSettings();
@@ -151,9 +151,6 @@ export class HouseholdSettingsRepo extends TenantRepo {
     return this.getSettings();
   }
 
-  private requireOwner(): void {
-    if (this.ctx.role !== "owner") throw new ForbiddenError("Only owners may regenerate the forward address");
-  }
 
   /**
    * The household's settings, or the defaults when no row exists yet.
@@ -218,6 +215,10 @@ export class HouseholdSettingsRepo extends TenantRepo {
 
     let anthropicApiKey = current?.anthropic_api_key ?? null;
     if (input.anthropicApiKey !== undefined) {
+      // Owner-only (#92): the key bills the household's own Anthropic account,
+      // so setting, replacing or clearing it is a credential decision, not
+      // day-to-day configuration an admin makes.
+      this.requireOwner("Only household owners may change the Anthropic API key");
       if (input.anthropicApiKey === null) {
         anthropicApiKey = null;
       } else {
@@ -276,7 +277,8 @@ export class HouseholdSettingsRepo extends TenantRepo {
               SET forward_address = CASE WHEN ?11 THEN ?2 ELSE forward_address END,
                   sender_allowlist = ?3, ai_model = ?4,
                   ai_max_tokens = ?5, ai_provider = ?6, anthropic_model = ?7,
-                  anthropic_api_key = ?8, extraction_instructions = ?9, updated_at = ?10
+                  anthropic_api_key = CASE WHEN ?12 THEN ?8 ELSE anthropic_api_key END,
+                  extraction_instructions = ?9, updated_at = ?10
             WHERE {scope}`,
           forwardAddress,
           senderAllowlist,
@@ -288,6 +290,11 @@ export class HouseholdSettingsRepo extends TenantRepo {
           extractionInstructions,
           now,
           input.forwardAddress !== undefined ? 1 : 0,
+          // The credential column is written ONLY when this request set or
+          // cleared it. Echoing back the value read above would let an admin
+          // saving unrelated settings resurrect a key an owner had just
+          // cleared or rotated between our read and this write (#92).
+          input.anthropicApiKey !== undefined ? 1 : 0,
         );
       } else {
         await this.insert("household_settings", {
