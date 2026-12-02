@@ -45,7 +45,30 @@ export type GoogleIdentity = {
   sub: string;
   email: string;
   name: string | null;
+  /**
+   * Whether Google's word on `email` proves CURRENT ownership of that
+   * mailbox. Google documents that `email_verified` alone is not
+   * authoritative for a consumer account on a non-Google domain: the address
+   * was verified once, but the domain (and its mailboxes) may since have
+   * changed hands. It is authoritative only for Gmail addresses, or for a
+   * Workspace account whose `hd` claim equals the email's domain.
+   *
+   * Anything that grants access BY EMAIL -- linking an unpinned account,
+   * redeeming an invite, Instance Admin bootstrap -- requires this. A login
+   * by an already-pinned `sub` does not, because it never consults the email.
+   */
+  emailAuthoritative: boolean;
 };
+
+const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
+
+export function isEmailAuthoritative(email: string, emailVerified: unknown, hd: unknown): boolean {
+  if (emailVerified !== true) return false;
+  const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+  if (domain === "" || !email.includes("@")) return false;
+  if (GMAIL_DOMAINS.has(domain)) return true;
+  return typeof hd === "string" && hd.trim().toLowerCase() === domain;
+}
 
 // One remote JWKS per isolate: jose caches and rate-limits refetches itself.
 let defaultJwks: JWTVerifyGetKey | undefined;
@@ -199,10 +222,12 @@ export async function verifyIdToken(
   if (typeof payload.email !== "string" || payload.email.trim() === "") {
     throw new OidcError("Google ID token has no email");
   }
+  const email = payload.email.trim().toLowerCase();
   return {
     sub: payload.sub,
-    email: payload.email.trim().toLowerCase(),
+    email,
     name: typeof payload.name === "string" ? payload.name : null,
+    emailAuthoritative: isEmailAuthoritative(email, payload.email_verified, payload.hd),
   };
 }
 

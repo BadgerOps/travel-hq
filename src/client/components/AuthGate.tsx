@@ -21,8 +21,8 @@ export function AuthGate({
   children: ReactNode;
   api?: Pick<typeof defaultApi, "households">;
 }) {
-  const { status } = useHouseholds();
-  if (status === "signedOut") return <SignedOut />;
+  const { status, signIn } = useHouseholds();
+  if (status === "signedOut") return <SignedOut signIn={signIn} />;
   if (status === "noHousehold") return <NoHousehold api={api} />;
   return <>{children}</>;
 }
@@ -36,14 +36,25 @@ function currentPath(): string {
   return `${window.location.pathname}${window.location.search}${window.location.hash}`;
 }
 
-function SignedOut() {
+/**
+ * Only offers Google when the server said this deployment uses it. Behind
+ * Cloudflare Access (or when the server did not say), /auth/google/start is a
+ * 404; the way back in is a reload, which sends Access through its own login.
+ */
+function SignedOut({ signIn }: { signIn: "google" | "access" | null }) {
   return (
     <main className="auth-gate">
       <h2>Travel HQ</h2>
       <p className="text-muted">You are signed out.</p>
-      <a className="btn btn-primary" href={signInHref()}>
-        Sign in with Google
-      </a>
+      {signIn === "google" ? (
+        <a className="btn btn-primary" href={signInHref()}>
+          Sign in with Google
+        </a>
+      ) : (
+        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+          Reload to sign in
+        </button>
+      )}
     </main>
   );
 }

@@ -40,9 +40,15 @@ one this file records.
   delete (`DELETE /api/household`, name-confirmed) the household and remove
   members (`DELETE /api/household/members/:userId`); the last owner can never
   be removed or demoted, even by two co-owners racing. The Anthropic API key
-  is now owner-only. Cookie-authenticated writes must come from the app's own
-  origin. Migration `0023_oidc_sessions_invites.sql` adds `user.display_name`,
-  `session` and `invite` (tokens stored only as SHA-256).
+  is now owner-only. Writes authenticated by a browser credential (the
+  session cookie or Cloudflare Access) must come from the app's own origin,
+  and household, membership, invite, account and admin writes must be
+  `application/json` (anything else is a 415). Invites and first-time account
+  linking need an email Google can vouch for today: a Gmail address, or a
+  Workspace account whose `hd` matches the domain. Removing a member revokes
+  their pending invite links. Migration `0023_oidc_sessions_invites.sql` adds `user.display_name`,
+  `session` and `invite` (tokens stored only as SHA-256, at most one live
+  link per address, and a per-redemption `claim_id`).
 - **Home no longer shows the Next best actions panel.** The ranked checklist
   card beside the trip hero was more noise than help, so the hero now has the
   row to itself. Nothing about checklists themselves changed: the full list is

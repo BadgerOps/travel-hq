@@ -6,8 +6,9 @@ import { resolveAuthenticator, resolveIdentity } from "./auth.js";
 import type { Authenticator, AuthMode, Identity, Principal, WorkerAuthEnv } from "./auth.js";
 import { authRoutes } from "./routes/auth.js";
 import { account, admin, households } from "./routes/households.js";
-import { appOrigin, isInstanceAdmin } from "./oidc/config.js";
+import { appOrigin, googleEnabled, isInstanceAdmin } from "./oidc/config.js";
 import { passesCsrfCheck } from "./oidc/csrf.js";
+import { isJsonAction } from "./routes/request.js";
 import type { GoogleDeps } from "./oidc/google.js";
 import { people } from "./routes/people.js";
 import { household } from "./routes/household.js";
@@ -146,6 +147,19 @@ function isAccountPath(path: string): boolean {
   return ACCOUNT_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
+/** Prefixes whose every body-carrying mutation must be application/json. */
+const JSON_ONLY_PREFIXES = [...ACCOUNT_PREFIXES, "/api/household"];
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
+
+function requiresJsonBody(path: string, req: Request): boolean {
+  if (!JSON_ONLY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return false;
+  const method = req.method.toUpperCase();
+  if (BODY_METHODS.has(method)) return true;
+  // DELETE /api/household carries its name confirmation as a JSON body; any
+  // DELETE that declares a body type must declare JSON.
+  return method === "DELETE" && (path === "/api/household" || req.headers.has("content-type"));
+}
+
 /**
  * The route PATTERN a request matched ("/api/trips/:tripId/bookings"), not the
  * concrete path. Patterns are what make a log query aggregate: "every 500 on
@@ -161,6 +175,17 @@ function isAccountPath(path: string): boolean {
 function matchedRoutePattern(c: Context<AppEnv>): string | null {
   const routes = c.req.matchedRoutes.filter((route) => route.method !== "ALL");
   return routes[routes.length - 1]?.path ?? null;
+}
+
+/**
+ * The concrete path, minus any bearer secret it carries. `/invite/<token>`
+ * IS the credential -- logging it verbatim would make the log stream a list
+ * of working invite links -- so that segment is replaced by its pattern.
+ * (Query strings, where `?invite=` and the OAuth `code` travel, are never
+ * logged at all.)
+ */
+export function loggablePath(pathname: string): string {
+  return pathname.replace(/^\/invite\/[^/]*/, "/invite/:token");
 }
 
 /**
@@ -231,7 +256,7 @@ export function createApp(overrides: AppOverrides = {}) {
       logger.info("request", {
         method: c.req.method,
         route: matchedRoutePattern(c),
-        path: new URL(c.req.url).pathname,
+        path: loggablePath(new URL(c.req.url).pathname),
         status: threw ? null : c.res.status,
         outcome: threw ? "error" : c.res.status < 400 ? "ok" : "rejected",
         householdId: identity?.householdId ?? null,
@@ -295,6 +320,12 @@ export function createApp(overrides: AppOverrides = {}) {
         errorClass: errorClassOf(err),
       });
     }
+    // A 401 tells the client HOW to recover -- start Google sign-in, or (behind
+    // Cloudflare Access) reload so Access re-authenticates. Deployment-level
+    // and non-sensitive: it names a mechanism, never an account.
+    if (mapped.status === 401) {
+      return c.json({ ...mapped.body, signIn: googleEnabled(c.env) ? "google" : "access" }, 401);
+    }
     return c.json(mapped.body, mapped.status);
   });
 
@@ -329,10 +360,22 @@ export function createApp(overrides: AppOverrides = {}) {
     }
     c.set("principal", principal);
 
-    // 2. CSRF (#85). Only an ambient cookie can be ridden cross-site; an
-    // Access JWT header or the dev bypass cannot be attached by another page.
-    if (principal.via === "session" && !passesCsrfCheck(req, appOrigin(env, req))) {
+    // 2. CSRF (#85). Both production authenticators ride an AMBIENT browser
+    // credential: our session cookie, or Cloudflare Access's CF_Authorization
+    // cookie, from which Access itself attaches Cf-Access-Jwt-Assertion to
+    // whatever request the browser sent -- including a cross-site form post.
+    // So both are origin-checked. Excluded: test overrides, and the dev
+    // bypass, whose Vite proxy legitimately presents a different localhost
+    // port as its Origin (development-only by construction; see auth.ts).
+    if ((principal.via === "session" || principal.via === "access") && !passesCsrfCheck(req, appOrigin(env, req))) {
       return c.json({ error: "Cross-site request refused" }, 403);
+    }
+    // 2b. Household, membership, invitation, account and admin mutations are
+    // JSON-only: a content type an HTML form can produce (text/plain,
+    // urlencoded, multipart) is refused outright, independent of the origin
+    // check, so a forged form can never even reach their parsers.
+    if (requiresJsonBody(new URL(req.url).pathname, req) && !isJsonAction(req)) {
+      return c.json({ error: "This endpoint requires application/json" }, 415);
     }
 
     // 3. WHICH HOUSEHOLD -- skipped for account-level routes, which must work

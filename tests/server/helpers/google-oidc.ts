@@ -28,6 +28,12 @@ export type GoogleClaims = {
   aud?: string;
   iss?: string;
   nonce?: string;
+  /**
+   * Workspace hosted domain. Defaults to the email's own domain, so fixtures
+   * are authoritative unless a test opts out: pass `null` to omit the claim
+   * entirely, or a different string for a mismatched domain.
+   */
+  hd?: string | null;
 };
 
 export async function createGoogleFake() {
@@ -49,8 +55,15 @@ export async function createGoogleFake() {
     if ((await sha256Base64url(body.get("code_verifier") ?? "")) !== pending.challenge) {
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
-    const { aud, iss, nonce, ...claims } = pending.claims;
-    const idToken = await new SignJWT({ email_verified: true, ...claims, nonce: nonce ?? pending.nonce })
+    const { aud, iss, nonce, hd, ...claims } = pending.claims;
+    const domain = claims.email.slice(claims.email.lastIndexOf("@") + 1).toLowerCase();
+    const hostedDomain = hd === undefined ? domain : hd;
+    const idToken = await new SignJWT({
+      email_verified: true,
+      ...claims,
+      ...(hostedDomain === null ? {} : { hd: hostedDomain }),
+      nonce: nonce ?? pending.nonce,
+    })
       .setProtectedHeader({ alg: "RS256", kid: "g1" })
       .setIssuer(iss ?? "https://accounts.google.com")
       .setAudience(aud ?? CLIENT_ID)

@@ -20,8 +20,17 @@ import type { GoogleIdentity } from "./google.js";
  *  - subject_mismatch: the account for this email is already pinned to a
  *    DIFFERENT Google account (#91) -- e.g. the address was deleted and
  *    re-registered. Never silently re-pinned.
+ *  - email_not_authoritative: the step needed to grant access BY EMAIL
+ *    (first-time linking, invite redemption, Instance Admin bootstrap), but
+ *    Google's email claim does not prove current mailbox ownership -- see
+ *    GoogleIdentity.emailAuthoritative. Fails closed, no writes.
  */
-export type SignInRefusal = "invite_only" | "invite_invalid" | "email_mismatch" | "subject_mismatch";
+export type SignInRefusal =
+  | "invite_only"
+  | "invite_invalid"
+  | "email_mismatch"
+  | "subject_mismatch"
+  | "email_not_authoritative";
 
 export type SignInResult =
   | { ok: true; userId: string; activeHouseholdId: string | null }
@@ -48,6 +57,9 @@ export async function signInWithGoogle(opts: {
     const byEmail = await accounts.findByEmail(google.email);
     if (byEmail) {
       if (byEmail.authSubject !== null && byEmail.authSubject !== google.sub) return refuse("subject_mismatch");
+      // First-time linking hands this Google account an existing account
+      // purely on the strength of the email claim.
+      if (!google.emailAuthoritative) return refuse("email_not_authoritative");
       if (byEmail.authSubject === null && !(await accounts.bindSubject(byEmail.id, google.sub))) {
         // Lost a race to pin it; whoever won must be this same subject.
         const reread = await accounts.findById(byEmail.id);
@@ -71,6 +83,8 @@ export async function signInWithGoogle(opts: {
   }
 
   if (invite) {
+    // Redemption is authorized by the email match alone.
+    if (!google.emailAuthoritative) return refuse("email_not_authoritative");
     try {
       const redeemed = await invites.redeem(
         invite,
@@ -109,6 +123,7 @@ export async function signInWithGoogle(opts: {
     return { ok: true, userId: created.userId, activeHouseholdId: created.householdId };
   }
   if (isInstanceAdmin(env, google.email)) {
+    if (!google.emailAuthoritative) return refuse("email_not_authoritative");
     // An operator needs an account to issue create_household invites from,
     // but gets no household until they found or join one.
     const created = await accounts.createUser(

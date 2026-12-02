@@ -134,29 +134,31 @@ export class HouseholdInviteRepo extends TenantRepo {
     if (existing.length > 0) throw new ValidationError("That address is already a member of this household");
 
     const at = now.toISOString();
-    // One live link per address: a re-invite supersedes the old link rather
-    // than leaving two bearer tokens for the same seat in circulation.
-    await this.run(
-      `UPDATE invite SET revoked_at = ?2
-        WHERE {scope} AND kind = 'join_household' AND email = ?3
-          AND accepted_at IS NULL AND revoked_at IS NULL`,
-      at,
-      email,
-    );
     const token = randomToken();
     const id = newId();
     const expiresAt = new Date(now.getTime() + INVITE_TTL_MS).toISOString();
-    await this.insert("invite", {
-      id,
-      email,
-      kind: "join_household",
-      household_name: null,
-      role: input.role,
-      token_hash: await sha256Hex(token),
-      invited_by_user_id: this.ctx.userId,
-      expires_at: expiresAt,
-      created_at: at,
-    });
+    // One live link per address: a re-invite supersedes the old link rather
+    // than leaving two bearer tokens for the same seat in circulation. The
+    // revoke and the insert are ONE batch, so concurrent re-invites
+    // serialize and exactly one link survives; idx_invite_one_pending is the
+    // schema-level backstop.
+    await this.unscopedBatchRun(
+      "invite carries household_id but the revoke+insert pair must be one atomic batch; both statements are pinned to the caller's household explicitly",
+      [
+        {
+          sql: `UPDATE invite SET revoked_at = ?
+                 WHERE household_id = ? AND kind = 'join_household' AND email = ?
+                   AND accepted_at IS NULL AND revoked_at IS NULL`,
+          params: [at, this.ctx.householdId, email],
+        },
+        {
+          sql: `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
+                                    invited_by_user_id, expires_at, created_at)
+                VALUES (?, ?, 'join_household', ?, NULL, ?, ?, ?, ?, ?)`,
+          params: [id, email, this.ctx.householdId, input.role, await sha256Hex(token), this.ctx.userId, expiresAt, at],
+        },
+      ],
+    );
     const row = await this.get<InviteRow>(`SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`, id);
     if (!row) throw new Error("Invite disappeared after being written");
     return { ...toInvite(row, now), token };
@@ -194,31 +196,32 @@ export class InviteStore {
     const email = validEmail(input.email);
     const householdName = input.householdName ? normalizeHouseholdName(input.householdName) : null;
     const at = now.toISOString();
-    await this.db
-      .prepare(
-        `UPDATE invite SET revoked_at = ?
-          WHERE kind = 'create_household' AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL`,
-      )
-      .bind(at, email)
-      .run();
     const token = randomToken();
     const id = newId();
-    await this.db
-      .prepare(
-        `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
-                             invited_by_user_id, expires_at, created_at)
-         VALUES (?, ?, 'create_household', NULL, ?, 'owner', ?, ?, ?, ?)`,
-      )
-      .bind(
-        id,
-        email,
-        householdName,
-        await sha256Hex(token),
-        input.invitedByUserId,
-        new Date(now.getTime() + INVITE_TTL_MS).toISOString(),
-        at,
-      )
-      .run();
+    // Revoke-and-replace as one batch (see HouseholdInviteRepo.create).
+    await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE invite SET revoked_at = ?
+            WHERE kind = 'create_household' AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL`,
+        )
+        .bind(at, email),
+      this.db
+        .prepare(
+          `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
+                               invited_by_user_id, expires_at, created_at)
+           VALUES (?, ?, 'create_household', NULL, ?, 'owner', ?, ?, ?, ?)`,
+        )
+        .bind(
+          id,
+          email,
+          householdName,
+          await sha256Hex(token),
+          input.invitedByUserId,
+          new Date(now.getTime() + INVITE_TTL_MS).toISOString(),
+          at,
+        ),
+    ]);
     const created = await this.byId(id);
     if (!created) throw new Error("Invite disappeared after being written");
     return { ...toInvite(created, now), token };
@@ -271,8 +274,8 @@ export class InviteStore {
    * Redeems an invite for a Google-verified identity, atomically.
    *
    * One `db.batch()`: the first statement CLAIMS the invite (a compare-and-set
-   * on accepted_at/revoked_at/expires_at/email), and every later statement is
-   * conditioned on that claim having happened in this batch. A lost race, a
+   * on accepted_at/revoked_at/expires_at/email that also stamps a random
+   * claim_id), and every later statement is conditioned on THAT claim_id. A lost race, a
    * concurrent revoke, or an expiry between the pre-check and the batch
    * therefore writes NOTHING -- no orphan user, no half-made household. A
    * create_household invite's household id IS the invite id, so even two
@@ -291,17 +294,22 @@ export class InviteStore {
     if (invite.email !== email) throw new InviteRedemptionError("email_mismatch");
 
     const at = now.toISOString();
+    // A random id for THIS attempt. Only the attempt whose claim UPDATE wins
+    // writes it, and every later statement checks for it -- so a losing
+    // attempt writes nothing, even one stamped with the same millisecond
+    // (accepted_at alone could not tell the two apart).
+    const claimId = randomToken();
     const claim = {
-      sql: "EXISTS (SELECT 1 FROM invite WHERE id = ? AND accepted_at = ? AND revoked_at IS NULL)",
-      params: [invite.id, at],
+      sql: "EXISTS (SELECT 1 FROM invite WHERE id = ? AND claim_id = ? AND revoked_at IS NULL)",
+      params: [invite.id, claimId],
     };
     const statements: D1PreparedStatement[] = [
       this.db
         .prepare(
-          `UPDATE invite SET accepted_at = ?
+          `UPDATE invite SET accepted_at = ?, claim_id = ?
             WHERE id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
         )
-        .bind(at, invite.id, email, at),
+        .bind(at, claimId, invite.id, email, at),
     ];
 
     let userId: string;
