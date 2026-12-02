@@ -82,13 +82,17 @@ const PARTIAL = /\b\d{1,2}(?:\.\d+)?\s?%|\bpartial(?:ly)?\s+refund|\bhalf\b/i;
 const DEPOSIT_RETAINED =
   /\bnon[-\s]?refundable\s+deposits?\b|\bdeposits?\s+(?:is|are|will\s+be|remains?|shall\s+be)\s+(?:non[-\s]?refundable|not\s+refundable|retained|kept|forfeit(?:ed)?|withheld)\b|\b(?:retain|retains|retained|keep|keeps|kept|withhold|withholds|forfeit|forfeits)\s+(?:the\s+|a\s+|any\s+|all\s+|your\s+)?deposits?\b/i;
 /**
- * Only a clear reference to the WINDOW ending counts: "after that", "after
- * the deadline", "thereafter", "past the cutoff". Bare "after" does not —
- * "we retain your deposit after booking" is retention from the start, and
- * must still withhold `refundable`.
+ * Only a clear reference to the WINDOW ending counts, checked per CLAUSE (so
+ * an unrelated "after …" elsewhere in the sentence cannot exempt a retention
+ * clause): "thereafter", "afterwards", "after that/then", or "after / past /
+ * beyond / later than" a noun that unambiguously names the cutoff —
+ * deadline, cutoff, window, or a cancellation date/period/time. Generic
+ * nouns ("after booking", "beyond the date of booking", "after your stay")
+ * and bare "past that" do not count: ambiguity defaults to NOT exempting, so
+ * the retention still withholds `refundable`.
  */
 const AFTER_WINDOW =
-  /\b(?:thereafter|afterwards?|after\s+(?:that|this|which|then|(?:the|this|that|your)\s+(?:deadline|cutoff|cut-off|window|period|date|time))|(?:past|beyond|later\s+than)\s+(?:that|this|(?:the|this|that)\s+(?:deadline|cutoff|cut-off|window|period|date|time)))\b/i;
+  /\b(?:thereafter|afterwards?|after\s+(?:that|then)\b(?!\s+(?:booking|payment|paying|purchase|reservation))|(?:after|past|beyond|later\s+than)\s+(?:the\s+|this\s+|that\s+)?(?:(?:free[-\s])?cancell?ation\s+)?(?:deadline|cut-?off|window)|(?:after|past|beyond|later\s+than)\s+(?:the\s+|this\s+|that\s+)?(?:free[-\s])?cancell?ation\s+(?:date|period|time))\b/i;
 
 const NON_REFUNDABLE = /\bnon[-\s]?refundable\b|\bno\s+refunds?\b|\bnot\s+refundable\b/i;
 const CREDIT = /\b(?:travel|future)\s+credit\b|\bvoucher\b/i;
@@ -113,8 +117,8 @@ export function readCancellationFacts(
   };
 
   const clauses = sentences.flatMap(splitClauses);
-  const depositRetained = sentences.some(
-    (s) => DEPOSIT_RETAINED.test(s) && !AFTER_WINDOW.test(s),
+  const depositRetained = clauses.some(
+    (c) => DEPOSIT_RETAINED.test(c) && !AFTER_WINDOW.test(c),
   );
   const free = depositRetained ? [] : clauses.filter(isFreeClause);
 
