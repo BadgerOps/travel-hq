@@ -40,6 +40,11 @@ async function me(app: ReturnType<typeof oidcApp>, bindings: AppBindings, sessio
   return app.request("/api/me", { headers: session ? { cookie: `__Host-thq_session=${session}` } : {} }, bindings);
 }
 
+/** The invite token from a copy link: it lives only in the #fragment. */
+function tokenOf(url: string): string {
+  return decodeURIComponent(new URL(url).hash.slice(1));
+}
+
 describe("/auth/google/start", () => {
   it("redirects to Google with PKCE (S256), state, nonce and a signed HttpOnly state cookie", async () => {
     const bindings = oidcEnv();
@@ -287,18 +292,18 @@ describe("invite redemption", () => {
     const app = oidcApp(fake);
     const owner = await ownerSession(bindings, app);
     const invite = await createJoinInvite(app, bindings, owner, "Friend@Example.com");
-    const path = new URL(invite.url).pathname;
-    expect(path).toMatch(/^\/invite\/[A-Za-z0-9_-]{43}$/);
+    // The token rides ONLY in the fragment: no path or query carries it.
+    const url = new URL(invite.url);
+    expect(url.pathname).toBe("/invite");
+    expect(url.search).toBe("");
+    expect(url.hash).toMatch(/^#[A-Za-z0-9_-]{43}$/);
     // The plaintext token is never stored.
-    const token = path.split("/").pop()!;
+    const token = tokenOf(invite.url);
     expect(await env.DB.prepare("SELECT count(*) AS n FROM invite WHERE token_hash = ?").bind(token).first()).toEqual({ n: 0 });
 
-    const redirect = await app.request(path, {}, bindings);
-    expect(redirect.status).toBe(302);
-    const startPath = redirect.headers.get("location")!;
-    expect(startPath).toBe(`/auth/google/start?invite=${token}`);
-
-    const { res, session } = await signIn(app, bindings, fake, { sub: "friend-sub", email: "friend@example.com", name: "Friend" }, { startPath });
+    const requestUrls: string[] = [];
+    const { res, session } = await signIn(app, bindings, fake, { sub: "friend-sub", email: "friend@example.com", name: "Friend" }, { invite: token, requestUrls });
+    for (const requested of requestUrls) expect(requested).not.toContain(token);
     expect(res.status).toBe(302);
     const meBody = await (await me(app, bindings, session)).json();
     expect(meBody).toMatchObject({ householdId: "hh-a", role: "admin", email: "friend@example.com" });
@@ -306,7 +311,7 @@ describe("invite redemption", () => {
     expect(row!.accepted_at).not.toBeNull();
 
     // Single use.
-    const again = await signIn(app, bindings, fake, { sub: "friend-sub", email: "friend@example.com" }, { startPath });
+    const again = await signIn(app, bindings, fake, { sub: "friend-sub", email: "friend@example.com" }, { invite: token });
     expect(again.res.status).toBe(403);
     expect(await again.res.text()).toContain("no longer valid");
   });
@@ -316,10 +321,10 @@ describe("invite redemption", () => {
     const app = oidcApp(fake);
     const owner = await ownerSession(bindings, app);
     const invite = await createJoinInvite(app, bindings, owner, "friend@example.com");
-    const token = new URL(invite.url).pathname.split("/").pop()!;
+    const token = tokenOf(invite.url);
     const before = await snapshot();
     const { res, session } = await signIn(app, bindings, fake, { sub: "mallory", email: "mallory@example.com" }, {
-      startPath: `/auth/google/start?invite=${token}`,
+      invite: token,
     });
     expect(res.status).toBe(403);
     expect(await res.text()).toContain("different email");
@@ -334,7 +339,7 @@ describe("invite redemption", () => {
     const app = oidcApp(fake);
     const owner = await ownerSession(bindings, app);
     const invite = await createJoinInvite(app, bindings, owner, "friend@example.com");
-    const token = new URL(invite.url).pathname.split("/").pop()!;
+    const token = tokenOf(invite.url);
     const revoke = await app.request(
       `/api/household/invites/${invite.id}`,
       { method: "DELETE", headers: { cookie: `__Host-thq_session=${owner}`, origin: ORIGIN } },
@@ -344,7 +349,7 @@ describe("invite redemption", () => {
     expect(((await revoke.json()) as { status: string }).status).toBe("revoked");
     const before = await snapshot();
     const { res } = await signIn(app, bindings, fake, { sub: "f", email: "friend@example.com" }, {
-      startPath: `/auth/google/start?invite=${token}`,
+      invite: token,
     });
     expect(res.status).toBe(403);
     expect(await snapshot()).toEqual(before);
@@ -352,7 +357,7 @@ describe("invite redemption", () => {
     const second = await createJoinInvite(app, bindings, owner, "late@example.com");
     await env.DB.prepare("UPDATE invite SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").bind(second.id).run();
     const late = await signIn(app, bindings, fake, { sub: "l", email: "late@example.com" }, {
-      startPath: `/auth/google/start?invite=${new URL(second.url).pathname.split("/").pop()}`,
+      invite: tokenOf(second.url),
     });
     expect(late.res.status).toBe(403);
   });

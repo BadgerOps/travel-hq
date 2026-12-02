@@ -252,23 +252,32 @@ describe("architecture", () => {
   });
 
   /**
-   * App-native sign-in (#85) only works if /auth/* and /invite/* reach the
-   * Worker as navigations. Without run_worker_first the SPA fallback serves
-   * index.html for them in every environment, and without the sw.js bypass a
-   * cached shell can answer the redirect back from Google.
+   * App-native sign-in (#85) only works if /auth/* reaches the Worker as a
+   * navigation. Without run_worker_first the SPA fallback serves index.html
+   * for it in every environment, and without the sw.js bypass a cached shell
+   * can answer the redirect back from Google.
+   *
+   * /invite is the opposite: an SPA page whose token rides in the #fragment.
+   * Nothing may route a path-borne invite token to the Worker, because any
+   * URL that reaches Cloudflare is recorded by its invocation logs.
    */
-  it("routes /auth/* and /invite/* to the Worker in every environment and past the service worker", () => {
+  it("routes /auth/* to the Worker and past the service worker, and keeps invite tokens out of URLs", () => {
     const toml = readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8");
     const lists = [...toml.matchAll(/^run_worker_first\s*=\s*\[(.*)\]/gm)].map((m) => m[1]!);
     expect(lists.length, "one run_worker_first per environment").toBe(3);
     for (const list of lists) {
       expect(list).toContain('"/api/*"');
       expect(list).toContain('"/auth/*"');
-      expect(list).toContain('"/invite/*"');
+      expect(list).not.toContain("/invite");
     }
     const sw = readFileSync(join(REPO_ROOT, "public", "sw.js"), "utf8");
     expect(sw).toContain('url.pathname.startsWith("/auth/")');
-    expect(sw).toContain('url.pathname.startsWith("/invite/")');
+
+    const households = readFileSync(join(SERVER_ROOT, "routes", "households.ts"), "utf8");
+    expect(households).toMatch(/\/invite#\$\{/);
+    const auth = readFileSync(join(SERVER_ROOT, "routes", "auth.ts"), "utf8");
+    expect(auth).not.toMatch(/authRoutes\.get\("\/invite/);
+    expect(auth).not.toMatch(/start\?invite=/);
   });
 
   /**

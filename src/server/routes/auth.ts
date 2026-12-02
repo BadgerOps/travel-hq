@@ -5,6 +5,7 @@ import { SessionStore, SESSION_TTL_MS } from "../repos/session.js";
 import { OIDC_STATE_COOKIE, SESSION_COOKIE, clearCookie, readCookie, setCookie } from "../oidc/cookies.js";
 import { appOrigin, googleEnabled } from "../oidc/config.js";
 import { passesCsrfCheck } from "../oidc/csrf.js";
+import { isJsonAction } from "./request.js";
 import {
   OIDC_STATE_TTL_SECONDS,
   OidcError,
@@ -19,14 +20,16 @@ import {
   verifyIdToken,
 } from "../oidc/google.js";
 import { signInWithGoogle } from "../oidc/sign-in.js";
+import { sha256Hex } from "../oidc/tokens.js";
 import type { SignInRefusal } from "../oidc/sign-in.js";
 
 /**
  * App-native Google sign-in (#85). Mounted at the app root (not under /api)
  * because these are browser NAVIGATIONS -- redirects to and from Google --
- * not JSON calls. wrangler.toml's run_worker_first lists /auth/* and
- * /invite/* so the SPA fallback never swallows them, and public/sw.js lets
- * them straight through to the network.
+ * not JSON calls. wrangler.toml's run_worker_first lists /auth/* so the SPA
+ * fallback never swallows them, and public/sw.js lets them straight through
+ * to the network. Copy-link invites are `/invite#<token>`: the SPA serves
+ * /invite, and the token never appears in any URL a server sees.
  *
  * Every route 404s when GOOGLE_CLIENT_ID is unset: a Cloudflare Access
  * deployment has no app-native sign-in surface at all.
@@ -84,18 +87,65 @@ function redirectUri(c: Context<AppEnv>): string {
   return `${appOrigin(c.env, c.req.raw)}/auth/google/callback`;
 }
 
-authRoutes.get("/auth/google/start", async (c) => {
-  const google = requireGoogle(c);
-  if (!google) return c.notFound();
-  const invite = c.req.query("invite");
-  const next = c.req.query("next");
+/**
+ * Begins a sign-in and returns where to send the browser. Shared by both
+ * entry points below; `invite` only ever arrives via the JSON POST.
+ */
+async function beginSignIn(
+  c: Context<AppEnv>,
+  google: { clientId: string; clientSecret: string },
+  opts: { invite?: string; next?: unknown },
+): Promise<string> {
   const state = newOidcState({
-    ...(invite && invite.length <= 256 ? { invite } : {}),
-    next: safeNextPath(next),
+    ...(opts.invite ? { inviteHash: await sha256Hex(opts.invite) } : {}),
+    next: safeNextPath(typeof opts.next === "string" ? opts.next : null),
   });
   const cookie = await signState(state, await stateSigningKey(google.clientSecret));
   c.header("Set-Cookie", setCookie(OIDC_STATE_COOKIE, cookie, OIDC_STATE_TTL_SECONDS));
-  return c.redirect(await authorizationUrl({ clientId: google.clientId, redirectUri: redirectUri(c), state }), 302);
+  return authorizationUrl({ clientId: google.clientId, redirectUri: redirectUri(c), state });
+}
+
+/**
+ * Plain sign-in, as a navigation (the signed-out screen links here). It
+ * REFUSES an `invite` query parameter rather than honouring it: a token in a
+ * URL is recorded by Cloudflare's own invocation logs, browser history and
+ * any proxy, whatever this Worker logs. Invite tokens only travel in the
+ * fragment of the copy link and in the JSON body of the POST below.
+ */
+authRoutes.get("/auth/google/start", async (c) => {
+  const google = requireGoogle(c);
+  if (!google) return c.notFound();
+  if (c.req.query("invite") !== undefined) {
+    return page(c, 400, "Open the invite link itself", "Invite links must be opened exactly as they were sent, so Travel HQ can read the invite without putting it in a web address. Open the link again, or ask for a new one.");
+  }
+  return c.redirect(await beginSignIn(c, google, { next: c.req.query("next") }), 302);
+});
+
+/**
+ * Invite sign-in. The SPA's /invite page reads the token from the link's
+ * #fragment (never sent over HTTP), then posts it here as JSON. Origin-checked
+ * and JSON-only, so another site cannot plant an invite into someone's
+ * sign-in. Only the token's SHA-256 goes into the signed, HttpOnly state
+ * cookie (signed is not encrypted); the response tells the page where Google is.
+ */
+authRoutes.post("/auth/google/start", async (c) => {
+  const google = requireGoogle(c);
+  if (!google) return c.notFound();
+  if (!passesCsrfCheck(c.req.raw, appOrigin(c.env, c.req.raw))) {
+    return c.json({ error: "Cross-site request refused" }, 403);
+  }
+  if (!isJsonAction(c.req.raw)) return c.json({ error: "This endpoint requires application/json" }, 415);
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON" }, 400);
+  }
+  const { invite, next } = (body ?? {}) as { invite?: unknown; next?: unknown };
+  if (invite !== undefined && (typeof invite !== "string" || invite.length === 0 || invite.length > 256)) {
+    return c.json({ error: "Invalid invite" }, 400);
+  }
+  return c.json({ url: await beginSignIn(c, google, { ...(invite ? { invite } : {}), next }) });
 });
 
 authRoutes.get("/auth/google/callback", async (c) => {
@@ -138,7 +188,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
     ring: c.get("ring"),
     env: c.env,
     google: identity,
-    ...(state.invite ? { inviteToken: state.invite } : {}),
+    ...(state.inviteHash ? { inviteTokenHash: state.inviteHash } : {}),
   });
   if (!result.ok) {
     c.get("logger").info("sign_in_refused", { reason: result.reason });
@@ -165,14 +215,4 @@ authRoutes.post("/auth/logout", async (c) => {
   if (token) await new SessionStore(c.get("db")).revoke(token);
   c.header("Set-Cookie", clearCookie(SESSION_COOKIE));
   return c.body(null, 204);
-});
-
-/**
- * The copy-link target. The token travels into the signed state cookie and
- * is only acted on after Google has verified who is holding it.
- */
-authRoutes.get("/invite/:token", (c) => {
-  if (!googleEnabled(c.env)) return c.notFound();
-  const token = c.req.param("token");
-  return c.redirect(`/auth/google/start?invite=${encodeURIComponent(token)}`, 302);
 });

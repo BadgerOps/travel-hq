@@ -35,8 +35,12 @@ export type OidcState = {
   state: string;
   nonce: string;
   verifier: string;
-  /** A copy-link invite token being redeemed by this sign-in, if any. */
-  invite?: string;
+  /**
+   * SHA-256 (hex) of the copy-link invite token this sign-in redeems, if any.
+   * The state cookie is signed, not encrypted, so it carries the same hash
+   * the invite table stores -- never the bearer token itself.
+   */
+  inviteHash?: string;
   /** Same-origin path to land on afterwards. */
   next?: string;
 };
@@ -99,7 +103,7 @@ export async function stateSigningKey(secret: string): Promise<Uint8Array> {
   return new Uint8Array(bits);
 }
 
-export function newOidcState(extra: { invite?: string; next?: string } = {}): OidcState {
+export function newOidcState(extra: { inviteHash?: string; next?: string } = {}): OidcState {
   return { state: randomToken(), nonce: randomToken(), verifier: randomToken(), ...extra };
 }
 
@@ -122,7 +126,7 @@ export async function readState(cookie: string | undefined, key: Uint8Array): Pr
       audience: STATE_AUDIENCE,
       algorithms: ["HS256"],
     });
-    const { state, nonce, verifier, invite, next } = payload as Record<string, unknown>;
+    const { state, nonce, verifier, inviteHash, next } = payload as Record<string, unknown>;
     if (typeof state !== "string" || typeof nonce !== "string" || typeof verifier !== "string") {
       throw new OidcError("Malformed sign-in state");
     }
@@ -130,7 +134,7 @@ export async function readState(cookie: string | undefined, key: Uint8Array): Pr
       state,
       nonce,
       verifier,
-      ...(typeof invite === "string" ? { invite } : {}),
+      ...(typeof inviteHash === "string" ? { inviteHash } : {}),
       ...(typeof next === "string" ? { next } : {}),
     };
   } catch (err) {

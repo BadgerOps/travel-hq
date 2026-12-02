@@ -17,13 +17,15 @@ compatibility_flags = ["nodejs_compat"]
 # which returned index.html, not JSON. run_worker_first pins /api/* (and
 # /healthz) to the Worker regardless of navigation mode, per
 # https://developers.cloudflare.com/workers/static-assets/routing/worker-script/.
-# /auth/* (Google sign-in redirects) and /invite/* (copy-link invites) are
-# ALWAYS browser navigations, so without this they would only ever get the SPA
-# shell and sign-in could never complete (#85).
+# /auth/* (Google sign-in redirects) are ALWAYS browser navigations, so
+# without this they would only ever get the SPA shell and sign-in could never
+# complete (#85). /invite is deliberately NOT here: it is an SPA page, and the
+# invite token rides in its #fragment, which no request -- and so no
+# Cloudflare invocation log -- ever contains.
 [assets]
 directory = "dist"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/auth/*", "/invite/*", "/healthz"]
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 [[d1_databases]]
 binding = "DB"
@@ -113,7 +115,7 @@ VAPID_SUBJECT = "mailto:trips@example.foo"
 [env.testing.assets]
 directory = "dist"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/auth/*", "/invite/*", "/healthz"]
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 # No Cloudflare Access application exists for the testing Worker yet, so the
 # auth vars are unset and every /api request on testing 500s (fail-closed --
@@ -177,7 +179,7 @@ persist = true
 [env.production.assets]
 directory = "dist"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/auth/*", "/invite/*", "/healthz"]
+run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 [[env.production.d1_databases]]
 binding = "DB"

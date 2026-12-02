@@ -250,9 +250,15 @@ export class InviteStore {
   /** The invite a token names, in any state; undefined for an unknown token. */
   async findByToken(token: string): Promise<Invite | undefined> {
     if (token === "" || token.length > 256) return undefined;
+    return this.findByTokenHash(await sha256Hex(token));
+  }
+
+  /** Lookup by the stored SHA-256 hex, as carried in the OIDC state cookie. */
+  async findByTokenHash(tokenHash: string): Promise<Invite | undefined> {
+    if (!/^[0-9a-f]{64}$/.test(tokenHash)) return undefined;
     const row = await this.db
       .prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE token_hash = ?`)
-      .bind(await sha256Hex(token))
+      .bind(tokenHash)
       .first<InviteRow>();
     return row ? toInvite(row) : undefined;
   }

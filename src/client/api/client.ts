@@ -230,6 +230,12 @@ export function createApi(config: ApiConfig = {}) {
     auth: {
       /** Revokes the server session (Google sign-in only). */
       logout: () => request<void>("/auth/logout", { method: "POST" }),
+      /**
+       * Starts Google sign-in carrying an invite. The token goes in the JSON
+       * body -- never a URL -- and the server answers with Google's URL.
+       */
+      startInvite: (invite: string, next = "/") =>
+        request<{ url: string }>("/auth/google/start", jsonBody("POST", { invite, next })),
     },
     people: {
       list: () => request<Person[]>("/api/people"),

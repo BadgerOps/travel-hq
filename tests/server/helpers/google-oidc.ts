@@ -117,17 +117,33 @@ export async function signIn(
   envBindings: AppBindings,
   fake: Fake,
   claims: GoogleClaims,
-  opts: { startPath?: string; tamperState?: boolean } = {},
+  opts: { startPath?: string; tamperState?: boolean; invite?: string; requestUrls?: string[] } = {},
 ): Promise<{ res: Response; session?: string }> {
-  const start = await app.request(opts.startPath ?? "/auth/google/start", {}, envBindings);
-  expect(start.status).toBe(302);
-  const location = new URL(start.headers.get("location")!);
+  // An invite starts the way the /invite page does: a same-origin JSON POST
+  // carrying the token in its body. Plain sign-in is the GET navigation.
+  const startUrl = opts.startPath ?? "/auth/google/start";
+  opts.requestUrls?.push(startUrl);
+  const start = opts.invite
+    ? await app.request(
+        startUrl,
+        {
+          method: "POST",
+          headers: { origin: ORIGIN, "content-type": "application/json" },
+          body: JSON.stringify({ invite: opts.invite }),
+        },
+        envBindings,
+      )
+    : await app.request(startUrl, {}, envBindings);
+  expect(start.status).toBe(opts.invite ? 200 : 302);
+  const location = new URL(opts.invite ? ((await start.json()) as { url: string }).url : start.headers.get("location")!);
   const stateCookie = cookieFrom(start, "__Host-thq_oidc");
   expect(stateCookie).toBeTruthy();
   fake.expect(claims, location);
   const state = opts.tamperState ? "forged-state" : location.searchParams.get("state")!;
+  const callbackUrl = `/auth/google/callback?code=auth-code&state=${encodeURIComponent(state)}`;
+  opts.requestUrls?.push(callbackUrl);
   const res = await app.request(
-    `/auth/google/callback?code=auth-code&state=${encodeURIComponent(state)}`,
+    callbackUrl,
     { headers: { cookie: `__Host-thq_oidc=${stateCookie}` } },
     envBindings,
   );
