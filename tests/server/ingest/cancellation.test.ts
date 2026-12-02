@@ -218,7 +218,15 @@ describe("readCancellationFacts", () => {
     expect(facts.cancellationTerms).toContain("Free cancellation until October 7, 2026");
   });
 
-  it.each(["We retain your deposit after booking.", "We retain your deposit after paying."])(
+  it.each([
+    "We retain your deposit after booking.",
+    "We retain your deposit after paying.",
+    "Deposits are retained beyond the date of booking.",
+    "We retain your deposit after your stay is confirmed.",
+    "We retain your deposit past that point.",
+    "We retain your deposit after the date of purchase.",
+    "After check-in instructions are sent, we retain your deposit; refunds thereafter are not possible.",
+  ])(
     "treats retention 'after' something other than the window as retention: %s",
     (warning) => {
       const facts = readCancellationFacts(
@@ -234,6 +242,8 @@ describe("readCancellationFacts", () => {
     "After the deadline we retain your deposit.",
     "Thereafter the deposit will be kept.",
     "Past the cutoff, deposits are forfeited.",
+    "After the cancellation period, the deposit will be kept.",
+    "Beyond the free cancellation window we retain your deposit.",
   ])("still exempts retention tied to the end of the window: %s", (warning) => {
     const facts = readCancellationFacts(
       `Free cancellation until October 7, 2026 at 18:00. ${warning}`,
