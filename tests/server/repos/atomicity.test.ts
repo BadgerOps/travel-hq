@@ -237,7 +237,7 @@ describe("InboundEmailRepo transitions are compare-and-set", () => {
 });
 
 describe("HouseholdSettingsRepo forward-address conflicts", () => {
-  const TAKEN = "That forward address is already in use by another household";
+  const TAKEN = "Unable to configure forward address";
 
   it("rejects a clash the pre-check catches", async () => {
     await new HouseholdSettingsRepo(env.DB, ctxA, ring).updateSettings({
@@ -299,4 +299,21 @@ describe("HouseholdSettingsRepo forward-address conflicts", () => {
       .all<{ household_id: string }>();
     expect(rows.results).toHaveLength(1);
   });
+});
+
+it("does not undo owner address regeneration during an unrelated settings save", async () => {
+  const owner = new HouseholdSettingsRepo(env.DB, ctxA, ring);
+  const original = await owner.provisionForwardAddress("ingest.example.com");
+  let rotated: string | null = null;
+  const db = hookPrepare(env.DB, (sql, real) =>
+    sql.includes("UPDATE household_settings")
+      ? runAfter(real, async () => {
+        rotated = (await owner.provisionForwardAddress("ingest.example.com", true)).forwardAddress;
+      })
+      : real,
+  );
+  await new HouseholdSettingsRepo(db, { ...ctxA, role: "admin" }, ring)
+    .updateSettings({ senderAllowlist: ["example.com"] });
+  expect(rotated).not.toBe(original.forwardAddress);
+  expect((await owner.getSettings()).forwardAddress).toBe(rotated);
 });
