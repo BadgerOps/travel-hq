@@ -31,3 +31,7 @@ CREATE TABLE calendar_feed_token (
  revoked_at TEXT, created_at TEXT NOT NULL
 );
 CREATE INDEX calendar_feed_owner ON calendar_feed_token(household_id,user_id);
+
+-- Durable attribution for confirmation exports. Keep the opaque feed id even
+-- after a feed is removed; never store its bearer token or label here.
+ALTER TABLE audit_log ADD COLUMN calendar_feed_id TEXT;
