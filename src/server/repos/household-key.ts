@@ -105,6 +105,33 @@ export class HouseholdKeyStore implements DataKeySource {
   }
 }
 
+/**
+ * A prepared INSERT of a brand-new household's first DEK, for callers that
+ * must create the household and its key in ONE `db.batch()` (signup, invite
+ * redemption). The DEK is generated and wrapped here, before the batch, so the
+ * batch itself is pure SQL and either every row lands or none does -- there is
+ * never a household that exists without a key, or a key without a household.
+ *
+ * `guard` is an optional SQL predicate (with its own params) the insert is
+ * conditioned on, e.g. "the invite was claimed by this batch".
+ */
+export async function initialHouseholdKeyStatement(
+  db: D1Database,
+  householdId: string,
+  kek: Keyring,
+  now: string,
+  guard?: { sql: string; params: unknown[] },
+): Promise<D1PreparedStatement> {
+  const dek = crypto.getRandomValues(new Uint8Array(32));
+  const { kekId, wrapped } = await kek.wrapDek(dek, dekWrapAad(householdId, 1));
+  return db
+    .prepare(
+      `INSERT INTO household_key (household_id, version, kek_id, wrapped_dek, created_at)
+       SELECT ?, 1, ?, ?, ? WHERE ${guard ? guard.sql : "1"}`,
+    )
+    .bind(householdId, kekId, wrapped, now, ...((guard?.params ?? []) as never[]));
+}
+
 /** The HouseholdCipher for one household, backed by its `household_key` rows. */
 export function householdCipher(db: D1Database, householdId: string, kek: Keyring): HouseholdCipher {
   return new HouseholdCipher(householdId, kek, new HouseholdKeyStore(db, householdId, kek));

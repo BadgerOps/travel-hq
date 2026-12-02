@@ -13,6 +13,7 @@ import { errorMessage } from "../lib/errors.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
+import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
@@ -302,6 +303,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 in the household precedes every other question this page asks,
                 including whose mail may write into it. */}
             <HouseholdMembers api={api} />
+            {isOwner && <HouseholdAdmin api={api} />}
             <form noValidate onSubmit={save} className="card settings-form">
               <h4>Extraction agent</h4>
               {saveError && <p className="warning" role="alert" style={{ margin: 0 }}>{saveError}</p>}
@@ -418,9 +420,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 {anthropicKeyConfigured && keyMode === "unchanged" ? (
                   <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <span><Key size={14} /> Configured ••••</span>
-                    {canWrite && <button type="button" className="btn btn-secondary"
+                    {isOwner && <button type="button" className="btn btn-secondary"
                       onClick={() => setKeyMode("replace")}>Replace</button>}
-                    {canWrite && <button type="button" className="btn btn-secondary"
+                    {isOwner && <button type="button" className="btn btn-secondary"
                       onClick={() => setKeyMode("remove")}><Trash size={14} /> Remove</button>}
                   </div>
                 ) : keyMode === "remove" ? (
@@ -434,11 +436,14 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                     <input id="st-anthropic-key" className="input" type="password"
                       autoComplete="new-password" placeholder="sk-ant-…"
                       value={anthropicApiKey} onChange={(e) => setAnthropicApiKey(e.target.value)}
-                      readOnly={!canWrite} />
+                      readOnly={!isOwner} />
                     {anthropicKeyConfigured && <button type="button" className="btn btn-ghost"
                       onClick={() => { setKeyMode("unchanged"); setAnthropicApiKey(""); }}>Cancel replace</button>}
                   </>
                 )}
+                {/* Owner-only on the server too (#92): the key bills the
+                    household's own Anthropic account. */}
+                {!isOwner && <p className="text-muted field-hint">Only household owners can change the API key.</p>}
               </div>
 
               <hr className="hr" />

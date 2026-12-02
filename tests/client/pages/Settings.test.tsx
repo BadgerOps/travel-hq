@@ -57,6 +57,10 @@ function makeApi(over: Record<string, unknown> = {}) {
       members: vi.fn(async () => []),
       invite: vi.fn(),
       setRole: vi.fn(),
+      // Owner-only household card (#92); asserted in its own suite.
+      current: vi.fn(async () => ({ id: "hh-a", name: "Badgers" })),
+      rename: vi.fn(),
+      remove: vi.fn(),
     },
   };
 }

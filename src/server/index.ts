@@ -2,8 +2,13 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { loadKeyring } from "./crypto/envelope.js";
 import type { Keyring } from "./crypto/envelope.js";
-import { resolveVerifier } from "./auth.js";
-import type { Identity, WorkerAuthEnv } from "./auth.js";
+import { resolveAuthenticator, resolveIdentity } from "./auth.js";
+import type { Authenticator, AuthMode, Identity, Principal, WorkerAuthEnv } from "./auth.js";
+import { authRoutes } from "./routes/auth.js";
+import { account, admin, households } from "./routes/households.js";
+import { appOrigin, isInstanceAdmin } from "./oidc/config.js";
+import { passesCsrfCheck } from "./oidc/csrf.js";
+import type { GoogleDeps } from "./oidc/google.js";
 import { people } from "./routes/people.js";
 import { household } from "./routes/household.js";
 import { trips } from "./routes/trips.js";
@@ -45,6 +50,20 @@ export type AppBindings = {
   TRAVEL_HQ_DEV_EMAIL?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
+  /**
+   * App-native Google sign-in (#85). When GOOGLE_CLIENT_ID is set the app
+   * authenticates with its own D1-backed sessions instead of trusting a
+   * Cloudflare Access JWT; unset, Access works exactly as before. The client
+   * secret is a `wrangler secret`, never a [vars] entry.
+   */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** "invite_only" (default, and the fallback for any unrecognised value) | "open". */
+  SIGNUP_MODE?: string;
+  /** Comma-separated emails allowed to issue create_household invites. */
+  INSTANCE_ADMIN_EMAILS?: string;
+  /** Canonical public origin; optional, defaults to the request's own. */
+  APP_ORIGIN?: string;
   // Optional forwarding destination for confirmed unclaimed recipients only.
   FALLBACK_FORWARD_TO?: string;
   INGEST_DOMAIN?: string;
@@ -67,6 +86,10 @@ export type AppEnv = {
     db: D1Database;
     ring: Keyring;
     identity: Identity;
+    /** Who is calling, before household selection; set on every /api/* request. */
+    principal: Principal;
+    authMode: AuthMode;
+    googleDeps: GoogleDeps;
     anthropicClientFactory: AnthropicClientFactory;
     modelCatalog: WorkersAiModelCatalog;
     /** Correlates every log line of one request with its X-Request-Id header. */
@@ -82,7 +105,16 @@ export type AppEnv = {
  * Access token) and `ring` (to control the encryption key).
  */
 export type AppOverrides = {
+  /** Supplies a complete identity (household included), bypassing auth entirely. */
   verify?: (req: Request, env: AppBindings) => Promise<Identity>;
+  /**
+   * Supplies only the PRINCIPAL; household selection then runs for real
+   * against D1, header and session choice included. For account-level and
+   * multi-household tests.
+   */
+  authenticate?: (req: Request, env: AppBindings) => Promise<Principal>;
+  /** Google token endpoint / JWKS fakes for the OIDC callback. */
+  google?: GoogleDeps;
   ring?: Keyring;
   anthropicClientFactory?: AnthropicClientFactory;
   modelCatalog?: WorkersAiModelCatalog;
@@ -93,15 +125,25 @@ const defaultModelCatalog = new WorkersAiModelCatalog();
 
 // The Access verifier caches JWKS; cache it per env object so that survives
 // across requests within an isolate.
-const verifierCache = new WeakMap<AppBindings, (req: Request) => Promise<Identity>>();
+const authenticatorCache = new WeakMap<AppBindings, Authenticator>();
 
-function verifierFor(env: AppBindings): (req: Request) => Promise<Identity> {
-  let v = verifierCache.get(env);
-  if (!v) {
-    v = resolveVerifier(env as WorkerAuthEnv);
-    verifierCache.set(env, v);
+function authenticatorFor(env: AppBindings): Authenticator {
+  let a = authenticatorCache.get(env);
+  if (!a) {
+    a = resolveAuthenticator(env as WorkerAuthEnv);
+    authenticatorCache.set(env, a);
   }
-  return v;
+  return a;
+}
+
+/**
+ * Account-level API prefixes: authenticated as a user but NOT household-
+ * scoped (#90). Everything else under /api/* resolves a household first.
+ */
+const ACCOUNT_PREFIXES = ["/api/households", "/api/account", "/api/admin"];
+
+function isAccountPath(path: string): boolean {
+  return ACCOUNT_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
 /**
@@ -193,7 +235,7 @@ export function createApp(overrides: AppOverrides = {}) {
         status: threw ? null : c.res.status,
         outcome: threw ? "error" : c.res.status < 400 ? "ok" : "rejected",
         householdId: identity?.householdId ?? null,
-        userId: identity?.userId ?? null,
+        userId: identity?.userId ?? (c.get("principal") as Principal | undefined)?.userId ?? null,
         durationMs: Date.now() - startedAt,
       });
     }
@@ -208,6 +250,16 @@ export function createApp(overrides: AppOverrides = {}) {
     c.header("Cache-Control", "no-store");
     await next();
   });
+  // Sign-in responses set and clear session cookies; never cache them either.
+  for (const path of ["/auth/*", "/invite/*"]) {
+    app.use(path, async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      c.set("db", c.env.DB);
+      c.set("ring", overrides.ring ?? loadKeyring(c.env.ENCRYPTION_KEY));
+      c.set("googleDeps", overrides.google ?? {});
+      await next();
+    });
+  }
 
   // The one place every thrown/rejected error in a route funnels through, so
   // there is exactly one status-mapping decision (routes/errors.ts) -- and,
@@ -252,15 +304,55 @@ export function createApp(overrides: AppOverrides = {}) {
     c.set("ring", overrides.ring ?? loadKeyring(env.ENCRYPTION_KEY));
     c.set("anthropicClientFactory", overrides.anthropicClientFactory ?? createAnthropicClient);
     c.set("modelCatalog", overrides.modelCatalog ?? defaultModelCatalog);
-    const verify = overrides.verify ? (req: Request) => overrides.verify!(req, env) : verifierFor(env);
-    // A real verify() rejects only with AuthError; app.onError maps it to 401.
-    c.set("identity", await verify(c.req.raw));
+    const req = c.req.raw;
+    const accountScoped = isAccountPath(new URL(req.url).pathname);
+
+    // 1. WHO. A real authenticator rejects only with AuthError -> 401.
+    let identity: Identity | undefined;
+    let principal: Principal;
+    if (overrides.verify) {
+      identity = await overrides.verify(req, env);
+      principal = {
+        userId: identity.userId,
+        email: identity.email,
+        displayName: identity.displayName ?? null,
+        via: "override",
+      };
+      c.set("authMode", "access");
+    } else if (overrides.authenticate) {
+      principal = await overrides.authenticate(req, env);
+      c.set("authMode", principal.via === "session" ? "google" : "access");
+    } else {
+      const authenticator = authenticatorFor(env);
+      principal = await authenticator.authenticate(req);
+      c.set("authMode", authenticator.mode);
+    }
+    c.set("principal", principal);
+
+    // 2. CSRF (#85). Only an ambient cookie can be ridden cross-site; an
+    // Access JWT header or the dev bypass cannot be attached by another page.
+    if (principal.via === "session" && !passesCsrfCheck(req, appOrigin(env, req))) {
+      return c.json({ error: "Cross-site request refused" }, 403);
+    }
+
+    // 3. WHICH HOUSEHOLD -- skipped for account-level routes, which must work
+    // before (and without) a household being chosen.
+    if (!accountScoped) {
+      c.set("identity", identity ?? (await resolveIdentity(env.DB, principal, req)));
+    }
     await next();
   });
 
-  // Resolved by the middleware from the Access token + confirmed membership;
-  // this route invents nothing.
-  app.get("/api/me", (c) => c.json(c.get("identity")));
+  // Resolved by the middleware from the authenticated principal + confirmed
+  // membership; this route invents nothing.
+  app.get("/api/me", (c) =>
+    c.json({
+      ...c.get("identity"),
+      displayName: c.get("identity").displayName ?? null,
+      instanceAdmin: isInstanceAdmin(c.env, c.get("identity").email),
+      authMode: c.get("authMode"),
+    }),
+  );
 
   // Shared-trip accounts stay household viewers globally. These narrow
   // middlewares grant their per-trip role only after resolving and checking
@@ -298,6 +390,11 @@ export function createApp(overrides: AppOverrides = {}) {
   // Gating it would lock out every shared-trip account, which is a household
   // `viewer` globally and is the exact person #61 exists to serve.
 
+  // Account-level (not household-scoped): see ACCOUNT_PREFIXES above.
+  app.route("/api/households", households);
+  app.route("/api/account", account);
+  app.route("/api/admin", admin);
+
   app.route("/api/people", people);
   // NOT behind requireHouseholdWriter, unlike /api/settings which it sits
   // beside in the UI: reading the roster is open to every member, and inviting
@@ -321,6 +418,10 @@ export function createApp(overrides: AppOverrides = {}) {
   // Owner-only; the gate lives in AuditRepo (requireOwner), not in a
   // middleware, so a non-HTTP caller gets the same answer.
   app.route("/api/audit", audit);
+
+  // App-native Google sign-in and invite links (#85). Not under /api: these
+  // are top-level navigations, not JSON calls.
+  app.route("/", authRoutes);
 
   app.get("/healthz", (c) => c.text("ok"));
 

@@ -165,7 +165,7 @@ export class HouseholdMemberRepo extends TenantRepo {
    * the state that actually exists rather than the state that was asked for.
    */
   async invite(input: InviteHouseholdMemberInput): Promise<HouseholdMember> {
-    this.requireOwner();
+    this.requireOwner("Only household owners may manage members");
     if (!INVITABLE_ROLES.includes(input.role)) {
       throw new ValidationError("Choose a role of admin or viewer");
     }
@@ -257,7 +257,7 @@ export class HouseholdMemberRepo extends TenantRepo {
    * and a different operation from this one.
    */
   async setRole(userId: string, role: InvitableRole): Promise<HouseholdMember> {
-    this.requireOwner();
+    this.requireOwner("Only household owners may manage members");
     if (!INVITABLE_ROLES.includes(role)) {
       throw new ValidationError("Choose a role of admin or viewer");
     }
@@ -287,13 +287,30 @@ export class HouseholdMemberRepo extends TenantRepo {
     // or the difference between the two answers becomes a membership oracle.
     if (!membership) throw new NotFoundError("Member not found in this household");
 
-    await this.unscopedRun(
+    // The "yourself" rule above is not sufficient on its own: two co-owners
+    // demoting EACH OTHER at the same moment each change someone else's row,
+    // both pass it, and the household is left with none. So the last-owner
+    // guard also rides inside the UPDATE (#92), where SQLite evaluates the
+    // count and the write as one statement and the second demotion finds a
+    // single owner and changes nothing.
+    const [result] = await this.unscopedBatchRun(
       "household_member is keyed by household and user rather than carrying a scoped repository of its own; the household id below comes from the caller's context, never from an argument",
-      "UPDATE household_member SET role = ? WHERE household_id = ? AND user_id = ?",
-      role,
-      this.ctx.householdId,
-      userId,
+      [
+        {
+          sql: `UPDATE household_member SET role = ?
+                 WHERE household_id = ? AND user_id = ?
+                   AND (role <> 'owner'
+                        OR (SELECT count(*) FROM household_member
+                             WHERE household_id = ? AND role = 'owner') > 1)`,
+          params: [role, this.ctx.householdId, userId, this.ctx.householdId],
+        },
+      ],
     );
+    if ((result?.meta.changes ?? 0) === 0 && membership.role === "owner") {
+      throw new ValidationError(
+        "A household must always have an owner. Make someone else an owner before demoting the last one.",
+      );
+    }
 
     // Same shape as the invite entry, and for the stronger reason: this is the
     // one action that changes what somebody else is allowed to see and edit,
@@ -308,6 +325,72 @@ export class HouseholdMemberRepo extends TenantRepo {
     });
 
     return this.memberForUser(userId);
+  }
+
+  /**
+   * Removes an account from the household (#92). Owner-only, and never the
+   * last owner -- a household with no owner cannot be administered from
+   * inside the app at all.
+   *
+   * THE LAST-OWNER GUARD IS IN THE DELETE ITSELF, not in a prior count. Two
+   * co-owners removing each other at the same moment would both read "two
+   * owners" and both pass a read-then-write check, leaving none. As one
+   * statement, SQLite evaluates the subquery and the delete together, so the
+   * second of two such removals finds a single owner and deletes nothing.
+   *
+   * The rest of the batch is conditioned on the membership actually being
+   * gone, so a refused removal changes nothing at all: the person row is
+   * unlinked (it is household data and stays, as `unclaimed`), the account's
+   * shared-trip grants and notification follows inside this household are
+   * dropped, and any session that had this household selected forgets it.
+   */
+  async remove(userId: string): Promise<void> {
+    this.requireOwner("Only household owners may manage members");
+    const membership = (await this.listAccounts(userId))[0];
+    if (!membership) throw new NotFoundError("Member not found in this household");
+
+    const hh = this.ctx.householdId;
+    const gone = "NOT EXISTS (SELECT 1 FROM household_member WHERE household_id = ? AND user_id = ?)";
+    const results = await this.unscopedBatchRun(
+      "household_member/trip_member/session/notification_subscription carry no {scope}-able household of their own; every statement below is pinned to the caller's household by explicit predicate",
+      [
+        {
+          sql: `DELETE FROM household_member
+                 WHERE household_id = ? AND user_id = ?
+                   AND (role <> 'owner'
+                        OR (SELECT count(*) FROM household_member
+                             WHERE household_id = ? AND role = 'owner') > 1)`,
+          params: [hh, userId, hh],
+        },
+        {
+          sql: `UPDATE person SET user_id = NULL WHERE household_id = ? AND user_id = ? AND ${gone}`,
+          params: [hh, userId, hh, userId],
+        },
+        {
+          sql: `DELETE FROM trip_member
+                 WHERE user_id = ? AND trip_id IN (SELECT id FROM trip WHERE household_id = ?) AND ${gone}`,
+          params: [userId, hh, hh, userId],
+        },
+        {
+          sql: `DELETE FROM notification_subscription
+                 WHERE user_id = ?
+                   AND (trip_id IN (SELECT id FROM trip WHERE household_id = ?)
+                        OR booking_id IN (SELECT id FROM booking WHERE household_id = ?))
+                   AND ${gone}`,
+          params: [userId, hh, hh, hh, userId],
+        },
+        {
+          sql: `UPDATE session SET active_household_id = NULL
+                 WHERE user_id = ? AND active_household_id = ? AND ${gone}`,
+          params: [userId, hh, hh, userId],
+        },
+      ],
+    );
+    if ((results[0]?.meta.changes ?? 0) !== 1) {
+      throw new ValidationError(
+        "A household must always have an owner. Make someone else an owner before removing the last one.",
+      );
+    }
   }
 
   /** One member, assembled from the account row and whichever person row it answers to. */
@@ -417,11 +500,6 @@ export class HouseholdMemberRepo extends TenantRepo {
     }
   }
 
-  private requireOwner(): void {
-    if (this.ctx.role !== "owner") {
-      throw new ForbiddenError("Only household owners may invite members");
-    }
-  }
 }
 
 function toMember(person: PersonRow | undefined, account: AccountRow | undefined): HouseholdMember {

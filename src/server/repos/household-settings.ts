@@ -123,7 +123,7 @@ export class HouseholdSettingsRepo extends TenantRepo {
 
   async provisionForwardAddress(domain: string | undefined, regenerate = false): Promise<HouseholdSettings> {
     this.requireOwnerOrAdmin();
-    if (regenerate) this.requireOwner();
+    if (regenerate) this.requireOwner("Only owners may regenerate the forward address");
     if (!domain) {
       if (regenerate) throw new ValidationError("Email ingest domain is not configured");
       return this.getSettings();
@@ -151,9 +151,6 @@ export class HouseholdSettingsRepo extends TenantRepo {
     return this.getSettings();
   }
 
-  private requireOwner(): void {
-    if (this.ctx.role !== "owner") throw new ForbiddenError("Only owners may regenerate the forward address");
-  }
 
   /**
    * The household's settings, or the defaults when no row exists yet.
@@ -218,6 +215,10 @@ export class HouseholdSettingsRepo extends TenantRepo {
 
     let anthropicApiKey = current?.anthropic_api_key ?? null;
     if (input.anthropicApiKey !== undefined) {
+      // Owner-only (#92): the key bills the household's own Anthropic account,
+      // so setting, replacing or clearing it is a credential decision, not
+      // day-to-day configuration an admin makes.
+      this.requireOwner("Only household owners may change the Anthropic API key");
       if (input.anthropicApiKey === null) {
         anthropicApiKey = null;
       } else {

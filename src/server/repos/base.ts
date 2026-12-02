@@ -378,6 +378,19 @@ export abstract class TenantRepo {
   }
 
   /**
+   * Household administration (#92): member/invite management, role changes,
+   * credentials, rename and delete. Denies `admin` as well as `viewer` --
+   * an admin edits everyone's travel data, but does not govern the household.
+   * A trip-scoped editor is mapped to `admin` (trip-authorization.ts), so it
+   * is denied here too.
+   */
+  protected requireOwner(message = "Only household owners may do this"): void {
+    if (this.ctx.role !== "owner" || this.ctx.tripRole) {
+      throw new ForbiddenError(message);
+    }
+  }
+
+  /**
    * Trip editors remain household viewers. A trip-scoped write may only use
    * a person already visible through one of that account's shared trips;
    * otherwise a guessed household person id could be pulled into the shared
@@ -491,11 +504,11 @@ export abstract class TenantRepo {
   protected async unscopedBatchRun(
     reason: string,
     statements: { sql: string; params: unknown[] }[],
-  ): Promise<void> {
+  ): Promise<D1Result[]> {
     this.requireReason(reason);
     if (statements.some((s) => isWriteQuery(s.sql))) this.requireWrite();
-    if (statements.length === 0) return;
-    await this.db.batch(statements.map((s) => this.db.prepare(s.sql).bind(...(s.params as never[]))));
+    if (statements.length === 0) return [];
+    return await this.db.batch(statements.map((s) => this.db.prepare(s.sql).bind(...(s.params as never[]))));
   }
 
   /**

@@ -77,19 +77,93 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The header that selects which of the caller's households a request acts as
+ * (#90). The server only ever honours a household the caller is a confirmed
+ * member of; this is a selector, never an authorization.
+ */
+export const HOUSEHOLD_HEADER = "X-Travel-HQ-Household";
+
+const HOUSEHOLD_STORAGE_KEY = "travelhq.activeHousehold";
+
+/**
+ * The active household, shared by every API client in the page and persisted
+ * per browser so a reload (or a new tab) stays in the household you chose.
+ * Storage failures (private mode, a test environment) degrade to in-memory.
+ */
+let activeHousehold: string | null = readStoredHousehold();
+
+function readStoredHousehold(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(HOUSEHOLD_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function getActiveHousehold(): string | null {
+  return activeHousehold;
+}
+
+export function setActiveHousehold(id: string | null): void {
+  activeHousehold = id;
+  try {
+    if (id === null) globalThis.localStorage?.removeItem(HOUSEHOLD_STORAGE_KEY);
+    else globalThis.localStorage?.setItem(HOUSEHOLD_STORAGE_KEY, id);
+  } catch {
+    // In-memory only.
+  }
+}
+
 export type ApiConfig = {
   fetch?: typeof globalThis.fetch;
   baseUrl?: string;
+  /** Where the active household id comes from; defaults to the shared store above. */
+  household?: () => string | null;
 };
+
+export type HouseholdEntry = { id: string; name: string; role: "owner" | "admin" | "viewer"; active: boolean };
+
+export type HouseholdInvite = {
+  id: string;
+  email: string;
+  kind: "join_household" | "create_household";
+  householdId: string | null;
+  householdName: string | null;
+  role: "owner" | "admin" | "viewer";
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+};
+
+/** Returned only at creation: the one time the copy-link exists in plaintext. */
+export type CreatedHouseholdInvite = HouseholdInvite & { url: string };
 
 export function createApi(config: ApiConfig = {}) {
   const doFetch = config.fetch ?? globalThis.fetch;
   const baseUrl = config.baseUrl ?? "";
+  const household = config.household ?? getActiveHousehold;
+
+  /**
+   * Attaches X-Travel-HQ-Household once a household is selected. Left
+   * untouched otherwise, so a single-household session sends exactly what it
+   * always did. Only plain-object headers are ever built in this file.
+   */
+  function withHousehold(init: RequestInit | undefined): RequestInit | undefined {
+    const id = household();
+    if (!id) return init;
+    return {
+      ...init,
+      headers: { ...((init?.headers as Record<string, string> | undefined) ?? {}), [HOUSEHOLD_HEADER]: id },
+    };
+  }
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await doFetch(`${baseUrl}${path}`, {
       credentials: "same-origin",
-      ...init,
+      ...withHousehold(init),
     });
     if (!res.ok) {
       let detail = res.statusText;
@@ -126,6 +200,29 @@ export function createApi(config: ApiConfig = {}) {
 
   return {
     me: () => request<Identity>("/api/me"),
+    /**
+     * Account-level (#90): every household the signed-in user belongs to.
+     * Answers without a household selected -- this is how one gets chosen.
+     */
+    households: {
+      list: () => request<HouseholdEntry[]>("/api/households"),
+      /** Persists the switcher's choice on the server session. */
+      select: (householdId: string) =>
+        request<HouseholdEntry>("/api/households/active", jsonBody("PUT", { householdId })),
+      /** Founds a new household (SIGNUP_MODE=open, or an Instance Admin). */
+      create: (name: string) => request<HouseholdEntry>("/api/households", jsonBody("POST", { name })),
+    },
+    account: {
+      update: (input: { displayName: string | null }) =>
+        request<{ userId: string; email: string; displayName: string | null }>(
+          "/api/account",
+          jsonBody("PATCH", input),
+        ),
+    },
+    auth: {
+      /** Revokes the server session (Google sign-in only). */
+      logout: () => request<void>("/auth/logout", { method: "POST" }),
+    },
     people: {
       list: () => request<Person[]>("/api/people"),
       /**
@@ -422,6 +519,27 @@ export function createApi(config: ApiConfig = {}) {
           `/api/household/members/${seg(userId)}/role`,
           jsonBody("PUT", { role }),
         ),
+      /** Owner-only; the server refuses to remove the last owner. */
+      removeMember: (userId: string) =>
+        request<void>(`/api/household/members/${seg(userId)}`, { method: "DELETE" }),
+      current: () => request<{ id: string; name: string }>("/api/household"),
+      /** Owner-only. */
+      rename: (name: string) => request<{ id: string; name: string }>("/api/household", jsonBody("PATCH", { name })),
+      /** Owner-only and irreversible; `confirmName` must equal the current name. */
+      remove: (confirmName: string) =>
+        request<void>("/api/household", {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirmName }),
+        }),
+      /** Owner-only copy-link invites (#85). */
+      invites: {
+        list: () => request<HouseholdInvite[]>("/api/household/invites"),
+        create: (input: { email: string; role: "admin" | "viewer" }) =>
+          request<CreatedHouseholdInvite>("/api/household/invites", jsonBody("POST", input)),
+        revoke: (inviteId: string) =>
+          request<HouseholdInvite>(`/api/household/invites/${seg(inviteId)}`, { method: "DELETE" }),
+      },
     },
     imports: {
       pending: () => request<PendingImportDraft[]>("/api/imports/pending"),

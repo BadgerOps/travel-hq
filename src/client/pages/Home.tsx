@@ -31,7 +31,14 @@ function greeting(now: Date, name: string | null): string {
  * members, not accounts). Before /api/me resolves this is null and the
  * greeting simply omits the name rather than flashing a placeholder.
  */
-function displayNameFor(email: string | undefined): string | null {
+/**
+ * The greeting's name: the account's own display name (from Google, editable
+ * -- #91) when there is one, its first word so "Ava Badger" reads "Ava";
+ * otherwise a best guess from the email's local part.
+ */
+export function displayNameFor(email: string | undefined, displayName?: string | null): string | null {
+  const given = displayName?.trim();
+  if (given) return given.split(/\s+/)[0]!;
   if (!email) return null;
   const local = email.split("@")[0] ?? "";
   if (!local) return null;
@@ -126,7 +133,7 @@ export function Home({
     };
   }, [api, today]);
 
-  const name = displayNameFor(identity?.email);
+  const name = displayNameFor(identity?.email, identity?.displayName);
   const pendingImports = (
     <PendingImportCard
       api={api}
