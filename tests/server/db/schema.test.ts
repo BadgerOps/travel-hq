@@ -26,6 +26,7 @@ describe("migrated schema", () => {
       "checklist_item",
       "draft_booking",
       "household",
+      "household_key",
       "household_member",
       "household_settings",
       "inbound_email",

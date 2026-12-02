@@ -9,6 +9,7 @@ import type { UpdateHouseholdSettingsInput } from "../repos/household-settings.j
 import type { AppEnv } from "../index.js";
 import { MAX_AI_TEXT_CHARS, extractBookings } from "../ingest/extract.js";
 import { resolveExtractionProvider } from "../ingest/providers.js";
+import { householdCipher } from "../repos/household-key.js";
 import {
   MAX_WORKERS_AI_MAX_TOKENS,
   MIN_WORKERS_AI_MAX_TOKENS,
@@ -110,7 +111,7 @@ settings.post("/extraction-test", async (c) => {
   const provider = await resolveExtractionProvider({
     settings: configured,
     ai: c.env.AI,
-    ring: c.get("ring"),
+    cipher: householdCipher(c.get("db"), c.get("identity").householdId, c.get("ring")),
     anthropicClientFactory: c.get("anthropicClientFactory"),
     logContext: "settings extraction test",
   });

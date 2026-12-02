@@ -1,5 +1,5 @@
 import { HouseholdSettingsRepo } from "./repos/household-settings.js";
-import { InboundEmailRepo } from "./repos/inbound-email.js";
+import { DuplicateInboundEmailError, InboundEmailRepo } from "./repos/inbound-email.js";
 import type { InboundEmail } from "./repos/inbound-email.js";
 import { extractInboundEmail } from "./ingest/extract.js";
 import type { ExtractionAi } from "./ingest/extract.js";
@@ -8,6 +8,7 @@ import {
 } from "./ingest/providers.js";
 import type { AnthropicClientFactory } from "./ingest/providers.js";
 import { loadKeyring } from "./crypto/envelope.js";
+import { householdCipher } from "./repos/household-key.js";
 import { resolveDnsTxt, verifyAlignedDkim } from "./ingest/dkim.js";
 import type { DnsTxtResolver } from "./ingest/dkim.js";
 
@@ -18,6 +19,11 @@ export type EmailIngestEnv = {
   DB: D1Database;
   /** Same keyring secret used by authenticated routes; decrypts provider keys. */
   ENCRYPTION_KEY?: string;
+  /**
+   * Private blob bucket (#95). When present (with ENCRYPTION_KEY), the raw
+   * message is DEK-sealed into R2 instead of D1.
+   */
+  BLOBS?: R2Bucket;
   /** Workers AI JSON-mode fallback for messages without calendar parts. */
   AI?: ExtractionAi;
   /** Test seam only; production uses the official SDK's client. */
@@ -43,6 +49,10 @@ export type EmailIngestEnv = {
  * length limit, keeps multi-byte UTF-8 mail under the D1 row limit too.
  */
 export const MAX_RAW_BYTES = 1_000_000;
+
+/** The `error` on a row whose body was not stored because no key was available. */
+export const ENCRYPTION_UNAVAILABLE =
+  "Encryption key unavailable; the message body was not stored. Resend it after ENCRYPTION_KEY is fixed.";
 const TRUNCATION_MARKER = "\n[truncated by travel-hq ingest]";
 
 /** Keep stored reasons short and single-purpose; #8 renders them verbatim. */
@@ -110,8 +120,10 @@ export async function handleInboundEmail(
   // repository at insert time, so the ring has to be in hand for create() —
   // storing plaintext first and encrypting later would leave exactly the
   // window this change exists to close. Extraction reuses the same ring
-  // below. A missing or malformed secret is still fail-soft: the message is
-  // stored as legacy plaintext rather than being lost.
+  // below. A missing or malformed secret is still fail-soft, but no longer
+  // by writing plaintext (#95): the row is kept as metadata only, marked
+  // `failed` with the reason, and the sender is asked (via the row) to
+  // resend. It is NOT forwarded anywhere — see the !ring branch below.
   let ring;
   try {
     if (env.ENCRYPTION_KEY) ring = loadKeyring(env.ENCRYPTION_KEY);
@@ -119,7 +131,7 @@ export async function handleInboundEmail(
     console.warn("[email-ingest] encryption keyring unavailable", err);
   }
 
-  const repo = InboundEmailRepo.forIngest(env.DB, match.householdId, ring);
+  const repo = InboundEmailRepo.forIngest(env.DB, match.householdId, ring, env.BLOBS);
   const meta = {
     from: message.from,
     to: message.to,
@@ -156,8 +168,27 @@ export async function handleInboundEmail(
     // rereading/re-extracting it in the normal case. A separately
     // forwarded copy has a different outer Message-ID and is handled later by
     // semantic booking deduplication during import review.
-    if (meta.messageId && await repo.findByMessageId(meta.messageId)) {
+    //
+    // Only a copy that actually got stored counts (#95): a metadata-only
+    // `failed` row left by a key outage must not swallow the authenticated
+    // redelivery that follows once ENCRYPTION_KEY is fixed.
+    if (meta.messageId && await repo.hasStoredMessageId(meta.messageId)) {
       console.info("[email-ingest] ignored duplicate Message-ID");
+      return;
+    }
+
+    if (!ring) {
+      // Checked before the stream is read: without a key there is nowhere
+      // safe to put the body, so it is never read into this Worker at all.
+      //
+      // NOT forwarded to FALLBACK_FORWARD_TO. That address is global; once
+      // the recipient has matched a household, this mail is that
+      // household's, and handing it to whoever operates the fallback inbox
+      // would disclose one tenant's itinerary to someone outside it. The row
+      // says plainly that the body was not stored and needs resending, and
+      // the redelivery is accepted (see hasStoredMessageId).
+      console.error("[email-ingest] encryption keyring unavailable; stored metadata only");
+      await repo.create({ ...meta, raw: "", status: "failed", error: ENCRYPTION_UNAVAILABLE });
       return;
     }
 
@@ -178,11 +209,17 @@ export async function handleInboundEmail(
     }
     stored = await repo.create({ ...meta, raw, status: "received" });
   } catch (err) {
-    // If a concurrent invocation stored this Message-ID first, this delivery
-    // is complete—not a failed message to store or forward.
+    // A concurrent delivery of this Message-ID stored it first: the unique
+    // index refused this INSERT and create() already removed our R2 object.
+    // This delivery is complete — no failed row, no second extraction.
+    if (err instanceof DuplicateInboundEmailError) {
+      console.info("[email-ingest] ignored concurrently duplicated Message-ID");
+      return;
+    }
+    // The same race seen from a different failure (or a pre-index database).
     if (meta.messageId) {
       try {
-        if (await repo.findByMessageId(meta.messageId)) {
+        if (await repo.hasStoredMessageId(meta.messageId)) {
           console.info("[email-ingest] ignored concurrently duplicated Message-ID");
           return;
         }
@@ -198,7 +235,11 @@ export async function handleInboundEmail(
     } catch (writeErr) {
       console.error("[email-ingest] could not store the failed row either", writeErr);
     }
-    await forwardToFallback(message, env);
+    // NEVER forwardToFallback() here (#95). The recipient matched a
+    // household, so this is that household's mail; FALLBACK_FORWARD_TO is a
+    // global inbox outside every tenant. That holds for every failure in this
+    // block — a key outage, a D1 error in the duplicate lookup, a failed
+    // metadata insert — and is why this catch ends without forwarding.
     return;
   }
 
@@ -208,7 +249,7 @@ export async function handleInboundEmail(
   const provider = await resolveExtractionProvider({
     settings: match.settings,
     ai: env.AI,
-    ring,
+    cipher: ring ? householdCipher(env.DB, match.householdId, ring) : undefined,
     anthropicClientFactory: env.anthropicClientFactory,
     logContext: `inbound email ${stored.id}`,
   });

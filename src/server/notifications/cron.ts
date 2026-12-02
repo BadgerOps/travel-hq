@@ -27,12 +27,16 @@
  */
 
 import { InboundEmailRepo } from "../repos/inbound-email.js";
+import { sweepOrphanedInboundEmailBlobs } from "../storage/orphans.js";
 import { log } from "../logging.js";
 import type { Logger } from "../logging.js";
 import { runNotificationSweep } from "./sweep.js";
 import type { SweepEnv, SweepStats } from "./sweep.js";
 
-export type CronEnv = SweepEnv;
+export type CronEnv = SweepEnv & {
+  /** The private blob bucket, so the purge can erase R2-held raw mail (#95). */
+  BLOBS?: R2Bucket;
+};
 
 export type CronOptions = {
   now?: Date;
@@ -45,6 +49,11 @@ export type CronResult = {
   sweep: SweepStats | null;
   /** Rows redacted by the retention purge, or null if it threw. */
   purgedRawEmails: number | null;
+  /**
+   * Orphaned R2 objects deleted by the hourly reconciliation (#95); null if
+   * it threw, did not run this tick, or there is no bucket bound.
+   */
+  orphanedBlobsDeleted: number | null;
 };
 
 export async function runScheduledTasks(
@@ -53,7 +62,7 @@ export async function runScheduledTasks(
 ): Promise<CronResult> {
   const logger = options.logger ?? log;
   const now = options.now ?? new Date();
-  const result: CronResult = { sweep: null, purgedRawEmails: null };
+  const result: CronResult = { sweep: null, purgedRawEmails: null, orphanedBlobsDeleted: null };
 
   try {
     result.sweep = await runNotificationSweep(env, {
@@ -66,7 +75,7 @@ export async function runScheduledTasks(
   }
 
   try {
-    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, now);
+    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, now, env.BLOBS);
     if (result.purgedRawEmails > 0) {
       logger.info("raw_email_purge", { rows: result.purgedRawEmails, source: "cron" });
     }
@@ -75,6 +84,24 @@ export async function runScheduledTasks(
     // chore that fails is logged and swallowed. An expired row that survives
     // one more tick is a triviality.
     logger.error("raw_email_purge_failed", { reason: describe(err) });
+  }
+
+  // Hourly, not every tick: it lists the whole tenants/ prefix, and an orphan
+  // only exists after a double failure. The first tick of each UTC hour
+  // (minutes 0-4 under the 5-minute cron) runs it.
+  if (env.BLOBS && now.getUTCMinutes() < 5) {
+    try {
+      const db = env.DB;
+      const stats = await sweepOrphanedInboundEmailBlobs(
+        env.BLOBS,
+        (householdId, id, key) => InboundEmailRepo.blobReferenced(db, householdId, id, key),
+        { now },
+      );
+      result.orphanedBlobsDeleted = stats.deleted;
+      if (stats.deleted > 0) logger.info("orphaned_blob_purge", { objects: stats.deleted, scanned: stats.scanned });
+    } catch (err) {
+      logger.error("orphaned_blob_purge_failed", { reason: describe(err) });
+    }
   }
 
   return result;

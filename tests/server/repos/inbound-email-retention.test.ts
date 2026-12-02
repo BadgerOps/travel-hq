@@ -67,7 +67,8 @@ describe("inbound email raw encryption at rest", () => {
 
     const row = await storedColumns(created.id);
     expect(row?.raw_encryption).toBe("envelope");
-    expect(row?.raw).toMatch(/^v1\.k1\./);
+    // v2: household DEK + AAD (#95); no BLOBS bucket here, so it stays in D1.
+    expect(row?.raw).toMatch(/^v2\.1\./);
     // The point of the exercise: the record locator is not sitting in D1.
     expect(row?.raw).not.toContain("ABC123");
 

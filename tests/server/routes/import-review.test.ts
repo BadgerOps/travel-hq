@@ -91,7 +91,7 @@ function dbInterceptingFirstBatch(hook: () => Promise<void>): D1Database {
 }
 
 async function seedDelta(householdId = "hh-a") {
-  const email = await InboundEmailRepo.forIngest(env.DB, householdId).create({
+  const email = await InboundEmailRepo.forIngest(env.DB, householdId, ring).create({
     from: "receipts@delta.example",
     to: "trips@example.com",
     subject: "Delta.com Trip Information",
@@ -214,7 +214,7 @@ describe("import review routes", () => {
       startsOn: "2026-07-29",
       endsOn: "2026-07-30",
     });
-    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a").create({
+    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
       from: "sol@badgerops.net",
       to: "trips@example.com",
       subject: "Fwd: Your Silverwood RV Park Reservation",
@@ -526,7 +526,7 @@ describe("import review routes", () => {
    * answer, so the drafts here are deliberately inserted BACKWARDS.
    */
   it("orders a source's drafts by their extraction ordinal, not their insert order", async () => {
-    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a").create({
+    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
       from: "receipts@delta.example",
       to: "trips@example.com",
       subject: "Delta.com Trip Information",

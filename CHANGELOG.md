@@ -59,6 +59,36 @@ one this file records.
   migration and no new endpoint. A dismissal reappears if the problem changes
   (a dismissed 55-minute connection rescheduled to 5 minutes comes back), and
   what is stored never includes a passport's expiry date.
+- **Each household's secrets now have their own key (#95).** Migration
+  `0021_household_keys_and_r2.sql` adds `household_key`: one random 256-bit
+  data key per household, stored only wrapped under the server's
+  `ENCRYPTION_KEY` ring. Passport, driver's licence, known traveler and redress
+  numbers, booking confirmation numbers and raw inbound mail are now sealed as
+  `v2.` envelopes under that household key, with AES-GCM additional data
+  naming the household, table, row and field — so a sealed value copied into
+  another household, another row or another column no longer decrypts.
+  Existing `v1.` values keep reading exactly as before; nothing is backfilled.
+  The household's Anthropic API key is sealed the same way, so a key copied
+  into another household's settings cannot be decrypted or used there.
+- **Forwarded mail moves to private object storage.** New raw messages are
+  sealed with the household key and written to the new private `BLOBS` R2
+  bucket under `tenants/{household}/inbound-email/{id}`; D1 keeps only the
+  object key (`inbound_email.raw_r2_key`). Older rows stored in D1 still read,
+  and the retention sweep (per-household and cron) deletes the object before
+  clearing the row, and only ever deletes the row's own canonical object. An
+  hourly reconciliation removes objects no row references (older than a day),
+  so a failed write can never strand an encrypted message. A missing or
+  malformed `ENCRYPTION_KEY` no longer falls back to storing plaintext: the
+  row keeps metadata only, marked failed with a note to resend, and is never
+  handed to the global fallback forward address — nor is a matched
+  household's mail on any other ingest failure. The same Message-ID is
+  accepted again once the key is fixed, and a new partial unique index
+  (`idx_inbound_email_stored_message_id`) guarantees concurrent redeliveries
+  store exactly one copy. The migration first clears the Message-ID on any
+  later duplicate stored copies already present, so the index can be built. Trip photos are now served `Cache-Control: no-store`.
+  **Deploy note:** create `travel-hq-testing-blobs` and
+  `travel-hq-production-blobs` with `wrangler r2 bucket create` first, and give
+  them no public access.
 
 ## 0.9.0 — 2026-08-02
 

@@ -48,7 +48,7 @@ async function seedBooking(householdId: string, withSource = true) {
   };
   const trip = await new TripRepo(env.DB, identity).create({ title: "Silverwood" });
   const email = withSource
-    ? await InboundEmailRepo.forIngest(env.DB, householdId).create({
+    ? await InboundEmailRepo.forIngest(env.DB, householdId, ring).create({
         from: "reservations@silverwood.example",
         to: "trips@example.com",
         subject: "Stored envelope subject",

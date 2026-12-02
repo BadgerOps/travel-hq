@@ -10,6 +10,10 @@ import { EXTRACTED_JSON_SCHEMA } from "../../../src/server/ingest/extracted.js";
 import { InboundEmailRepo } from "../../../src/server/repos/inbound-email.js";
 import type { InboundEmail } from "../../../src/server/repos/inbound-email.js";
 import { DraftBookingRepo } from "../../../src/server/repos/draft-booking.js";
+import { Keyring } from "../../../src/server/crypto/envelope.js";
+
+/** Seeds and reads inbound mail: new bodies are never stored without a key (#95). */
+const ring = new Keyring("test-seed", { "test-seed": crypto.getRandomValues(new Uint8Array(32)) });
 
 const HOUSEHOLD = "extract-household";
 
@@ -23,7 +27,7 @@ beforeEach(async () => {
 });
 
 async function store(raw: string): Promise<InboundEmail> {
-  return InboundEmailRepo.forIngest(env.DB, HOUSEHOLD).create({
+  return InboundEmailRepo.forIngest(env.DB, HOUSEHOLD, ring).create({
     from: "booking@example.com",
     to: "trips@example.com",
     subject: "Reservation",
@@ -43,7 +47,7 @@ async function run(email: InboundEmail, ai?: ExtractionAi): Promise<void> {
 }
 
 async function status(id: string) {
-  return InboundEmailRepo.forIngest(env.DB, HOUSEHOLD).findById(id);
+  return InboundEmailRepo.forIngest(env.DB, HOUSEHOLD, ring).findById(id);
 }
 
 async function drafts(id: string) {

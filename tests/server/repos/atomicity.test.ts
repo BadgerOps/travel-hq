@@ -170,7 +170,7 @@ describe("BookingRepo.assignPerson is atomic across booking_person and trip_pers
 
 describe("InboundEmailRepo transitions are compare-and-set", () => {
   async function receivedEmail(): Promise<string> {
-    const created = await new InboundEmailRepo(env.DB, ctxA).create({
+    const created = await new InboundEmailRepo(env.DB, ctxA, ring).create({
       from: "badger@example.com",
       to: "trips@badgerops.foo",
       raw: "raw",
@@ -179,14 +179,14 @@ describe("InboundEmailRepo transitions are compare-and-set", () => {
   }
 
   it("returns the persisted row, not a synthesized one", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const id = await receivedEmail();
     const returned = await repo.markFailed(id, "extractor returned no JSON");
     expect(returned).toEqual(await repo.findById(id));
   });
 
   it("lets exactly one of two concurrent transitions win", async () => {
-    const repo = new InboundEmailRepo(env.DB, ctxA);
+    const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const id = await receivedEmail();
 
     // Both calls read `received` before either writes — the interleaving the
@@ -230,7 +230,7 @@ describe("InboundEmailRepo transitions are compare-and-set", () => {
 
     // The row still holds the winner's state — the loser neither overwrote it
     // nor reported `extracted` back to its caller.
-    const row = await new InboundEmailRepo(env.DB, ctxA).findById(id);
+    const row = await new InboundEmailRepo(env.DB, ctxA, ring).findById(id);
     expect(row?.status).toBe("failed");
     expect(row?.error).toBe("won by another worker");
   });

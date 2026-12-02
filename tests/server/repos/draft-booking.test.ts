@@ -3,6 +3,10 @@ import { env } from "cloudflare:test";
 import { DraftBookingRepo } from "../../../src/server/repos/draft-booking.js";
 import { InboundEmailRepo } from "../../../src/server/repos/inbound-email.js";
 import { NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
+import { Keyring } from "../../../src/server/crypto/envelope.js";
+
+/** Seeds and reads inbound mail: new bodies are never stored without a key (#95). */
+const ring = new Keyring("test-seed", { "test-seed": crypto.getRandomValues(new Uint8Array(32)) });
 
 beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
@@ -16,7 +20,7 @@ beforeEach(async () => {
 });
 
 async function email(householdId: string) {
-  return InboundEmailRepo.forIngest(env.DB, householdId).create({
+  return InboundEmailRepo.forIngest(env.DB, householdId, ring).create({
     from: "sender@example.com",
     to: "trips@example.com",
     raw: "message",
