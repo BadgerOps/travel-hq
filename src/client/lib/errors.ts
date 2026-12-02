@@ -9,6 +9,8 @@ import { ApiError } from "../api/client.js";
 export function errorMessage(err: unknown): string {
   const status = err instanceof ApiError ? err.status : 0;
   switch (status) {
+    case 429:
+      return "Your household's Workers AI extraction quota is exhausted. Wait for the quota to reset or configure your own Anthropic API key in Settings.";
     case 401:
       return "Your session has expired. Reload the page to sign in again.";
     case 403:

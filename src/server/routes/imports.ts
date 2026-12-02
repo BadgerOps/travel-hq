@@ -1,3 +1,4 @@
+import { AiUsageRepo } from "../repos/ai-usage.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -326,7 +327,8 @@ async function runExtraction(
     {
       db: c.get("db"),
       householdId: identity.householdId,
-      provider,
+      provider: new AiUsageRepo(c.get("db"), identity).limit(provider, c.env),
+      propagateQuotaError: true,
       extractionInstructions,
     },
     email,

@@ -77,6 +77,18 @@ function renderSettings(api = makeApi(), role: Identity["role"] = "owner") {
 }
 
 describe("Settings", () => {
+  it("explains how to recover when an extraction test exhausts quota", async () => {
+    renderSettings(makeApi({
+      testExtraction: vi.fn(async () => { throw new ApiError("quota", 429); }),
+    }));
+    await userEvent.type(await screen.findByLabelText("Email body"), "A booking");
+    await userEvent.click(screen.getByRole("button", { name: /run test/i }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/quota is exhausted/i);
+    expect(alert).toHaveTextContent(/reset.*Anthropic API key/i);
+    expect(alert).not.toHaveTextContent(/went wrong reaching/i);
+  });
+
   it("states how long forwarded mail is kept, using the enforced constants", async () => {
     // The point is not the wording but that the numbers on screen are the
     // same ones the purge uses — a hard-coded "30 days" in JSX is how a
@@ -203,24 +215,23 @@ describe("Settings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/256 to 8192/);
   });
 
-  it("sends null for a cleared forward address", async () => {
-    const api = renderSettings();
-    await userEvent.clear(await screen.findByLabelText("Forward address"));
-    await userEvent.click(screen.getByRole("button", { name: /save settings/i }));
-    expect(await screen.findByText(/settings saved/i)).toBeInTheDocument();
-    expect(api.settings.update).toHaveBeenCalledWith(
-      expect.objectContaining({ forwardAddress: null }),
-    );
+  it("shows usage and lets only the owner regenerate a read-only address", async () => {
+    const regenerateForwardAddress = vi.fn(async () => ({ ...SETTINGS, forwardAddress: "h-new@ingest.example.com" }));
+    renderSettings(makeApi({
+      aiUsage: vi.fn(async () => ({ monthly: 12, monthlyLimit: 200, daily: 2, dailyLimit: 20 })),
+      regenerateForwardAddress,
+    }));
+    expect(await screen.findByText(/12 \/ 200 extractions this month/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Forward address")).toHaveAttribute("readonly");
+    await userEvent.click(await screen.findByRole("button", { name: /regenerate forward address/i }));
+    expect(await screen.findByDisplayValue("h-new@ingest.example.com")).toBeInTheDocument();
+    expect(regenerateForwardAddress).toHaveBeenCalledOnce();
   });
 
-  it("rejects an obviously malformed forward address before calling the server", async () => {
-    const api = renderSettings();
-    const address = await screen.findByLabelText("Forward address");
-    await userEvent.clear(address);
-    await userEvent.type(address, "not-an-address");
-    await userEvent.click(screen.getByRole("button", { name: /save settings/i }));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(api.settings.update).not.toHaveBeenCalled();
+  it("does not offer address regeneration to admins", async () => {
+    renderSettings(makeApi(), "admin");
+    await screen.findByLabelText("Forward address");
+    expect(screen.queryByRole("button", { name: /regenerate forward address/i })).not.toBeInTheDocument();
   });
 
   it("shows the owners-and-admins card to a viewer (server 403), not the form", async () => {

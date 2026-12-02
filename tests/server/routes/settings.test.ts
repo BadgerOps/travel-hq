@@ -4,7 +4,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
-import { DEFAULT_AI_MODEL } from "../../../src/server/repos/household-settings.js";
+import { DEFAULT_AI_MODEL, HouseholdSettingsRepo } from "../../../src/server/repos/household-settings.js";
 
 const SAFE_DEFAULTS = {
   forwardAddress: null,
@@ -55,6 +55,7 @@ describe("/api/settings", () => {
   });
 
   it("PUT round-trips the allowlist and model, and GET reflects them", async () => {
+    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({ forwardAddress: "trips@example.foo" });
     const put = await putJson(
       app,
       JSON.stringify({
@@ -75,7 +76,7 @@ describe("/api/settings", () => {
   });
 
   it("PUT supports partial updates: an absent field keeps its stored value", async () => {
-    await putJson(app, JSON.stringify({ forwardAddress: "trips@example.foo" }));
+    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({ forwardAddress: "trips@example.foo" });
     await putJson(app, JSON.stringify({ senderAllowlist: ["badger@example.com"] }));
     const body = (await (await request(app, "/api/settings")).json()) as Record<string, unknown>;
     expect(body.forwardAddress).toBe("trips@example.foo");
@@ -143,14 +144,14 @@ describe("/api/settings", () => {
   });
 
   it("rejects a forward address already claimed by another household with 400", async () => {
-    await putJson(app, JSON.stringify({ forwardAddress: "trips@example.foo" }));
+    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({ forwardAddress: "trips@example.foo" });
     const otherApp = appAs({ ...identity, userId: "u2", householdId: "hh-b" });
     const res = await putJson(otherApp, JSON.stringify({ forwardAddress: "trips@example.foo" }));
     expect(res.status).toBe(400);
   });
 
   it("is tenant-scoped: another household still reads the defaults", async () => {
-    await putJson(app, JSON.stringify({ forwardAddress: "trips@example.foo", senderAllowlist: ["a@b.com"] }));
+    expect((await putJson(app, JSON.stringify({ senderAllowlist: ["a@b.com"] }))).status).toBe(200);
     const otherApp = appAs({ ...identity, userId: "u2", householdId: "hh-b" });
     const body = (await (await request(otherApp, "/api/settings")).json()) as Record<string, unknown>;
     expect(body).toEqual(SAFE_DEFAULTS);

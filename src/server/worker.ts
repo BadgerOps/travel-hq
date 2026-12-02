@@ -16,7 +16,7 @@ const app = createApp();
  * store the raw message as an inbound_email row. Fail-soft by contract:
  * handleInboundEmail never throws and never calls setReject(), so a transient
  * internal error can never bounce a real confirmation email — the worst case
- * is a logged error plus a best-effort forward to env.FALLBACK_FORWARD_TO.
+ * is a logged error. Only confirmed unclaimed recipients use FALLBACK_FORWARD_TO.
  *
  * Nothing reaches this handler until the Email Routing rule for
  * trips@example.foo is switched from "Send to an email" to "Send to a

@@ -13,6 +13,15 @@ function mockFetch(status: number, body: unknown) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("api client", () => {
+  it("regenerates the forward address using a non-simple JSON POST", async () => {
+    const fetchMock = mockFetch(200, {});
+    const api = createApi({ fetch: fetchMock, baseUrl: "" });
+    await api.settings.regenerateForwardAddress();
+    expect(fetchMock).toHaveBeenCalledWith("/api/settings/forward-address/regenerate",
+      expect.objectContaining({ method: "POST", body: "{}",
+        headers: expect.objectContaining({ "content-type": "application/json" }) }));
+  });
+
   it("lists trips", async () => {
     const fetchMock = mockFetch(200, [{ id: "t1", title: "Guerneville" }]);
     const api = createApi({ fetch: fetchMock, baseUrl: "" });

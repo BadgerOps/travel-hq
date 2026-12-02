@@ -1,3 +1,5 @@
+import { isJsonAction } from "./request.js";
+import { AiUsageRepo, AiQuotaError } from "../repos/ai-usage.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -54,9 +56,23 @@ export const settings = new Hono<AppEnv>();
 // repos/household-settings.ts), and app.onError maps it to 403.
 settings.get("/", async (c) =>
   c.json(
-    await new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring")).getSettings(),
+    await new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring")).provisionForwardAddress(c.env.INGEST_DOMAIN),
   ),
 );
+
+settings.get("/ai-usage", async (c) => {
+  const repo = new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring"));
+  await repo.getSettings();
+  return c.json(await new AiUsageRepo(c.get("db"), c.get("identity")).usage(c.env));
+});
+
+settings.post("/forward-address/regenerate", async (c) => {
+  if (!isJsonAction(c.req.raw)) {
+    return c.json({ error: "Address regeneration requires application/json" }, 415);
+  }
+  return c.json(await new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring"))
+    .provisionForwardAddress(c.env.INGEST_DOMAIN, true));
+});
 
 settings.put("/", async (c) => {
   let body: unknown;
@@ -73,13 +89,18 @@ settings.put("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid settings", details: parsed.error.issues }, 400);
   }
-  // No try/catch: a viewer (ForbiddenError, 403) or a semantic problem the
-  // schema can't see -- a malformed address, a forward address another
-  // household already claimed (ValidationError, 400) -- throws here and
-  // createApp's app.onError maps it through mapError(), the single
-  // status-mapping decision in the codebase.
   const repo = new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring"));
-  return c.json(await repo.updateSettings(parsed.data satisfies UpdateHouseholdSettingsInput));
+  if (parsed.data.forwardAddress !== undefined) {
+    const current = await repo.getSettings();
+    if (parsed.data.forwardAddress !== current.forwardAddress) {
+      return c.json({ error: "Use forward address regeneration to change the ingest address" }, 400);
+    }
+  }
+  // An old client may echo its own address, but this route never writes it:
+  // a concurrent owner rotation must not be undone by a settings save.
+  const input: UpdateHouseholdSettingsInput = { ...parsed.data };
+  delete input.forwardAddress;
+  return c.json(await repo.updateSettings(input));
 });
 
 // Any household member may list the catalog -- it is public Cloudflare model
@@ -121,7 +142,7 @@ settings.post("/extraction-test", async (c) => {
 
   try {
     const bookings = await extractBookings(
-      provider,
+      new AiUsageRepo(c.get("db"), c.get("identity")).limit(provider, c.env)!,
       {
         subject: parsed.data.subject ?? "",
         from: parsed.data.from ?? "",
@@ -132,6 +153,7 @@ settings.post("/extraction-test", async (c) => {
     );
     return c.json({ bookings });
   } catch (err) {
+    if (err instanceof AiQuotaError) throw err;
     return c.json({ error: err instanceof Error ? err.message : String(err) });
   }
 });

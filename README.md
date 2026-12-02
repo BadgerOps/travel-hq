@@ -56,7 +56,7 @@ This path is privacy-relevant, so it is stated plainly:
 1. Email Routing hands the message to the Worker. The sender must be on the
    household's allowlist **and** authenticated (a Cloudflare DMARC/SPF verdict,
    or a deliberately narrow independent DKIM check). Anything else is stored as
-   a metadata-only `rejected` row and forwarded to the fallback address.
+   a metadata-only `rejected` row without forwarding household mail.
 2. The **raw message is stored in D1** as an `inbound_email` row (truncated at
    ~1 MB) before anything is parsed. That row is the durable record the review
    queue reads.
@@ -209,3 +209,33 @@ actually shipped is in `CHANGELOG.md`.
 `docs/HANDOFF.md` is a **historical** snapshot of the pre-Cloudflare build and
 describes an architecture this repository no longer has; read it for that
 history only, not as instructions.
+
+### Household email addresses and Workers AI limits
+
+Set the optional Worker variable `INGEST_DOMAIN` to your Email Routing domain
+(for example, `ingest.example.com`) and route that domain's catch-all to this
+Worker. Opening Settings provisions an unguessable address for households that
+do not already have one. Existing addresses are preserved. Only household owners
+can regenerate an address; they must then update their forwarding rules.
+Addresses cannot be chosen through the settings API.
+
+`FALLBACK_FORWARD_TO` applies only to confirmed unclaimed recipients outside
+`INGEST_DOMAIN`. Retired addresses are retained atomically when rotated and
+never forwarded, even if the ingest domain later changes. Mail for a
+known household, including rejected or failed mail, is never forwarded there.
+Recipient lookup failures also do not forward.
+
+Apply `0022_ingest_isolation_and_ai_quotas.sql` before deploying this version
+(0021 is reserved by another branch). `AI_DAILY_EXTRACTION_LIMIT` defaults to 20
+and `AI_MONTHLY_EXTRACTION_LIMIT` defaults to 200. Both accept nonnegative integer
+strings; zero disables Workers AI extraction. Limits use UTC calendar days and
+months and are reserved atomically per household. Attempts count even when AI
+fails; the provider's schema-format retry belongs to the same extraction.
+Calendar-only imports and already-extracted drafts do not consume quota.
+Households extracting with their own Anthropic key are exempt; simply storing a
+key while using Workers AI does not bypass limits.
+
+Email ingest records a failed row when quota is exhausted. File imports,
+re-extraction, and Settings extraction tests return HTTP 429. Settings shows
+monthly and daily usage. PDF text conversion is separate from the extraction
+counter.

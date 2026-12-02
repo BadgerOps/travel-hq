@@ -295,6 +295,8 @@ export function createApi(config: ApiConfig = {}) {
         }),
     },
     settings: {
+      aiUsage: () => request<{ monthly: number; daily: number; month: string; monthlyLimit: number; dailyLimit: number }>("/api/settings/ai-usage"),
+      regenerateForwardAddress: () => request<HouseholdSettings>("/api/settings/forward-address/regenerate", jsonBody("POST", {})),
       get: () => request<HouseholdSettings>("/api/settings"),
       update: (input: UpdateHouseholdSettingsInput) =>
         request<HouseholdSettings>("/api/settings", jsonBody("PUT", input)),

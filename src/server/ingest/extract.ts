@@ -1,3 +1,4 @@
+import { AiQuotaError } from "../repos/ai-usage.js";
 import { parseMime } from "./mime.js";
 import type { ParsedEmail } from "./mime.js";
 import { parseIcs } from "./ics.js";
@@ -24,6 +25,7 @@ export type ExtractionContext = {
   aiModel?: string;
   aiMaxTokens?: number;
   extractionInstructions?: string;
+  propagateQuotaError?: boolean;
 };
 
 const MAX_ERROR_CHARS = 500;
@@ -114,6 +116,7 @@ export async function extractInboundEmail(ctx: ExtractionContext, email: Inbound
     } catch (markErr) {
       console.error(`[extract] could not mark inbound email ${email.id} failed`, markErr);
     }
+    if (ctx.propagateQuotaError && err instanceof AiQuotaError) throw err;
     return;
   }
 
