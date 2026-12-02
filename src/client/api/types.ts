@@ -15,7 +15,16 @@ export type { ItineraryDay } from "../../server/repos/itinerary.js";
 export type { TripDuplicateGroup } from "../../server/repos/duplicates.js";
 export type { DuplicateReason } from "../../server/dedupe.js";
 export type { Role } from "../../server/repos/base.js";
-export type { Identity } from "../../server/auth.js";
+import type { AuthMode, Identity as ServerIdentity } from "../../server/auth.js";
+/**
+ * What GET /api/me returns: the request's identity plus account-level facts.
+ * The extras are optional so a test (or an older server) can omit them.
+ */
+export type Identity = ServerIdentity & {
+  displayName?: string | null;
+  instanceAdmin?: boolean;
+  authMode?: AuthMode;
+};
 export type { ChecklistItem } from "../../server/repos/checklist.js";
 export type { TripRollup } from "../../server/repos/rollup.js";
 export type { CreatePersonInput, UpdatePersonInput } from "../../server/repos/person.js";

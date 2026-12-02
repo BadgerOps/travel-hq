@@ -19,6 +19,30 @@ one this file records.
 
 ## Unreleased
 
+- **Travel HQ can run its own Google sign-in, with invites, and one account can
+  belong to several households** (#85, #90, #91, #92). Off unless
+  `GOOGLE_CLIENT_ID` is set; Cloudflare Access deployments behave exactly as
+  before. With it on: `/auth/google/start` → Google (PKCE, signed state/nonce
+  cookie) → `/auth/google/callback` issues a D1-backed `HttpOnly; Secure;
+  SameSite=Lax` session, and `POST /auth/logout` revokes it immediately.
+  Google's `email_verified` must be `true` and its `sub` is pinned to the
+  account on first sign-in. `SIGNUP_MODE` (`invite_only`, the default and the
+  fallback for any other value, or `open`) decides whether a stranger may
+  found a household; under `invite_only` an uninvited account gets a 403 and
+  leaves nothing in the database. Owners make single-use copy-link invites
+  (`GET/POST /api/household/invites`, `DELETE /api/household/invites/:id`)
+  that only the invited Google address can redeem at `/invite/:token`;
+  `INSTANCE_ADMIN_EMAILS` may issue `create_household` invites
+  (`/api/admin/invites`). New `GET /api/households` and
+  `PUT /api/households/active` back a household switcher in the account
+  menu, and the client sends `X-Travel-HQ-Household` on every call (the dev
+  bypass now honours it too). Owners can rename (`PATCH /api/household`) or
+  delete (`DELETE /api/household`, name-confirmed) the household and remove
+  members (`DELETE /api/household/members/:userId`); the last owner can never
+  be removed or demoted, even by two co-owners racing. The Anthropic API key
+  is now owner-only. Cookie-authenticated writes must come from the app's own
+  origin. Migration `0023_oidc_sessions_invites.sql` adds `user.display_name`,
+  `session` and `invite` (tokens stored only as SHA-256).
 - **Home no longer shows the Next best actions panel.** The ranked checklist
   card beside the trip hero was more noise than help, so the hero now has the
   row to itself. Nothing about checklists themselves changed: the full list is

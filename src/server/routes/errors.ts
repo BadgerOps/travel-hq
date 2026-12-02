@@ -7,11 +7,11 @@ import {
   TenantScopeError,
   ValidationError,
 } from "../repos/base.js";
-import { AuthError, HouseholdAccessError } from "../auth.js";
+import { AuthError, HouseholdAccessError, NoHouseholdError } from "../auth.js";
 
 export type MappedError = {
   status: 400 | 401 | 403 | 404 | 409 | 429 | 500;
-  body: { error: string; details?: unknown };
+  body: { error: string; details?: unknown; code?: string };
 };
 
 /**
@@ -45,6 +45,12 @@ export function mapError(err: unknown): MappedError {
   // no membership at all, ambiguous membership) still maps to 401.
   if (err instanceof HouseholdAccessError) {
     return { status: 403, body: { error: "Forbidden" } };
+  }
+  // Signed in with a valid session but a member of no household: 403 with a
+  // code the client turns into "create or join a household", not the 401 that
+  // would send them round the sign-in loop forever.
+  if (err instanceof NoHouseholdError) {
+    return { status: 403, body: { error: "No household", code: "no_household" } };
   }
   if (err instanceof AuthError) {
     return { status: 401, body: { error: "Unauthorized" } };

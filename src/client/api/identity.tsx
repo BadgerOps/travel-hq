@@ -1,9 +1,51 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { api as defaultApi } from "./client.js";
+import { ApiError, api as defaultApi, getActiveHousehold, setActiveHousehold } from "./client.js";
+import type { HouseholdEntry } from "./client.js";
 import type { Identity } from "./types.js";
 
 const IdentityContext = createContext<Identity | null>(null);
+
+/**
+ * Where the session stands, for the screens that are not ordinary pages:
+ *  - `signedOut`: /api/me answered 401 -- no (or an expired) session.
+ *  - `noHousehold`: signed in, but a member of no household (403 no_household).
+ */
+export type AuthStatus = "loading" | "ready" | "signedOut" | "noHousehold";
+
+export type HouseholdState = {
+  status: AuthStatus;
+  households: HouseholdEntry[];
+  activeHouseholdId: string | null;
+  /**
+   * Switches the active household. Every API call from then on carries the
+   * new X-Travel-HQ-Household, and the whole tree below the provider is
+   * remounted (keyed by household) so no page keeps state fetched for the
+   * previous one.
+   */
+  switchHousehold: (id: string) => Promise<void>;
+};
+
+const HouseholdContext = createContext<HouseholdState>({
+  status: "loading",
+  households: [],
+  activeHouseholdId: null,
+  switchHousehold: async () => {},
+});
+
+export function useHouseholds(): HouseholdState {
+  return useContext(HouseholdContext);
+}
+
+/**
+ * Chooses which household to act as: a remembered choice that is still a
+ * membership, else the one the server marks active (session choice or sole
+ * membership), else the first. Exported for tests.
+ */
+export function chooseHousehold(households: HouseholdEntry[], remembered: string | null): string | null {
+  if (remembered && households.some((h) => h.id === remembered)) return remembered;
+  return households.find((h) => h.active)?.id ?? households[0]?.id ?? null;
+}
 const TripRoleContext = createContext<"viewer" | "editor" | "owner" | null>(null);
 
 export function useIdentity(): Identity | null {
@@ -53,32 +95,106 @@ export function TripRoleBoundary({
   return <TripRoleContext.Provider value={role}>{children}</TripRoleContext.Provider>;
 }
 
+type ProviderApi = Pick<typeof defaultApi, "me"> & Partial<Pick<typeof defaultApi, "households">>;
+
 export function IdentityProvider({
   api = defaultApi,
   children,
 }: {
-  api?: Pick<typeof defaultApi, "me">;
+  /**
+   * `households` is optional so a test can supply just `me`; without it the
+   * provider skips household resolution and behaves as it always did.
+   */
+  api?: ProviderApi;
   children: ReactNode;
 }) {
   const [identity, setIdentity] = useState<Identity | null>(null);
+  const [status, setStatus] = useState<AuthStatus>("loading");
+  const [households, setHouseholds] = useState<HouseholdEntry[]>([]);
+  const [activeHouseholdId, setActiveId] = useState<string | null>(getActiveHousehold());
+  // With no remembered choice and a households API, hold the tree back until
+  // one is chosen: otherwise every page fires its first requests with no
+  // header, and a two-household account gets a screen of 401s.
+  const [resolved, setResolved] = useState<boolean>(!api.households || getActiveHousehold() !== null);
+
+  const loadIdentity = useCallback(
+    (isCancelled: () => boolean) =>
+      api.me().then(
+        (me) => {
+          if (isCancelled()) return;
+          setIdentity(me);
+          setStatus("ready");
+        },
+        (err: unknown) => {
+          if (isCancelled()) return;
+          // Not surfaced as an error here on purpose: every data-fetching
+          // page reports its own failure, and Home's error panel is far more
+          // useful than a nav chip. These two states get their own screens.
+          if (err instanceof ApiError && err.status === 401) setStatus("signedOut");
+          else if (err instanceof ApiError && err.status === 403 && err.detail === "No household") setStatus("noHousehold");
+        },
+      ),
+    [api],
+  );
 
   useEffect(() => {
     let cancelled = false;
-    api.me().then(
-      (me) => {
-        if (!cancelled) setIdentity(me);
-      },
-      () => {
-        // Swallowed on purpose. A failing /api/me means the session is gone,
-        // which every data-fetching page reports for itself with a much more
-        // useful message than a nav chip could -- see Home's error panel.
-        // Duplicating it here would show two errors for one cause.
-      },
-    );
+    const isCancelled = () => cancelled;
+    (async () => {
+      if (api.households) {
+        try {
+          const list = await api.households.list();
+          if (cancelled) return;
+          setHouseholds(list);
+          const chosen = chooseHousehold(list, getActiveHousehold());
+          if (chosen !== getActiveHousehold()) setActiveHousehold(chosen);
+          setActiveId(chosen);
+          if (list.length === 0) setStatus("noHousehold");
+        } catch (err) {
+          if (cancelled) return;
+          if (err instanceof ApiError && err.status === 401) {
+            setStatus("signedOut");
+            setResolved(true);
+            return;
+          }
+          // Any other failure: fall through and let /api/me decide.
+        } finally {
+          if (!cancelled) setResolved(true);
+        }
+      }
+      await loadIdentity(isCancelled);
+    })();
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, loadIdentity]);
 
-  return <IdentityContext.Provider value={identity}>{children}</IdentityContext.Provider>;
+  const switchHousehold = useCallback(
+    async (id: string) => {
+      if (!households.some((h) => h.id === id)) return;
+      setActiveHousehold(id);
+      setActiveId(id);
+      setIdentity(null);
+      // Persist on the session too, so a new tab opens here. Best-effort:
+      // the header already scopes every request from this tab.
+      await api.households?.select(id).catch(() => undefined);
+      await loadIdentity(() => false);
+    },
+    [api, households, loadIdentity],
+  );
+
+  const householdState = useMemo<HouseholdState>(
+    () => ({ status, households, activeHouseholdId, switchHousehold }),
+    [status, households, activeHouseholdId, switchHousehold],
+  );
+
+  return (
+    <HouseholdContext.Provider value={householdState}>
+      <IdentityContext.Provider value={identity}>
+        {/* Keyed by household: switching remounts every page, so nothing
+            fetched for the previous household survives into the next. */}
+        {resolved && <Fragment key={activeHouseholdId ?? "none"}>{children}</Fragment>}
+      </IdentityContext.Provider>
+    </HouseholdContext.Provider>
+  );
 }

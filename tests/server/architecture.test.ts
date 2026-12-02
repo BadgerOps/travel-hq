@@ -252,6 +252,56 @@ describe("architecture", () => {
   });
 
   /**
+   * App-native sign-in (#85) only works if /auth/* and /invite/* reach the
+   * Worker as navigations. Without run_worker_first the SPA fallback serves
+   * index.html for them in every environment, and without the sw.js bypass a
+   * cached shell can answer the redirect back from Google.
+   */
+  it("routes /auth/* and /invite/* to the Worker in every environment and past the service worker", () => {
+    const toml = readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8");
+    const lists = [...toml.matchAll(/^run_worker_first\s*=\s*\[(.*)\]/gm)].map((m) => m[1]!);
+    expect(lists.length, "one run_worker_first per environment").toBe(3);
+    for (const list of lists) {
+      expect(list).toContain('"/api/*"');
+      expect(list).toContain('"/auth/*"');
+      expect(list).toContain('"/invite/*"');
+    }
+    const sw = readFileSync(join(REPO_ROOT, "public", "sw.js"), "utf8");
+    expect(sw).toContain('url.pathname.startsWith("/auth/")');
+    expect(sw).toContain('url.pathname.startsWith("/invite/")');
+  });
+
+  /**
+   * The OIDC protocol code and the sign-in routes are NOT on the raw-SQL
+   * allowlist: everything they persist goes through repos/ (SessionStore,
+   * AccountStore, InviteStore), where the token-hashing and the atomic
+   * batches live. This pins that so a later "quick fix" cannot add them.
+   */
+  it("keeps oidc/ and the auth routes off the raw-SQL allowlist", () => {
+    for (const rel of [join("oidc", "google.ts"), join("oidc", "sign-in.ts"), join("oidc", "csrf.ts"), join("routes", "auth.ts"), join("routes", "households.ts")]) {
+      expect(isAllowed(rel), rel).toBe(false);
+      const stripped = stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"));
+      expect(BANNED_CALLS.some((needle) => stripped.includes(needle)), rel).toBe(false);
+    }
+  });
+
+  /**
+   * Session and invite tokens are bearer secrets. The tables hold only
+   * `token_hash`; a plaintext `token` column would make every D1 export a
+   * login.
+   */
+  it("stores session and invite tokens only as hashes", () => {
+    const migration = readFileSync(join(REPO_ROOT, "migrations", "0023_oidc_sessions_invites.sql"), "utf8");
+    expect(migration).toMatch(/token_hash\s+TEXT NOT NULL UNIQUE/);
+    expect(migration).not.toMatch(/^\s*token\s+TEXT/m);
+    for (const rel of [join("repos", "session.ts"), join("repos", "invite.ts")]) {
+      const source = stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"));
+      expect(source, rel).toContain("sha256Hex(");
+      expect(source, rel).not.toMatch(/INSERT INTO (session|invite)[^`]*\btoken\b(?!_hash)/);
+    }
+  });
+
+  /**
    * package.json's version is not decoration: vite.config.ts substitutes it
    * into the bundle as __APP_VERSION__, and Settings shows it so a bug report
    * can name the build it came from. That number is only useful if it agrees

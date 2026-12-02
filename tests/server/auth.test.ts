@@ -4,11 +4,18 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import type { JSONWebKeySet } from "jose";
 import {
   createAccessVerifier,
+  resolveAuthenticator,
   resolveDevIdentity,
+  resolveIdentity,
   resolveVerifier,
   AuthError,
   HouseholdAccessError,
+  NoHouseholdError,
 } from "../../src/server/auth.js";
+import { SessionStore } from "../../src/server/repos/session.js";
+import { passesCsrfCheck } from "../../src/server/oidc/csrf.js";
+import { safeNextPath } from "../../src/server/oidc/google.js";
+import { isInstanceAdmin, signupMode } from "../../src/server/oidc/config.js";
 
 const TEAM = "https://example.cloudflareaccess.com";
 const AUD = "test-aud";
@@ -46,6 +53,7 @@ beforeEach(async () => {
   pub.alg = "RS256";
   jwks = { keys: [pub] };
 
+  await env.DB.exec("DELETE FROM session");
   await env.DB.exec("DELETE FROM household_member");
   await env.DB.exec("DELETE FROM user");
   await env.DB.exec("DELETE FROM household");
@@ -228,5 +236,107 @@ describe("resolveVerifier", () => {
       CF_ACCESS_AUD: AUD,
     });
     await expect(verify(req({}))).rejects.toThrow(AuthError);
+  });
+});
+
+describe("resolveDevIdentity header parity (#90)", () => {
+  it("honors X-Travel-HQ-Household exactly like production", async () => {
+    await member("hh-a", "owner");
+    await member("hh-b", "viewer");
+    expect(await resolveDevIdentity(env.DB, "ava@example.com", "hh-b")).toMatchObject({ householdId: "hh-b", role: "viewer" });
+  });
+
+  it("fails closed on a non-member household with the same HouseholdAccessError", async () => {
+    await member("hh-a", "owner");
+    await expect(resolveDevIdentity(env.DB, "ava@example.com", "hh-b")).rejects.toThrow(HouseholdAccessError);
+  });
+
+  it("fails closed on ambiguous membership with no header instead of picking one", async () => {
+    await member("hh-a", "owner");
+    await member("hh-b", "viewer");
+    await expect(resolveDevIdentity(env.DB, "ava@example.com")).rejects.toThrow(/Ambiguous household membership/);
+  });
+
+  it("matches the dev email case-insensitively", async () => {
+    await member("hh-a", "owner");
+    expect(await resolveDevIdentity(env.DB, "AVA@Example.COM")).toMatchObject({ userId: "u1" });
+  });
+
+  it("the dev verifier passes the request header through", async () => {
+    await member("hh-a", "owner");
+    await member("hh-b", "viewer");
+    const verify = resolveVerifier({ DB: env.DB, TRAVEL_HQ_ENV: "development", TRAVEL_HQ_DEV_EMAIL: "ava@example.com" });
+    expect(await verify(req({ [HOUSEHOLD_HEADER]: "hh-b" }))).toMatchObject({ householdId: "hh-b" });
+    await expect(verify(req({}))).rejects.toThrow(/Ambiguous/);
+    await expect(verify(req({ [HOUSEHOLD_HEADER]: "hh-nope" }))).rejects.toThrow(HouseholdAccessError);
+  });
+});
+
+describe("resolveAuthenticator", () => {
+  it("prefers Google sessions when GOOGLE_CLIENT_ID is set, without needing Access config", () => {
+    const auth = resolveAuthenticator({ DB: env.DB, GOOGLE_CLIENT_ID: "cid", GOOGLE_CLIENT_SECRET: "s" });
+    expect(auth.mode).toBe("google");
+  });
+
+  it("fails closed when GOOGLE_CLIENT_ID is set without its secret", () => {
+    expect(() => resolveAuthenticator({ DB: env.DB, GOOGLE_CLIENT_ID: "cid" })).toThrow(/GOOGLE_CLIENT_SECRET/);
+  });
+
+  it("keeps Cloudflare Access when GOOGLE_CLIENT_ID is unset or blank", () => {
+    expect(resolveAuthenticator({ DB: env.DB, GOOGLE_CLIENT_ID: "  ", CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: AUD }).mode).toBe("access");
+  });
+
+  it("the Google session authenticator rejects a missing or unknown cookie and accepts a live session", async () => {
+    await member("hh-a", "owner");
+    const auth = resolveAuthenticator({ DB: env.DB, GOOGLE_CLIENT_ID: "cid", GOOGLE_CLIENT_SECRET: "s" });
+    await expect(auth.authenticate(req({}))).rejects.toThrow(AuthError);
+    await expect(auth.authenticate(req({ cookie: "__Host-thq_session=bogus" }))).rejects.toThrow(AuthError);
+    const { token } = await new SessionStore(env.DB).create("u1", "hh-a");
+    const principal = await auth.authenticate(req({ cookie: `other=1; __Host-thq_session=${token}` }));
+    expect(principal).toMatchObject({ userId: "u1", via: "session", activeHouseholdId: "hh-a" });
+    // A session for a user with no membership is a NoHouseholdError (403), not a 401 loop.
+    await env.DB.exec("DELETE FROM household_member");
+    await expect(resolveIdentity(env.DB, principal, req({}))).rejects.toThrow(NoHouseholdError);
+  });
+});
+
+describe("passesCsrfCheck", () => {
+  const post = (headers: Record<string, string>) => new Request("http://app.example/api/x", { method: "POST", headers });
+  it("accepts safe methods regardless of origin", () => {
+    expect(passesCsrfCheck(new Request("http://app.example/api/x", { headers: { origin: "https://evil.example" } }), "http://app.example")).toBe(true);
+  });
+  it("requires an exact Origin match when Origin is present", () => {
+    expect(passesCsrfCheck(post({ origin: "http://app.example" }), "http://app.example")).toBe(true);
+    expect(passesCsrfCheck(post({ origin: "http://app.example.evil.example" }), "http://app.example")).toBe(false);
+    expect(passesCsrfCheck(post({ origin: "null" }), "http://app.example")).toBe(false);
+  });
+  it("without Origin, requires same-origin fetch metadata AND a JSON body", () => {
+    expect(passesCsrfCheck(post({}), "http://app.example")).toBe(false);
+    expect(passesCsrfCheck(post({ "content-type": "application/json" }), "http://app.example")).toBe(false);
+    expect(passesCsrfCheck(post({ "sec-fetch-site": "same-origin", "content-type": "multipart/form-data" }), "http://app.example")).toBe(false);
+    expect(passesCsrfCheck(post({ "sec-fetch-site": "same-origin", "content-type": "application/json" }), "http://app.example")).toBe(true);
+  });
+});
+
+describe("safeNextPath", () => {
+  it("keeps same-origin paths and rejects everything that could leave the origin", () => {
+    expect(safeNextPath("/trips/1?x=y#days")).toBe("/trips/1?x=y#days");
+    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "evil", "", null, "/auth/google/start", "/invite/x"]) {
+      expect(safeNextPath(bad)).toBe("/");
+    }
+  });
+});
+
+describe("signupMode / instance admins", () => {
+  it("defaults to invite_only and only an exact 'open' opens signup", () => {
+    expect(signupMode({})).toBe("invite_only");
+    expect(signupMode({ SIGNUP_MODE: "open" })).toBe("open");
+    expect(signupMode({ SIGNUP_MODE: "Open" })).toBe("invite_only");
+    expect(signupMode({ SIGNUP_MODE: "invite_only" })).toBe("invite_only");
+  });
+  it("parses INSTANCE_ADMIN_EMAILS case-insensitively", () => {
+    expect(isInstanceAdmin({ INSTANCE_ADMIN_EMAILS: " Ops@Example.com,b@x.io " }, "ops@example.com")).toBe(true);
+    expect(isInstanceAdmin({ INSTANCE_ADMIN_EMAILS: "ops@example.com" }, "notops@example.com")).toBe(false);
+    expect(isInstanceAdmin({}, "ops@example.com")).toBe(false);
   });
 });

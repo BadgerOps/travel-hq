@@ -1,0 +1,383 @@
+import { newId } from "../ids.js";
+import type { Keyring } from "../crypto/envelope.js";
+import { isPlausibleEmail, normalizeEmail, randomToken, sha256Hex } from "../oidc/tokens.js";
+import { NotFoundError, TenantRepo, ValidationError } from "./base.js";
+import type { HouseholdContext, Role } from "./base.js";
+import { INVITABLE_ROLES } from "./household-member.js";
+import type { InvitableRole } from "./household-member.js";
+import { initialHouseholdKeyStatement } from "./household-key.js";
+import { normalizeHouseholdName } from "./account.js";
+import type { NewUser, UserRecord } from "./account.js";
+
+/**
+ * Invites (#85, #92): the only way a stranger gets an account under
+ * SIGNUP_MODE=invite_only.
+ *
+ *  - `join_household`: an OWNER invites someone into their own household
+ *    (HouseholdInviteRepo, tenant-scoped).
+ *  - `create_household`: an INSTANCE ADMIN lets someone found a household of
+ *    their own (InviteStore, deployment-scoped).
+ *
+ * Tokens are 256 random bits, returned once as a copy-link and stored only as
+ * a SHA-256. Redemption requires the Google-verified email to equal
+ * `invite.email`, so a forwarded link is useless to anyone else.
+ */
+export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+export type InviteKind = "join_household" | "create_household";
+export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
+
+export type Invite = {
+  id: string;
+  email: string;
+  kind: InviteKind;
+  householdId: string | null;
+  householdName: string | null;
+  role: Role;
+  invitedByUserId: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  status: InviteStatus;
+};
+
+/** An invite as returned the one time its token exists: at creation. */
+export type CreatedInvite = Invite & { token: string };
+
+type InviteRow = {
+  id: string;
+  email: string;
+  kind: InviteKind;
+  household_id: string | null;
+  household_name: string | null;
+  role: Role;
+  invited_by_user_id: string | null;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+};
+
+const INVITE_COLUMNS = `id, email, kind, household_id, household_name, role, invited_by_user_id,
+  expires_at, accepted_at, revoked_at, created_at`;
+
+function toInvite(row: InviteRow, now: Date = new Date()): Invite {
+  const status: InviteStatus = row.revoked_at
+    ? "revoked"
+    : row.accepted_at
+      ? "accepted"
+      : row.expires_at <= now.toISOString()
+        ? "expired"
+        : "pending";
+  return {
+    id: row.id,
+    email: row.email,
+    kind: row.kind,
+    householdId: row.household_id,
+    householdName: row.household_name,
+    role: row.role,
+    invitedByUserId: row.invited_by_user_id,
+    expiresAt: row.expires_at,
+    acceptedAt: row.accepted_at,
+    revokedAt: row.revoked_at,
+    createdAt: row.created_at,
+    status,
+  };
+}
+
+function validEmail(raw: string): string {
+  const email = normalizeEmail(raw);
+  if (!isPlausibleEmail(email)) throw new ValidationError("Enter a valid email address");
+  return email;
+}
+
+/**
+ * Why a redemption was refused. Deliberately coarse: `invalid` covers unknown,
+ * revoked, expired and already-used alike, so a guessed token learns nothing.
+ */
+export class InviteRedemptionError extends Error {
+  constructor(readonly reason: "invalid" | "email_mismatch") {
+    super(reason === "invalid" ? "This invite link is no longer valid" : "This invite was sent to a different email address");
+  }
+}
+
+/** Owner-only management of `join_household` invites for the caller's household. */
+export class HouseholdInviteRepo extends TenantRepo {
+  constructor(db: D1Database, ctx: HouseholdContext) {
+    super(db, ctx);
+  }
+
+  async list(): Promise<Invite[]> {
+    this.requireOwner("Only household owners may manage invites");
+    const rows = await this.all<InviteRow>(
+      `SELECT ${INVITE_COLUMNS} FROM invite
+        WHERE {scope} AND kind = 'join_household'
+        ORDER BY created_at DESC`,
+    );
+    return rows.map((row) => toInvite(row));
+  }
+
+  async create(input: { email: string; role: InvitableRole }, now: Date = new Date()): Promise<CreatedInvite> {
+    this.requireOwner("Only household owners may manage invites");
+    if (!INVITABLE_ROLES.includes(input.role)) {
+      throw new ValidationError("Choose a role of admin or viewer");
+    }
+    const email = validEmail(input.email);
+    const existing = await this.unscoped<{ user_id: string }>(
+      "household_member is a join table keyed by household and user; pinned to the caller's household below",
+      `SELECT hm.user_id FROM household_member hm JOIN user u ON u.id = hm.user_id
+        WHERE hm.household_id = ? AND lower(u.email) = ?`,
+      this.ctx.householdId,
+      email,
+    );
+    if (existing.length > 0) throw new ValidationError("That address is already a member of this household");
+
+    const at = now.toISOString();
+    // One live link per address: a re-invite supersedes the old link rather
+    // than leaving two bearer tokens for the same seat in circulation.
+    await this.run(
+      `UPDATE invite SET revoked_at = ?2
+        WHERE {scope} AND kind = 'join_household' AND email = ?3
+          AND accepted_at IS NULL AND revoked_at IS NULL`,
+      at,
+      email,
+    );
+    const token = randomToken();
+    const id = newId();
+    const expiresAt = new Date(now.getTime() + INVITE_TTL_MS).toISOString();
+    await this.insert("invite", {
+      id,
+      email,
+      kind: "join_household",
+      household_name: null,
+      role: input.role,
+      token_hash: await sha256Hex(token),
+      invited_by_user_id: this.ctx.userId,
+      expires_at: expiresAt,
+      created_at: at,
+    });
+    const row = await this.get<InviteRow>(`SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`, id);
+    if (!row) throw new Error("Invite disappeared after being written");
+    return { ...toInvite(row, now), token };
+  }
+
+  /** 404 for an id outside this household -- never a membership oracle. */
+  async revoke(id: string, now: Date = new Date()): Promise<Invite> {
+    this.requireOwner("Only household owners may manage invites");
+    const changed = await this.runChanges(
+      `UPDATE invite SET revoked_at = ?2
+        WHERE {scope} AND id = ?3 AND kind = 'join_household'
+          AND accepted_at IS NULL AND revoked_at IS NULL`,
+      now.toISOString(),
+      id,
+    );
+    const row = await this.get<InviteRow>(`SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`, id);
+    if (!row || row.kind !== "join_household") throw new NotFoundError("Invite not found");
+    if (changed === 0 && row.accepted_at) throw new ValidationError("That invite has already been accepted");
+    return toInvite(row, now);
+  }
+}
+
+/**
+ * Deployment-scoped invite operations: Instance Admin `create_household`
+ * invites, and redemption (which happens before the redeemer has any
+ * household context at all).
+ */
+export class InviteStore {
+  constructor(private readonly db: D1Database) {}
+
+  async createHouseholdInvite(
+    input: { email: string; householdName?: string | null; invitedByUserId: string | null },
+    now: Date = new Date(),
+  ): Promise<CreatedInvite> {
+    const email = validEmail(input.email);
+    const householdName = input.householdName ? normalizeHouseholdName(input.householdName) : null;
+    const at = now.toISOString();
+    await this.db
+      .prepare(
+        `UPDATE invite SET revoked_at = ?
+          WHERE kind = 'create_household' AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL`,
+      )
+      .bind(at, email)
+      .run();
+    const token = randomToken();
+    const id = newId();
+    await this.db
+      .prepare(
+        `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
+                             invited_by_user_id, expires_at, created_at)
+         VALUES (?, ?, 'create_household', NULL, ?, 'owner', ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        email,
+        householdName,
+        await sha256Hex(token),
+        input.invitedByUserId,
+        new Date(now.getTime() + INVITE_TTL_MS).toISOString(),
+        at,
+      )
+      .run();
+    const created = await this.byId(id);
+    if (!created) throw new Error("Invite disappeared after being written");
+    return { ...toInvite(created, now), token };
+  }
+
+  async listHouseholdInvites(now: Date = new Date()): Promise<Invite[]> {
+    const { results } = await this.db
+      .prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE kind = 'create_household' ORDER BY created_at DESC`)
+      .all<InviteRow>();
+    return results.map((row) => toInvite(row, now));
+  }
+
+  async revokeHouseholdInvite(id: string, now: Date = new Date()): Promise<Invite> {
+    await this.db
+      .prepare(
+        `UPDATE invite SET revoked_at = ?
+          WHERE id = ? AND kind = 'create_household' AND accepted_at IS NULL AND revoked_at IS NULL`,
+      )
+      .bind(now.toISOString(), id)
+      .run();
+    const row = await this.byId(id);
+    if (!row || row.kind !== "create_household") throw new NotFoundError("Invite not found");
+    return toInvite(row, now);
+  }
+
+  /** The invite a token names, in any state; undefined for an unknown token. */
+  async findByToken(token: string): Promise<Invite | undefined> {
+    if (token === "" || token.length > 256) return undefined;
+    const row = await this.db
+      .prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE token_hash = ?`)
+      .bind(await sha256Hex(token))
+      .first<InviteRow>();
+    return row ? toInvite(row) : undefined;
+  }
+
+  /** The newest still-redeemable invite for an address, if any. */
+  async latestPendingForEmail(email: string, now: Date = new Date()): Promise<Invite | undefined> {
+    const row = await this.db
+      .prepare(
+        `SELECT ${INVITE_COLUMNS} FROM invite
+          WHERE email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+          ORDER BY created_at DESC LIMIT 1`,
+      )
+      .bind(normalizeEmail(email), now.toISOString())
+      .first<InviteRow>();
+    return row ? toInvite(row, now) : undefined;
+  }
+
+  /**
+   * Redeems an invite for a Google-verified identity, atomically.
+   *
+   * One `db.batch()`: the first statement CLAIMS the invite (a compare-and-set
+   * on accepted_at/revoked_at/expires_at/email), and every later statement is
+   * conditioned on that claim having happened in this batch. A lost race, a
+   * concurrent revoke, or an expiry between the pre-check and the batch
+   * therefore writes NOTHING -- no orphan user, no half-made household. A
+   * create_household invite's household id IS the invite id, so even two
+   * redemptions in the same millisecond cannot both create one: the second
+   * hits the primary key and the whole batch rolls back.
+   */
+  async redeem(
+    invite: Invite,
+    redeemer: { existing: UserRecord } | { newUser: NewUser },
+    verifiedEmail: string,
+    ring: Keyring,
+    now: Date = new Date(),
+  ): Promise<{ householdId: string; userId: string }> {
+    const email = normalizeEmail(verifiedEmail);
+    if (invite.status !== "pending") throw new InviteRedemptionError("invalid");
+    if (invite.email !== email) throw new InviteRedemptionError("email_mismatch");
+
+    const at = now.toISOString();
+    const claim = {
+      sql: "EXISTS (SELECT 1 FROM invite WHERE id = ? AND accepted_at = ? AND revoked_at IS NULL)",
+      params: [invite.id, at],
+    };
+    const statements: D1PreparedStatement[] = [
+      this.db
+        .prepare(
+          `UPDATE invite SET accepted_at = ?
+            WHERE id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
+        )
+        .bind(at, invite.id, email, at),
+    ];
+
+    let userId: string;
+    let displayName: string;
+    if ("existing" in redeemer) {
+      userId = redeemer.existing.id;
+      displayName = redeemer.existing.displayName ?? email;
+    } else {
+      userId = newId();
+      displayName = redeemer.newUser.displayName ?? email;
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO user (id, email, auth_subject, display_name, created_at)
+             SELECT ?, ?, ?, ?, ? WHERE ${claim.sql}`,
+          )
+          .bind(userId, email, redeemer.newUser.authSubject, redeemer.newUser.displayName, at, ...claim.params),
+      );
+    }
+
+    let householdId: string;
+    if (invite.kind === "create_household") {
+      householdId = invite.id;
+      const name = invite.householdName ?? `${displayName}'s household`;
+      statements.push(
+        this.db
+          .prepare(`INSERT INTO household (id, name, created_at) SELECT ?, ?, ? WHERE ${claim.sql}`)
+          .bind(householdId, normalizeHouseholdName(name.slice(0, 100)), at, ...claim.params),
+        this.db
+          .prepare(
+            `INSERT INTO household_member (household_id, user_id, role)
+             SELECT ?, ?, 'owner' WHERE ${claim.sql}`,
+          )
+          .bind(householdId, userId, ...claim.params),
+        this.db
+          .prepare(
+            `INSERT INTO person (id, household_id, user_id, display_name, email, created_at)
+             SELECT ?, ?, ?, ?, ?, ? WHERE ${claim.sql}`,
+          )
+          .bind(newId(), householdId, userId, displayName, email, at, ...claim.params),
+        await initialHouseholdKeyStatement(this.db, householdId, ring, at, claim),
+      );
+    } else {
+      if (!invite.householdId) throw new InviteRedemptionError("invalid");
+      householdId = invite.householdId;
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO household_member (household_id, user_id, role)
+             SELECT ?, ?, ? WHERE ${claim.sql}
+             ON CONFLICT(household_id, user_id) DO NOTHING`,
+          )
+          .bind(householdId, userId, invite.role, ...claim.params),
+        // Same shape as HouseholdMemberRepo.invite(): an unlinked person row
+        // that PersonRepo.ensureCurrentUser links on first visit, unless the
+        // household already tracks this person.
+        this.db
+          .prepare(
+            `INSERT INTO person (id, household_id, user_id, display_name, email, created_at)
+             SELECT ?, ?, NULL, ?, ?, ?
+              WHERE ${claim.sql}
+                AND NOT EXISTS (
+                  SELECT 1 FROM person
+                   WHERE household_id = ? AND (user_id = ? OR lower(trim(email)) = ?)
+                )`,
+          )
+          .bind(newId(), householdId, displayName, email, at, ...claim.params, householdId, userId, email),
+      );
+    }
+
+    const results = await this.db.batch(statements);
+    if ((results[0]?.meta.changes ?? 0) !== 1) throw new InviteRedemptionError("invalid");
+    return { householdId, userId };
+  }
+
+  private async byId(id: string): Promise<InviteRow | null> {
+    return this.db.prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE id = ?`).bind(id).first<InviteRow>();
+  }
+}

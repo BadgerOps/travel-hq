@@ -542,6 +542,52 @@ textarea.input { min-height: 90px; resize: vertical; }
   border-bottom: none;
 }
 .nav-user-menu a:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.nav-user-name {
+  padding: 6px 12px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 240px;
+}
+/* Household switcher (#90): only rendered for 2+ households. */
+.nav-household-switcher {
+  border: 0;
+  margin: 0 0 4px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--color-divider);
+  display: flex; flex-direction: column;
+}
+.nav-household-switcher legend {
+  padding: 4px 12px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+.nav-household-option {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.nav-household-option:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.nav-household-option input { accent-color: var(--color-accent); margin: 0; }
+.nav-sign-out {
+  display: flex; align-items: center;
+  min-height: 40px; padding: 0 12px;
+  margin-top: 4px;
+  border: 0; border-top: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: none;
+  color: inherit; font: inherit; font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-sign-out:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+/* Signed-out / no-household screens (#85). */
+.auth-gate { max-width: 32rem; margin: 15vh auto 0; padding: 0 var(--space-4, 16px); }
+.auth-gate .field { margin-top: var(--space-3, 12px); }
 .nav-user-menu a[aria-current="page"] { color: var(--color-accent); border-bottom: none; }
 
 /* Popover menu — the account menu's shape for the disclosures that hang off an

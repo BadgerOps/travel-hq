@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { HouseholdMemberRepo } from "../repos/household-member.js";
 import type { InvitableRole } from "../repos/household-member.js";
+import { HouseholdRepo } from "../repos/household.js";
+import { HouseholdInviteRepo } from "../repos/invite.js";
 import type { AppEnv } from "../index.js";
+import { inviteLink } from "./households.js";
 
 /**
  * `email` is checked here only for the things a schema can honestly check —
@@ -96,3 +99,82 @@ household.put("/members/:userId/role", async (c) => {
     ),
   );
 });
+
+/** Removes an account from the household. Owner-only; never the last owner (#92). */
+household.delete("/members/:userId", async (c) => {
+  await new HouseholdMemberRepo(c.get("db"), c.get("identity")).remove(c.req.param("userId"));
+  return c.body(null, 204);
+});
+
+// ------------------------------------------------------- the household itself
+
+household.get("/", async (c) => c.json(await new HouseholdRepo(c.get("db"), c.get("identity")).current()));
+
+const renameSchema = z.object({ name: z.string().max(200) }).strict();
+
+household.patch("/", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+  const parsed = renameSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: "Invalid household", details: parsed.error.issues }, 400);
+  return c.json(await new HouseholdRepo(c.get("db"), c.get("identity")).rename(parsed.data.name));
+});
+
+const deleteSchema = z.object({ confirmName: z.string().max(200) }).strict();
+
+/**
+ * Owner-only and irreversible: the body must repeat the household's name.
+ * See HouseholdRepo.delete for what goes with it (everything, including the
+ * DEK -- which is what makes it a crypto-shred).
+ */
+household.delete("/", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+  const parsed = deleteSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: "Invalid confirmation", details: parsed.error.issues }, 400);
+  await new HouseholdRepo(c.get("db"), c.get("identity")).delete(parsed.data.confirmName);
+  return c.body(null, 204);
+});
+
+// -------------------------------------------------- copy-link join invites
+
+/**
+ * Owner-managed `join_household` invites (#85). The response to POST is the
+ * ONE time the link exists in plaintext; afterwards only its hash is stored,
+ * so a lost link is revoked and re-issued, never re-shown.
+ */
+household.get("/invites", async (c) =>
+  c.json(await new HouseholdInviteRepo(c.get("db"), c.get("identity")).list()),
+);
+
+const createInviteSchema = z
+  .object({ email: z.string().trim().min(1).max(320), role: z.string() })
+  .strict();
+
+household.post("/invites", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+  const parsed = createInviteSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: "Invalid invitation", details: parsed.error.issues }, 400);
+  const invite = await new HouseholdInviteRepo(c.get("db"), c.get("identity")).create({
+    email: parsed.data.email,
+    role: parsed.data.role as InvitableRole,
+  });
+  return c.json(inviteLink(c, invite), 201);
+});
+
+household.delete("/invites/:inviteId", async (c) =>
+  c.json(await new HouseholdInviteRepo(c.get("db"), c.get("identity")).revoke(c.req.param("inviteId"))),
+);

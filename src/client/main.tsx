@@ -8,6 +8,7 @@ import React from "react";
 import "./styles.css";
 import { createRoot } from "react-dom/client";
 import { Shell } from "./components/Shell.js";
+import { AuthGate } from "./components/AuthGate.js";
 import { AppRoutes } from "./routes.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
 import { api } from "./api/client.js";
@@ -20,9 +21,11 @@ function ShellWithIdentity({ children }: { children: React.ReactNode }) {
 function App() {
   return (
     <IdentityProvider>
-      <ShellWithIdentity>
-        <AppRoutes />
-      </ShellWithIdentity>
+      <AuthGate>
+        <ShellWithIdentity>
+          <AppRoutes />
+        </ShellWithIdentity>
+      </AuthGate>
     </IdentityProvider>
   );
 }
