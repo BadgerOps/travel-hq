@@ -1,4 +1,4 @@
-import { TenantRepo, NotFoundError, ValidationError } from "./base.js";
+import { TenantRepo, ConflictError, NotFoundError, ValidationError } from "./base.js";
 import { newId } from "../ids.js";
 import { assertCalendarDate } from "./validation.js";
 
@@ -30,7 +30,42 @@ export type CreateChecklistInput = {
    * request returns the existing item instead of creating a second.
    */
   cancelReminderBookingId?: string;
+  /**
+   * The exact deadline instant the caller was SHOWN, required with
+   * `cancelReminderBookingId`. A tab loaded before someone moved the deadline
+   * would otherwise reserve the NEW deadline's key with the OLD reminder's
+   * due date and label, and the timely reminder could never be created.
+   * Mismatch is a 409.
+   */
+  expectedCancelBy?: string;
 };
+
+/** How long before the deadline the radar's reminder is due. */
+export const CANCEL_REMINDER_LEAD_HOURS = 48;
+
+/**
+ * The reminder's due date, from the STORED deadline: the calendar date, in the
+ * deadline's own zone, 48 hours before it — never earlier than today in that
+ * zone. Derived here rather than trusted from the client, so whatever the
+ * client computed against a stale view cannot become the stored due date.
+ */
+export function cancelReminderDueOn(cancelBy: string, cancelByTz: string | null, now = new Date()): string {
+  const localDate = (at: Date) => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: cancelByTz ?? "UTC",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(at);
+    } catch {
+      return at.toISOString().slice(0, 10);
+    }
+  };
+  const due = localDate(new Date(Date.parse(cancelBy) - CANCEL_REMINDER_LEAD_HOURS * 3_600_000));
+  const today = localDate(now);
+  return due < today ? today : due;
+}
 
 /** The radar reminder's key: one per booking per exact deadline instant. */
 export function cancelReminderKey(bookingId: string, cancelBy: string): string {
@@ -97,9 +132,18 @@ export class ChecklistRepo extends TenantRepo {
     }
 
     let dedupeKey: string | null = null;
+    let dueOn = input.dueOn;
     if (input.cancelReminderBookingId !== undefined) {
-      const booking = await this.get<{ id: string; trip_id: string; cancel_by: string | null }>(
-        "SELECT id, trip_id, cancel_by FROM booking WHERE {scope} AND id = ?2",
+      if (input.expectedCancelBy === undefined) {
+        throw new ValidationError("A cancellation reminder needs the deadline it was created from");
+      }
+      const booking = await this.get<{
+        id: string;
+        trip_id: string;
+        cancel_by: string | null;
+        cancel_by_tz: string | null;
+      }>(
+        "SELECT id, trip_id, cancel_by, cancel_by_tz FROM booking WHERE {scope} AND id = ?2",
         input.cancelReminderBookingId,
       );
       // A booking on another trip is reported exactly like one that does not
@@ -110,7 +154,13 @@ export class ChecklistRepo extends TenantRepo {
       if (!booking.cancel_by) {
         throw new ValidationError("This booking has no cancellation deadline to be reminded about");
       }
+      if (booking.cancel_by !== input.expectedCancelBy) {
+        throw new ConflictError(
+          "This booking's cancellation deadline has changed since this page loaded. Reload to see the new deadline.",
+        );
+      }
       dedupeKey = cancelReminderKey(booking.id, booking.cancel_by);
+      dueOn = cancelReminderDueOn(booking.cancel_by, booking.cancel_by_tz);
       const existing = await this.findByDedupeKey(dedupeKey);
       if (existing) return { item: existing, created: false };
     }
@@ -122,7 +172,7 @@ export class ChecklistRepo extends TenantRepo {
         trip_id: input.tripId,
         person_id: input.personId ?? null,
         label: input.label,
-        due_on: input.dueOn ?? null,
+        due_on: dueOn ?? null,
         done_at: null,
         dedupe_key: dedupeKey,
         created_at: new Date().toISOString(),

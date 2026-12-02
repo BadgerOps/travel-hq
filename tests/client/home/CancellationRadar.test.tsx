@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
+import { ApiError } from "../../../src/client/api/client.js";
 import { CancellationRadar } from "../../../src/client/home/CancellationRadar.js";
 import { Home } from "../../../src/client/pages/Home.js";
 import { cancelReminderKey, radarEntries, reminderLabel } from "../../../src/client/lib/cancellation.js";
@@ -106,6 +107,7 @@ describe("CancellationRadar", () => {
       label: reminderLabel(booking() as never),
       // The server derives the dedupe key from this booking's stored deadline.
       cancelReminderBookingId: "b1",
+      expectedCancelBy: "2026-10-03T00:00:00.000Z",
     });
     expect(await screen.findByText("Reminder added")).toBeInTheDocument();
   });
@@ -174,5 +176,45 @@ describe("Home — free-cancellation radar", () => {
     );
     expect(await screen.findByText("Free-cancellation radar")).toBeInTheDocument();
     expect(screen.getByTestId("cancel-radar-row")).toHaveTextContent("Lake McDonald Lodge");
+  });
+});
+
+describe("CancellationRadar — a deadline that moved after the dashboard loaded", () => {
+  it("shows the server's 409 and does not claim the reminder was added", async () => {
+    const api = {
+      checklist: {
+        list: vi.fn(async () => []),
+        create: vi.fn(async () => {
+          throw new ApiError(
+            "POST /api/checklist failed: 409",
+            409,
+            "This booking's cancellation deadline has changed since this page loaded. Reload to see the new deadline.",
+          );
+        }),
+      },
+    };
+    const { hook } = memoryLocation({ path: "/" });
+    render(
+      <Router hook={hook}>
+        <CancellationRadar
+          entries={radarEntries([TRIP as never], { t1: [booking()] as never }, NOW, TODAY)}
+          api={api as never}
+          today={TODAY}
+          canWrite
+        />
+      </Router>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/deadline has changed.*Reload/);
+    expect(api.checklist.create).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedCancelBy: "2026-10-03T00:00:00.000Z" }),
+    );
+    expect(screen.queryByText("Reminder added")).not.toBeInTheDocument();
+    // The button stays, so a reload-and-retry is one click away.
+    expect(
+      screen.getByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+    ).toBeEnabled();
   });
 });
