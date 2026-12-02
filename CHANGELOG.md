@@ -30,13 +30,23 @@ one this file records.
   PDF imports read the same facts: the model is asked for them, and for a
   single-booking confirmation a conservative pattern reader fills in what it
   left blank ("Free cancellation until Oct 7, 2026 at 6 PM", "48 hours before
-  check-in", "non-refundable"). They are staged on the review draft, can be
-  corrected there, and land on the booking at accept.
+  check-in", "non-refundable"). That reader would rather leave a deadline
+  unset than print a late one: it honors a stated timezone, treats "before"
+  as exclusive, never invents an end-of-day time, voids invalid times, and
+  never reads a negated, partial-refund or fee-bearing policy as free
+  cancellation. They are staged on the review draft, can be corrected there,
+  and land on the booking at accept; merging duplicate bookings keeps them.
+  The radar ignores completed and past trips and bookings that already
+  happened, and its reminder is idempotent per booking deadline: a repeat
+  or concurrent press returns the existing item (200) instead of a copy.
 - **Card-linked bookings, travel protections and the travel packet (#89,
   part 1).** A booking can name the household card that paid for it
   (`paidWithCardId`); a card from another household answers 404, exactly like
   one that does not exist, and the database refuses the link even when the
-  repository is bypassed. Cards record their rental-car CDW (primary,
+  repository is bypassed. Card ids stay private to household owners and
+  admins: household viewers and invited trip guests never see
+  `paidWithCardId` in any booking response, and a trip editor who tries to
+  set or clear it gets a 403. Cards record their rental-car CDW (primary,
   secondary, none), trip-delay and baggage terms, and benefits hotline —
   still no card numbers. The booking dialog suggests the best card for the
   booking's kind and says why (matching earn multiplier, unspent credits,
@@ -50,10 +60,12 @@ one this file records.
   `cancel_by`, `cancel_by_tz`, `refundability`, `cancellation_terms` to
   `booking` and `draft_booking`, `paid_with_card_id` (ON DELETE SET NULL, with
   same-household triggers) to `booking`, and `rental_cdw`,
-  `trip_delay_terms`, `baggage_terms`, `benefits_phone` to `card`. The
+  `trip_delay_terms`, `baggage_terms`, `benefits_phone` to `card`, and a
+  `dedupe_key` (unique per household when set) to `checklist_item`. The
   existing `POST /api/trips/:tripId/bookings`, `PUT /api/bookings/:bookingId`,
-  `PATCH /api/imports/drafts/:draftId` and `/api/cards` routes accept the new
-  fields; no endpoints were added.
+  `PATCH /api/imports/drafts/:draftId`, `/api/cards` and `POST /api/checklist`
+  (new optional `cancelReminderBookingId`) routes accept the new fields; no
+  endpoints were added.
 - **Travel HQ can run its own Google sign-in, with invites, and one account can
   belong to several households** (#85, #90, #91, #92). Off unless
   `GOOGLE_CLIENT_ID` is set; Cloudflare Access deployments behave exactly as

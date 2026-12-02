@@ -392,6 +392,8 @@ export function createApi(config: ApiConfig = {}) {
         label: string;
         personId?: string;
         dueOn?: string;
+        /** The radar's reminder: idempotent per booking deadline (200 on repeat). */
+        cancelReminderBookingId?: string;
       }) =>
         request<ChecklistItem>("/api/checklist", {
           method: "POST",

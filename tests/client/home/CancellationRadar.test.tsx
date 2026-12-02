@@ -5,7 +5,7 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { CancellationRadar } from "../../../src/client/home/CancellationRadar.js";
 import { Home } from "../../../src/client/pages/Home.js";
-import { radarEntries, reminderLabel } from "../../../src/client/lib/cancellation.js";
+import { cancelReminderKey, radarEntries, reminderLabel } from "../../../src/client/lib/cancellation.js";
 
 const NOW = new Date("2026-10-01T12:00:00.000Z");
 const TODAY = "2026-10-01";
@@ -48,7 +48,11 @@ function booking(over: Record<string, unknown> = {}) {
   };
 }
 
-function renderRadar(bookings = [booking()], checklist: unknown[] = []) {
+function renderRadar(
+  bookings: Array<ReturnType<typeof booking>> = [booking()],
+  checklist: unknown[] = [],
+  trips: unknown[] = [TRIP],
+) {
   const api = {
     checklist: {
       list: vi.fn(async () => checklist),
@@ -59,7 +63,14 @@ function renderRadar(bookings = [booking()], checklist: unknown[] = []) {
   render(
     <Router hook={hook}>
       <CancellationRadar
-        entries={radarEntries([TRIP as never], { t1: bookings as never }, NOW)}
+        entries={radarEntries(
+          trips as never,
+          Object.fromEntries(
+            (trips as Array<{ id: string }>).map((t) => [t.id, bookings.filter((b) => b.tripId === t.id)]),
+          ) as never,
+          NOW,
+          TODAY,
+        )}
         api={api as never}
         today={TODAY}
         canWrite
@@ -93,14 +104,47 @@ describe("CancellationRadar", () => {
       // 48h before Oct 2 6 PM Denver is Sep 30 — clamped to today.
       dueOn: TODAY,
       label: reminderLabel(booking() as never),
+      // The server derives the dedupe key from this booking's stored deadline.
+      cancelReminderBookingId: "b1",
     });
     expect(await screen.findByText("Reminder added")).toBeInTheDocument();
   });
 
-  it("recognizes a reminder that is already on the checklist", async () => {
-    renderRadar([booking()], [{ id: "c0", label: reminderLabel(booking() as never) }]);
+  it("recognizes a reminder already on the checklist by its key, not its label", async () => {
+    renderRadar(
+      [booking()],
+      [{ id: "c0", label: "renamed by hand", dedupeKey: cancelReminderKey("b1", booking().cancelBy) }],
+    );
     expect(await screen.findByText("Reminder added")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add 48h checklist reminder/ })).not.toBeInTheDocument();
+  });
+
+  it("does not let identical labels on different trips suppress each other", async () => {
+    const other = { ...TRIP, id: "t2", title: "Glacier again" };
+    const twin = booking({ id: "b2", tripId: "t2" });
+    // Same title, same deadline → same label; only b1 actually has a reminder.
+    renderRadar(
+      [booking(), twin],
+      [{ id: "c0", label: reminderLabel(twin as never), dedupeKey: cancelReminderKey("b1", booking().cancelBy) }],
+      [TRIP, other],
+    );
+    await screen.findByText("Reminder added");
+    expect(screen.getAllByText("Reminder added")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }))
+      .toHaveLength(1);
+  });
+
+  it("does not treat a label-only match as an existing reminder", async () => {
+    const api = renderRadar([booking()], [
+      { id: "c0", label: reminderLabel(booking() as never), dedupeKey: null },
+    ]);
+    await waitFor(() => expect(api.checklist.list).toHaveBeenCalled());
+    // Let the listing's promise settle before asserting nothing changed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(
+      screen.getByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Reminder added")).not.toBeInTheDocument();
   });
 
   it("renders nothing when no deadline is within two weeks", () => {

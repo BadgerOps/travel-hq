@@ -355,15 +355,22 @@ function detailsForKind(
 
 /**
  * A model's paraphrase of the policy, mapped onto the three stored words.
- * Order matters: "non-refundable" contains "refundable", and "refundable as a
- * travel credit" is a credit, not money back.
+ * Order matters: "non-refundable" contains "refundable", "refundable as a
+ * travel credit" is a credit, not money back — and "no free cancellation" or
+ * "50% refund" must never come out as `refundable`, because that word is what
+ * tells the family their money comes back. Anything partial, negated or
+ * unrecognized is null (not recorded).
  */
 export function normalizeRefundability(value: string | null | undefined): Refundability | null {
   if (!value) return null;
   const text = value.toLowerCase().replace(/[\s-]+/g, "_");
-  if (/non_?refundable|no_refund|not_refundable/.test(text)) return "non_refundable";
+  if (/non_?refundable|no_refunds?\b|not_refundable/.test(text)) return "non_refundable";
+  if (/\d+(?:\.\d+)?_?%|partial|fee|penalty/.test(text)) return null;
+  if (/(?:^|_)(?:no|not|never|without)_(?:\w+_){0,2}?(?:free|full|fully)/.test(text)) return null;
   if (/credit|voucher/.test(text)) return "credit_only";
-  if (/refundable|free_cancellation|full_refund/.test(text)) return "refundable";
+  if (/^refundable$|fully_refundable|free_cancell?ation|full_refund|^refundable_/.test(text)) {
+    return "refundable";
+  }
   return null;
 }
 

@@ -36,10 +36,108 @@ describe("readCancellationFacts", () => {
     expect(facts.cancellationTerms).toContain("Free cancellation until October 7, 2026");
   });
 
-  it("treats a date with no time as the end of that local day", () => {
+  it("never invents an end-of-day time for an until/by date with no time", () => {
     const facts = readCancellationFacts("Cancel by 2026-10-07 for a full refund.", DENVER);
-    expect(facts.cancelBy).toBe("2026-10-08T05:59:00.000Z");
+    expect(facts.cancelBy).toBeNull();
+    expect(facts.cancelByTz).toBeNull();
+    // Still a fully refundable booking — only the exact moment is unknown.
     expect(facts.refundability).toBe("refundable");
+  });
+
+  // Review finding #1 (HIGH): each of these used to print a deadline AFTER
+  // the real one, which is the one mistake this parser must not make.
+  it("honors an explicitly stated zone over the booking's own", () => {
+    const facts = readCancellationFacts(
+      "Free cancellation until October 7, 2026 at 6 PM Eastern Time.",
+      DENVER,
+    );
+    // 6 PM EDT is 22:00 UTC — not midnight, which 6 PM Denver would be.
+    expect(facts).toMatchObject({
+      cancelBy: "2026-10-07T22:00:00.000Z",
+      cancelByTz: "America/New_York",
+    });
+  });
+
+  it("reads a fixed abbreviation as an offset, not a region", () => {
+    // MST is UTC-7 even in October (Arizona), never Denver's MDT.
+    const facts = readCancellationFacts(
+      "Free cancellation until Oct 7, 2026 6:00 PM MST.",
+      { startsAt: null, zone: "America/New_York" },
+    );
+    expect(facts).toMatchObject({ cancelBy: "2026-10-08T01:00:00.000Z", cancelByTz: "Etc/GMT+7" });
+  });
+
+  it("leaves the deadline unset for a zone abbreviation it cannot place", () => {
+    const facts = readCancellationFacts("Free cancellation until Oct 7, 2026 at 6 PM IST.", DENVER);
+    expect(facts.cancelBy).toBeNull();
+    expect(facts.refundability).toBe("refundable");
+  });
+
+  it("keeps 'before' exclusive: the window closes as that day begins", () => {
+    const facts = readCancellationFacts("Free cancellation before October 7.", DENVER);
+    // Year borrowed from the stay (Oct 9, 2026); 00:00 MDT on Oct 7.
+    expect(facts.cancelBy).toBe("2026-10-07T06:00:00.000Z");
+    const timed = readCancellationFacts("Free cancellation before Oct 7, 2026 at 3 PM.", DENVER);
+    expect(timed.cancelBy).toBe("2026-10-07T21:00:00.000Z");
+  });
+
+  it("voids the deadline on an invalid explicit time instead of defaulting", () => {
+    for (const text of [
+      "Free cancellation until October 7, 2026 at 25:00.",
+      "Free cancellation until October 7, 2026 at 13 PM.",
+      "Free cancellation until October 7, 2026 at midnight.",
+    ]) {
+      expect(readCancellationFacts(text, DENVER).cancelBy).toBeNull();
+    }
+  });
+
+  // Review finding #4: negated and partial-refund policies.
+  it("does not read a negated policy as free cancellation", () => {
+    const facts = readCancellationFacts(
+      "No free cancellation. Cancel by 2026-10-07 at 18:00 to receive a 50% refund.",
+      DENVER,
+    );
+    expect(facts.refundability).toBeNull();
+    expect(facts.cancelBy).toBeNull();
+    // The wording is kept so a human can read what the deadline buys.
+    expect(facts.cancellationTerms).toContain("50% refund");
+    expect(
+      readCancellationFacts("Free cancellation is not available for this rate.", DENVER).refundability,
+    ).toBeNull();
+    expect(
+      readCancellationFacts("This booking is not fully refundable after Oct 7, 2026 at 6 PM.", DENVER),
+    ).toMatchObject({ cancelBy: null, refundability: null });
+  });
+
+  it("keeps a partial refund or a cancellation fee from advertising a free window", () => {
+    expect(
+      readCancellationFacts("Cancel by Oct 7, 2026 at 6 PM for a full refund minus a $25 fee.", DENVER),
+    ).toMatchObject({ cancelBy: null, refundability: null });
+    expect(
+      readCancellationFacts("A cancellation fee of $50 applies until Oct 7, 2026 at 6 PM.", DENVER),
+    ).toMatchObject({ cancelBy: null, refundability: null });
+    expect(
+      readCancellationFacts("Partial refund if cancelled before Oct 7, 2026 at 6 PM.", DENVER),
+    ).toMatchObject({ cancelBy: null, refundability: null });
+  });
+
+  it("separates a free window from the fee that follows it", () => {
+    const facts = readCancellationFacts(
+      "Free cancellation until Oct 7, 2026 at 6 PM; after that a $50 fee applies.",
+      DENVER,
+    );
+    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", refundability: "refundable" });
+  });
+
+  // Review finding #7: abbreviations are not sentence ends.
+  it("survives month and meridiem abbreviations with periods", () => {
+    const facts = readCancellationFacts(
+      "Free cancellation until Oct. 7, 2026 at 6:00 p.m. Thereafter the deposit is kept.",
+      DENVER,
+    );
+    expect(facts.cancelBy).toBe("2026-10-08T00:00:00.000Z");
+    const am = readCancellationFacts("Free cancellation until Sept. 30, 2026, 9:30 a.m.", DENVER);
+    expect(am.cancelBy).toBe("2026-09-30T15:30:00.000Z");
   });
 
   it("reads a relative deadline against the booking's start", () => {
@@ -117,6 +215,10 @@ describe("normalizeExtractedBooking — cancellation fields", () => {
     expect(normalizeRefundability("credit_only")).toBe("credit_only");
     expect(normalizeRefundability("free cancellation")).toBe("refundable");
     expect(normalizeRefundability("it depends")).toBeNull();
+    expect(normalizeRefundability("No free cancellation")).toBeNull();
+    expect(normalizeRefundability("50% refund")).toBeNull();
+    expect(normalizeRefundability("refundable minus fee")).toBeNull();
+    expect(normalizeRefundability("refundable")).toBe("refundable");
     expect(normalizeRefundability(null)).toBeNull();
   });
 
@@ -212,7 +314,7 @@ describe("extractInboundEmail — cancellation facts reach the draft", () => {
     expect(draft).toMatchObject({
       refundability: "non_refundable",
       cancelBy: null,
-      cancellationTerms: "This rate is non-refundable",
+      cancellationTerms: "This rate is non-refundable.",
     });
   });
 });
