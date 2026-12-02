@@ -41,6 +41,10 @@ const CSR: CardWithPerks = {
   pointsProgram: "UR",
   pointsBalance: 85_000,
   balanceUpdatedAt: "2026-07-01T00:00:00.000Z",
+  rentalCdw: null,
+  tripDelayTerms: null,
+  baggageTerms: null,
+  benefitsPhone: null,
   perks: [CREDIT, MULTIPLIER],
   unspentCents: 30_000,
 };

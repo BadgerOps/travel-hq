@@ -5,8 +5,11 @@ import type {
   Booking,
   BookingSourceArtifact,
   BookingSubscriptionState,
+  CardWithPerks,
   Person,
 } from "../api/types.js";
+import { formatDeadline } from "../lib/cancellation.js";
+import { RefundabilityBadge } from "./RefundabilityBadge.js";
 import { useCanWrite } from "../api/identity.js";
 import { formatBookingWhen } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
@@ -41,6 +44,7 @@ const LOGISTICS_KEYS = [
 export function BookingDetailDialog({
   booking,
   people = [],
+  cards,
   api = defaultApi,
   onPeopleChanged,
   onSaved,
@@ -49,6 +53,8 @@ export function BookingDetailDialog({
 }: {
   booking: Booking;
   people?: Person[];
+  /** The household's cards, to name the paying card; absent for a trip guest. */
+  cards?: CardWithPerks[];
   api?: typeof defaultApi;
   onPeopleChanged?: () => void;
   /**
@@ -213,6 +219,7 @@ export function BookingDetailDialog({
         // form diffs against what it was seeded with, which would undo them.
         booking={{ ...booking, personIds }}
         people={people}
+        cards={cards}
         api={api}
         onSaved={() => {
           setEditing(false);
@@ -230,6 +237,7 @@ export function BookingDetailDialog({
         <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
           <span className="tag tag-accent">{booking.kind}</span>
           <span className="tag tag-neutral">{booking.status}</span>
+          <RefundabilityBadge value={booking.refundability} />
           {canWrite && (
             <button
               type="button"
@@ -292,6 +300,22 @@ export function BookingDetailDialog({
         )}
         {booking.costCents !== null && (
           <div className="card-meta">Cost {formatMoney(booking.costCents)}</div>
+        )}
+        {booking.cancelBy && booking.cancelByTz && (
+          <div className="card-meta">
+            Free cancellation until {formatDeadline(booking.cancelBy, booking.cancelByTz)}
+          </div>
+        )}
+        {booking.cancellationTerms && (
+          <div className="card-body" style={{ fontSize: 12.5 }}>
+            {booking.cancellationTerms}
+          </div>
+        )}
+        {booking.paidWithCardId && (
+          <div className="card-meta">
+            Paid with{" "}
+            {cards?.find((c) => c.id === booking.paidWithCardId)?.name ?? "a household card"}
+          </div>
         )}
         {hasDetails(booking.details, LOGISTICS_KEYS) && (
           <>

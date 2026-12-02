@@ -81,11 +81,21 @@ describe("TripDetail", () => {
     expect(screen.getByText("Guerneville, CA")).toBeInTheDocument();
   });
 
-  it("renders all five tabs", async () => {
+  it("renders every tab, the travel packet included", async () => {
     renderDetail();
-    for (const tab of ["Overview", "Day by day", "Costs", "Travelers", "Checklist"]) {
+    for (const tab of ["Overview", "Day by day", "Costs", "Travelers", "Checklist", "Travel packet"]) {
       expect(await screen.findByRole("radio", { name: tab })).toBeInTheDocument();
     }
+  });
+
+  it("opens the travel packet from its hash, so it can be linked and printed", async () => {
+    window.history.replaceState(null, "", "/trips/t1#packet");
+    renderDetail();
+    expect(await screen.findByRole("radio", { name: "Travel packet" })).toBeChecked();
+    expect(
+      await screen.findByRole("article", { name: "Travel packet for Mary & Winter Wedding" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What is covered?" })).toBeInTheDocument();
   });
 
   it("opens on Overview", async () => {

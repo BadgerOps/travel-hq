@@ -11,6 +11,7 @@ export type {
   TripAccessRole,
 } from "../../server/repos/trip-access.js";
 export type { Booking, BookingStatus } from "../../server/repos/booking.js";
+export type { Refundability } from "../../server/schemas/cancellation.js";
 export type { ItineraryDay } from "../../server/repos/itinerary.js";
 export type { TripDuplicateGroup } from "../../server/repos/duplicates.js";
 export type { DuplicateReason } from "../../server/dedupe.js";
@@ -37,6 +38,7 @@ export type {
   PerkWithStatus,
   PerkKind,
   PerkCadence,
+  RentalCdw,
   CreateCardInput,
   UpdateCardInput,
   CreatePerkInput,

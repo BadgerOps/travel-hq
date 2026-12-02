@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { TripRepo, TRIP_STATUSES } from "../repos/trip.js";
 import type { UpdateTripInput } from "../repos/trip.js";
-import { BookingRepo } from "../repos/booking.js";
+import { BookingRepo, REFUNDABILITY_VALUES } from "../repos/booking.js";
+import { MAX_CANCELLATION_TERMS_CHARS } from "../repos/validation.js";
 import { DuplicateRepo } from "../repos/duplicates.js";
 import { PersonRepo } from "../repos/person.js";
 import { RollupRepo } from "../repos/rollup.js";
@@ -150,6 +151,23 @@ const createBookingSchema = z
     pointsUsed: z.number().int().nonnegative().optional(),
     pointsProgram: z.string().optional(),
     status: z.enum(["draft", "planned", "booked", "cancelled"]).optional(),
+    // Cancellation facts and the paying card (#87/#89). The create schema is
+    // not strict, so leaving these out would SILENTLY DROP them from a new
+    // booking. Same shapes as updateBookingSchema; the repo re-checks the
+    // pairing and the card's household.
+    cancelBy: z
+      .string()
+      .refine(isValidInstant, {
+        message: "cancelBy must be an ISO-8601 instant with an explicit offset or Z",
+      })
+      .optional(),
+    cancelByTz: z
+      .string()
+      .refine(isValidTimezone, { message: "cancelByTz must be a valid IANA timezone" })
+      .optional(),
+    refundability: z.enum(REFUNDABILITY_VALUES).optional(),
+    cancellationTerms: z.string().max(MAX_CANCELLATION_TERMS_CHARS).optional(),
+    paidWithCardId: z.string().min(1).optional(),
     details: z.unknown(),
   })
   // Mirrors BookingRepo.create()'s assertTimezonePaired() at the API boundary,
@@ -163,6 +181,10 @@ const createBookingSchema = z
   .refine((v) => !v.endsAt || v.endsAtTz, {
     message: "endsAt requires endsAtTz (an IANA timezone)",
     path: ["endsAtTz"],
+  })
+  .refine((v) => (v.cancelBy === undefined) === (v.cancelByTz === undefined), {
+    message: "cancelBy and cancelByTz must be sent together",
+    path: ["cancelByTz"],
   })
   // Compared as parsed instants, not as strings: the same moment can be
   // written with different offsets, and a red-eye landing at 06:00+09:00 after

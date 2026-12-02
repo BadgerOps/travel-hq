@@ -469,3 +469,35 @@ describe("migrated schema", () => {
     expect(await env.DB.prepare("SELECT id FROM card WHERE id = ?").bind("c2").first()).toBeNull();
   });
 });
+
+describe("migration 0024 — cancellation and card protections", () => {
+  it("adds nullable cancellation columns to booking and draft_booking, and protections to card", async () => {
+    const columns = async (table: string) =>
+      new Map(
+        (await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name: string; notnull: number }>())
+          .results.map((c) => [c.name, c.notnull]),
+      );
+    const booking = await columns("booking");
+    for (const name of ["cancel_by", "cancel_by_tz", "refundability", "cancellation_terms", "paid_with_card_id"]) {
+      expect(booking.get(name)).toBe(0);
+    }
+    const draft = await columns("draft_booking");
+    for (const name of ["cancel_by", "cancel_by_tz", "refundability", "cancellation_terms"]) {
+      expect(draft.get(name)).toBe(0);
+    }
+    expect(draft.has("paid_with_card_id")).toBe(false);
+    const card = await columns("card");
+    for (const name of ["rental_cdw", "trip_delay_terms", "baggage_terms", "benefits_phone"]) {
+      expect(card.get(name)).toBe(0);
+    }
+  });
+
+  it("points paid_with_card_id at card with ON DELETE SET NULL", async () => {
+    const keys = await env.DB.prepare("PRAGMA foreign_key_list(booking)")
+      .all<{ table: string; from: string; on_delete: string }>();
+    expect(keys.results.find((k) => k.from === "paid_with_card_id")).toMatchObject({
+      table: "card",
+      on_delete: "SET NULL",
+    });
+  });
+});
