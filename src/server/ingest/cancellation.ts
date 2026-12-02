@@ -80,7 +80,7 @@ const PARTIAL = /\b\d{1,2}(?:\.\d+)?\s?%|\bpartial(?:ly)?\s+refund|\bhalf\b/i;
  * not count; anything else does.
  */
 const DEPOSIT_RETAINED =
-  /\bnon[-\s]?refundable\s+deposit\b|\bdeposit\s+(?:is|will\s+be|remains)\s+(?:non[-\s]?refundable|not\s+refundable|retained|kept|forfeited|withheld)\b|\b(?:retain|retains|keep|keeps|withhold|withholds)\s+(?:the\s+|a\s+|your\s+)?deposit\b/i;
+  /\bnon[-\s]?refundable\s+deposits?\b|\bdeposits?\s+(?:is|are|will\s+be|remains?|shall\s+be)\s+(?:non[-\s]?refundable|not\s+refundable|retained|kept|forfeit(?:ed)?|withheld)\b|\b(?:retain|retains|retained|keep|keeps|kept|withhold|withholds|forfeit|forfeits)\s+(?:the\s+|a\s+|any\s+|all\s+|your\s+)?deposits?\b/i;
 const AFTER_WINDOW = /\b(?:after|thereafter|afterwards|later\s+than|past\s+the)\b/i;
 
 const NON_REFUNDABLE = /\bnon[-\s]?refundable\b|\bno\s+refunds?\b|\bnot\s+refundable\b/i;
@@ -149,7 +149,10 @@ export function policySentences(text: string): string[] {
   return folded
     .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => s.replace(/\s+/g, " ").trim())
-    .filter((s) => s !== "" && POLICY.test(s));
+    // A deposit-retention sentence is policy even with no cancel/refund word
+    // in it ("We retain your deposit."): it must reach both the terms text a
+    // human reads and the retention check that withholds `refundable`.
+    .filter((s) => s !== "" && (POLICY.test(s) || DEPOSIT_RETAINED.test(s)));
 }
 
 /** "Free until Oct 7; after that a fee applies" is two clauses with two meanings. */
@@ -197,12 +200,20 @@ function deadlineIn(
       // "until October 7": start or end of the day? Unknown, so unset.
       return null;
     }
-    // The zone is whatever directly follows the later of the date and time.
-    const zoneAt = Math.max(date.end, time?.end ?? 0);
-    const stated = statedZone(tail.slice(zoneAt));
-    if (stated === "invalid") return null;
+    // A zone can follow the time ("6 PM EDT on October 7") or the date
+    // ("6 PM on October 7, 2026 EDT"), whichever comes first in the text — so
+    // both positions are read. Either one stating something unreadable voids
+    // the deadline; if both state a zone, every reading is a candidate and
+    // the earliest instant wins.
+    const positions = [...new Set([date.end, ...(time ? [time.end] : [])])];
+    const stated: Zone[] = [];
+    for (const at of positions) {
+      const zone = statedZone(tail.slice(at));
+      if (zone === "invalid") return null;
+      if (zone) stated.push(...zone);
+    }
     const local = `${date.value}T${wall}:00`;
-    if (stated) return earliest(local, stated);
+    if (stated.length > 0) return earliest(local, stated);
     if (!context.zone || !isValidTimezone(context.zone)) return null;
     return earliest(local, [{ iana: context.zone }]);
   }
