@@ -1,3 +1,4 @@
+import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { useEffect, useState } from "react";
 import { Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
@@ -253,15 +254,13 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     }
   }
 
-  // A household viewer — which every shared-trip account is — gets a 403 from
-  // /api/settings and lands here. This page is now entirely about the
-  // household, so there is genuinely nothing on it for them; what they came
-  // for is on /me, and saying where is the difference between a dead end and a
-  // signpost.
+  // Shared-trip viewers cannot read household settings, but can manage
+  // their own person-scoped calendar feeds here.
   if (forbidden) {
     return (
       <>
         <SettingsHeader />
+        <CalendarFeeds api={api} canWrite={canWrite} />
         <div className="settings-main">
           <div className="card" style={{ maxWidth: 560, alignItems: "flex-start", gap: 10 }}>
             <span className="card-title">Owners and admins only</span>
@@ -275,8 +274,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             </p>
           </div>
         </div>
-        {/* Still shown to a viewer: the one thing on this page they can use is
-            the number that identifies the build they are reporting against. */}
+        {/* The build identifier remains visible to viewers reporting a bug. */}
         <AboutBuild />
       </>
     );
@@ -285,6 +283,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     return (
       <>
         <SettingsHeader />
+        <CalendarFeeds api={api} canWrite={canWrite} />
         <div className="settings-main">
           <p className="warning" role="alert">{loadFailed}</p>
         </div>
@@ -295,6 +294,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   return (
     <>
       <SettingsHeader />
+      <CalendarFeeds api={api} canWrite={canWrite} />
       {settings === null && <p className="text-muted">Loading…</p>}
       {settings !== null && (
         <div className="split-main-rail">

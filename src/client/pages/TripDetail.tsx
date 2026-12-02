@@ -1,3 +1,4 @@
+import { DecisionBoard } from "../components/DecisionBoard.js";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
@@ -39,6 +40,7 @@ const TABS = [
   { id: "costs", label: "Costs" },
   { id: "travelers", label: "Travelers" },
   { id: "checklist", label: "Checklist" },
+  { id: "decisions", label: "Decisions" },
   { id: "packet", label: "Travel packet" },
 ] as const;
 
@@ -560,6 +562,17 @@ export function TripDetail({
           allPeople={people}
           onAdded={() => setReloadKey((n) => n + 1)}
           onRemoved={() => setReloadKey((n) => n + 1)}
+        />
+      )}
+      {tab === "decisions" && (
+        <DecisionBoard
+          tripId={trip.id}
+          api={api}
+          canWrite={trip.accessRole !== "viewer"}
+          onChanged={() => {
+            setRollup(null);
+            setReloadKey((key) => key + 1);
+          }}
         />
       )}
       {tab === "checklist" && <ChecklistTab tripId={trip.id} people={people} api={api} />}
