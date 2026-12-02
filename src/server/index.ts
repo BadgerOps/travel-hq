@@ -178,11 +178,11 @@ function matchedRoutePattern(c: Context<AppEnv>): string | null {
 }
 
 /**
- * The concrete path, minus any bearer secret it carries. `/invite/<token>`
- * IS the credential -- logging it verbatim would make the log stream a list
- * of working invite links -- so that segment is replaced by its pattern.
- * (Query strings, where `?invite=` and the OAuth `code` travel, are never
- * logged at all.)
+ * The concrete path, minus any bearer secret it could carry. Invite tokens
+ * no longer travel in URLs at all (copy links use a #fragment and the token
+ * is POSTed as JSON), but a stale or hand-built `/invite/<token>` must still
+ * never land in our log stream verbatim. Query strings (the OAuth `code`)
+ * are never logged.
  */
 export function loggablePath(pathname: string): string {
   return pathname.replace(/^\/invite\/[^/]*/, "/invite/:token");
@@ -276,15 +276,13 @@ export function createApp(overrides: AppOverrides = {}) {
     await next();
   });
   // Sign-in responses set and clear session cookies; never cache them either.
-  for (const path of ["/auth/*", "/invite/*"]) {
-    app.use(path, async (c, next) => {
-      c.header("Cache-Control", "no-store");
-      c.set("db", c.env.DB);
-      c.set("ring", overrides.ring ?? loadKeyring(c.env.ENCRYPTION_KEY));
-      c.set("googleDeps", overrides.google ?? {});
-      await next();
-    });
-  }
+  app.use("/auth/*", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    c.set("db", c.env.DB);
+    c.set("ring", overrides.ring ?? loadKeyring(c.env.ENCRYPTION_KEY));
+    c.set("googleDeps", overrides.google ?? {});
+    await next();
+  });
 
   // The one place every thrown/rejected error in a route funnels through, so
   // there is exactly one status-mapping decision (routes/errors.ts) -- and,

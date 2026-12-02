@@ -6,6 +6,7 @@ import { HouseholdInviteRepo, InviteRedemptionError, InviteStore } from "../../.
 import { HouseholdMemberRepo } from "../../../src/server/repos/household-member.js";
 import { HouseholdSettingsRepo } from "../../../src/server/repos/household-settings.js";
 import { isEmailAuthoritative } from "../../../src/server/oidc/google.js";
+import { sha256Hex } from "../../../src/server/oidc/tokens.js";
 import {
   ORIGIN,
   countRows,
@@ -80,7 +81,7 @@ describe("[1] Google email authority (hd / gmail)", () => {
       const invite = await new HouseholdInviteRepo(env.DB, ownerCtx).create({ email: "friend@corp.example", role: "admin" });
       const before = await snapshot();
       const { res } = await signIn(oidcApp(fake), oidcEnv(), fake, { sub: "f", email: "friend@corp.example", hd }, {
-        startPath: `/auth/google/start?invite=${invite.token}`,
+        invite: invite.token,
       });
       expect(res.status).toBe(403);
       expect(await snapshot()).toEqual(before);
@@ -104,11 +105,34 @@ describe("[1] Google email authority (hd / gmail)", () => {
     });
   }
 
+  it("refuses open signup with a missing or mismatched hd, even for an INSTANCE_ADMIN_EMAILS address", async () => {
+    const before = await snapshot();
+    for (const hd of [null, "attacker.example"]) {
+      for (const email of ["ops@corp.example", "stranger@corp.example"]) {
+        const bindings = oidcEnv({ SIGNUP_MODE: "open", INSTANCE_ADMIN_EMAILS: "ops@corp.example" } as Partial<AppBindings>);
+        const { res, session } = await signIn(oidcApp(fake), bindings, fake, { sub: `stale-${email}`, email, hd });
+        expect(res.status, `${email} hd=${hd}`).toBe(403);
+        expect(await res.text()).toContain("confirm this email");
+        expect(session, email).toBeUndefined();
+        expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_session=") && !c.startsWith("__Host-thq_session=;"))).toBe(false);
+      }
+    }
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("open signup still works for an authoritative email, and the Instance Admin it creates is real", async () => {
+    const bindings = oidcEnv({ SIGNUP_MODE: "open", INSTANCE_ADMIN_EMAILS: "ops@corp.example" } as Partial<AppBindings>);
+    const { res, session } = await signIn(oidcApp(fake), bindings, fake, { sub: "ops", email: "ops@corp.example" });
+    expect(res.status).toBe(302);
+    const me = await oidcApp(fake).request("/api/me", { headers: { cookie: `__Host-thq_session=${session}` } }, bindings);
+    expect(await me.json()).toMatchObject({ email: "ops@corp.example", instanceAdmin: true });
+  });
+
   it("a Gmail address needs no hd to redeem an invite", async () => {
     await seedOwnedHousehold();
     const invite = await new HouseholdInviteRepo(env.DB, ownerCtx).create({ email: "friend@gmail.com", role: "viewer" });
     const { res } = await signIn(oidcApp(fake), oidcEnv(), fake, { sub: "f", email: "friend@gmail.com", hd: null }, {
-      startPath: `/auth/google/start?invite=${invite.token}`,
+      invite: invite.token,
     });
     expect(res.status).toBe(302);
   });
@@ -207,7 +231,7 @@ describe("[3] removal revokes outstanding invites", () => {
 
     expect((await new InviteStore(env.DB).findByToken(invite.token))!.status).toBe("revoked");
     const { res, session } = await signIn(app, bindings, fake, { sub: "friend", email: "friend@gmail.com" }, {
-      startPath: `/auth/google/start?invite=${invite.token}`,
+      invite: invite.token,
     });
     expect(res.status).toBe(403);
     expect(session).toBeUndefined();
@@ -363,27 +387,95 @@ describe("[7] invite tokens never reach the log stream", () => {
     vi.restoreAllMocks();
   });
 
-  it("redacts /invite/<token> and never logs ?invite= or the decoded token", async () => {
+  it("an invite completes end to end with the token in no request URL and no log line", async () => {
     await seedOwnedHousehold();
     const invite = await new HouseholdInviteRepo(env.DB, ownerCtx).create({ email: "friend@gmail.com", role: "viewer" });
     const app = oidcApp(fake);
     const bindings = oidcEnv();
-    await app.request(`/invite/${invite.token}`, {}, bindings);
-    await app.request(`/invite/${encodeURIComponent(invite.token)}%2F`, {}, bindings);
-    await signIn(app, bindings, fake, { sub: "friend", email: "friend@gmail.com" }, {
-      startPath: `/auth/google/start?invite=${invite.token}`,
-    });
-
+    const requestUrls: string[] = [];
+    const { res, session } = await signIn(app, bindings, fake, { sub: "friend", email: "friend@gmail.com" }, { invite: invite.token, requestUrls });
+    expect(res.status).toBe(302);
+    expect(session).toBeTruthy();
+    expect(requestUrls.length).toBeGreaterThan(0);
+    for (const url of requestUrls) {
+      expect(url).not.toContain(invite.token);
+      expect(url).not.toContain(encodeURIComponent(invite.token));
+      expect(url).not.toMatch(/[?&]invite=/);
+    }
     const logged = [...info.mock.calls, ...warn.mock.calls, ...error.mock.calls].map((c) => c.map(String).join(" ")).join("\n");
-    expect(logged).toContain("/invite/:token");
     expect(logged).not.toContain(invite.token);
     expect(logged).not.toContain(encodeURIComponent(invite.token));
+  });
+
+  it("a stale /invite/<token> path is not a route, and is still redacted in our log", async () => {
+    const app = oidcApp(fake);
+    const res = await app.request("/invite/secret-token-value", {}, oidcEnv());
+    expect(res.status).toBe(404);
+    const logged = [...info.mock.calls, ...warn.mock.calls, ...error.mock.calls].map((c) => c.map(String).join(" ")).join("\n");
+    expect(logged).not.toContain("secret-token-value");
   });
 
   it("loggablePath only rewrites the invite segment", () => {
     expect(loggablePath("/invite/abc")).toBe("/invite/:token");
     expect(loggablePath("/invite/abc/extra")).toBe("/invite/:token/extra");
     expect(loggablePath("/api/trips/t1")).toBe("/api/trips/t1");
+  });
+});
+
+describe("[re-review 2] invite tokens never travel in a URL", () => {
+  it("GET /auth/google/start refuses an ?invite= token and starts nothing", async () => {
+    await seedOwnedHousehold();
+    const invite = await new HouseholdInviteRepo(env.DB, ownerCtx).create({ email: "friend@gmail.com", role: "viewer" });
+    const res = await oidcApp(fake).request(`/auth/google/start?invite=${invite.token}`, {}, oidcEnv());
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.getSetCookie().some((c) => /^__Host-thq_oidc=[^;]+/.test(c) && !c.startsWith("__Host-thq_oidc=;"))).toBe(false);
+    expect((await new InviteStore(env.DB).findByToken(invite.token))!.status).toBe("pending");
+  });
+
+  it("a plain sign-in that ends at the callback never redeems an invite it was not POSTed", async () => {
+    await seedOwnedHousehold();
+    const invite = await new HouseholdInviteRepo(env.DB, ownerCtx).create({ email: "friend@corp.example", role: "viewer" });
+    // Pinned account, so no email-based auto-match applies either.
+    await seedUser("u-friend", "friend@corp.example", "friend-sub");
+    const { res } = await signIn(oidcApp(fake), oidcEnv(), fake, { sub: "friend-sub", email: "friend@corp.example" });
+    expect(res.status).toBe(302);
+    expect((await new InviteStore(env.DB).findByToken(invite.token))!.status).toBe("pending");
+  });
+
+  const post = (headers: Record<string, string>, body: unknown = { invite: "t" }) =>
+    oidcApp(fake).request("/auth/google/start", { method: "POST", headers, body: JSON.stringify(body) }, oidcEnv());
+
+  it("POST /auth/google/start is origin-checked and JSON-only", async () => {
+    expect((await post({ origin: "https://evil.example", "content-type": "application/json" })).status).toBe(403);
+    expect((await post({ "content-type": "text/plain" })).status).toBe(403);
+    expect((await post({ origin: ORIGIN, "content-type": "text/plain" })).status).toBe(415);
+    expect((await post({ origin: ORIGIN, "content-type": "application/json" }, { invite: 7 })).status).toBe(400);
+    expect((await post({ origin: ORIGIN, "content-type": "application/json" }, { invite: "x".repeat(257) })).status).toBe(400);
+  });
+
+  it("POST /auth/google/start puts the token only in the signed state cookie and returns Google's URL", async () => {
+    const res = await post({ origin: ORIGIN, "content-type": "application/json" }, { invite: "tok-123", next: "/trips" });
+    expect(res.status).toBe(200);
+    const { url } = (await res.json()) as { url: string };
+    expect(new URL(url).origin).toBe("https://accounts.google.com");
+    expect(url).not.toContain("tok-123");
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith("__Host-thq_oidc="))!;
+    expect(cookie).toMatch(/HttpOnly/);
+    // The cookie is a signed (readable) JWT: its payload holds the token's
+    // hash, never the token.
+    const payload = JSON.parse(atob(cookie.split("=")[1]!.split(";")[0]!.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
+    expect(JSON.stringify(payload)).not.toContain("tok-123");
+    expect(payload.inviteHash).toBe(await sha256Hex("tok-123"));
+  });
+
+  it("404s while Google sign-in is off", async () => {
+    const res = await createApp({ ring }).request(
+      "/auth/google/start",
+      { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: "{}" },
+      { DB: env.DB } as unknown as AppBindings,
+    );
+    expect(res.status).toBe(404);
   });
 });
 

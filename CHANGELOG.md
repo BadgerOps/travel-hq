@@ -31,7 +31,11 @@ one this file records.
   found a household; under `invite_only` an uninvited account gets a 403 and
   leaves nothing in the database. Owners make single-use copy-link invites
   (`GET/POST /api/household/invites`, `DELETE /api/household/invites/:id`)
-  that only the invited Google address can redeem at `/invite/:token`;
+  that only the invited Google address can redeem. A link is
+  `/invite#<token>`: the token sits in the fragment, which browsers never
+  send, and the `/invite` page posts it as JSON to `POST /auth/google/start`,
+  so it never appears in any URL a server or Cloudflare's invocation logs
+  see (`GET /auth/google/start?invite=` is refused);
   `INSTANCE_ADMIN_EMAILS` may issue `create_household` invites
   (`/api/admin/invites`). New `GET /api/households` and
   `PUT /api/households/active` back a household switcher in the account
@@ -44,7 +48,7 @@ one this file records.
   session cookie or Cloudflare Access) must come from the app's own origin,
   and household, membership, invite, account and admin writes must be
   `application/json` (anything else is a 415). Invites and first-time account
-  linking need an email Google can vouch for today: a Gmail address, or a
+  linking, and open signup, need an email Google can vouch for today: a Gmail address, or a
   Workspace account whose `hd` matches the domain. Removing a member revokes
   their pending invite links. Migration `0023_oidc_sessions_invites.sql` adds `user.display_name`,
   `session` and `invite` (tokens stored only as SHA-256, at most one live

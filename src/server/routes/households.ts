@@ -31,7 +31,7 @@ async function readJson(c: Context<AppEnv>): Promise<{ ok: true; body: unknown }
 
 export function inviteLink(c: Context<AppEnv>, invite: CreatedInvite) {
   const { token, ...rest } = invite;
-  return { ...rest, url: `${appOrigin(c.env, c.req.raw)}/invite/${encodeURIComponent(token)}` };
+  return { ...rest, url: `${appOrigin(c.env, c.req.raw)}/invite#${encodeURIComponent(token)}` };
 }
 
 // ------------------------------------------------------------ /api/households

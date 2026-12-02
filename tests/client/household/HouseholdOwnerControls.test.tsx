@@ -57,7 +57,7 @@ function membersApi() {
           revokedAt: null,
           createdAt: "2026-12-01T00:00:00.000Z",
           status: "pending",
-          url: "https://trips.example/invite/abc",
+          url: "https://trips.example/invite#abc",
         })),
         revoke: vi.fn(async () => ({ id: "inv-1", status: "revoked" })),
       },
@@ -106,7 +106,7 @@ describe("HouseholdMembers owner controls", () => {
     await userEvent.type(await screen.findByLabelText("Invite link email"), "new@example.com");
     await userEvent.click(screen.getByRole("button", { name: /Create link/ }));
     expect(api.household.invites.create).toHaveBeenCalledWith({ email: "new@example.com", role: "viewer" });
-    expect(await screen.findByLabelText("Invite link for new@example.com")).toHaveValue("https://trips.example/invite/abc");
+    expect(await screen.findByLabelText("Invite link for new@example.com")).toHaveValue("https://trips.example/invite#abc");
     // The Access-era wording is gone under Google sign-in.
     expect(screen.queryByText(/Cloudflare Access/)).not.toBeInTheDocument();
   });

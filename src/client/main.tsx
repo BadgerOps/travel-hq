@@ -9,6 +9,7 @@ import "./styles.css";
 import { createRoot } from "react-dom/client";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
+import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
 import { AppRoutes } from "./routes.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
 import { api } from "./api/client.js";
@@ -30,10 +31,13 @@ function App() {
   );
 }
 
+// An invite link is /invite#<token>. Taken (and wiped from history) once,
+// here, before anything renders or any request is made.
+const onInvitePage = window.location.pathname === INVITE_PATH;
+const inviteToken = onInvitePage ? takeInviteToken() : null;
+
 createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
+  <React.StrictMode>{onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}</React.StrictMode>,
 );
 
 // PROD-only so dev HMR never fights a cached shell. The registration itself is
@@ -62,8 +66,10 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
  * every layover. The reporter itself only posts when the zone actually
  * differs; see createTimezoneReporter.
  */
-const reportTimezone = createTimezoneReporter(api);
-void reportTimezone();
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void reportTimezone();
-});
+if (!onInvitePage) {
+  const reportTimezone = createTimezoneReporter(api);
+  void reportTimezone();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void reportTimezone();
+  });
+}

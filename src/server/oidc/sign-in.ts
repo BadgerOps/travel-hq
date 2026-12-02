@@ -21,7 +21,8 @@ import type { GoogleIdentity } from "./google.js";
  *    DIFFERENT Google account (#91) -- e.g. the address was deleted and
  *    re-registered. Never silently re-pinned.
  *  - email_not_authoritative: the step needed to grant access BY EMAIL
- *    (first-time linking, invite redemption, Instance Admin bootstrap), but
+ *    (first-time linking, invite redemption, open signup, Instance Admin
+ *    bootstrap), but
  *    Google's email claim does not prove current mailbox ownership -- see
  *    GoogleIdentity.emailAuthoritative. Fails closed, no writes.
  */
@@ -41,7 +42,8 @@ export async function signInWithGoogle(opts: {
   ring: Keyring;
   env: AuthConfigEnv;
   google: GoogleIdentity;
-  inviteToken?: string;
+  /** SHA-256 hex of the invite token, from the signed state cookie. */
+  inviteTokenHash?: string;
   now?: Date;
 }): Promise<SignInResult> {
   const { db, ring, env, google } = opts;
@@ -54,12 +56,16 @@ export async function signInWithGoogle(opts: {
   // 1. The account: by pinned subject first, then by (normalised) email.
   let user: UserRecord | undefined = await accounts.findBySubject(google.sub);
   if (!user) {
+    // Everything past a pinned-subject login acts on the EMAIL: linking an
+    // existing account, redeeming an invite, open signup (which pins a new
+    // account to this address -- and a stored address is what
+    // INSTANCE_ADMIN_EMAILS and add-by-email later trust), and Instance
+    // Admin bootstrap. So the email must be authoritative before any of
+    // them, checked once here, ahead of every write.
+    if (!google.emailAuthoritative) return refuse("email_not_authoritative");
     const byEmail = await accounts.findByEmail(google.email);
     if (byEmail) {
       if (byEmail.authSubject !== null && byEmail.authSubject !== google.sub) return refuse("subject_mismatch");
-      // First-time linking hands this Google account an existing account
-      // purely on the strength of the email claim.
-      if (!google.emailAuthoritative) return refuse("email_not_authoritative");
       if (byEmail.authSubject === null && !(await accounts.bindSubject(byEmail.id, google.sub))) {
         // Lost a race to pin it; whoever won must be this same subject.
         const reread = await accounts.findById(byEmail.id);
@@ -74,8 +80,8 @@ export async function signInWithGoogle(opts: {
   //    invite for its verified address -- the email match IS the authority,
   //    the token is only the delivery.
   let invite: Invite | undefined;
-  if (opts.inviteToken) {
-    invite = await invites.findByToken(opts.inviteToken);
+  if (opts.inviteTokenHash) {
+    invite = await invites.findByTokenHash(opts.inviteTokenHash);
     if (!invite || invite.status !== "pending") return refuse("invite_invalid");
     if (invite.email !== google.email) return refuse("email_mismatch");
   } else if (!user) {
@@ -83,7 +89,8 @@ export async function signInWithGoogle(opts: {
   }
 
   if (invite) {
-    // Redemption is authorized by the email match alone.
+    // Redemption is authorized by the email match alone -- so a PINNED
+    // account redeeming a link needs an authoritative email too.
     if (!google.emailAuthoritative) return refuse("email_not_authoritative");
     try {
       const redeemed = await invites.redeem(
@@ -123,7 +130,6 @@ export async function signInWithGoogle(opts: {
     return { ok: true, userId: created.userId, activeHouseholdId: created.householdId };
   }
   if (isInstanceAdmin(env, google.email)) {
-    if (!google.emailAuthoritative) return refuse("email_not_authoritative");
     // An operator needs an account to issue create_household invites from,
     // but gets no household until they found or join one.
     const created = await accounts.createUser(

@@ -69,7 +69,7 @@ describe("owner-only household administration (role matrix)", () => {
     const invite = (await created.json()) as { id: string; email: string; url: string; status: string };
     expect(invite).toMatchObject({ email: "x@example.com", status: "pending" });
     expect(invite).not.toHaveProperty("token");
-    expect(invite.url).toMatch(/^http:\/\/localhost\/invite\/[A-Za-z0-9_-]{43}$/);
+    expect(invite.url).toMatch(/^http:\/\/localhost\/invite#[A-Za-z0-9_-]{43}$/);
 
     for (const who of forbiddenFor) {
       expect((await call(who, `/api/household/invites/${invite.id}`, "DELETE")).status).toBe(403);
