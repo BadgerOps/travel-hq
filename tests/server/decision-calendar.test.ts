@@ -1,4 +1,6 @@
-import { beforeEach, describe, it, expect } from "vitest";
+import { AuditRepo } from "../../src/server/repos/audit.js";
+import { log } from "../../src/server/logging.js";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { DecisionRepo } from "../../src/server/repos/decision.js";
 import {
@@ -28,6 +30,7 @@ const json = (method: string, body: unknown = {}) => ({
 });
 beforeEach(async () => {
   await env.DB.exec("DROP TRIGGER IF EXISTS fail_decision");
+  await env.DB.exec("DROP TRIGGER IF EXISTS fail_feed_audit");
   await env.DB.exec("DELETE FROM household WHERE id IN ('d-h','other')");
   await env.DB.exec("DELETE FROM user WHERE id IN ('d-u','d-v')");
   for (const [id, email] of [
@@ -461,4 +464,270 @@ describe("calendar access changes", () => {
       ).status,
     ).toBe(400);
   });
+});
+
+describe("adversarial calendar and decision regressions", () => {
+  async function booking(title: string, confirmationNumber?: string) {
+    return new BookingRepo(env.DB, ctx, ring).create({
+      tripId: "d-t",
+      kind: "other",
+      title,
+      startsAt: "2026-12-01T12:00:00Z",
+      startsAtTz: "UTC",
+      details: {},
+      confirmationNumber,
+    });
+  }
+  async function feed(
+    personId: string | null = null,
+    includeConfirmations = true,
+  ) {
+    return new CalendarFeedRepo(env.DB, ctx, ring).create({
+      label: "Export",
+      personId,
+      includeConfirmations,
+    });
+  }
+  const fetchFeed = (token: string) =>
+    app().request(`/api/calendar/${token}.ics`, {}, bindings);
+
+  it("personal feeds exclude another traveler's assigned booking and confirmation", async () => {
+    await env.DB.prepare(
+      "INSERT INTO person(id,household_id,display_name,created_at) VALUES('alice','d-h','Alice','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO trip_person VALUES('d-t','alice'),('d-t','d-p')",
+    ).run();
+    const alice = await booking("Alice only", "ALICE-SECRET");
+    const bob = await booking("Bob only", "BOB-SECRET");
+    await booking("Unassigned shared stay", "SHARED-SECRET");
+    await env.DB.prepare("INSERT INTO booking_person VALUES(?,?),(?,?)")
+      .bind(alice.id, "alice", bob.id, "d-p")
+      .run();
+    const f = await feed("d-p");
+    const res = await fetchFeed(f.token);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("Bob only");
+    expect(text).toContain("BOB-SECRET");
+    expect(text).toContain("Unassigned shared stay");
+    expect(text).not.toContain("Alice only");
+    expect(text).not.toContain("ALICE-SECRET");
+    expect(
+      (await new AuditRepo(env.DB, ctx).listReveals()).some(
+        (e) => e.subjectId === alice.id,
+      ),
+    ).toBe(false);
+    // The same personal filter applies to actual household viewers.
+    await env.DB.prepare(
+      "INSERT INTO trip_member(trip_id,user_id,role,invited_by_user_id,created_at) VALUES('d-t','d-v','viewer','d-u','2026-01-01')",
+    ).run();
+    const own = await new CalendarFeedRepo(
+      env.DB,
+      { ...ctx, userId: "d-v", role: "viewer" },
+      ring,
+    ).create({ label: "Bob" });
+    const ownText = await (await fetchFeed(own.token)).text();
+    expect(ownText).toContain("Bob only");
+    expect(ownText).toContain("Unassigned shared stay");
+    expect(ownText).not.toContain("Alice only");
+    expect(ownText).not.toContain("ALICE-SECRET");
+  });
+
+  it("household admin HTTP requests may see and apply credits while guest editors cannot", async () => {
+    const { r, g } = await options();
+    const cards = new CardRepo(env.DB, ctx);
+    const card = await cards.createCard({ name: "Card" });
+    const perk = await cards.createPerk(card.id, {
+      name: "Credit",
+      kind: "statement_credit",
+      valueCents: 10000,
+      cadence: "one_time",
+    });
+    const input = {
+      title: "Credit option",
+      cost_cents: 15000,
+      credit_perk_id: perk.id,
+    };
+    await env.DB.prepare(
+      "UPDATE household_member SET role='admin' WHERE user_id='d-u'",
+    ).run();
+    const admin = createApp({
+      ring,
+      verify: async () => ({
+        ...ctx,
+        role: "admin",
+        email: "decision@example.com",
+      }),
+    });
+    const path = `/api/trips/d-t/decisions/${g.id}/options`;
+    expect(
+      (await admin.request(path, json("POST", input), bindings)).status,
+    ).toBe(201);
+    const adminGroups = (await (
+      await admin.request("/api/trips/d-t/decisions", {}, bindings)
+    ).json()) as Awaited<ReturnType<typeof r.list>>;
+    expect(
+      adminGroups
+        .flatMap((g) => g.options)
+        .find((o) => o.title === "Credit option")?.netCents,
+    ).toBe(5000);
+    await env.DB.prepare(
+      "INSERT INTO trip_member(trip_id,user_id,role,invited_by_user_id,created_at) VALUES('d-t','d-v','editor','d-u','2026-01-01')",
+    ).run();
+    const guest = createApp({
+      ring,
+      verify: async () => ({
+        ...ctx,
+        userId: "d-v",
+        role: "viewer",
+        email: "viewer@example.com",
+      }),
+    });
+    expect(
+      (await guest.request(path, json("POST", input), bindings)).status,
+    ).toBe(403);
+    expect(
+      (
+        await guest.request(
+          path,
+          json("POST", { title: "No credit", cost_cents: 15000 }),
+          bindings,
+        )
+      ).status,
+    ).toBe(201);
+    const guestGroups = (await (
+      await guest.request("/api/trips/d-t/decisions", {}, bindings)
+    ).json()) as Awaited<ReturnType<typeof r.list>>;
+    expect(
+      guestGroups
+        .flatMap((g) => g.options)
+        .find((o) => o.title === "Credit option")?.netCents,
+    ).toBe(15000);
+    await env.DB.prepare(
+      "UPDATE trip_member SET role='viewer' WHERE user_id='d-v'",
+    ).run();
+    expect(
+      (await guest.request(path, json("POST", input), bindings)).status,
+    ).toBe(403);
+  });
+
+  it("omits wrong-AAD confirmations without losing healthy events or logging secrets", async () => {
+    const healthy = await booking("Healthy", "HEALTHY-SECRET");
+    const corrupt = await booking("Corrupt", "CORRUPT-SECRET");
+    await env.DB.prepare(
+      "UPDATE booking SET confirmation_number=(SELECT confirmation_number FROM booking WHERE id=?) WHERE id=?",
+    )
+      .bind(healthy.id, corrupt.id)
+      .run();
+    const f = await feed();
+    const warning = vi.spyOn(log, "warn");
+    try {
+      const res = await fetchFeed(f.token);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("SUMMARY:Healthy");
+      expect(text).toContain("SUMMARY:Corrupt");
+      expect(text.match(/Confirmation: HEALTHY-SECRET/g)).toHaveLength(1);
+      expect(text).not.toContain("CORRUPT-SECRET");
+      expect(warning).toHaveBeenCalledWith("calendar_confirmation_unreadable", {
+        householdId: "d-h",
+        bookingId: corrupt.id,
+        feedId: f.id,
+        errorClass: expect.any(String),
+      });
+      const logs = JSON.stringify(warning.mock.calls);
+      for (const secret of [f.token, "HEALTHY-SECRET", "CORRUPT-SECRET"])
+        expect(logs).not.toContain(secret);
+      expect(
+        (await new AuditRepo(env.DB, ctx).listReveals()).map(
+          (e) => e.subjectId,
+        ),
+      ).toEqual([healthy.id]);
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it("exports date-only lodging with an exclusive all-day checkout date", async () => {
+    await new BookingRepo(env.DB, ctx, ring).create({
+      tripId: "d-t",
+      kind: "lodging",
+      title: "Date-only stay",
+      details: {
+        propertyName: "Hotel",
+        checkInDate: "2026-12-03",
+        checkOutDate: "2026-12-06",
+      },
+    });
+    const f = await feed(null, false);
+    const res = await fetchFeed(f.token);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("SUMMARY:Date-only stay");
+    expect(text).toContain("DTSTART;VALUE=DATE:20261203\r\n");
+    expect(text).toContain("DTEND;VALUE=DATE:20261206\r\n");
+    expect(text).not.toContain("DTSTART:");
+  });
+
+  it("removes cancelled trips from feeds and includes them again after restore", async () => {
+    await booking("Restorable");
+    const f = await feed(null, false);
+    expect(await (await fetchFeed(f.token)).text()).toContain("Restorable");
+    await env.DB.prepare(
+      "UPDATE trip SET status='cancelled' WHERE id='d-t'",
+    ).run();
+    expect(await (await fetchFeed(f.token)).text()).not.toContain("Restorable");
+    await env.DB.prepare(
+      "UPDATE trip SET status='planning' WHERE id='d-t'",
+    ).run();
+    expect(await (await fetchFeed(f.token)).text()).toContain("Restorable");
+  });
+
+  it("audits each exported confirmation under the issuer with feed metadata and fails closed on audit errors", async () => {
+    const b = await booking("Audited", "AUDITED-SECRET");
+    await booking("No confirmation");
+    const defaults = await feed(null, false);
+    await fetchFeed(defaults.token);
+    expect(await new AuditRepo(env.DB, ctx).listReveals()).toEqual([]);
+    const f = await feed();
+    expect((await fetchFeed(f.token)).status).toBe(200);
+    const entries = await new AuditRepo(env.DB, ctx).listReveals();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      event: "confirmation_reveal",
+      actorUserId: "d-u",
+      actorEmail: "decision@example.com",
+      subjectType: "booking",
+      subjectId: b.id,
+      tripId: "d-t",
+      field: "confirmation_number",
+      calendarFeedId: f.id,
+    });
+    const stored = await env.DB.prepare("SELECT * FROM audit_log").all();
+    for (const secret of [f.token, "AUDITED-SECRET"])
+      expect(JSON.stringify(stored.results)).not.toContain(secret);
+    await env.DB.exec(
+      "CREATE TRIGGER fail_feed_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
+    );
+    const denied = await fetchFeed(f.token);
+    expect(denied.status).toBe(500);
+    expect(await denied.text()).not.toContain("AUDITED-SECRET");
+  });
+});
+
+it("rejects content-line injection in all-day dates", () => {
+  expect(() =>
+    calendar([
+      {
+        id: "date-injection",
+        title: "Stay",
+        location: null,
+        allDay: true,
+        startsAt: "2026-12-01\r\nBEGIN:VEVENT",
+        endsAt: "2026-12-03",
+        confirmation: null,
+      },
+    ]),
+  ).toThrow("Invalid all-day calendar date");
 });

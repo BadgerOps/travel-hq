@@ -77,6 +77,7 @@ describe("migrated schema", () => {
       "self_service",
       "detail",
       "at",
+      "calendar_feed_id",
     ]);
   });
 

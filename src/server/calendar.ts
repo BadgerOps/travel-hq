@@ -1,3 +1,5 @@
+import { isValidCalendarDate } from "./time.js";
+
 export type CalendarEvent = {
   id: string;
   title: string;
@@ -5,6 +7,8 @@ export type CalendarEvent = {
   startsAt: string;
   endsAt: string | null;
   confirmation: string | null;
+  /** Date-only stays use check-out as the exclusive end date. */
+  allDay?: boolean;
 };
 /** RFC 5545 TEXT, including untrusted CR/LF. Never interpolate raw values into content lines. */
 export function escapeCalendarText(value: string): string {
@@ -37,6 +41,12 @@ function instant(value: string) {
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}Z$/, "Z");
 }
+function dateValue(value: string): string {
+  if (!isValidCalendarDate(value))
+    throw new Error("Invalid all-day calendar date");
+  return value.replace(/-/g, "");
+}
+
 export function calendar(events: CalendarEvent[], now = new Date()): string {
   const lines = [
     "BEGIN:VCALENDAR",
@@ -49,9 +59,16 @@ export function calendar(events: CalendarEvent[], now = new Date()): string {
       "BEGIN:VEVENT",
       `UID:${escapeCalendarText(e.id)}@travel-hq`,
       `DTSTAMP:${instant(now.toISOString())}`,
-      `DTSTART:${instant(e.startsAt)}`,
+      e.allDay
+        ? `DTSTART;VALUE=DATE:${dateValue(e.startsAt)}`
+        : `DTSTART:${instant(e.startsAt)}`,
     );
-    if (e.endsAt) lines.push(`DTEND:${instant(e.endsAt)}`);
+    if (e.endsAt)
+      lines.push(
+        e.allDay
+          ? `DTEND;VALUE=DATE:${dateValue(e.endsAt)}`
+          : `DTEND:${instant(e.endsAt)}`,
+      );
     lines.push(`SUMMARY:${escapeCalendarText(e.title)}`);
     if (e.location) lines.push(`LOCATION:${escapeCalendarText(e.location)}`);
     if (e.confirmation)
