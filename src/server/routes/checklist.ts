@@ -19,7 +19,12 @@ const createSchema = z.object({
     .optional(),
   // The cancellation radar's reminder (#87): idempotent per booking deadline.
   cancelReminderBookingId: z.string().min(1).optional(),
-});
+  // The deadline the radar displayed; a mismatch with the stored one is 409.
+  expectedCancelBy: z.string().min(1).optional(),
+}).refine(
+  (v) => (v.cancelReminderBookingId === undefined) === (v.expectedCancelBy === undefined),
+  { message: "cancelReminderBookingId and expectedCancelBy must be sent together", path: ["expectedCancelBy"] },
+);
 
 const doneSchema = z.object({ done: z.boolean() });
 

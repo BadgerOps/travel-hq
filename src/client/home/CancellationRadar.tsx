@@ -89,6 +89,11 @@ export function CancellationRadar({
         label: reminderLabel(booking),
         dueOn: reminderDueOn(booking.cancelBy, booking.cancelByTz, today),
         cancelReminderBookingId: booking.id,
+        // The deadline this card is showing. If someone moved it since the
+        // dashboard loaded, the server answers 409 (shown below) instead of
+        // filing a reminder for a deadline that no longer exists. The due
+        // date is re-derived server-side from the stored deadline either way.
+        expectedCancelBy: booking.cancelBy,
       });
       setAdded((prev) => new Set([...prev, booking.id]));
     } catch (err) {

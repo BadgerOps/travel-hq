@@ -5,6 +5,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import type { Identity } from "../../../src/server/auth.js";
 import type { Booking } from "../../../src/server/repos/booking.js";
 import type { Card } from "../../../src/server/repos/card.js";
+import { cancelReminderDueOn } from "../../../src/server/repos/checklist.js";
 import type { ChecklistItem } from "../../../src/server/repos/checklist.js";
 import type { Trip } from "../../../src/server/repos/trip.js";
 import type { TripMember } from "../../../src/server/repos/trip-access.js";
@@ -202,11 +203,17 @@ describe("paidWithCardId writes by a trip editor (#2)", () => {
 });
 
 describe("radar reminder idempotency (#6)", () => {
-  const reminder = (tripId: string, bookingId: string, label = "Decide on Red Bus tour") => ({
+  const reminder = (
+    tripId: string,
+    bookingId: string,
+    expectedCancelBy = "2026-10-07T00:00:00.000Z",
+    label = "Decide on Red Bus tour",
+  ) => ({
     tripId,
     label,
     dueOn: "2026-10-05",
     cancelReminderBookingId: bookingId,
+    expectedCancelBy,
   });
 
   it("creates once, then returns the same item with 200", async () => {
@@ -253,8 +260,52 @@ describe("radar reminder idempotency (#6)", () => {
   it("gives a moved deadline a fresh reminder", async () => {
     await send(owner, "/api/checklist", "POST", reminder(trip.id, booking.id));
     await send(owner, `/api/bookings/${booking.id}`, "PUT", { cancelBy: "2026-10-06T00:00:00.000Z" });
-    const moved = await send(owner, "/api/checklist", "POST", reminder(trip.id, booking.id));
+    const moved = await send(
+      owner,
+      "/api/checklist",
+      "POST",
+      reminder(trip.id, booking.id, "2026-10-06T00:00:00.000Z"),
+    );
     expect(moved.status).toBe(201);
+  });
+
+  // Re-review finding #4: a stale tab must not reserve the new deadline's key.
+  it("answers 409 to a tab that loaded the old deadline, and reserves nothing", async () => {
+    // Tab A loads the dashboard while the deadline is Oct 15...
+    await ok<Booking>(
+      await send(owner, `/api/bookings/${booking.id}`, "PUT", { cancelBy: "2026-10-15T00:00:00.000Z" }),
+    );
+    // ...then another member moves it to Oct 7.
+    await ok<Booking>(
+      await send(owner, `/api/bookings/${booking.id}`, "PUT", { cancelBy: "2026-10-07T00:00:00.000Z" }),
+    );
+    const stale = await send(owner, "/api/checklist", "POST", {
+      ...reminder(trip.id, booking.id, "2026-10-15T00:00:00.000Z"),
+      dueOn: "2026-10-13",
+      label: "Decide on Red Bus tour: free cancellation ends Wed, Oct 14",
+    });
+    expect(stale.status).toBe(409);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM checklist_item").first<{ n: number }>();
+    expect(count!.n).toBe(0);
+
+    // The fresh tab still gets its timely reminder.
+    const fresh = await send(owner, "/api/checklist", "POST", reminder(trip.id, booking.id));
+    expect(fresh.status).toBe(201);
+  });
+
+  it("derives the due date from the stored deadline, not the client's", async () => {
+    const res = await send(owner, "/api/checklist", "POST", {
+      ...reminder(trip.id, booking.id),
+      dueOn: "2030-01-01",
+    });
+    const item = await ok<ChecklistItem>(res, 201);
+    expect(item.dueOn).toBe(cancelReminderDueOn("2026-10-07T00:00:00.000Z", "America/Denver"));
+    expect(item.dueOn).not.toBe("2030-01-01");
+  });
+
+  it("requires the expected deadline alongside the booking id", async () => {
+    const { expectedCancelBy: _omitted, ...withoutExpected } = reminder(trip.id, booking.id);
+    expect((await send(owner, "/api/checklist", "POST", withoutExpected)).status).toBe(400);
   });
 
   it("rejects a booking from another trip, and one with no deadline", async () => {
@@ -265,5 +316,86 @@ describe("radar reminder idempotency (#6)", () => {
       201,
     );
     expect((await send(owner, "/api/checklist", "POST", reminder(trip.id, plain.id))).status).toBe(400);
+  });
+});
+
+describe("duplicate merge by a trip editor (#2 follow-up: card links)", () => {
+  async function plain(title = "Red Bus tour"): Promise<Booking> {
+    return ok<Booking>(
+      await send(owner, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "other",
+        title,
+        startsAt: "2026-10-09T19:30:00.000Z",
+        startsAtTz: "America/Denver",
+        details: {},
+      }),
+      201,
+    );
+  }
+
+  async function cardOf(id: string): Promise<string | null | undefined> {
+    const listed = await ok<Booking[]>(await send(owner, `/api/trips/${trip.id}/bookings`));
+    return listed.find((b) => b.id === id)?.paidWithCardId;
+  }
+
+  const merge = (who: Identity, keepId: string, mergeIds: string[]) =>
+    send(who, `/api/trips/${trip.id}/duplicates/merge`, "POST", { keepId, mergeIds });
+
+  it("refuses to merge into a card-linked keeper", async () => {
+    const editor = await guest("editor", "e@example.com");
+    const bare = await plain();
+    expect((await merge(editor, booking.id, [bare.id])).status).toBe(403);
+    expect(await cardOf(booking.id)).toBe(card.id);
+    expect(await cardOf(bare.id)).toBeNull();
+  });
+
+  it("refuses to copy a card link from a merged-away booking onto an unlinked keeper", async () => {
+    const editor = await guest("editor", "e@example.com");
+    const bare = await plain();
+    expect((await merge(editor, bare.id, [booking.id])).status).toBe(403);
+    // Nothing moved and nothing was deleted.
+    expect(await cardOf(bare.id)).toBeNull();
+    expect(await cardOf(booking.id)).toBe(card.id);
+  });
+
+  it("refuses to choose between two conflicting cards", async () => {
+    const editor = await guest("editor", "e@example.com");
+    const second = await ok<Card>(await send(owner, "/api/cards", "POST", { name: "Venture X" }), 201);
+    const other = await plain();
+    await ok<Booking>(await send(owner, `/api/bookings/${other.id}`, "PUT", { paidWithCardId: second.id }));
+    expect((await merge(editor, booking.id, [other.id])).status).toBe(403);
+    expect(await cardOf(booking.id)).toBe(card.id);
+    expect(await cardOf(other.id)).toBe(second.id);
+  });
+
+  it("still lets a trip editor merge bookings that carry no card", async () => {
+    const editor = await guest("editor", "e@example.com");
+    const a = await plain("Picnic");
+    const b = await plain("Picnic");
+    const res = await merge(editor, a.id, [b.id]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty("paidWithCardId");
+  });
+
+  it("lets a household owner merge card-linked bookings", async () => {
+    const bare = await plain();
+    const res = await merge(owner, bare.id, [booking.id]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: bare.id, paidWithCardId: card.id });
+  });
+});
+
+describe("cancelReminderDueOn", () => {
+  it("is 48 hours before the deadline, as a date in the deadline's zone", () => {
+    const now = new Date("2026-10-01T12:00:00.000Z");
+    // Oct 8 03:00Z is Oct 7 9 PM in Denver; 48h earlier is Oct 5 in Denver.
+    expect(cancelReminderDueOn("2026-10-08T03:00:00.000Z", "America/Denver", now)).toBe("2026-10-05");
+    // The same instant in Tokyo is Oct 8 noon; 48h earlier is Oct 6.
+    expect(cancelReminderDueOn("2026-10-08T03:00:00.000Z", "Asia/Tokyo", now)).toBe("2026-10-06");
+  });
+
+  it("never lands before today in the deadline's zone", () => {
+    const now = new Date("2026-10-01T12:00:00.000Z");
+    expect(cancelReminderDueOn("2026-10-02T00:00:00.000Z", "UTC", now)).toBe("2026-10-01");
   });
 });

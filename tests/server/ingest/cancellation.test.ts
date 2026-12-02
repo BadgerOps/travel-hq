@@ -58,16 +58,53 @@ describe("readCancellationFacts", () => {
     });
   });
 
-  it("reads a fixed abbreviation as an offset, not a region", () => {
-    // MST is UTC-7 even in October (Arizona), never Denver's MDT.
+  it("reads a fixed abbreviation, keeping the earlier of offset and region", () => {
+    // MST is UTC-7 (Arizona) but a Denver property writing "MST" in October
+    // probably means MDT (UTC-6). The earlier instant wins: never late.
     const facts = readCancellationFacts(
       "Free cancellation until Oct 7, 2026 6:00 PM MST.",
       { startsAt: null, zone: "America/New_York" },
     );
-    expect(facts).toMatchObject({ cancelBy: "2026-10-08T01:00:00.000Z", cancelByTz: "Etc/GMT+7" });
+    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", cancelByTz: "America/Denver" });
+    // An abbreviation with no region alternative is just its offset.
+    const tokyo = readCancellationFacts("Free cancellation until Oct 7, 2026 6:00 PM JST.", DENVER);
+    expect(tokyo).toMatchObject({ cancelBy: "2026-10-07T09:00:00.000Z", cancelByTz: "Etc/GMT-9" });
   });
 
-  it("leaves the deadline unset for a zone abbreviation it cannot place", () => {
+  // Re-review finding #1 (HIGH): parse the WHOLE stated zone, fail closed.
+  it.each([
+    ["October 7, 2026 at 18:00 UTC+02:00", "2026-10-07T16:00:00.000Z"],
+    ["October 7, 2026 at 18:00 GMT-5", "2026-10-07T23:00:00.000Z"],
+    ["October 7, 2026 at 18:00 +02:00", "2026-10-07T16:00:00.000Z"],
+    ["October 7, 2026 at 18:00 +0200", "2026-10-07T16:00:00.000Z"],
+    ["October 7, 2026 at 18:00 (UTC+05:30)", "2026-10-07T12:30:00.000Z"],
+    ["2026-10-07 18:00 Z", "2026-10-07T18:00:00.000Z"],
+    ["October 7, 2026 at 6 PM edt", "2026-10-07T22:00:00.000Z"],
+    ["October 7, 2026 at 6 PM EDT", "2026-10-07T22:00:00.000Z"],
+    ["October 7, 2026 at 6 PM America/New_York", "2026-10-07T22:00:00.000Z"],
+    ["October 7, 2026 at 6 PM Pacific Daylight Time", "2026-10-08T01:00:00.000Z"],
+    ["October 7, 2026 at 6 PM local time", "2026-10-08T00:00:00.000Z"],
+  ])("reads the zone stated after the time: %s", (when, expected) => {
+    const facts = readCancellationFacts(`Free cancellation until ${when}.`, DENVER);
+    expect(facts.cancelBy).toBe(expected);
+  });
+
+  it.each([
+    "October 7, 2026 at 18:00 UTC+25:00",
+    "October 7, 2026 at 18:00 UTC+",
+    "October 7, 2026 at 18:00 +2:5",
+    "October 7, 2026 at 6 PM IST",
+    "October 7, 2026 at 6 PM ist",
+    "October 7, 2026 at 6 PM Mars/Olympus",
+    "October 7, 2026 at 6 PM Paris time",
+  ])("never falls back to the booking zone for an unreadable stated zone: %s", (when) => {
+    const facts = readCancellationFacts(`Free cancellation until ${when}.`, DENVER);
+    expect(facts.cancelBy).toBeNull();
+    expect(facts.cancelByTz).toBeNull();
+    expect(facts.refundability).toBe("refundable");
+  });
+
+  it("leaves the deadline unset for an uppercase zone abbreviation it cannot place", () => {
     const facts = readCancellationFacts("Free cancellation until Oct 7, 2026 at 6 PM IST.", DENVER);
     expect(facts.cancelBy).toBeNull();
     expect(facts.refundability).toBe("refundable");
@@ -119,6 +156,48 @@ describe("readCancellationFacts", () => {
     expect(
       readCancellationFacts("Partial refund if cancelled before Oct 7, 2026 at 6 PM.", DENVER),
     ).toMatchObject({ cancelBy: null, refundability: null });
+  });
+
+  // Re-review finding #2: every affirmative construction honors negation and
+  // fee/deposit exceptions.
+  it.each([
+    "You cannot cancel without a fee before October 7, 2026 at 18:00.",
+    "You can't cancel without a fee before October 7, 2026 at 18:00.",
+    "You may not cancel free of charge after booking, or before October 7, 2026 at 18:00.",
+    "Guests may not cancel free before October 7, 2026 at 18:00.",
+    "Guests are unable to cancel for free before October 7, 2026 at 18:00.",
+    "Free cancellation until October 7, 2026 at 18:00, subject to a $25 processing fee.",
+    "Full refund until October 7, 2026 at 18:00 except the booking fee.",
+    "Fully refundable until October 7, 2026 at 18:00 less a $10 service charge.",
+  ])("does not advertise a free window for: %s", (text) => {
+    const facts = readCancellationFacts(text, DENVER);
+    expect(facts.cancelBy).toBeNull();
+    expect(facts.refundability).not.toBe("refundable");
+    expect(facts.cancellationTerms).toBe(text);
+  });
+
+  it.each([
+    "Free cancellation until October 7, 2026 at 18:00. The deposit is non-refundable.",
+    "A non-refundable deposit of $100 is required. Free cancellation until October 7, 2026 at 18:00.",
+    "Free cancellation until October 7, 2026 at 18:00; the hotel retains your deposit.",
+  ])("treats a retained deposit as no full refund: %s", (text) => {
+    const facts = readCancellationFacts(text, DENVER);
+    expect(facts).toMatchObject({ cancelBy: null, refundability: null });
+    expect(facts.cancellationTerms).toBeTruthy();
+  });
+
+  it("still reads genuine free-cancellation phrasings", () => {
+    for (const text of [
+      "Cancel without a fee until October 7, 2026 at 18:00.",
+      "Cancellation is free of charge until October 7, 2026 at 18:00.",
+      "Free cancellation no later than October 7, 2026 at 18:00.",
+      "Free cancellation until October 7, 2026 at 18:00. After that the deposit is non-refundable.",
+    ]) {
+      expect(readCancellationFacts(text, DENVER)).toMatchObject({
+        cancelBy: "2026-10-08T00:00:00.000Z",
+        refundability: "refundable",
+      });
+    }
   });
 
   it("separates a free window from the fee that follows it", () => {

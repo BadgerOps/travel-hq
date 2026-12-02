@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from "./base.js";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
 import { BookingAwareRepo } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
 import { confirmationRef, matchableConfirmation, sealConfirmation } from "./confirmation.js";
@@ -157,6 +157,21 @@ export class DuplicateRepo extends BookingAwareRepo {
       }
       return row;
     });
+
+    // A merge rewrites the survivor's paid_with_card_id and deletes the other
+    // rows — so it can copy a card link onto a booking, drop one, or pick one
+    // of two conflicting cards. That is a change to household payment
+    // records, which a trip guest may not make directly (BookingRepo answers
+    // 403) and must not be able to make by merging either. Refused before any
+    // write, whenever any booking involved carries a card link.
+    if (
+      !this.canSeeHouseholdCards() &&
+      [keeper, ...merged].some((row) => row.paid_with_card_id !== null && row.paid_with_card_id !== undefined)
+    ) {
+      throw new ForbiddenError(
+        "Only household members may merge bookings that record which card paid for them",
+      );
+    }
 
     const householdCards = new Set(
       (await this.all<{ id: string }>("SELECT id FROM card WHERE {scope}")).map((c) => c.id),
