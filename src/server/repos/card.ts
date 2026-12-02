@@ -14,6 +14,19 @@ export const PERK_CADENCES = ["annual", "monthly", "one_time"] as const;
 export type PerkCadence = (typeof PERK_CADENCES)[number];
 
 /**
+ * Kept in sync by hand with the CHECK on `card.rental_cdw` (migration 0024).
+ * `none` is a recorded answer ("this card has no rental coverage") and is
+ * different from NULL ("nobody has looked it up yet").
+ */
+export const RENTAL_CDW_LEVELS = ["primary", "secondary", "none"] as const;
+export type RentalCdw = (typeof RENTAL_CDW_LEVELS)[number];
+
+/** Ceiling on each free-text protection note. */
+export const MAX_PROTECTION_TERMS_CHARS = 1000;
+/** A phone number as printed on the card's benefits guide, digits and punctuation. */
+const BENEFITS_PHONE = /^[+0-9()\-.\s]{3,40}$/;
+
+/**
  * A card deliberately carries NO sensitive data: no PAN, no last4, no account
  * numbers -- it is a display name plus points metadata, referenced everywhere
  * by its opaque id. That is why nothing in this repository touches the
@@ -29,6 +42,15 @@ export type Card = {
   pointsBalance: number | null;
   /** Stamped server-side whenever pointsBalance is set; honest staleness data. */
   balanceUpdatedAt: string | null;
+  /**
+   * Travel protections (#89). Published benefit terms, never account data:
+   * the travel packet prints these next to every booking this card paid for.
+   */
+  rentalCdw: RentalCdw | null;
+  tripDelayTerms: string | null;
+  baggageTerms: string | null;
+  /** The issuer's benefits / claims hotline. */
+  benefitsPhone: string | null;
 };
 
 export type CardPerk = {
@@ -66,6 +88,10 @@ export type CreateCardInput = {
   issuer?: string;
   pointsProgram?: string;
   pointsBalance?: number;
+  rentalCdw?: RentalCdw;
+  tripDelayTerms?: string;
+  baggageTerms?: string;
+  benefitsPhone?: string;
 };
 
 /** Nullable fields are tri-state: absent = leave, null = clear, value = set. */
@@ -74,6 +100,10 @@ export type UpdateCardInput = {
   issuer?: string | null;
   pointsProgram?: string | null;
   pointsBalance?: number | null;
+  rentalCdw?: RentalCdw | null;
+  tripDelayTerms?: string | null;
+  baggageTerms?: string | null;
+  benefitsPhone?: string | null;
 };
 
 export type CreatePerkInput = {
@@ -171,6 +201,10 @@ const CARD_COLUMNS = {
   issuer: "issuer",
   pointsProgram: "points_program",
   pointsBalance: "points_balance",
+  rentalCdw: "rental_cdw",
+  tripDelayTerms: "trip_delay_terms",
+  baggageTerms: "baggage_terms",
+  benefitsPhone: "benefits_phone",
 } as const;
 
 const PERK_COLUMNS = {
@@ -241,6 +275,42 @@ function validatePerkShape(p: PerkShape): void {
   }
 }
 
+/**
+ * The protection fields, shared by create and update. Blank text is stored as
+ * NULL ("not recorded") rather than as an empty policy.
+ */
+function validateProtections(input: {
+  rentalCdw?: string | null;
+  tripDelayTerms?: string | null;
+  baggageTerms?: string | null;
+  benefitsPhone?: string | null;
+}): void {
+  if (
+    input.rentalCdw !== undefined &&
+    input.rentalCdw !== null &&
+    !(RENTAL_CDW_LEVELS as readonly string[]).includes(input.rentalCdw)
+  ) {
+    throw new ValidationError(`rentalCdw must be one of ${RENTAL_CDW_LEVELS.join(", ")}`);
+  }
+  for (const key of ["tripDelayTerms", "baggageTerms"] as const) {
+    const value = input[key];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "string" || value.length > MAX_PROTECTION_TERMS_CHARS) {
+      throw new ValidationError(`${key} must be text of at most ${MAX_PROTECTION_TERMS_CHARS} characters`);
+    }
+  }
+  const phone = input.benefitsPhone;
+  if (phone !== undefined && phone !== null && phone.trim() !== "" && !BENEFITS_PHONE.test(phone.trim())) {
+    throw new ValidationError("benefitsPhone must be a phone number");
+  }
+}
+
+function blankToNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
 function validateBalance(value: number): void {
   if (!Number.isInteger(value) || value < 0) {
     throw new ValidationError("pointsBalance must be a non-negative integer");
@@ -254,6 +324,10 @@ type CardRow = {
   points_program: string | null;
   points_balance: number | null;
   balance_updated_at: string | null;
+  rental_cdw: RentalCdw | null;
+  trip_delay_terms: string | null;
+  baggage_terms: string | null;
+  benefits_phone: string | null;
 };
 
 type PerkRow = {
@@ -281,6 +355,7 @@ export class CardRepo extends TenantRepo {
       throw new ValidationError("name must be a non-empty string");
     }
     if (input.pointsBalance !== undefined) validateBalance(input.pointsBalance);
+    validateProtections(input);
     const id = newId();
     const now = new Date().toISOString();
     await this.insert("card", {
@@ -290,6 +365,10 @@ export class CardRepo extends TenantRepo {
       points_program: input.pointsProgram ?? null,
       points_balance: input.pointsBalance ?? null,
       balance_updated_at: input.pointsBalance !== undefined ? now : null,
+      rental_cdw: input.rentalCdw ?? null,
+      trip_delay_terms: blankToNull(input.tripDelayTerms),
+      baggage_terms: blankToNull(input.baggageTerms),
+      benefits_phone: blankToNull(input.benefitsPhone),
       created_at: now,
     });
     const created = await this.findCardById(id);
@@ -304,6 +383,7 @@ export class CardRepo extends TenantRepo {
     if (!(await this.findCardById(id))) {
       throw new NotFoundError("Card not found in this household");
     }
+    validateProtections(input);
 
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -319,7 +399,11 @@ export class CardRepo extends TenantRepo {
       }
       if (key === "pointsBalance" && value !== null) validateBalance(value as number);
       sets.push(`${column} = ?${next++}`);
-      params.push(value ?? null);
+      params.push(
+        key === "tripDelayTerms" || key === "baggageTerms" || key === "benefitsPhone"
+          ? blankToNull(value as string | null)
+          : value ?? null,
+      );
     }
 
     // A balance write (set OR clear) restamps its freshness marker; clearing
@@ -523,6 +607,10 @@ function toCard(r: CardRow): Card {
     pointsProgram: r.points_program,
     pointsBalance: r.points_balance,
     balanceUpdatedAt: r.balance_updated_at,
+    rentalCdw: r.rental_cdw ?? null,
+    tripDelayTerms: r.trip_delay_terms ?? null,
+    baggageTerms: r.baggage_terms ?? null,
+    benefitsPhone: r.benefits_phone ?? null,
   };
 }
 

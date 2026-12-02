@@ -127,3 +127,22 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+
+/* Travel protections (#89): a compact definition list under the balance. */
+.card-protections {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.card-protection-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 8px;
+}
+.card-protection-row dt {
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+.card-protection-row dd {
+  margin: 0;
+}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
-import { useIdentity } from "../api/identity.js";
+import { useCanWrite, useIdentity } from "../api/identity.js";
 import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
 import {
   compareTrips,
@@ -14,6 +14,8 @@ import { ActiveTripHero } from "../home/ActiveTripHero.js";
 import { IdleTripHero } from "../home/IdleTripHero.js";
 import { TripCard } from "../home/TripCard.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
+import { CancellationRadar } from "../home/CancellationRadar.js";
+import { radarEntries } from "../lib/cancellation.js";
 import "../home/home.css";
 
 type Api = typeof defaultApi;
@@ -72,6 +74,7 @@ export function Home({
   now?: Date;
 }) {
   const identity = useIdentity();
+  const canWrite = useCanWrite();
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, Booking[]>>({});
@@ -201,6 +204,16 @@ export function Home({
       </header>
 
       {pendingImports}
+
+      {/* Free-cancellation radar (#87): built from the per-trip booking lists
+          already loaded above, so it costs no extra request and sees exactly
+          the trips (and the access) this dashboard does. */}
+      <CancellationRadar
+        entries={radarEntries(visible, bookingsByTrip, now)}
+        api={api}
+        today={today}
+        canWrite={canWrite}
+      />
 
       <div className="hero-row">
         {active ? (

@@ -17,7 +17,7 @@ import { findDuplicates } from "../dedupe.js";
 import type { DuplicateCandidate, DuplicateGroup } from "../dedupe.js";
 import { newId } from "../ids.js";
 import { importedDetails, parseDetails } from "../schemas/booking-kinds.js";
-import { isValidCalendarDate, isValidInstant } from "../time.js";
+import { isValidCalendarDate, isValidInstant, isValidTimezone } from "../time.js";
 import { combineRanges, tripDateFit } from "../../shared/trip-match.js";
 import { assertTripDateRange } from "./validation.js";
 
@@ -53,6 +53,11 @@ export type PendingImportDraft = {
   endsAt: string | null;
   endsAtTz: string | null;
   confirmationNumber: string | null;
+  /** Cancellation facts read off the confirmation (#87); optional for fixtures. */
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: DraftBooking["refundability"];
+  cancellationTerms?: string | null;
   costCents: number | null;
   details: unknown;
   travelerNames: string[];
@@ -168,6 +173,10 @@ export class ImportReviewRepo extends TenantRepo {
         endsAt: draft.endsAt,
         endsAtTz: draft.endsAtTz,
         confirmationNumber: draft.confirmationNumber,
+        cancelBy: draft.cancelBy ?? null,
+        cancelByTz: draft.cancelByTz ?? null,
+        refundability: draft.refundability ?? null,
+        cancellationTerms: draft.cancellationTerms ?? null,
         costCents:
           typeof extracted.costCents === "number" && Number.isInteger(extracted.costCents)
             ? extracted.costCents
@@ -476,6 +485,7 @@ export class ImportReviewRepo extends TenantRepo {
           ? extracted.costCents
           : null;
       const timing = bookableDraftTiming(draft);
+      const cancellation = bookableCancellation(draft);
       const personIds = matchedPersonIds(
         extracted.travelerNames,
         extracted.travelerEmails,
@@ -496,12 +506,14 @@ export class ImportReviewRepo extends TenantRepo {
                 id, household_id, trip_id, source_inbound_email_id, kind, title,
                 location, starts_at, starts_at_tz, ends_at, ends_at_tz,
                 confirmation_number, cost_cents, points_used, points_program,
-                status, details, created_at
+                status, details, created_at,
+                cancel_by, cancel_by_tz, refundability, cancellation_terms
               ) VALUES (
                 ?, ?, ?, ?, ?,
                 (SELECT title FROM draft_booking
                   WHERE id = ? AND household_id = ? AND status = 'pending'),
-                ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'booked', ?, ?
+                ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'booked', ?, ?,
+                ?, ?, ?, ?
               )`,
         params: [
           bookingId,
@@ -520,6 +532,10 @@ export class ImportReviewRepo extends TenantRepo {
           costCents,
           JSON.stringify(details),
           resolvedAt,
+          cancellation.cancelBy,
+          cancellation.cancelByTz,
+          cancellation.refundability,
+          cancellation.cancellationTerms,
         ],
       });
       appendPersonStatements(statements, bookingId, tripId, personIds);
@@ -787,4 +803,31 @@ function bookableDraftTiming(draft: DraftBooking): {
  */
 function validateTripDates(startsOn: string | null, endsOn: string | null): void {
   assertTripDateRange(startsOn, endsOn);
+}
+
+/**
+ * The draft's cancellation facts as the booking will store them. A draft row
+ * was validated when it was written, but a legacy or hand-edited row must not
+ * be able to fail the whole accept batch over a deadline: an unpaired or
+ * unparseable deadline degrades to "no deadline recorded" — the same
+ * degrade-rather-than-reject policy as `bookableDraftTiming` — and the policy
+ * text and refundability still come across.
+ */
+function bookableCancellation(draft: DraftBooking): {
+  cancelBy: string | null;
+  cancelByTz: string | null;
+  refundability: string | null;
+  cancellationTerms: string | null;
+} {
+  const paired =
+    typeof draft.cancelBy === "string" &&
+    typeof draft.cancelByTz === "string" &&
+    isValidInstant(draft.cancelBy) &&
+    isValidTimezone(draft.cancelByTz);
+  return {
+    cancelBy: paired ? draft.cancelBy! : null,
+    cancelByTz: paired ? draft.cancelByTz! : null,
+    refundability: draft.refundability ?? null,
+    cancellationTerms: draft.cancellationTerms ?? null,
+  };
 }

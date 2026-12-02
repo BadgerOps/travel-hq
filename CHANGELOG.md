@@ -19,6 +19,41 @@ one this file records.
 
 ## Unreleased
 
+- **Free-cancellation radar and refundability (#87).** A booking can now
+  record when its free-cancellation window closes (an instant plus the zone
+  the property stated it in, always both or neither), whether cancelling
+  returns money, only a credit, or nothing, and the policy text itself. Home
+  shows every non-cancelled booking whose deadline falls in the next 14 days,
+  soonest first, with a countdown badge and a one-click **+ Add 48h checklist
+  reminder** that adds a due-dated item to that trip's checklist. Overview
+  rows and the booking detail dialog carry a refundability badge. Email and
+  PDF imports read the same facts: the model is asked for them, and for a
+  single-booking confirmation a conservative pattern reader fills in what it
+  left blank ("Free cancellation until Oct 7, 2026 at 6 PM", "48 hours before
+  check-in", "non-refundable"). They are staged on the review draft, can be
+  corrected there, and land on the booking at accept.
+- **Card-linked bookings, travel protections and the travel packet (#89,
+  part 1).** A booking can name the household card that paid for it
+  (`paidWithCardId`); a card from another household answers 404, exactly like
+  one that does not exist, and the database refuses the link even when the
+  repository is bypassed. Cards record their rental-car CDW (primary,
+  secondary, none), trip-delay and baggage terms, and benefits hotline —
+  still no card numbers. The booking dialog suggests the best card for the
+  booking's kind and says why (matching earn multiplier, unspent credits,
+  primary CDW or delay cover). Each trip gains a **Travel packet** tab: a
+  printable, offline-ready sheet with the itinerary in order and every stop's
+  local address, a "What is covered?" table tying each booking to its card's
+  protections and hotline, and traveler contacts. Passport and Known Traveler
+  numbers are left out entirely by default; an opt-in shows only the masked
+  endings.
+- Migration `0024_cancellation_and_card_protections.sql` adds nullable
+  `cancel_by`, `cancel_by_tz`, `refundability`, `cancellation_terms` to
+  `booking` and `draft_booking`, `paid_with_card_id` (ON DELETE SET NULL, with
+  same-household triggers) to `booking`, and `rental_cdw`,
+  `trip_delay_terms`, `baggage_terms`, `benefits_phone` to `card`. The
+  existing `POST /api/trips/:tripId/bookings`, `PUT /api/bookings/:bookingId`,
+  `PATCH /api/imports/drafts/:draftId` and `/api/cards` routes accept the new
+  fields; no endpoints were added.
 - **Travel HQ can run its own Google sign-in, with invites, and one account can
   belong to several households** (#85, #90, #91, #92). Off unless
   `GOOGLE_CLIENT_ID` is set; Cloudflare Access deployments behave exactly as

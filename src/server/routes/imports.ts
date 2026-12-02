@@ -2,6 +2,7 @@ import { AiUsageRepo } from "../repos/ai-usage.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
+import { MAX_CANCELLATION_TERMS_CHARS, REFUNDABILITY_VALUES } from "../repos/validation.js";
 import type { AppEnv } from "../index.js";
 import { normalizeExtractedBooking } from "../ingest/extracted.js";
 import type { ExtractedBooking } from "../ingest/extracted.js";
@@ -100,6 +101,11 @@ const updateDraftSchema = z.object({
   endsAt: z.string().nullable().optional(),
   endsAtTz: z.string().nullable().optional(),
   confirmationNumber: z.string().nullable().optional(),
+  // Cancellation facts (#87). Pairing is the repo's (it sees the stored half).
+  cancelBy: z.string().nullable().optional(),
+  cancelByTz: z.string().nullable().optional(),
+  refundability: z.enum(REFUNDABILITY_VALUES).nullable().optional(),
+  cancellationTerms: z.string().max(MAX_CANCELLATION_TERMS_CHARS).nullable().optional(),
   costCents: z.number().int().nullable().optional(),
   details: z.unknown().optional(),
 }).strict();

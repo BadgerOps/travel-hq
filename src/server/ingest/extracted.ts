@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { BOOKING_KINDS, freeformDetails, parseDetails } from "../schemas/booking-kinds.js";
+import { MAX_CANCELLATION_TERMS_CHARS } from "../schemas/cancellation.js";
+import type { Refundability } from "../schemas/cancellation.js";
 import {
   isValidInstant,
   isValidTimezone,
@@ -18,12 +20,23 @@ const extractedBookingSchema = z.object({
   endsAtTz: z.string().nullish(),
   confirmationNumber: z.string().nullish(),
   costCents: z.number().nullish(),
+  // Cancellation facts (#87). Loose strings on the way in — a model writes
+  // "Fully refundable" as readily as "refundable" — and canonicalized by
+  // normalizeExtractedBooking below, never rejected: a confirmation whose
+  // policy line is odd is still a perfectly good booking.
+  cancelBy: z.string().nullish(),
+  cancelByTz: z.string().nullish(),
+  refundability: z.string().nullish(),
+  cancellationTerms: z.string().nullish(),
   travelerNames: z.array(z.string()).max(50).optional(),
   travelerEmails: z.array(z.string()).max(50).optional(),
   details: z.unknown().optional(),
 });
 
-export type ExtractedBooking = z.infer<typeof extractedBookingSchema>;
+export type ExtractedBooking = Omit<z.infer<typeof extractedBookingSchema>, "refundability"> & {
+  /** Canonical after normalization; anything unrecognized becomes null. */
+  refundability?: Refundability | null;
+};
 const responseSchema = z.object({ bookings: z.array(z.unknown()) });
 
 /**
@@ -55,6 +68,12 @@ export function normalizeExtractedBooking(raw: unknown): ExtractedBooking {
       ? null
       : normalizedEndsAt;
 
+  // The deadline is usually stated in the property's own zone, which is the
+  // booking's start zone when the model did not repeat it. An unusable pair
+  // is dropped together (never half-kept), so a draft can always be written.
+  const cancelByZone = value.cancelByTz ?? value.startsAtTz;
+  const cancelBy = normalizeInstant(value.cancelBy, cancelByZone);
+
   let kind: ExtractedBooking["kind"] = inferredKind(value);
   let details: unknown;
   try {
@@ -75,6 +94,10 @@ export function normalizeExtractedBooking(raw: unknown): ExtractedBooking {
     startsAtTz: startsAt ? value.startsAtTz : null,
     endsAt,
     endsAtTz: endsAt ? value.endsAtTz : null,
+    cancelBy,
+    cancelByTz: cancelBy ? cancelByZone : null,
+    refundability: normalizeRefundability(value.refundability),
+    cancellationTerms: normalizeTerms(value.cancellationTerms),
     travelerNames: normalizeTravelerNames(value.travelerNames),
     travelerEmails: normalizeTravelerEmails(value.travelerEmails),
     // Negative joins non-integer and absent in the "not a usable cost" bucket:
@@ -129,6 +152,10 @@ export const EXTRACTED_JSON_SCHEMA = {
           "endsAtTz",
           "confirmationNumber",
           "costCents",
+          "cancelBy",
+          "cancelByTz",
+          "refundability",
+          "cancellationTerms",
           "travelerNames",
           "travelerEmails",
           "details",
@@ -154,6 +181,24 @@ export const EXTRACTED_JSON_SCHEMA = {
           endsAtTz: { type: ["string", "null"] },
           confirmationNumber: { type: ["string", "null"] },
           costCents: { type: ["integer", "null"], description: "Total cost in cents" },
+          cancelBy: {
+            type: ["string", "null"],
+            description:
+              "Last moment the reservation can be cancelled for a refund or credit, as a local ISO-8601 wall time without Z or an offset. Null if the email states no deadline.",
+          },
+          cancelByTz: {
+            type: ["string", "null"],
+            description: "IANA zone for cancelBy; usually the property's or departure airport's zone.",
+          },
+          refundability: {
+            type: ["string", "null"],
+            description:
+              "One of refundable, credit_only, non_refundable. refundable if cancelling returns money, credit_only if it returns only a voucher or future credit, non_refundable if nothing comes back. Null if the email does not say.",
+          },
+          cancellationTerms: {
+            type: ["string", "null"],
+            description: "The cancellation policy sentence(s) copied as written, at most a short paragraph.",
+          },
           travelerNames: {
             type: "array",
             maxItems: 50,
@@ -306,4 +351,27 @@ function detailsForKind(
     };
   }
   return details;
+}
+
+/**
+ * A model's paraphrase of the policy, mapped onto the three stored words.
+ * Order matters: "non-refundable" contains "refundable", and "refundable as a
+ * travel credit" is a credit, not money back.
+ */
+export function normalizeRefundability(value: string | null | undefined): Refundability | null {
+  if (!value) return null;
+  const text = value.toLowerCase().replace(/[\s-]+/g, "_");
+  if (/non_?refundable|no_refund|not_refundable/.test(text)) return "non_refundable";
+  if (/credit|voucher/.test(text)) return "credit_only";
+  if (/refundable|free_cancellation|full_refund/.test(text)) return "refundable";
+  return null;
+}
+
+function normalizeTerms(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text === "") return null;
+  return text.length > MAX_CANCELLATION_TERMS_CHARS
+    ? `${text.slice(0, MAX_CANCELLATION_TERMS_CHARS - 1)}…`
+    : text;
 }

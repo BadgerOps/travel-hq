@@ -1,15 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AirplaneTakeoff, Bed, Car, Suitcase, Ticket } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type {
   Booking,
   BookingStatus,
+  CardWithPerks,
   PendingImportDraft,
   Person,
+  Refundability,
   ReminderMode,
   Trip,
   UpdateBookingInput,
 } from "../api/types.js";
+import { REFUNDABILITY_LABELS } from "../lib/cancellation.js";
+import { recommendCard } from "../lib/card-picker.js";
 import { utcToZonedLocal, zonedToUtc } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
@@ -113,7 +117,19 @@ type BookingSeed = {
   endsAtTz: string | null;
   costCents: number | null;
   details: unknown;
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  cancellationTerms?: string | null;
 };
+
+/** "Not recorded" first: unknown is a real answer, and it is not "non-refundable". */
+const REFUNDABILITY_CHOICES: Array<{ id: Refundability | ""; label: string }> = [
+  { id: "", label: "Not recorded" },
+  { id: "refundable", label: REFUNDABILITY_LABELS.refundable },
+  { id: "credit_only", label: REFUNDABILITY_LABELS.credit_only },
+  { id: "non_refundable", label: REFUNDABILITY_LABELS.non_refundable },
+];
 
 /**
  * The viewer's zone, then the curated list, then whatever zones this booking
@@ -122,7 +138,7 @@ type BookingSeed = {
  */
 function zoneOptions(seed?: BookingSeed): string[] {
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const stored = [seed?.startsAtTz, seed?.endsAtTz].filter(
+  const stored = [seed?.startsAtTz, seed?.endsAtTz, seed?.cancelByTz].filter(
     (zone): zone is string => typeof zone === "string" && zone !== "",
   );
   return [...new Set([local, ...COMMON_ZONES, ...stored])];
@@ -175,6 +191,7 @@ export function BookingDialog({
   booking,
   draft,
   people,
+  cards: cardsProp,
   api = defaultApi,
   onSaved,
   onClose,
@@ -193,6 +210,13 @@ export function BookingDialog({
   draft?: PendingImportDraft;
   /** The trip's travellers, so the toggles list who is actually on this trip. */
   people: Person[];
+  /**
+   * The household's cards, for the "Paid with" picker and its recommendation.
+   * Optional: when absent the dialog loads them itself, and a failed load
+   * (a trip guest has no access to the household's cards) simply hides the
+   * picker rather than costing the form.
+   */
+  cards?: CardWithPerks[];
   api?: typeof defaultApi;
   onSaved: () => void;
   onClose: () => void;
@@ -283,10 +307,42 @@ export function BookingDialog({
       ? ""
       : String(booking.reminderLeadMinutes),
   );
+  // Cancellation facts (#87) — real columns, so their own state, not details.
+  const seededCancel = seedLocal(seed?.cancelBy, seed?.cancelByTz);
+  const [cancelDate, setCancelDate] = useState(() => seededCancel.slice(0, 10));
+  const [cancelTime, setCancelTime] = useState(() => seededCancel.slice(11, 16));
+  const [cancelTz, setCancelTz] = useState(seed?.cancelByTz ?? "");
+  const [refundability, setRefundability] = useState<Refundability | "">(
+    seed?.refundability ?? "",
+  );
+  const [cancellationTerms, setCancellationTerms] = useState(seed?.cancellationTerms ?? "");
+
+  // The paying card (#89). Not for a draft: draft_booking has no such column,
+  // and which card paid is the household's fact, not the email's.
+  const [paidWithCardId, setPaidWithCardId] = useState(booking?.paidWithCardId ?? "");
+  const [loadedCards, setLoadedCards] = useState<CardWithPerks[] | undefined>(cardsProp);
+  useEffect(() => {
+    if (cardsProp !== undefined || editingDraft) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => api.cards.list())
+      .then(
+        (rows) => {
+          if (!cancelled && Array.isArray(rows)) setLoadedCards(rows);
+        },
+        () => {},
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, cardsProp, editingDraft]);
+  const cards = cardsProp ?? loadedCards ?? [];
+
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const zones = zoneOptions(seed);
+  const recommendation = recommendCard(kind, cards);
   const showExcursion = EXCURSION_KINDS.has(kind);
   const showPickup = showExcursion || kind === "car";
 
@@ -442,12 +498,29 @@ export function BookingDialog({
       setError("Cost must be a number.");
       return;
     }
+    if (cancelTime !== "" && cancelDate === "") {
+      setError("Pick a date for the cancellation deadline.");
+      return;
+    }
+    // The deadline is usually stated in the booking's own zone, so that is
+    // the default when nobody picked another.
+    const deadlineTz = cancelTz || startsAtTz;
+    if (cancelDate !== "" && deadlineTz === "") {
+      setError("Pick a timezone for the cancellation deadline.");
+      return;
+    }
 
     let startsUtc: string | undefined;
     let endsUtc: string | undefined;
+    let cancelUtc: string | undefined;
     try {
       if (startsAt !== "") startsUtc = zonedToUtc(startsAt, startsAtTz);
       if (endsAt !== "") endsUtc = zonedToUtc(endsAt, endsAtTz);
+      // No time means the end of that day: "free cancellation until Oct 7"
+      // is still free in the evening of Oct 7.
+      if (cancelDate !== "") {
+        cancelUtc = zonedToUtc(`${cancelDate}T${cancelTime || "23:59"}`, deadlineTz);
+      }
     } catch (err) {
       setError(err instanceof RangeError ? err.message : errorMessage(err));
       return;
@@ -457,12 +530,18 @@ export function BookingDialog({
     setError(null);
     try {
       // MODE DIFFERENCE 3 of 3: where the typed values go.
+      const cancellation = {
+        cancelBy: cancelUtc ?? null,
+        cancelByTz: cancelUtc ? deadlineTz : null,
+        refundability: refundability === "" ? null : refundability,
+        cancellationTerms: cancellationTerms.trim() === "" ? null : cancellationTerms.trim(),
+      };
       if (draft) {
-        await saveDraft(draft, startsUtc, endsUtc, cents);
+        await saveDraft(draft, startsUtc, endsUtc, cents, cancellation);
       } else if (booking) {
-        await saveEdit(booking, startsUtc, endsUtc, cents);
+        await saveEdit(booking, startsUtc, endsUtc, cents, cancellation);
       } else {
-        await saveNew(startsUtc, endsUtc, cents);
+        await saveNew(startsUtc, endsUtc, cents, cancellation);
       }
       onSaved();
     } catch (err) {
@@ -478,6 +557,7 @@ export function BookingDialog({
     startsUtc: string | undefined,
     endsUtc: string | undefined,
     cents: number | undefined,
+    cancellation: CancellationValues,
   ) {
     if (!trip) throw new Error("No trip to add this booking to.");
     const created = await api.trips.createBooking(trip.id, {
@@ -492,6 +572,16 @@ export function BookingDialog({
       ...(startsUtc ? { startsAt: startsUtc, startsAtTz } : {}),
       ...(endsUtc ? { endsAt: endsUtc, endsAtTz } : {}),
       ...(cents === undefined ? {} : { costCents: cents }),
+      // Only what was filled in: the create schema pairs cancelBy with its
+      // zone, and an absent key is "not recorded" exactly as null would be.
+      ...(cancellation.cancelBy
+        ? { cancelBy: cancellation.cancelBy, cancelByTz: cancellation.cancelByTz! }
+        : {}),
+      ...(cancellation.refundability ? { refundability: cancellation.refundability } : {}),
+      ...(cancellation.cancellationTerms
+        ? { cancellationTerms: cancellation.cancellationTerms }
+        : {}),
+      ...(paidWithCardId === "" ? {} : { paidWithCardId }),
     });
     for (const personId of selected) {
       await api.bookings.assignPerson(created.id, personId);
@@ -528,6 +618,7 @@ export function BookingDialog({
     startsUtc: string | undefined,
     endsUtc: string | undefined,
     cents: number | undefined,
+    cancellation: CancellationValues,
   ) {
     await api.imports.updateDraft(current.id, {
       kind,
@@ -541,6 +632,7 @@ export function BookingDialog({
       costCents: cents ?? null,
       confirmationNumber:
         confirmationNumber.trim() === "" ? null : confirmationNumber.trim(),
+      ...cancellation,
     });
   }
 
@@ -556,6 +648,7 @@ export function BookingDialog({
     startsUtc: string | undefined,
     endsUtc: string | undefined,
     cents: number | undefined,
+    cancellation: CancellationValues,
   ) {
     const patch: UpdateBookingInput = {
       kind,
@@ -570,6 +663,13 @@ export function BookingDialog({
       costCents: cents ?? null,
       reminderMode,
       reminderLeadMinutes: reminderLeadValue(),
+      ...cancellation,
+      // Only when it changed: a trip guest cannot list the household's cards,
+      // so their picker cannot show the stored one, and re-sending "" would
+      // silently clear a card they never saw.
+      ...((current.paidWithCardId ?? "") === paidWithCardId
+        ? {}
+        : { paidWithCardId: paidWithCardId === "" ? null : paidWithCardId }),
       ...(confirmationNumber.trim() === ""
         ? {}
         : { confirmationNumber: confirmationNumber.trim() }),
@@ -937,6 +1037,131 @@ export function BookingDialog({
           )}
         </fieldset>
 
+        <fieldset className="card" style={{ display: "grid", gap: 12, padding: 12 }}>
+          <legend style={{ padding: "0 6px", fontWeight: 650 }}>Cancellation</legend>
+          <div
+            className="seg"
+            role="radiogroup"
+            aria-label="Refundability"
+            style={{ width: "100%", flexWrap: "wrap" }}
+          >
+            {REFUNDABILITY_CHOICES.map(({ id, label }) => (
+              <label key={id || "unknown"} className="seg-opt" style={{ flex: 1, justifyContent: "center" }}>
+                <input
+                  type="radio"
+                  name="booking-refundability"
+                  value={id}
+                  checked={refundability === id}
+                  onChange={() => setRefundability(id)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(150px, 1fr) minmax(110px, .7fr)",
+              gap: 12,
+            }}
+          >
+            <div className="field">
+              <label htmlFor="bd-cancel-date">Free cancellation until</label>
+              <input
+                id="bd-cancel-date"
+                className="input"
+                type="date"
+                value={cancelDate}
+                onChange={(e) => {
+                  setCancelDate(e.target.value);
+                  if (!e.target.value) setCancelTime("");
+                }}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="bd-cancel-time">Deadline time (optional)</label>
+              <input
+                id="bd-cancel-time"
+                className="input"
+                type="time"
+                value={cancelTime}
+                onChange={(e) => setCancelTime(e.target.value)}
+              />
+            </div>
+          </div>
+          {cancelDate !== "" && (
+            <div className="field">
+              <label htmlFor="bd-cancel-tz">Deadline timezone</label>
+              <select
+                id="bd-cancel-tz"
+                className="input"
+                value={cancelTz || startsAtTz}
+                onChange={(e) => setCancelTz(e.target.value)}
+              >
+                <option value="">Pick a timezone…</option>
+                {zones.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="bd-cancel-terms">Cancellation terms</label>
+            <textarea
+              id="bd-cancel-terms"
+              className="input"
+              rows={2}
+              placeholder="Free cancellation until 48 hours before check-in"
+              value={cancellationTerms}
+              onChange={(e) => setCancellationTerms(e.target.value)}
+            />
+          </div>
+        </fieldset>
+
+        {!editingDraft && (cards.length > 0 || paidWithCardId !== "") && (
+          <div className="field">
+            <label htmlFor="bd-paid-with">Paid with</label>
+            <select
+              id="bd-paid-with"
+              className="input"
+              value={paidWithCardId}
+              onChange={(e) => setPaidWithCardId(e.target.value)}
+            >
+              <option value="">No card recorded</option>
+              {cards.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+              {paidWithCardId !== "" && !cards.some((c) => c.id === paidWithCardId) && (
+                <option value={paidWithCardId}>A household card</option>
+              )}
+            </select>
+            {recommendation && (
+              <p className="card-hint" data-testid="card-hint" style={{ margin: "4px 0 0", fontSize: 12 }}>
+                <span className="text-muted">Suggested: </span>
+                <strong>{recommendation.card.name}</strong>
+                <span className="text-muted"> — {recommendation.reasons.join(" · ")}</span>
+                {paidWithCardId !== recommendation.card.id && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ padding: "0 6px", fontSize: 12 }}
+                      onClick={() => setPaidWithCardId(recommendation.card.id)}
+                    >
+                      Use this card
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        )}
+
         {/*
           The reminder override. Absent for a pending import, which has no
           reminder columns at all — a draft is not schedulable until it becomes
@@ -1057,4 +1282,11 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
   planned: "Planned",
   booked: "Booked",
   cancelled: "Cancelled",
+};
+
+type CancellationValues = {
+  cancelBy: string | null;
+  cancelByTz: string | null;
+  refundability: Refundability | null;
+  cancellationTerms: string | null;
 };

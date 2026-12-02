@@ -1,5 +1,11 @@
 import { ValidationError } from "./base.js";
 import { isValidCalendarDate, isValidInstant, isValidTimezone } from "../time.js";
+import {
+  isRefundability,
+  MAX_CANCELLATION_TERMS_CHARS,
+  REFUNDABILITY_VALUES,
+} from "../schemas/cancellation.js";
+import type { Refundability } from "../schemas/cancellation.js";
 
 /**
  * The repository layer's shared temporal and numeric assertions.
@@ -224,5 +230,50 @@ export function assertNonNegativeAmount(
   }
   if (value < 0) {
     throw new ValidationError(`${field} must not be negative`);
+  }
+}
+
+export { REFUNDABILITY_VALUES, MAX_CANCELLATION_TERMS_CHARS, isRefundability };
+export type { Refundability };
+
+export function assertRefundability(value: string | null | undefined): void {
+  if (value === null || value === undefined) return;
+  if (!isRefundability(value)) {
+    throw new ValidationError(`refundability must be one of ${REFUNDABILITY_VALUES.join(", ")}`);
+  }
+}
+
+export function assertCancellationTerms(value: string | null | undefined): void {
+  if (value === null || value === undefined) return;
+  if (typeof value !== "string") throw new ValidationError("cancellationTerms must be text");
+  if (value.length > MAX_CANCELLATION_TERMS_CHARS) {
+    throw new ValidationError(
+      `cancellationTerms must be at most ${MAX_CANCELLATION_TERMS_CHARS} characters`,
+    );
+  }
+}
+
+/**
+ * A cancellation deadline and its zone, BOTH or NEITHER.
+ *
+ * Stricter than `assertTimezonePaired`, which tolerates a zone with no
+ * instant: a booking's start zone legitimately outlives a cleared start time
+ * in the edit form, but a cancel-by zone with no deadline is a half-written
+ * fact the radar would have to special-case. Callers pass the EFFECTIVE pair
+ * (stored value wherever the patch is silent), for the same reason as
+ * `assertBookingTiming`.
+ */
+export function assertCancelByPaired(input: {
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+}): void {
+  const at = input.cancelBy ?? null;
+  const tz = input.cancelByTz ?? null;
+  if (at === null && tz === null) return;
+  if (at === null) throw new ValidationError("cancelByTz requires cancelBy");
+  if (tz === null) throw new ValidationError("cancelBy requires cancelByTz (an IANA timezone)");
+  assertInstant("cancelBy", at);
+  if (!isValidTimezone(tz)) {
+    throw new ValidationError("cancelByTz must be a valid IANA timezone");
   }
 }
