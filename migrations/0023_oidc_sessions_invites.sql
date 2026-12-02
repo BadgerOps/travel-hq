@@ -57,6 +57,11 @@ CREATE TABLE invite (
   invited_by_user_id  TEXT REFERENCES user(id) ON DELETE SET NULL,
   expires_at          TEXT NOT NULL,
   accepted_at         TEXT,
+  -- Random per-attempt id written by the ONE redemption whose claim UPDATE
+  -- won. Every later statement in that redemption batch is conditioned on
+  -- it, so a losing attempt -- even one in the same millisecond -- writes
+  -- nothing (a timestamp cannot tell two attempts apart; this can).
+  claim_id            TEXT,
   revoked_at          TEXT,
   created_at          TEXT NOT NULL,
   -- The two kinds are different shapes, and the schema says so: a join
@@ -72,4 +77,12 @@ CREATE TABLE invite (
 );
 
 CREATE INDEX idx_invite_household ON invite(household_id);
+
+-- At most ONE live link per (kind, household, address). Re-inviting revokes
+-- the old link and inserts the new one in a single batch; this index is the
+-- backstop that makes "two valid links with different roles" unrepresentable
+-- even if a future writer forgets to.
+CREATE UNIQUE INDEX idx_invite_one_pending
+  ON invite(kind, ifnull(household_id, ''), email)
+  WHERE accepted_at IS NULL AND revoked_at IS NULL;
 CREATE INDEX idx_invite_email ON invite(email);

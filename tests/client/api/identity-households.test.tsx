@@ -121,7 +121,7 @@ describe("AuthGate", () => {
   it("shows a Google sign-in link that returns to the current page when signed out", async () => {
     window.history.pushState({}, "", "/trips/t1?tab=days");
     render(
-      <IdentityProvider api={makeApi(new ApiError("x", 401)) as never}>
+      <IdentityProvider api={makeApi(new ApiError("x", 401, undefined, undefined, "google")) as never}>
         <AuthGate>
           <p>app</p>
         </AuthGate>

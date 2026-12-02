@@ -72,6 +72,12 @@ export class ApiError extends Error {
      * routes/errors.ts surfaces verbatim precisely so a human can read it.
      */
     readonly details?: unknown,
+    /**
+     * On a 401 only: how this deployment signs people in ("google" when the
+     * app runs its own Google sign-in, "access" behind Cloudflare Access), so
+     * the recovery screen offers the right thing.
+     */
+    readonly signIn?: "google" | "access",
   ) {
     super(message);
   }
@@ -169,17 +175,19 @@ export function createApi(config: ApiConfig = {}) {
       let detail = res.statusText;
       let fromBody: string | undefined;
       let issues: unknown;
+      let signIn: "google" | "access" | undefined;
       try {
-        const body = (await res.json()) as { error?: string; details?: unknown };
+        const body = (await res.json()) as { error?: string; details?: unknown; signIn?: unknown };
         if (body.error) {
           detail = body.error;
           fromBody = body.error;
         }
         issues = body.details;
+        if (body.signIn === "google" || body.signIn === "access") signIn = body.signIn;
       } catch {
         // Non-JSON error body; the status line is all we have.
       }
-      throw new ApiError(`${path} failed: ${detail}`, res.status, fromBody, issues);
+      throw new ApiError(`${path} failed: ${detail}`, res.status, fromBody, issues, signIn);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;

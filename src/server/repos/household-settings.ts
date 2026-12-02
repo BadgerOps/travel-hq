@@ -277,7 +277,8 @@ export class HouseholdSettingsRepo extends TenantRepo {
               SET forward_address = CASE WHEN ?11 THEN ?2 ELSE forward_address END,
                   sender_allowlist = ?3, ai_model = ?4,
                   ai_max_tokens = ?5, ai_provider = ?6, anthropic_model = ?7,
-                  anthropic_api_key = ?8, extraction_instructions = ?9, updated_at = ?10
+                  anthropic_api_key = CASE WHEN ?12 THEN ?8 ELSE anthropic_api_key END,
+                  extraction_instructions = ?9, updated_at = ?10
             WHERE {scope}`,
           forwardAddress,
           senderAllowlist,
@@ -289,6 +290,11 @@ export class HouseholdSettingsRepo extends TenantRepo {
           extractionInstructions,
           now,
           input.forwardAddress !== undefined ? 1 : 0,
+          // The credential column is written ONLY when this request set or
+          // cleared it. Echoing back the value read above would let an admin
+          // saving unrelated settings resurrect a key an owner had just
+          // cleared or rotated between our read and this write (#92).
+          input.anthropicApiKey !== undefined ? 1 : 0,
         );
       } else {
         await this.insert("household_settings", {

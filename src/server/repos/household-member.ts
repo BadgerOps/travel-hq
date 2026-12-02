@@ -342,7 +342,9 @@ export class HouseholdMemberRepo extends TenantRepo {
    * gone, so a refused removal changes nothing at all: the person row is
    * unlinked (it is household data and stays, as `unclaimed`), the account's
    * shared-trip grants and notification follows inside this household are
-   * dropped, and any session that had this household selected forgets it.
+   * dropped, any session that had this household selected forgets it, and
+   * any pending join invite for their address is revoked so an old link
+   * cannot undo the removal.
    */
   async remove(userId: string): Promise<void> {
     this.requireOwner("Only household owners may manage members");
@@ -383,6 +385,17 @@ export class HouseholdMemberRepo extends TenantRepo {
           sql: `UPDATE session SET active_household_id = NULL
                  WHERE user_id = ? AND active_household_id = ? AND ${gone}`,
           params: [userId, hh, hh, userId],
+        },
+        {
+          // An outstanding join link for this address would otherwise let the
+          // person just removed walk straight back in -- possibly as admin.
+          // Same condition as everything else here: only if the removal held.
+          sql: `UPDATE invite SET revoked_at = ?
+                 WHERE household_id = ? AND kind = 'join_household'
+                   AND accepted_at IS NULL AND revoked_at IS NULL
+                   AND email = (SELECT lower(email) FROM user WHERE id = ?)
+                   AND ${gone}`,
+          params: [new Date().toISOString(), hh, userId, hh, userId],
         },
       ],
     );

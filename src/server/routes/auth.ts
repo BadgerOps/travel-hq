@@ -46,6 +46,10 @@ const REFUSALS: Record<SignInRefusal, { title: string; body: string }> = {
     title: "Wrong Google account",
     body: "This invite was sent to a different email address. Sign in with the Google account the invite was addressed to.",
   },
+  email_not_authoritative: {
+    title: "Can't confirm this email address",
+    body: "Google can't confirm that this Google account still owns its email address, so it can't be used to accept an invite or link an existing account. Use a Gmail address or a Google Workspace account for the invited address.",
+  },
   subject_mismatch: {
     title: "Account already linked",
     body: "This email address is already linked to a different Google account. Sign in with that account, or ask the operator for help.",

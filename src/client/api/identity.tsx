@@ -15,6 +15,8 @@ export type AuthStatus = "loading" | "ready" | "signedOut" | "noHousehold";
 
 export type HouseholdState = {
   status: AuthStatus;
+  /** From a 401: how to sign back in. Null until a 401 says otherwise. */
+  signIn: "google" | "access" | null;
   households: HouseholdEntry[];
   activeHouseholdId: string | null;
   /**
@@ -28,6 +30,7 @@ export type HouseholdState = {
 
 const HouseholdContext = createContext<HouseholdState>({
   status: "loading",
+  signIn: null,
   households: [],
   activeHouseholdId: null,
   switchHousehold: async () => {},
@@ -110,6 +113,11 @@ export function IdentityProvider({
 }) {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
+  const [signIn, setSignIn] = useState<"google" | "access" | null>(null);
+  const signedOut = useCallback((err: ApiError) => {
+    setSignIn(err.signIn ?? null);
+    setStatus("signedOut");
+  }, []);
   const [households, setHouseholds] = useState<HouseholdEntry[]>([]);
   const [activeHouseholdId, setActiveId] = useState<string | null>(getActiveHousehold());
   // With no remembered choice and a households API, hold the tree back until
@@ -130,11 +138,11 @@ export function IdentityProvider({
           // Not surfaced as an error here on purpose: every data-fetching
           // page reports its own failure, and Home's error panel is far more
           // useful than a nav chip. These two states get their own screens.
-          if (err instanceof ApiError && err.status === 401) setStatus("signedOut");
+          if (err instanceof ApiError && err.status === 401) signedOut(err);
           else if (err instanceof ApiError && err.status === 403 && err.detail === "No household") setStatus("noHousehold");
         },
       ),
-    [api],
+    [api, signedOut],
   );
 
   useEffect(() => {
@@ -153,7 +161,7 @@ export function IdentityProvider({
         } catch (err) {
           if (cancelled) return;
           if (err instanceof ApiError && err.status === 401) {
-            setStatus("signedOut");
+            signedOut(err);
             setResolved(true);
             return;
           }
@@ -184,8 +192,8 @@ export function IdentityProvider({
   );
 
   const householdState = useMemo<HouseholdState>(
-    () => ({ status, households, activeHouseholdId, switchHousehold }),
-    [status, households, activeHouseholdId, switchHousehold],
+    () => ({ status, signIn, households, activeHouseholdId, switchHousehold }),
+    [status, signIn, households, activeHouseholdId, switchHousehold],
   );
 
   return (
