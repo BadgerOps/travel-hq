@@ -9,7 +9,7 @@ import type { HouseholdContext } from "./base.js";
 import { DraftBookingRepo } from "./draft-booking.js";
 import type { DraftBooking } from "./draft-booking.js";
 import { InboundEmailRepo } from "./inbound-email.js";
-import { matchableConfirmation } from "./confirmation.js";
+import { matchableConfirmation, sealConfirmation } from "./confirmation.js";
 import { TripRepo } from "./trip.js";
 import type { Trip } from "./trip.js";
 import type { Keyring } from "../crypto/envelope.js";
@@ -300,7 +300,7 @@ export class ImportReviewRepo extends TenantRepo {
           startsAt: row.starts_at,
           // Decrypted to compare, never returned: PendingImportDuplicate
           // carries a title and a trip, not a confirmation number.
-          confirmation: await matchableConfirmation(this.ring, row.confirmation_number, row.id),
+          confirmation: await matchableConfirmation(this.householdCipher(this.ring), row.confirmation_number, row.id),
         } satisfies DuplicateCandidate,
       })),
     );
@@ -392,7 +392,7 @@ export class ImportReviewRepo extends TenantRepo {
         title: row.title,
         location: row.location,
         startsAt: row.starts_at,
-        confirmation: await matchableConfirmation(this.ring, row.confirmation_number, row.id),
+        confirmation: await matchableConfirmation(this.householdCipher(this.ring), row.confirmation_number, row.id),
       } satisfies DuplicateCandidate)),
     );
 
@@ -484,7 +484,7 @@ export class ImportReviewRepo extends TenantRepo {
 
       const bookingId = newId();
       const encryptedConfirmation = draft.confirmationNumber
-        ? await this.ring.encrypt(draft.confirmationNumber)
+        ? await sealConfirmation(this.householdCipher(this.ring), bookingId, draft.confirmationNumber)
         : null;
 
       // The title scalar subquery is also the race guard. If another reviewer

@@ -42,6 +42,16 @@ binding = "AI"
 binding = "TRIP_PHOTOS"
 bucket_name = "travel-hq-dev-photos"
 
+# Private, tenant-isolated object storage (issue #95). Holds DEK-sealed raw
+# inbound mail under tenants/{householdId}/{category}/{id}. NEVER give this
+# bucket a public r2.dev URL or a custom domain: it is reached only through
+# TenantBlobStore (src/server/storage/blobs.ts), which seals every object with
+# the owning household's data key before put(). Create once per environment:
+#     npx wrangler r2 bucket create <bucket_name>
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "travel-hq-dev-blobs"
+
 # The scheduled() handler in src/server/worker.ts: the push-notification sweep
 # (#61) and the raw-email retention purge (#22, which asked for exactly this).
 #
@@ -128,6 +138,11 @@ binding = "AI"
 binding = "TRIP_PHOTOS"
 bucket_name = "travel-hq-testing-photos"
 
+# Private blob store (#95); see the top-level BLOBS block. No public access.
+[[env.testing.r2_buckets]]
+binding = "BLOBS"
+bucket_name = "travel-hq-testing-blobs"
+
 # --- production (deployed from master; its own D1) --------------------------
 [env.production]
 
@@ -160,6 +175,11 @@ binding = "AI"
 [[env.production.r2_buckets]]
 binding = "TRIP_PHOTOS"
 bucket_name = "travel-hq-production-photos"
+
+# Private blob store (#95); see the top-level BLOBS block. No public access.
+[[env.production.r2_buckets]]
+binding = "BLOBS"
+bucket_name = "travel-hq-production-blobs"
 
 # Cloudflare Access config for human auth. NOT secrets (the AUD tag is an
 # identifier, not a credential), so they live here rather than in

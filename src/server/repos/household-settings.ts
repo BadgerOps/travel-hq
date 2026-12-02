@@ -1,7 +1,7 @@
 import { TenantRepo, ForbiddenError, ValidationError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { assertNotMasked } from "../crypto/envelope.js";
-import type { Keyring } from "../crypto/envelope.js";
+import type { FieldRef, Keyring } from "../crypto/envelope.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
   DEFAULT_WORKERS_AI_MODEL,
@@ -103,6 +103,15 @@ type Row = {
   extraction_instructions: string;
 };
 
+/**
+ * The v2 AAD location of a household's sealed Anthropic API key. The settings
+ * table has one row per household, keyed by household_id, so that IS the row
+ * id. Shared with ingest/providers.ts, which opens what this repo seals.
+ */
+export function anthropicApiKeyRef(householdId: string): FieldRef {
+  return { table: "household_settings", rowId: householdId, field: "anthropic_api_key" };
+}
+
 export class HouseholdSettingsRepo extends TenantRepo {
   constructor(
     db: D1Database,
@@ -186,7 +195,13 @@ export class HouseholdSettingsRepo extends TenantRepo {
         if (!this.ring) {
           throw new Error("HouseholdSettingsRepo requires a Keyring to store an Anthropic API key");
         }
-        anthropicApiKey = await this.ring.encrypt(plaintext);
+        // v2 under the household DEK, AAD-bound to this household's settings
+        // row (#95): a sealed key copied into another household's row will
+        // not open there, so it cannot be used to bill this household.
+        anthropicApiKey = await this.householdCipher(this.ring).seal(
+          anthropicApiKeyRef(this.ctx.householdId),
+          plaintext,
+        );
       }
     }
     if (aiProvider === "anthropic" && anthropicApiKey === null) {

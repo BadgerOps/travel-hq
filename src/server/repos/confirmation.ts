@@ -1,4 +1,4 @@
-import type { Keyring } from "../crypto/envelope.js";
+import type { FieldRef, HouseholdCipher } from "../crypto/envelope.js";
 import { log } from "../logging.js";
 
 /**
@@ -8,13 +8,35 @@ import { log } from "../logging.js";
  * one place — duplicating an unmasking path is how a plaintext leak gets
  * introduced later.
  */
-export async function openConfirmation(ring: Keyring, stored: string | null): Promise<string | null> {
+export async function openConfirmation(
+  cipher: HouseholdCipher,
+  bookingId: string,
+  stored: string | null,
+): Promise<string | null> {
   // `return await`, not a bare `return` of ring.decrypt(...): returning the
   // promise defers its adoption to a later microtask, and workerd's rejection
   // tracker reports that window as an unhandled rejection even when the caller
   // wraps this call in try/catch — which matchableConfirmation below does. See
   // the same note on InboundEmailRepo.markExtracted.
-  return stored === null ? null : await ring.decrypt(stored);
+  return stored === null ? null : await cipher.open(confirmationRef(bookingId), stored);
+}
+
+/**
+ * The v2 AAD location of a booking's confirmation number (issue #95). Every
+ * seal and open of `booking.confirmation_number` goes through this, so the
+ * binding cannot drift between the writer and the readers.
+ */
+export function confirmationRef(bookingId: string): FieldRef {
+  return { table: "booking", rowId: bookingId, field: "confirmation_number" };
+}
+
+/** Seal a confirmation number for one specific booking row. */
+export async function sealConfirmation(
+  cipher: HouseholdCipher,
+  bookingId: string,
+  plaintext: string,
+): Promise<string> {
+  return cipher.seal(confirmationRef(bookingId), plaintext);
 }
 
 /**
@@ -39,12 +61,12 @@ export async function openConfirmation(ring: Keyring, stored: string | null): Pr
  * — a decrypt failure's detail can echo ciphertext.
  */
 export async function matchableConfirmation(
-  ring: Keyring,
+  cipher: HouseholdCipher,
   stored: string | null,
   bookingId: string,
 ): Promise<string | null> {
   try {
-    return await openConfirmation(ring, stored);
+    return await openConfirmation(cipher, bookingId, stored);
   } catch (err) {
     log.warn("unreadable_confirmation", {
       bookingId,

@@ -33,7 +33,7 @@ function request(app: ReturnType<typeof createApp>, path = "/api/inbound-emails"
 
 describe("GET /api/inbound-emails", () => {
   it("returns newest-first metadata without raw or Message-ID", async () => {
-    const repo = InboundEmailRepo.forIngest(env.DB, "hh-a");
+    const repo = InboundEmailRepo.forIngest(env.DB, "hh-a", ring);
     await repo.create({
       from: "first@example.com", to: "trips@example.com", subject: "First",
       messageId: "<secret-first>", raw: "SECRET RAW FIRST",
@@ -42,7 +42,7 @@ describe("GET /api/inbound-emails", () => {
       from: "second@example.com", to: "trips@example.com", subject: "Second",
       messageId: "<secret-second>", raw: "SECRET RAW SECOND", status: "failed", error: "boom",
     });
-    await InboundEmailRepo.forIngest(env.DB, "hh-b").create({
+    await InboundEmailRepo.forIngest(env.DB, "hh-b", ring).create({
       from: "other@example.com", to: "other@example.com", raw: "OTHER SECRET",
     });
 
@@ -79,7 +79,7 @@ describe("GET /api/inbound-emails/:id", () => {
   ].join("\r\n");
 
   async function seedExtracted() {
-    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a").create({
+    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
       from: "sid@example.com", to: "trips@example.com",
       subject: "Fwd: Your Silverwood RV Park Reservation",
       messageId: "<secret-detail>", raw,
@@ -125,7 +125,7 @@ describe("GET /api/inbound-emails/:id", () => {
   });
 
   it("still serves envelope metadata when the stored raw is empty", async () => {
-    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a").create({
+    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
       from: "koa@example.com", to: "trips@example.com", subject: "Rejected one",
       raw: "", status: "rejected", error: "sender is not on the household allowlist",
     });
@@ -142,7 +142,7 @@ describe("GET /api/inbound-emails/:id", () => {
   });
 
   it("hides other households' emails", async () => {
-    const other = await InboundEmailRepo.forIngest(env.DB, "hh-b").create({
+    const other = await InboundEmailRepo.forIngest(env.DB, "hh-b", ring).create({
       from: "other@example.com", to: "other@example.com", raw: "OTHER SECRET",
     });
     const res = await request(appAs(identity), `/api/inbound-emails/${other.id}`);

@@ -5,7 +5,7 @@ import {
   resolveExtractionProvider,
 } from "../../../src/server/ingest/providers.js";
 import { EXTRACTED_JSON_SCHEMA, ExtractionError } from "../../../src/server/ingest/extracted.js";
-import { Keyring } from "../../../src/server/crypto/envelope.js";
+import { HouseholdCipher, Keyring } from "../../../src/server/crypto/envelope.js";
 import type { IngestHouseholdSettings } from "../../../src/server/repos/household-settings.js";
 
 const BOOKING = {
@@ -250,7 +250,10 @@ describe("extraction providers", () => {
     const provider = await resolveExtractionProvider({
       settings,
       ai: { run },
-      ring,
+      cipher: new HouseholdCipher("hh-a", ring, {
+        active: () => Promise.reject(new Error("unused")),
+        byVersion: () => Promise.reject(new Error("unused")),
+      }),
       logContext: "test",
     });
     expect(provider?.name).toBe("workers-ai");

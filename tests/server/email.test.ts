@@ -16,6 +16,9 @@ import {
   DELTA_BOOKINGS_90_DAYS,
   DELTA_ITINERARY_90_DAYS,
 } from "../fixtures/delta-itinerary.js";
+import { loadKeyring } from "../../src/server/crypto/envelope.js";
+import { InboundEmailRepo } from "../../src/server/repos/inbound-email.js";
+
 
 const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
 const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "owner" };
@@ -139,11 +142,25 @@ type StoredRow = {
   error: string | null;
 };
 
+/**
+ * Stored rows with `raw` OPENED through the repository: since #95 a body is
+ * only ever stored sealed (v2 under the household DEK), so the column itself
+ * is ciphertext. Asserting on the decrypted text keeps these tests about what
+ * was stored, and the explicit sealed-at-rest check lives in
+ * ingest-retention.test.ts.
+ */
 async function storedRows(): Promise<StoredRow[]> {
   const { results } = await env.DB.prepare(
-    "SELECT household_id, from_address, to_address, subject, message_id, raw, status, error FROM inbound_email ORDER BY received_at, id",
-  ).all<StoredRow>();
-  return results;
+    "SELECT id, household_id, from_address, to_address, subject, message_id, raw, status, error FROM inbound_email ORDER BY received_at, id",
+  ).all<StoredRow & { id: string }>();
+  const ingestRing = loadKeyring(env.ENCRYPTION_KEY);
+  const rows: StoredRow[] = [];
+  for (const { id, ...row } of results) {
+    const opened = await InboundEmailRepo.forIngest(env.DB, row.household_id, ingestRing).findById(id);
+    expect(row.raw === "" || row.raw.startsWith("v2.")).toBe(true);
+    rows.push({ ...row, raw: opened!.raw });
+  }
+  return rows;
 }
 
 beforeEach(async () => {
@@ -190,12 +207,12 @@ describe("email() ingest", () => {
 
     await worker.email(
       fakeMessage({ headers }),
-      { DB: env.DB, AI: ai },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, AI: ai },
       {} as ExecutionContext,
     );
     await worker.email(
       fakeMessage({ headers }),
-      { DB: env.DB, AI: ai },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, AI: ai },
       {} as ExecutionContext,
     );
 
@@ -225,7 +242,7 @@ describe("email() ingest", () => {
 
     await worker.email(
       fakeMessage({ headers: { "Authentication-Results": AUTH_PASS } }),
-      { DB: env.DB, AI: ai },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, AI: ai },
       {} as ExecutionContext,
     );
 
@@ -272,7 +289,7 @@ describe("email() ingest", () => {
         },
         rawText,
       }),
-      { DB: env.DB, AI: ai },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, AI: ai },
       {} as ExecutionContext,
     );
 
@@ -312,7 +329,7 @@ describe("email() ingest", () => {
           forward,
           setReject,
         }),
-        { DB: env.DB, FALLBACK_FORWARD_TO: "owner@example.com" },
+        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -338,7 +355,7 @@ describe("email() ingest", () => {
   it("resolves the household from the recipient case-insensitively", async () => {
     await worker.email(
       fakeMessage({ to: "Trips@example.foo", headers: { "Authentication-Results": AUTH_PASS } }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     const rows = await storedRows();
@@ -348,7 +365,7 @@ describe("email() ingest", () => {
   it("accepts a subdomain sender via a bare-domain allowlist entry", async () => {
     await worker.email(
       fakeMessage({ from: "noreply@bounce.airline.com", headers: { "Authentication-Results": AUTH_PASS } }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     const rows = await storedRows();
@@ -363,7 +380,7 @@ describe("email() ingest", () => {
         headers: { "Authentication-Results": AUTH_PASS },
         forward,
       }),
-      { DB: env.DB, FALLBACK_FORWARD_TO: "owner@example.com" },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
       {} as ExecutionContext,
     );
     expect(await storedRows()).toEqual([]);
@@ -376,7 +393,7 @@ describe("email() ingest", () => {
     await expect(
       worker.email(
         fakeMessage({ to: "stranger@example.foo", forward }),
-        { DB: env.DB },
+        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -388,7 +405,7 @@ describe("email() ingest", () => {
     const forward = vi.fn(async () => {});
     await worker.email(
       fakeMessage({ headers: { "Authentication-Results": AUTH_FAIL }, forward }),
-      { DB: env.DB, FALLBACK_FORWARD_TO: "owner@example.com" },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
       {} as ExecutionContext,
     );
     const rows = await storedRows();
@@ -407,7 +424,7 @@ describe("email() ingest", () => {
         headers: { "Authentication-Results": AUTH_FAIL },
         brokenRaw: true,
       }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     const rows = await storedRows();
@@ -415,7 +432,7 @@ describe("email() ingest", () => {
   });
 
   it("rejects a message with no Authentication-Results header at all (fail-safe)", async () => {
-    await worker.email(fakeMessage(), { DB: env.DB }, {} as ExecutionContext);
+    await worker.email(fakeMessage(), { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY }, {} as ExecutionContext);
     const rows = await storedRows();
     expect(rows.map((r) => [r.status, r.error])).toEqual([
       [
@@ -429,7 +446,7 @@ describe("email() ingest", () => {
     const rawText = await signedMessage();
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     const rows = await storedRows();
@@ -444,7 +461,7 @@ describe("email() ingest", () => {
       valid;
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => row.status)).toEqual(["received"]);
@@ -454,7 +471,7 @@ describe("email() ingest", () => {
     const rawText = await signedMessage({ from: "Mallory <mallory@example.com>" });
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => [row.status, row.raw, row.error])).toEqual([
@@ -470,7 +487,7 @@ describe("email() ingest", () => {
     const rawText = (await signedMessage()).replace("Confirmation body", "Forged booking");
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => [row.status, row.raw])).toEqual([
@@ -485,7 +502,7 @@ describe("email() ingest", () => {
     ];
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: resolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: resolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => row.status)).toEqual(["rejected"]);
@@ -497,7 +514,7 @@ describe("email() ingest", () => {
     });
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => row.status)).toEqual(["rejected"]);
@@ -507,7 +524,7 @@ describe("email() ingest", () => {
     const rawText = await signedMessage({ maxBodyLength: 5 });
     await worker.email(
       fakeMessage({ rawText }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => row.status)).toEqual(["rejected"]);
@@ -520,7 +537,7 @@ describe("email() ingest", () => {
         headers: { "Authentication-Results": AUTH_FAIL },
         brokenRaw: true,
       }),
-      { DB: env.DB, dkimResolver: resolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: resolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => row.status)).toEqual(["rejected"]);
@@ -533,7 +550,7 @@ describe("email() ingest", () => {
         from: "noreply@bounce.airline.com",
         brokenRaw: true,
       }),
-      { DB: env.DB, dkimResolver: testDkimResolver },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((row) => [row.status, row.error])).toEqual([
@@ -551,7 +568,7 @@ describe("email() ingest", () => {
           "Authentication-Results": "forger.example; dmarc=pass",
         },
       }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((r) => r.status)).toEqual(["rejected"]);
@@ -564,7 +581,7 @@ describe("email() ingest", () => {
           "Authentication-Results": "forger.example; dmarc=pass, mx.cloudflare.net; dmarc=fail",
         },
       }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((r) => r.status)).toEqual(["rejected"]);
@@ -577,7 +594,7 @@ describe("email() ingest", () => {
           "ARC-Authentication-Results": `i=1; ${AUTH_PASS}`,
         },
       }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((r) => r.status)).toEqual(["received"]);
@@ -586,7 +603,7 @@ describe("email() ingest", () => {
   it("rejects an authenticated sender that is not on the allowlist", async () => {
     await worker.email(
       fakeMessage({ from: "mallory@evil.com", headers: { "Authentication-Results": AUTH_PASS } }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     const rows = await storedRows();
@@ -597,7 +614,7 @@ describe("email() ingest", () => {
   it("names both failed legs when neither allowlist nor authentication passes", async () => {
     await worker.email(
       fakeMessage({ from: "mallory@evil.com" }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     expect((await storedRows())[0]!.error).toBe(
@@ -608,7 +625,7 @@ describe("email() ingest", () => {
   it("does not match a bare-domain entry against a lookalike suffix domain", async () => {
     await worker.email(
       fakeMessage({ from: "x@evilairline.com", headers: { "Authentication-Results": AUTH_PASS } }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((r) => r.status)).toEqual(["rejected"]);
@@ -617,7 +634,7 @@ describe("email() ingest", () => {
   it("scopes the row to the household whose forward address matched, not any other", async () => {
     await worker.email(
       fakeMessage({ to: "trips-b@example.foo", headers: { "Authentication-Results": AUTH_PASS } }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     expect((await storedRows()).map((r) => [r.household_id, r.status])).toEqual([
@@ -625,7 +642,7 @@ describe("email() ingest", () => {
     ]);
   });
 
-  it("stores a failed row and forwards to the fallback when the raw stream cannot be read", async () => {
+  it("stores a failed row and does NOT forward a matched household's mail when the raw stream cannot be read", async () => {
     const forward = vi.fn(async () => {});
     const setReject = vi.fn();
     await expect(
@@ -636,7 +653,7 @@ describe("email() ingest", () => {
           forward,
           setReject,
         }),
-        { DB: env.DB, FALLBACK_FORWARD_TO: "owner@example.com" },
+        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -646,7 +663,9 @@ describe("email() ingest", () => {
       ["hh-a", "failed", "Broken", ""],
     ]);
     expect(rows[0]!.error).toBe("Ingest failed: stream burped");
-    expect(forward).toHaveBeenCalledWith("owner@example.com");
+    // #95: the recipient matched hh-a, so this is that household's mail and
+    // must not be handed to the global fallback inbox on ANY failure.
+    expect(forward).not.toHaveBeenCalled();
     expect(setReject).not.toHaveBeenCalled();
   });
 
@@ -676,7 +695,7 @@ describe("email() ingest", () => {
     await expect(
       worker.email(
         fakeMessage({ to: "stranger@example.foo", forward }),
-        { DB: env.DB, FALLBACK_FORWARD_TO: "owner@example.com" },
+        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -687,7 +706,7 @@ describe("email() ingest", () => {
     const rawText = "x".repeat(MAX_RAW_BYTES + 100);
     await worker.email(
       fakeMessage({ headers: { "Authentication-Results": AUTH_PASS }, rawText }),
-      { DB: env.DB },
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
     const rows = await storedRows();

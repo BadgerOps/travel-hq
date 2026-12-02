@@ -194,7 +194,8 @@ describe("HouseholdSettingsRepo", () => {
     const before = await env.DB.prepare(
       "SELECT anthropic_api_key FROM household_settings WHERE household_id = ?",
     ).bind("hh-a").first<{ anthropic_api_key: string }>();
-    expect(before?.anthropic_api_key).toMatch(/^v1\./);
+    // v2: household DEK, AAD-bound to this household's settings row (#95).
+    expect(before?.anthropic_api_key).toMatch(/^v2\./);
     expect(before?.anthropic_api_key).not.toContain("household-secret");
 
     await expect(
