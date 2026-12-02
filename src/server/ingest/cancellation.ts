@@ -81,7 +81,14 @@ const PARTIAL = /\b\d{1,2}(?:\.\d+)?\s?%|\bpartial(?:ly)?\s+refund|\bhalf\b/i;
  */
 const DEPOSIT_RETAINED =
   /\bnon[-\s]?refundable\s+deposits?\b|\bdeposits?\s+(?:is|are|will\s+be|remains?|shall\s+be)\s+(?:non[-\s]?refundable|not\s+refundable|retained|kept|forfeit(?:ed)?|withheld)\b|\b(?:retain|retains|retained|keep|keeps|kept|withhold|withholds|forfeit|forfeits)\s+(?:the\s+|a\s+|any\s+|all\s+|your\s+)?deposits?\b/i;
-const AFTER_WINDOW = /\b(?:after|thereafter|afterwards|later\s+than|past\s+the)\b/i;
+/**
+ * Only a clear reference to the WINDOW ending counts: "after that", "after
+ * the deadline", "thereafter", "past the cutoff". Bare "after" does not —
+ * "we retain your deposit after booking" is retention from the start, and
+ * must still withhold `refundable`.
+ */
+const AFTER_WINDOW =
+  /\b(?:thereafter|afterwards?|after\s+(?:that|this|which|then|(?:the|this|that|your)\s+(?:deadline|cutoff|cut-off|window|period|date|time))|(?:past|beyond|later\s+than)\s+(?:that|this|(?:the|this|that)\s+(?:deadline|cutoff|cut-off|window|period|date|time)))\b/i;
 
 const NON_REFUNDABLE = /\bnon[-\s]?refundable\b|\bno\s+refunds?\b|\bnot\s+refundable\b/i;
 const CREDIT = /\b(?:travel|future)\s+credit\b|\bvoucher\b/i;
