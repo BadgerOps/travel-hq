@@ -186,6 +186,47 @@ describe("readCancellationFacts", () => {
     expect(facts.cancellationTerms).toBeTruthy();
   });
 
+  // Re-review #3, finding 1: a zone between the time and the date.
+  it.each([
+    ["Free cancellation until 6 PM EDT on October 7, 2026.", "2026-10-07T22:00:00.000Z"],
+    ["Free cancellation until 18:00 UTC+02:00 on October 7, 2026.", "2026-10-07T16:00:00.000Z"],
+    ["Free cancellation until 6 PM on October 7, 2026 EDT.", "2026-10-07T22:00:00.000Z"],
+    ["Free cancellation until 6 PM (America/New_York) on October 7, 2026.", "2026-10-07T22:00:00.000Z"],
+  ])("reads a zone stated before or after the date: %s", (text, expected) => {
+    expect(readCancellationFacts(text, DENVER).cancelBy).toBe(expected);
+  });
+
+  it.each([
+    "Free cancellation until 6 PM IST on October 7, 2026.",
+    "Free cancellation until 18:00 UTC+99 on October 7, 2026.",
+    "Free cancellation until 6 PM Paris time on October 7, 2026.",
+    "Free cancellation until 6 PM EDT on October 7, 2026 IST.",
+  ])("fails closed on an unreadable zone between or after time and date: %s", (text) => {
+    const facts = readCancellationFacts(text, DENVER);
+    expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: "refundable" });
+  });
+
+  // Re-review #3, finding 2: a retention sentence with no cancel/refund word.
+  it.each([
+    ["Free cancellation until October 7, 2026 at 18:00. We retain your deposit.", "We retain your deposit."],
+    ["Free cancellation until October 7, 2026 at 18:00. The deposit will be kept.", "The deposit will be kept."],
+    ["Free cancellation until October 7, 2026 at 18:00. Deposits are forfeited.", "Deposits are forfeited."],
+  ])("keeps a separate deposit-retention sentence and withholds refundable: %s", (text, warning) => {
+    const facts = readCancellationFacts(text, DENVER);
+    expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: null });
+    expect(facts.cancellationTerms).toContain(warning);
+    expect(facts.cancellationTerms).toContain("Free cancellation until October 7, 2026");
+  });
+
+  it("still treats deposit retention AFTER the window as no exception", () => {
+    const facts = readCancellationFacts(
+      "Free cancellation until October 7, 2026 at 18:00. After that we retain your deposit.",
+      DENVER,
+    );
+    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", refundability: "refundable" });
+    expect(facts.cancellationTerms).toContain("After that we retain your deposit.");
+  });
+
   it("still reads genuine free-cancellation phrasings", () => {
     for (const text of [
       "Cancel without a fee until October 7, 2026 at 18:00.",
