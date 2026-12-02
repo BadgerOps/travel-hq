@@ -218,6 +218,31 @@ describe("readCancellationFacts", () => {
     expect(facts.cancellationTerms).toContain("Free cancellation until October 7, 2026");
   });
 
+  it.each(["We retain your deposit after booking.", "We retain your deposit after paying."])(
+    "treats retention 'after' something other than the window as retention: %s",
+    (warning) => {
+      const facts = readCancellationFacts(
+        `Free cancellation until October 7, 2026 at 18:00. ${warning}`,
+        DENVER,
+      );
+      expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: null });
+      expect(facts.cancellationTerms).toContain(warning);
+    },
+  );
+
+  it.each([
+    "After the deadline we retain your deposit.",
+    "Thereafter the deposit will be kept.",
+    "Past the cutoff, deposits are forfeited.",
+  ])("still exempts retention tied to the end of the window: %s", (warning) => {
+    const facts = readCancellationFacts(
+      `Free cancellation until October 7, 2026 at 18:00. ${warning}`,
+      DENVER,
+    );
+    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", refundability: "refundable" });
+    expect(facts.cancellationTerms).toContain(warning);
+  });
+
   it("still treats deposit retention AFTER the window as no exception", () => {
     const facts = readCancellationFacts(
       "Free cancellation until October 7, 2026 at 18:00. After that we retain your deposit.",
