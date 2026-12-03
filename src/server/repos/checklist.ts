@@ -143,7 +143,9 @@ export class ChecklistRepo extends TenantRepo {
         cancel_by: string | null;
         cancel_by_tz: string | null;
       }>(
-        "SELECT id, trip_id, cancel_by, cancel_by_tz FROM booking WHERE {scope} AND id = ?2",
+        // #96: only this household's own bookings; another household's row
+        // on a shared trip is not something to be reminded about here.
+        "SELECT id, trip_id, cancel_by, cancel_by_tz FROM booking WHERE {scope} AND id = ?2 AND owner_household_id = household_id",
         input.cancelReminderBookingId,
       );
       // A booking on another trip is reported exactly like one that does not

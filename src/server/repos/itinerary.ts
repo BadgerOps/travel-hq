@@ -9,6 +9,9 @@ export type ItineraryDay = {
 };
 
 export class ItineraryRepo extends BookingAwareRepo {
+  /** Filters on ownership/visibility and pins a collaborator to its trip (#96). */
+  static override readonly collaborationAware = true;
+
   /**
    * The day-by-day agenda for one family member on one trip.
    *
@@ -21,6 +24,10 @@ export class ItineraryRepo extends BookingAwareRepo {
    * reaches this repo with a bad id.
    */
   async forPerson(tripId: string, personId: string): Promise<ItineraryDay[]> {
+    this.assertCollaborationTrip(tripId);
+    // People are household records; a collaborating household has no view
+    // of the trip household's people (#96).
+    if (this.isCollaborator) throw new NotFoundError("Person not found in this household");
     const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
@@ -30,21 +37,23 @@ export class ItineraryRepo extends BookingAwareRepo {
     );
     if (!person) throw new NotFoundError("Person not found in this household");
 
+    const v = this.visibleSql("b", 4);
     const rows = await this.all<BookingRow>(
-      `SELECT b.*
+      `SELECT b.*, (SELECT name FROM household h WHERE h.id = b.owner_household_id) AS owner_household_name
          FROM booking b
          JOIN booking_person bp ON bp.booking_id = b.id
-        WHERE {scope}
+        WHERE b.{scope}
           AND b.trip_id = ?2
           AND bp.person_id = ?3
           AND b.status != 'cancelled'
           AND (
             b.starts_at IS NOT NULL
             OR (b.kind = 'lodging' AND json_extract(b.details, '$.checkInDate') IS NOT NULL)
-          )
+          )${v.sql}
         ORDER BY b.starts_at`,
       tripId,
       personId,
+      ...v.params,
     );
     return this.group(rows);
   }
@@ -56,21 +65,24 @@ export class ItineraryRepo extends BookingAwareRepo {
    * does (I5) — see forPerson above for why.
    */
   async forTrip(tripId: string): Promise<ItineraryDay[]> {
+    this.assertCollaborationTrip(tripId);
     const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
+    const v = this.visibleSql("b", 3);
     const rows = await this.all<BookingRow>(
-      `SELECT b.*
+      `SELECT b.*, (SELECT name FROM household h WHERE h.id = b.owner_household_id) AS owner_household_name
          FROM booking b
-        WHERE {scope}
+        WHERE b.{scope}
           AND b.trip_id = ?2
           AND b.status != 'cancelled'
           AND (
             b.starts_at IS NOT NULL
             OR (b.kind = 'lodging' AND json_extract(b.details, '$.checkInDate') IS NOT NULL)
-          )
+          )${v.sql}
         ORDER BY b.starts_at`,
       tripId,
+      ...v.params,
     );
     return this.group(rows);
   }
@@ -105,7 +117,9 @@ export class ItineraryRepo extends BookingAwareRepo {
    */
   private async group(rows: BookingRow[]): Promise<ItineraryDay[]> {
     const byDate = new Map<string, Booking[]>();
-    const peopleByBooking = await this.personIdsByBooking(rows.map((row) => row.id));
+    const peopleByBooking = await this.personIdsByBooking(
+      rows.filter((row) => this.ownsRow(row)).map((row) => row.id),
+    );
 
     const converted = await Promise.all(rows.map(async (r) => {
       let dates: string[];

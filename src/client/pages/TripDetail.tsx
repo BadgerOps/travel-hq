@@ -31,6 +31,7 @@ import { BookingDetailDialog } from "../components/BookingDetailDialog.js";
 import { CostAnalysisTab } from "../trip/CostAnalysisTab.js";
 import { TripAccessDialog } from "../trip/TripAccessDialog.js";
 import { TravelPacketTab } from "../trip/TravelPacketTab.js";
+import { isCollaborativeTrip } from "../components/SharingSlider.js";
 
 type Api = typeof defaultApi;
 
@@ -68,12 +69,16 @@ type HashView = { tab: TabId; date: string | null };
 function TripMenu({
   tripTitle,
   canShare,
+  canEdit = true,
+  shareLabel = "Share trip",
   onEdit,
   onShare,
   onCheckDuplicates,
 }: {
   tripTitle: string;
   canShare: boolean;
+  canEdit?: boolean;
+  shareLabel?: string;
   onEdit: () => void;
   onShare: () => void;
   onCheckDuplicates: () => void;
@@ -122,12 +127,14 @@ function TripMenu({
       </button>
       {open && (
         <div className="menu-pop" id="trip-menu" data-testid="trip-menu">
-          <button type="button" className="btn btn-ghost" onClick={choose(onEdit)}>
-            <PencilSimple size={14} /> Edit trip
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-ghost" onClick={choose(onEdit)}>
+              <PencilSimple size={14} /> Edit trip
+            </button>
+          )}
           {canShare && (
             <button type="button" className="btn btn-ghost" onClick={choose(onShare)}>
-              <ShareNetwork size={14} /> Share trip
+              <ShareNetwork size={14} /> {shareLabel}
             </button>
           )}
           <button type="button" className="btn btn-ghost" onClick={choose(onCheckDuplicates)}>
@@ -198,6 +205,9 @@ export function TripDetail({
 }) {
   const [trip, setTrip] = useState<Trip | null | undefined>(undefined);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  // Bumped each time bookings arrive from the server -- even unchanged ones --
+  // so a sharing control can drop a response the refresh superseded (#96).
+  const [bookingsVersion, setBookingsVersion] = useState(0);
   const [people, setPeople] = useState<Person[]>([]);
   const [travelers, setTravelers] = useState<Person[]>([]);
   const [rollup, setRollup] = useState<TripRollup | null>(null);
@@ -244,11 +254,14 @@ export function TripDetail({
           api.trips.travelers(id),
           api.trips.bookings(id),
         ]);
+        // A shared trip (#96) lists only THIS household's people: nobody on
+        // the trip household's side is ever sent to a collaborator.
         if (cancelled) return;
         setTrip(loadedTrip);
         setPeople(p);
         setTravelers(t);
         setBookings(b);
+        setBookingsVersion((n) => n + 1);
       } catch {
         // Trip-specific endpoints 404 on an unknown or other-household id —
         // i.e. on any stale link. Without this catch the page sits
@@ -388,6 +401,15 @@ export function TripDetail({
   const state = resolveTripState(trip, today);
   const accessRole = trip.accessRole ?? (householdCanWrite ? "owner" : "viewer");
   const canWrite = accessRole !== "viewer";
+  // Cross-household collaboration (#96). On a trip another household owns,
+  // the trip itself (title, dates, travelers, checklist) stays theirs; this
+  // household adds and manages only its own bookings and options.
+  const sharedTrip = trip.isSharedTrip === true;
+  const collaborative = isCollaborativeTrip(trip);
+  const householdName = trip.viewerHouseholdName ?? "your household";
+  const tabs = sharedTrip
+    ? TABS.filter((t) => t.id !== "travelers" && t.id !== "checklist")
+    : TABS;
 
   return (
     <TripRoleBoundary role={accessRole}>
@@ -417,6 +439,11 @@ export function TripDetail({
           <div className="banner-title-block">
             <div className="banner-title-row">
               <h2>{trip.title}</h2>
+              {sharedTrip && (
+                <span className="tag tag-neutral">
+                  Shared by {trip.ownerHouseholdName ?? "another household"}
+                </span>
+              )}
               <span className={state === "cancelled" ? "tag tag-neutral" : "tag tag-accent"}>
                 {tripStateBadge(trip, today)}
               </span>
@@ -443,10 +470,12 @@ export function TripDetail({
             <PersonChips people={travelers} />
           </div>
           <div className="banner-actions">
-            {canWrite && (
+            {(canWrite || sharedTrip) && (
               <TripMenu
                 tripTitle={trip.title}
-                canShare={accessRole === "owner"}
+                canEdit={!sharedTrip}
+                shareLabel={sharedTrip ? "Shared trip" : "Share trip"}
+                canShare={accessRole === "owner" || sharedTrip}
                 onEdit={() => setEditing(true)}
                 onShare={() => setSharing(true)}
                 onCheckDuplicates={() => setDuplicateCheck((value) => value + 1)}
@@ -504,7 +533,7 @@ export function TripDetail({
         aria-label="Trip sections"
         style={{ marginBottom: 20 }}
       >
-        {TABS.map(({ id: tabId, label }) => (
+        {tabs.map(({ id: tabId, label }) => (
           <label key={tabId} className="seg-opt">
             <input
               type="radio"
@@ -527,9 +556,12 @@ export function TripDetail({
           onStatusChanged={() => setReloadKey((n) => n + 1)}
           onBookingClick={setSelectedBooking}
           travelers={travelers}
+          collaborative={collaborative}
+          householdName={householdName}
           rollup={rollup}
           onOpenTab={selectTab}
           today={today}
+          refreshVersion={bookingsVersion}
         />
       )}
       {tab === "days" && (
@@ -539,6 +571,10 @@ export function TripDetail({
           people={travelers}
           api={api}
           onBookingClick={setSelectedBooking}
+          collaborative={collaborative}
+          householdName={householdName}
+          onSharingChanged={() => setReloadKey((n) => n + 1)}
+          reloadKey={reloadKey}
           requestedDate={view.date}
           onDateChange={showDay}
         />
@@ -552,7 +588,7 @@ export function TripDetail({
       {tab === "costs" && rollupFailed && (
         <p className="warning" role="alert">Couldn't load this trip's cost analysis.</p>
       )}
-      {tab === "travelers" && (
+      {tab === "travelers" && !sharedTrip && (
         <TravelersTab
           people={travelers}
           arrivalOn={trip.startsOn}
@@ -569,13 +605,16 @@ export function TripDetail({
           tripId={trip.id}
           api={api}
           canWrite={trip.accessRole !== "viewer"}
+          collaborative={collaborative}
+          householdName={householdName}
+          moderator={!sharedTrip}
           onChanged={() => {
             setRollup(null);
             setReloadKey((key) => key + 1);
           }}
         />
       )}
-      {tab === "checklist" && <ChecklistTab tripId={trip.id} people={people} api={api} />}
+      {tab === "checklist" && !sharedTrip && <ChecklistTab tripId={trip.id} people={people} api={api} />}
       {tab === "packet" && (
         <TravelPacketTab
           trip={trip}
@@ -592,7 +631,7 @@ export function TripDetail({
         guaranteed 403 for a viewer, and a button that can only fail is the
         same false offer MaskedValue exists to avoid.
       */}
-      {canWrite && (
+      {canWrite && !sharedTrip && (
         <footer style={{ marginTop: 28 }}>
           <hr className="hr" />
           {actionError && (
@@ -656,7 +695,12 @@ export function TripDetail({
       )}
 
       {sharing && (
-        <TripAccessDialog trip={trip} api={api} onClose={() => setSharing(false)} />
+        <TripAccessDialog
+          trip={trip}
+          api={api}
+          onClose={() => setSharing(false)}
+          onLeft={() => navigate("/trips")}
+        />
       )}
 
       {confirmingCancel && (
@@ -733,6 +777,8 @@ export function TripDetail({
           people={travelers}
           cards={cards}
           api={api}
+          collaborative={collaborative}
+          householdName={householdName}
           onSaved={() => {
             setAddingBooking(false);
             setReloadKey((n) => n + 1);

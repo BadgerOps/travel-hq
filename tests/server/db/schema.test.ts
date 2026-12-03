@@ -45,9 +45,13 @@ describe("migrated schema", () => {
       "retired_forward_address",
       "session",
       "trip",
+      "trip_collaborator_household",
+      "trip_collaborator_invite",
+      "trip_key",
       "trip_member",
       "trip_person",
       "user",
+      "write_claim",
     ]);
   });
 
@@ -530,5 +534,97 @@ describe("migration 0024 — checklist reminder identity", () => {
     await insert("c3", "hh-k2", "cancel-by:b:t");
     await insert("c4", "hh-k1", null);
     await insert("c5", "hh-k1", null);
+  });
+});
+
+describe("migration 0026 — cross-household trip collaboration (#96)", () => {
+  const now = "2026-12-01T00:00:00.000Z";
+  beforeEach(async () => {
+    await env.DB.exec("DELETE FROM household");
+  });
+  async function seed() {
+    for (const id of ["hc-a", "hc-b", "hc-c"]) {
+      await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(id, id, now).run();
+    }
+    await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES ('tc-1','hc-a','Trip',?)").bind(now).run();
+    await env.DB.prepare("INSERT INTO card (id,household_id,name,created_at) VALUES ('card-a','hc-a','A card',?),('card-b','hc-b','B card',?)")
+      .bind(now, now).run();
+  }
+  const columns = async (table: string) =>
+    new Map(
+      (await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name: string; notnull: number; dflt_value: string | null }>())
+        .results.map((c) => [c.name, c]),
+    );
+
+  it("adds owner and sharing columns to booking and decision_option with private defaults", async () => {
+    const booking = await columns("booking");
+    expect(booking.get("owner_household_id")).toBeDefined();
+    expect(booking.get("visibility")).toMatchObject({ notnull: 1, dflt_value: "'private'" });
+    expect(booking.get("share_cost")).toMatchObject({ notnull: 1, dflt_value: "0" });
+    expect(booking.get("share_confirmation")).toMatchObject({ notnull: 1, dflt_value: "0" });
+    const option = await columns("decision_option");
+    expect(option.get("owner_household_id")).toBeDefined();
+    expect(option.get("visibility")).toMatchObject({ notnull: 1, dflt_value: "'private'" });
+    expect(option.get("share_cost")).toMatchObject({ notnull: 1, dflt_value: "0" });
+    expect(option.has("share_confirmation")).toBe(false);
+    const invite = await columns("trip_collaborator_invite");
+    expect(invite.has("token")).toBe(false);
+    expect(invite.get("token_hash")).toMatchObject({ notnull: 1 });
+    expect(invite.has("claim_id")).toBe(true);
+    const key = await columns("trip_key");
+    expect([...key.keys()].sort()).toEqual(["created_at", "kek_id", "trip_id", "version", "wrapped_dek"]);
+  });
+
+  it("defaults owner_household_id to the trip household and refuses to change or null it", async () => {
+    await seed();
+    await env.DB.prepare("INSERT INTO booking (id,household_id,trip_id,kind,title,created_at) VALUES ('bk-1','hc-a','tc-1','other','x',?)").bind(now).run();
+    expect(await env.DB.prepare("SELECT owner_household_id FROM booking WHERE id='bk-1'").first("owner_household_id")).toBe("hc-a");
+    await expect(env.DB.prepare("UPDATE booking SET owner_household_id='hc-b' WHERE id='bk-1'").run()).rejects.toThrow(/cannot be changed/);
+    await expect(env.DB.prepare("UPDATE booking SET owner_household_id=NULL WHERE id='bk-1'").run()).rejects.toThrow(/cannot be changed/);
+  });
+
+  it("only lets a collaborating household own a row on the trip", async () => {
+    await seed();
+    const insert = (id: string, owner: string) =>
+      env.DB.prepare("INSERT INTO booking (id,household_id,owner_household_id,trip_id,kind,title,created_at) VALUES (?,'hc-a',?,'tc-1','other','x',?)")
+        .bind(id, owner, now).run();
+    await expect(insert("bk-2", "hc-b")).rejects.toThrow(/collaborating household/);
+    await env.DB.prepare("INSERT INTO trip_collaborator_household (trip_id,household_id,role,created_at) VALUES ('tc-1','hc-b','contributor',?)").bind(now).run();
+    await insert("bk-2", "hc-b");
+    await expect(insert("bk-3", "hc-c")).rejects.toThrow(/collaborating household/);
+  });
+
+  it("never shares a trip with its own household, and keeps private rows free of share flags", async () => {
+    await seed();
+    await expect(
+      env.DB.prepare("INSERT INTO trip_collaborator_household (trip_id,household_id,role,created_at) VALUES ('tc-1','hc-a','viewer',?)").bind(now).run(),
+    ).rejects.toThrow(/owns it/);
+    await expect(
+      env.DB.prepare("INSERT INTO booking (id,household_id,trip_id,kind,title,share_cost,created_at) VALUES ('bk-4','hc-a','tc-1','other','x',1,?)").bind(now).run(),
+    ).rejects.toThrow(/private booking/);
+  });
+
+  it("checks a linked card against the booking OWNER household, never another one", async () => {
+    await seed();
+    await env.DB.prepare("INSERT INTO trip_collaborator_household (trip_id,household_id,role,created_at) VALUES ('tc-1','hc-b','contributor',?)").bind(now).run();
+    // B links B's own card to B's own booking on A's trip.
+    await env.DB.prepare("INSERT INTO booking (id,household_id,owner_household_id,trip_id,kind,title,paid_with_card_id,created_at) VALUES ('bk-b','hc-a','hc-b','tc-1','other','x','card-b',?)")
+      .bind(now).run();
+    // ...but never A's card on B's booking, nor B's card on A's booking.
+    await expect(env.DB.prepare("UPDATE booking SET paid_with_card_id='card-a' WHERE id='bk-b'").run()).rejects.toThrow(/same household/);
+    await expect(
+      env.DB.prepare("INSERT INTO booking (id,household_id,trip_id,kind,title,paid_with_card_id,created_at) VALUES ('bk-a','hc-a','tc-1','other','x','card-b',?)").bind(now).run(),
+    ).rejects.toThrow(/same household/);
+  });
+
+  it("drops a departed household's rows with it, and invites with their trip", async () => {
+    await seed();
+    await env.DB.prepare("INSERT INTO trip_collaborator_household (trip_id,household_id,role,created_at) VALUES ('tc-1','hc-b','contributor',?)").bind(now).run();
+    await env.DB.prepare("INSERT INTO booking (id,household_id,owner_household_id,trip_id,kind,title,created_at) VALUES ('bk-b2','hc-a','hc-b','tc-1','other','x',?)").bind(now).run();
+    await env.DB.prepare("INSERT INTO trip_collaborator_invite (id,trip_id,role,token_hash,expires_at,created_at) VALUES ('inv-1','tc-1','viewer','h1',?,?)").bind(now, now).run();
+    await env.DB.prepare("DELETE FROM household WHERE id='hc-b'").run();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM booking WHERE id='bk-b2'").first("n")).toBe(0);
+    await env.DB.prepare("DELETE FROM trip WHERE id='tc-1'").run();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_invite").first("n")).toBe(0);
   });
 });

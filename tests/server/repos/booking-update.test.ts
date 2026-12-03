@@ -4,6 +4,7 @@ import { BookingRepo } from "../../../src/server/repos/booking.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { NotFoundError, ValidationError, ForbiddenError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
 const owner: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
@@ -24,6 +25,7 @@ async function seed(): Promise<void> {
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
     .bind("t1", "hh-a", "Glacier", now)
     .run();
+  await seedMembers(env.DB, [owner, viewer, otherHousehold]);
 }
 
 beforeEach(seed);

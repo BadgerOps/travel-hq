@@ -7,6 +7,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { BookingRepo } from "../../../src/server/repos/booking.js";
 import { InboundEmailRepo } from "../../../src/server/repos/inbound-email.js";
 import { TripRepo } from "../../../src/server/repos/trip.js";
+import { seedMembers } from "../helpers/members.js";
 
 const owner: Identity = {
   userId: "owner-a",
@@ -25,6 +26,12 @@ beforeEach(async () => {
     .bind("hh-a", "A", now).run();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
     .bind("hh-b", "B", now).run();
+  await seedMembers(env.DB, [
+    owner,
+    // seedBooking()'s per-household owners.
+    { householdId: "hh-a", userId: "owner-hh-a", role: "owner", email: "hh-a@example.com" },
+    { householdId: "hh-b", userId: "owner-hh-b", role: "owner", email: "hh-b@example.com" },
+  ]);
 });
 
 function appAs(identity: Identity = owner) {

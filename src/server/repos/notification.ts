@@ -778,7 +778,7 @@ export class NotificationRepo extends TenantRepo {
       reminder_lead_minutes: number | null;
     }>(
       `SELECT id, trip_id, reminder_mode, reminder_lead_minutes
-         FROM booking WHERE {scope} AND id = ?2`,
+         FROM booking WHERE {scope} AND id = ?2 AND owner_household_id = household_id`,
       bookingId,
     );
     if (!booking) throw new NotFoundError("Booking not found in this household");
@@ -882,6 +882,8 @@ export class NotificationRepo extends TenantRepo {
                   ON tsub.user_id = u.id AND tsub.trip_id = b.trip_id
           WHERE b.starts_at IS NOT NULL
             AND b.status != 'cancelled'
+            -- #96: only the trip household's own bookings are ever pushed.
+            AND b.owner_household_id = b.household_id
             AND b.starts_at >= ?
             AND b.starts_at < ?
             AND COALESCE(np.reminders_enabled, 1) = 1

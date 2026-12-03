@@ -41,6 +41,12 @@ import type {
   TripDuplicateGroup,
   TripMember,
   TripMemberRole,
+  CollaboratorRole,
+  SharingInput,
+  TripCollaboratorHousehold,
+  TripCollaboratorInvite,
+  TripCollaborators,
+  TripInvitePreview,
   BookingSubscriptionState,
   NotificationSettingsResponse,
   PushDeviceView,
@@ -352,6 +358,41 @@ export function createApi(config: ApiConfig = {}) {
           `/api/trips/${seg(tripId)}/members/${seg(userId)}`,
           { method: "DELETE" },
         ),
+      /** Collaborating households (#96): trip-household owners/admins only. */
+      collaborators: (tripId: string) =>
+        request<TripCollaborators>(`/api/trips/${seg(tripId)}/collaborators`),
+      /** A single-use /trip-invite#<token> link; the token exists only in `url`. */
+      createCollaboratorInvite: (tripId: string, role: CollaboratorRole) =>
+        request<{ invite: TripCollaboratorInvite; url: string }>(
+          `/api/trips/${seg(tripId)}/collaborator-invites`,
+          jsonBody("POST", { role }),
+        ),
+      revokeCollaboratorInvite: (tripId: string, inviteId: string) =>
+        request<TripCollaboratorInvite>(
+          `/api/trips/${seg(tripId)}/collaborator-invites/${seg(inviteId)}`,
+          { method: "DELETE" },
+        ),
+      setCollaboratorRole: (tripId: string, householdId: string, role: CollaboratorRole) =>
+        request<TripCollaboratorHousehold>(
+          `/api/trips/${seg(tripId)}/collaborators/${seg(householdId)}`,
+          jsonBody("PUT", { role }),
+        ),
+      /** Remove a collaborating household -- or, with your own household id, leave. */
+      removeCollaborator: (tripId: string, householdId: string) =>
+        request<void>(
+          `/api/trips/${seg(tripId)}/collaborators/${seg(householdId)}`,
+          { method: "DELETE" },
+        ),
+    },
+    /**
+     * Household trip invites (#96). The token rides ONLY in a JSON body --
+     * never a URL -- and redeeming acts for the ACTIVE household.
+     */
+    tripInvites: {
+      preview: (token: string) =>
+        request<TripInvitePreview>("/api/trip-invites/preview", jsonBody("POST", { token })),
+      redeem: (token: string) =>
+        request<{ tripId: string; role: CollaboratorRole }>("/api/trip-invites/redeem", jsonBody("POST", { token })),
     },
     bookings: {
       artifact: (bookingId: string) =>
@@ -368,6 +409,9 @@ export function createApi(config: ApiConfig = {}) {
           `/api/bookings/${seg(bookingId)}/people/${seg(personId)}`,
           { method: "DELETE" },
         ),
+      /** The Private <-> Shared slider (#96). */
+      setSharing: (bookingId: string, sharing: SharingInput) =>
+        request<Booking>(`/api/bookings/${seg(bookingId)}/sharing`, jsonBody("PUT", sharing)),
       setStatus: (bookingId: string, status: BookingStatus) =>
         request<void>(`/api/bookings/${seg(bookingId)}/status`, jsonBody("PUT", { status })),
       /**

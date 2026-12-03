@@ -11,6 +11,7 @@ import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
 import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
 import { AppRoutes } from "./routes.js";
+import { TRIP_INVITE_PATH, takeTripInviteToken } from "./components/TripInviteLanding.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
 import { api } from "./api/client.js";
 import { createTimezoneReporter, ensureServiceWorker } from "./lib/push.js";
@@ -24,7 +25,7 @@ function App() {
     <IdentityProvider>
       <AuthGate>
         <ShellWithIdentity>
-          <AppRoutes />
+          <AppRoutes tripInviteToken={tripInviteToken} />
         </ShellWithIdentity>
       </AuthGate>
     </IdentityProvider>
@@ -35,6 +36,10 @@ function App() {
 // here, before anything renders or any request is made.
 const onInvitePage = window.location.pathname === INVITE_PATH;
 const inviteToken = onInvitePage ? takeInviteToken() : null;
+// A household trip invite (#96) is /trip-invite#<token>: same rule. Unlike an
+// account invite it renders INSIDE the signed-in app -- it is accepted for
+// the active household, by one of its owners.
+const tripInviteToken = window.location.pathname === TRIP_INVITE_PATH ? takeTripInviteToken() : null;
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>{onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}</React.StrictMode>,

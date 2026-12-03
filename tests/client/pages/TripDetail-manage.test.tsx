@@ -34,6 +34,7 @@ function makeApi(trip: Record<string, unknown> = TRIP, bookings: unknown[] = [])
       addTraveler: vi.fn(async () => undefined),
       removeTraveler: vi.fn(async () => undefined),
       members: vi.fn(async () => []),
+      collaborators: vi.fn(async () => ({ households: [], invites: [] })),
       invite: vi.fn(),
       removeMember: vi.fn(),
     },

@@ -19,6 +19,9 @@ import {
   TRIP_MEMBER_ROLES,
   type TripMemberRole,
 } from "../repos/trip-access.js";
+import { CollaborativeTripRepo } from "../repos/collaborative-trip.js";
+import { VISIBILITIES } from "../repos/booking.js";
+import { tripScopeOf } from "../trip-authorization.js";
 
 // A cover photo URL is rendered straight into an <img src> on the trip card,
 // so only web-fetchable http(s) URLs or the app's own authenticated upload
@@ -168,6 +171,10 @@ const createBookingSchema = z
     refundability: z.enum(REFUNDABILITY_VALUES).optional(),
     cancellationTerms: z.string().max(MAX_CANCELLATION_TERMS_CHARS).optional(),
     paidWithCardId: z.string().min(1).optional(),
+    // The Private <-> Shared slider (#96). Absent = private.
+    visibility: z.enum(VISIBILITIES).optional(),
+    shareCost: z.boolean().optional(),
+    shareConfirmation: z.boolean().optional(),
     details: z.unknown(),
   })
   // Mirrors BookingRepo.create()'s assertTimezonePaired() at the API boundary,
@@ -235,9 +242,23 @@ const TRIP_PHOTO_TYPES = new Set([
 ]);
 
 
-trips.get("/", async (c) => c.json(await new TripRepo(c.get("db"), c.get("identity")).list()));
+trips.get("/", async (c) => {
+  const identity = c.get("identity");
+  const own = await new TripRepo(c.get("db"), identity).list();
+  // #96: plus trips other households shared with this one, carrying who owns
+  // them and this household's role. Own trips first, then shared, each in
+  // date order -- a shared trip is never mistaken for one of your own.
+  const shared = identity.tripRole ? [] : await new CollaborativeTripRepo(c.get("db"), identity).sharedTrips();
+  return c.json([...own, ...shared]);
+});
 
 trips.get("/:tripId", async (c) => {
+  const scope = tripScopeOf(c);
+  if (scope.collaboration) {
+    const shared = await new CollaborativeTripRepo(c.get("db"), c.get("identity")).sharedTrip(c.req.param("tripId"));
+    if (!shared) throw new NotFoundError("Trip not found in this household");
+    return c.json(shared);
+  }
   const trip = await new TripRepo(c.get("db"), c.get("identity"))
     .findById(c.req.param("tripId"));
   if (!trip) {
@@ -250,9 +271,23 @@ trips.get("/:tripId", async (c) => {
 
 trips.get("/:tripId/photo", async (c) => {
   const identity = c.get("identity");
-  const trip = await new TripRepo(c.get("db"), identity).findById(c.req.param("tripId"));
-  if (!trip) throw new NotFoundError("Trip not found in this household");
-  const object = await new TripPhotoStore(c.env.TRIP_PHOTOS, identity.householdId).get(trip.id);
+  const scope = tripScopeOf(c);
+  let tripId: string;
+  let photoHouseholdId: string;
+  if (scope.collaboration) {
+    // The shared trip's cover photo lives under the TRIP household's prefix;
+    // the collaborator context is pinned to exactly this trip (#96).
+    const shared = await new CollaborativeTripRepo(c.get("db"), identity).sharedTrip(c.req.param("tripId"));
+    if (!shared) throw new NotFoundError("Trip not found in this household");
+    tripId = shared.id;
+    photoHouseholdId = scope.householdId;
+  } else {
+    const trip = await new TripRepo(c.get("db"), identity).findById(c.req.param("tripId"));
+    if (!trip) throw new NotFoundError("Trip not found in this household");
+    tripId = trip.id;
+    photoHouseholdId = identity.householdId;
+  }
+  const object = await new TripPhotoStore(c.env.TRIP_PHOTOS, photoHouseholdId).get(tripId);
   if (!object) throw new NotFoundError("Trip photo not found");
   return new Response(object.body, {
     headers: {
@@ -391,7 +426,7 @@ trips.get("/:tripId/bookings", async (c) =>
   // An unknown/cross-household tripId throws NotFoundError (I5), mapped by
   // app.onError.
   c.json(
-    await new BookingRepo(c.get("db"), c.get("identity"), c.get("ring")).listByTrip(
+    await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).listByTrip(
       c.req.param("tripId"),
     ),
   ),
@@ -401,7 +436,7 @@ trips.get("/:tripId/rollup", async (c) =>
   // An unknown/cross-household tripId throws NotFoundError, mapped to 404 by
   // app.onError -- same as the sibling /:tripId/bookings route. No local
   // try/catch.
-  c.json(await new RollupRepo(c.get("db"), c.get("identity")).forTrip(c.req.param("tripId"))),
+  c.json(await new RollupRepo(c.get("db"), tripScopeOf(c)).forTrip(c.req.param("tripId"))),
 );
 
 trips.post("/:tripId/bookings", async (c) => {
@@ -415,7 +450,7 @@ trips.post("/:tripId/bookings", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid booking", details: parsed.error.issues }, 400);
   }
-  const repo = new BookingRepo(c.get("db"), c.get("identity"), c.get("ring"));
+  const repo = new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring"));
   // Unknown trip (NotFoundError) and per-kind detail validation (ZodError,
   // from parseDetails) land in app.onError via mapError.
   return c.json(await repo.create({ ...parsed.data, tripId: c.req.param("tripId") }), 201);
@@ -433,13 +468,14 @@ trips.post("/:tripId/bookings/:bookingId/reveal", async (c) => {
   const db = c.get("db");
   const tripId = c.req.param("tripId");
   const bookingId = c.req.param("bookingId");
-  const repo = new BookingRepo(db, identity, c.get("ring"));
+  const repo = new BookingRepo(db, tripScopeOf(c), c.get("ring"));
   // A viewer role (ForbiddenError, I3), an unknown/cross-household bookingId,
   // or -- since issue #19 -- a booking that exists but belongs to a DIFFERENT
   // trip than the :tripId in the path (NotFoundError, I5) all throw here and
   // are mapped by app.onError before anything below runs. A denied,
   // nonexistent, or wrong-parent reveal is not a reveal to record.
-  const value = await repo.revealConfirmation(bookingId, tripId);
+  const revealed = await repo.revealConfirmationDetailed(bookingId, tripId);
+  const value = revealed.value;
 
   // The durable half of the audit trail (issue #8): a row an owner can read
   // back months later from Settings, carrying WHICH booking was revealed,
@@ -448,13 +484,21 @@ trips.post("/:tripId/bookings/:bookingId/reveal", async (c) => {
   // cannot account for is worse than a reveal that failed, so an audit write
   // that fails takes the request down with it (500) rather than handing back
   // plaintext off the record.
-  const entry = await new AuditRepo(db, identity).recordReveal({
-    event: "confirmation_reveal",
-    subjectType: "booking",
-    subjectId: bookingId,
-    field: "confirmation_number",
-    tripId,
-  });
+  // #96: another household's SHARED confirmation number -- both households'
+  // logs get the record, atomically, from this validated snapshot.
+  const crossHousehold = value !== null && revealed.ownerHouseholdId !== identity.householdId;
+  const entry = crossHousehold
+    ? await new AuditRepo(db, identity).recordCrossHouseholdReveal(revealed.ownerHouseholdId, {
+        subjectId: bookingId,
+        tripId,
+      })
+    : await new AuditRepo(db, identity).recordReveal({
+        event: "confirmation_reveal",
+        subjectType: "booking",
+        subjectId: bookingId,
+        field: "confirmation_number",
+        tripId,
+      });
 
   // The ephemeral half: the same event in the structured log stream, joined to
   // the row by auditId and to the request by the logger's own requestId. Ids
@@ -477,7 +521,7 @@ trips.post("/:tripId/bookings/:bookingId/reveal", async (c) => {
 // never reach this response — see DuplicateRepo.forTrip.
 trips.get("/:tripId/duplicates", async (c) =>
   c.json({
-    groups: await new DuplicateRepo(c.get("db"), c.get("identity"), c.get("ring")).forTrip(
+    groups: await new DuplicateRepo(c.get("db"), tripScopeOf(c), c.get("ring")).forTrip(
       c.req.param("tripId"),
     ),
   }),
@@ -499,7 +543,7 @@ trips.post("/:tripId/duplicates/merge", async (c) => {
   // empty merge list (ValidationError, 400), and a viewer (ForbiddenError,
   // 403) all throw before any statement runs, and the batch itself is atomic.
   return c.json(
-    await new DuplicateRepo(c.get("db"), c.get("identity"), c.get("ring")).merge(
+    await new DuplicateRepo(c.get("db"), tripScopeOf(c), c.get("ring")).merge(
       c.req.param("tripId"),
       parsed.data.keepId,
       parsed.data.mergeIds,
@@ -518,7 +562,7 @@ trips.post("/:tripId/duplicates/dismiss", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid dismissal", details: parsed.error.issues }, 400);
   }
-  await new DuplicateRepo(c.get("db"), c.get("identity"), c.get("ring")).dismiss(
+  await new DuplicateRepo(c.get("db"), tripScopeOf(c), c.get("ring")).dismiss(
     c.req.param("tripId"),
     parsed.data.bookingIds,
   );
@@ -564,6 +608,10 @@ trips.get("/:tripId/travelers", async (c) => {
   // Belt and braces with the authorizeTrip middleware in index.ts, which
   // resolves the same trip and 404s when it cannot: this route must not depend
   // on a middleware REGISTRATION staying in place to keep its own contract.
+  // #96: a collaborating household never sees the trip household's people
+  // (names, passports, KTNs live on those rows). Its own people are not on
+  // this trip's roster either, so the honest answer is an empty list.
+  if (tripScopeOf(c).collaboration) return c.json([]);
   if (!(await tripRepo.findById(c.req.param("tripId")))) {
     throw new NotFoundError("Trip not found in this household");
   }

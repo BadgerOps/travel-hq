@@ -305,6 +305,7 @@ export class HouseholdCipher {
     // `return await` throughout: a bare returned promise defers adoption to a
     // later microtask, which workerd's rejection tracker reports as unhandled
     // even when the caller catches (see InboundEmailRepo.markExtracted).
+    if (isTripEnvelope(stored)) throw new Error("Trip-sealed value cannot be opened with a household key");
     if (!isV2Envelope(stored)) return await this.kek.decrypt(stored);
     const aad = fieldAad(this.householdId, ref);
     const { version } = parseV2Envelope(stored);
@@ -325,6 +326,64 @@ export class HouseholdCipher {
     const aad = fieldAad(this.householdId, ref);
     const { version } = parseSealedBlob(sealed);
     return await (await this.keys.byVersion(version)).openBytes(aad, sealed);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// t1: per-TRIP data keys (issue #96). Used for exactly one thing: the
+// confirmation number of a booking whose owner household explicitly set it to
+// `shared` + `share_confirmation`. A trip DEK is independent of every household
+// DEK (never derived from one, never wrapping one), so sharing a value with
+// the other households on a trip exposes that value and nothing else.
+// ---------------------------------------------------------------------------
+
+const FORMAT_TRIP = "t1";
+
+/** `t1|trip:<tripId>|<table>:<rowId>:<field>` -- the exact AAD for a trip-sealed field. */
+export function tripFieldAad(tripId: string, ref: FieldRef): string {
+  assertAadPart("trip id", tripId);
+  assertAadPart("table", ref.table);
+  assertAadPart("row id", ref.rowId);
+  assertAadPart("field", ref.field);
+  return `${FORMAT_TRIP}|trip:${tripId}|${ref.table}:${ref.rowId}:${ref.field}`;
+}
+
+/** The AAD a KEK wrap of a trip DEK is bound to. Distinct prefix from dekWrapAad. */
+export function tripDekWrapAad(tripId: string, version: number): string {
+  assertAadPart("trip id", tripId);
+  return `tdek|trip:${tripId}|version:${version}`;
+}
+
+/** True when a stored value was sealed under a trip DEK. */
+export function isTripEnvelope(stored: string): boolean {
+  return stored.startsWith(`${FORMAT_TRIP}.`);
+}
+
+/**
+ * Seals/opens values under one trip's DEK. Refuses anything that is not a
+ * `t1.` envelope: a household-sealed (`v1.`/`v2.`) value is never readable
+ * through a trip cipher, which is what makes "un-share" a real revocation.
+ */
+export class TripCipher {
+  constructor(
+    readonly tripId: string,
+    private readonly keys: DataKeySource,
+  ) {
+    assertAadPart("trip id", tripId);
+  }
+
+  async seal(ref: FieldRef, plaintext: string): Promise<string> {
+    const sealed = await (await this.keys.active()).seal(tripFieldAad(this.tripId, ref), plaintext);
+    // DataKey.seal writes the v2 framing; re-label it so the two key spaces
+    // can never be confused by a reader.
+    return `${FORMAT_TRIP}${sealed.slice(FORMAT_V2.length)}`;
+  }
+
+  async open(ref: FieldRef, stored: string): Promise<string> {
+    if (!isTripEnvelope(stored)) throw new Error("Not a trip-sealed value");
+    const asV2 = `${FORMAT_V2}${stored.slice(FORMAT_TRIP.length)}`;
+    const { version } = parseV2Envelope(asV2);
+    return await (await this.keys.byVersion(version)).open(tripFieldAad(this.tripId, ref), asV2);
   }
 }
 
