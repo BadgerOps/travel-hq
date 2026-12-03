@@ -3,6 +3,7 @@ import type { HouseholdCipher, Keyring, TripCipher } from "../crypto/envelope.js
 import { isTripEnvelope } from "../crypto/envelope.js";
 import { randomToken, sha256Hex } from "../oidc/tokens.js";
 import {
+  ACCESS_CHANGED,
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -326,6 +327,48 @@ export class CollaborativeTripRepo extends TenantRepo {
     if (!trip) throw new NotFoundError("Trip not found in this household");
   }
 
+  /**
+   * The checks above run BEFORE the write, so on their own they would let an
+   * in-flight request finish after its caller lost the role. Every
+   * management mutation therefore also carries one of these predicates in
+   * its own SQL (or in its batch's first, claim-writing statement): the
+   * caller is STILL, at commit time, a member with the required role.
+   *
+   *   manager: owner/admin of the household that still owns the trip;
+   *   owner:   owner of the given household (leave, redeem).
+   */
+  private liveManager(tripId: string): { sql: string; params: unknown[] } {
+    return {
+      sql:
+        " AND EXISTS (SELECT 1 FROM household_member lm WHERE lm.household_id = ? AND lm.user_id = ? AND lm.role IN ('owner','admin'))" +
+        " AND EXISTS (SELECT 1 FROM trip lt WHERE lt.id = ? AND lt.household_id = ?)",
+      params: [this.ctx.householdId, this.ctx.userId, tripId, this.ctx.householdId],
+    };
+  }
+
+  private liveOwner(householdId: string): { sql: string; params: unknown[] } {
+    return {
+      sql: " AND EXISTS (SELECT 1 FROM household_member lo WHERE lo.household_id = ? AND lo.user_id = ? AND lo.role = 'owner')",
+      params: [householdId, this.ctx.userId],
+    };
+  }
+
+  /** A guarded write changed nothing: 403 if the live authority is what failed. */
+  private async assertStillAuthorized(guard: { sql: string; params: unknown[] }): Promise<void> {
+    const rows = await this.unscoped<{ ok: number }>(
+      "live-authority probe: the caller's own membership row and trip ownership, no data",
+      `SELECT 1 AS ok WHERE 1${guard.sql}`,
+      ...guard.params,
+    );
+    if (rows.length === 0) throw new ForbiddenError(ACCESS_CHANGED);
+  }
+
+  /** One guarded statement; returns how many rows it changed. */
+  private async guardedRun(reason: string, sql: string, params: unknown[]): Promise<number> {
+    const [result] = await this.unscopedBatchRun(reason, [{ sql, params }]);
+    return result?.meta?.changes ?? 0;
+  }
+
   async list(tripId: string, now = new Date()): Promise<TripCollaborators> {
     await this.requireManager(tripId);
     const households = await this.unscoped<{ household_id: string; name: string; role: CollaboratorRole; created_at: string }>(
@@ -370,19 +413,27 @@ export class CollaborativeTripRepo extends TenantRepo {
     const token = randomToken();
     const id = newId();
     const at = now.toISOString();
-    await this.unscopedRun(
-      "invite row for a trip confirmed in the caller's household above",
+    const guard = this.liveManager(tripId);
+    const written = await this.guardedRun(
+      "invite row for a trip confirmed in the caller's household above; written only while the caller is still a manager",
       `INSERT INTO trip_collaborator_invite
          (id, trip_id, role, token_hash, invited_by_user_id, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      tripId,
-      role,
-      await sha256Hex(token),
-      this.ctx.userId,
-      new Date(now.getTime() + TRIP_INVITE_TTL_MS).toISOString(),
-      at,
+       SELECT ?, ?, ?, ?, ?, ?, ? WHERE 1${guard.sql}`,
+      [
+        id,
+        tripId,
+        role,
+        await sha256Hex(token),
+        this.ctx.userId,
+        new Date(now.getTime() + TRIP_INVITE_TTL_MS).toISOString(),
+        at,
+        ...guard.params,
+      ],
     );
+    if (written !== 1) {
+      await this.assertStillAuthorized(guard);
+      throw new ConflictError("The invite could not be created; try again");
+    }
     const row = await this.inviteRow(tripId, id);
     if (!row) throw new Error("Trip invite disappeared after being written");
     return { invite: toInvite(row, now), token };
@@ -393,14 +444,16 @@ export class CollaborativeTripRepo extends TenantRepo {
     const row = await this.inviteRow(tripId, inviteId);
     if (!row) throw new NotFoundError("Invite not found");
     if (row.accepted_at) throw new ConflictError("That invite has already been accepted");
-    await this.unscopedRun(
-      "invite revoke for a trip confirmed in the caller's household above",
+    const guard = this.liveManager(tripId);
+    const revoked = await this.guardedRun(
+      "invite revoke for a trip confirmed in the caller's household above; only while the caller is still a manager",
       `UPDATE trip_collaborator_invite SET revoked_at = ?
-        WHERE id = ? AND trip_id = ? AND accepted_at IS NULL AND revoked_at IS NULL`,
-      now.toISOString(),
-      inviteId,
-      tripId,
+        WHERE id = ? AND trip_id = ? AND accepted_at IS NULL AND revoked_at IS NULL${guard.sql}`,
+      [now.toISOString(), inviteId, tripId, ...guard.params],
     );
+    // Nothing changed: a lost role is 403; otherwise it was already revoked
+    // or accepted, which the re-read below reports.
+    if (revoked === 0) await this.assertStillAuthorized(guard);
     const after = await this.inviteRow(tripId, inviteId);
     if (!after) throw new NotFoundError("Invite not found");
     if (after.accepted_at) throw new ConflictError("That invite has already been accepted");
@@ -420,13 +473,13 @@ export class CollaborativeTripRepo extends TenantRepo {
   async setRole(tripId: string, householdId: string, role: CollaboratorRole): Promise<TripCollaboratorHousehold> {
     assertCollaboratorRole(role);
     await this.requireManager(tripId);
-    await this.unscopedRun(
-      "collaborator role change for a trip confirmed in the caller's household above",
-      "UPDATE trip_collaborator_household SET role = ? WHERE trip_id = ? AND household_id = ?",
-      role,
-      tripId,
-      householdId,
+    const guard = this.liveManager(tripId);
+    const changed = await this.guardedRun(
+      "collaborator role change for a trip confirmed in the caller's household above; only while the caller is still a manager",
+      `UPDATE trip_collaborator_household SET role = ? WHERE trip_id = ? AND household_id = ?${guard.sql}`,
+      [role, tripId, householdId, ...guard.params],
     );
+    if (changed === 0) await this.assertStillAuthorized(guard);
     const found = (await this.list(tripId)).households.find((h) => h.householdId === householdId);
     if (!found) throw new NotFoundError("That household is not collaborating on this trip");
     return found;
@@ -462,7 +515,14 @@ export class CollaborativeTripRepo extends TenantRepo {
       if (present.length === 0) throw new NotFoundError("That household is not collaborating on this trip");
     }
 
-    await this.revokeAndReseal(tripId, householdId);
+    // Leaving needs the caller to still own the departing household;
+    // removing needs them to still manage the trip household. Checked again
+    // inside the revocation batch's claim.
+    await this.revokeAndReseal(
+      tripId,
+      householdId,
+      leaving ? this.liveOwner(householdId) : this.liveManager(tripId),
+    );
   }
 
   /** Seams for the re-seal step; overridable so tests can inject a failure. */
@@ -495,7 +555,11 @@ export class CollaborativeTripRepo extends TenantRepo {
    * untouched (409, retry), instead of revoking access while a confirmation
    * number is still readable with the trip key.
    */
-  private async revokeAndReseal(tripId: string, householdId: string): Promise<void> {
+  private async revokeAndReseal(
+    tripId: string,
+    householdId: string,
+    authority: { sql: string; params: unknown[] },
+  ): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const rows = await this.unscoped<{ id: string; confirmation_number: string }>(
         "re-seal read pinned to (trip, departing household) before revocation",
@@ -543,13 +607,14 @@ export class CollaborativeTripRepo extends TenantRepo {
                           JOIN booking x ON x.id = json_extract(e.value, '$[0]')
                          WHERE x.trip_id = ? AND x.owner_household_id = ?
                            AND x.confirmation_number = json_extract(e.value, '$[1]')) = ?
-                   AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?`,
+                   AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?${authority.sql}`,
           params: [
             claimId, householdId, tripId, new Date().toISOString(),
             tripId, householdId,
             tripId, householdId, replacements.length,
             swaps, tripId, householdId, replacements.length,
             swaps, replacements.length,
+            ...authority.params,
           ],
         },
         {
@@ -586,6 +651,7 @@ export class CollaborativeTripRepo extends TenantRepo {
         statements,
       );
       if ((results[0]?.meta?.changes ?? 0) === 1) return;
+      await this.assertStillAuthorized(authority);
       const still = await this.unscoped<{ household_id: string }>(
         "post-batch check: is the departing household still collaborating?",
         "SELECT household_id FROM trip_collaborator_household WHERE trip_id = ? AND household_id = ?",
@@ -672,14 +738,17 @@ export class CollaborativeTripRepo extends TenantRepo {
 
     const at = now.toISOString();
     const claimId = randomToken();
+    // The claim (statement 0) is written only while the caller still owns
+    // the redeeming household; the INSERT requires that claim.
+    const owner = this.liveOwner(this.ctx.householdId);
     await this.unscopedBatchRun(
       "single-use invite redemption: claim-then-insert in one atomic batch, pinned to the caller's own household",
       [
         {
           sql: `UPDATE trip_collaborator_invite
                    SET accepted_at = ?, claim_id = ?, accepted_by_household_id = ?
-                 WHERE id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
-          params: [at, claimId, this.ctx.householdId, invite.id, at],
+                 WHERE id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?${owner.sql}`,
+          params: [at, claimId, this.ctx.householdId, invite.id, at, ...owner.params],
         },
         {
           sql: `INSERT INTO trip_collaborator_household (trip_id, household_id, role, invited_by_user_id, created_at)
@@ -699,7 +768,10 @@ export class CollaborativeTripRepo extends TenantRepo {
       "SELECT claim_id FROM trip_collaborator_invite WHERE id = ?",
       invite.id,
     );
-    if (won[0]?.claim_id !== claimId) throw new TripInviteInvalidError();
+    if (won[0]?.claim_id !== claimId) {
+      await this.assertStillAuthorized(owner);
+      throw new TripInviteInvalidError();
+    }
     const joined = await this.collaboratorScope(invite.trip_id);
     if (!joined) throw new TripInviteInvalidError();
     return { tripId: invite.trip_id, role: joined.collaboration.collaboratorRole };

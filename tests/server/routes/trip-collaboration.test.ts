@@ -1323,3 +1323,96 @@ describe("final review 3: reopening a decision is all-or-nothing", () => {
     expect(await bookingRow(first.bookingId)).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Final re-review regression (#96, review of d7b07af): management mutations
+// re-check live authority inside their own SQL
+// ---------------------------------------------------------------------------
+
+describe("collaboration management refuses a caller who lost their role mid-request", () => {
+  const aAdminCtx = { householdId: "hh-a", userId: "u-a-admin", role: "admin" } as HouseholdContext;
+  const removeAdmin = async () => {
+    await env.DB.prepare("DELETE FROM household_member WHERE household_id='hh-a' AND user_id='u-a-admin'").run();
+  };
+  const demoteBOwner = async () => {
+    await env.DB.prepare("UPDATE household_member SET role='admin' WHERE household_id='hh-b' AND user_id='u-b-owner'").run();
+  };
+  const snapshot = async () => ({
+    invites: (await env.DB.prepare(
+      "SELECT id, role, accepted_at, revoked_at, claim_id, accepted_by_household_id FROM trip_collaborator_invite ORDER BY id",
+    ).all()).results,
+    households: (await env.DB.prepare("SELECT trip_id, household_id, role FROM trip_collaborator_household ORDER BY household_id").all()).results,
+    bookings: (await env.DB.prepare(
+      "SELECT id, visibility, share_cost, share_confirmation, confirmation_number FROM booking ORDER BY id",
+    ).all()).results,
+    claims: (await env.DB.prepare("SELECT COUNT(*) AS n FROM write_claim").first("n")),
+  });
+  const repo = (ctx: HouseholdContext) => new CollaborativeTripRepo(env.DB, ctx, ring);
+
+  it("createInvite: removed host admin -> 403, no invite written", async () => {
+    const before = await snapshot();
+    const r = pauseAfter(repo(aAdminCtx), "requireManager", removeAdmin);
+    await expect(r.createInvite("t-a", "contributor")).rejects.toThrow(ForbiddenError);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("revokeInvite: removed host admin -> 403, invite still live and redeemable", async () => {
+    const { token } = await inviteToken();
+    const inviteId = ((await env.DB.prepare("SELECT id FROM trip_collaborator_invite").first("id")) as string);
+    const before = await snapshot();
+    const r = pauseAfter(repo(aAdminCtx), "inviteRow", removeAdmin);
+    await expect(r.revokeInvite("t-a", inviteId)).rejects.toThrow(ForbiddenError);
+    expect(await snapshot()).toEqual(before);
+    expect((await call("bOwner", "/api/trip-invites/redeem", json("POST", { token }))).status).toBe(200);
+  });
+
+  it("setRole: removed host admin -> 403, role unchanged", async () => {
+    await joinB("contributor");
+    const before = await snapshot();
+    const r = pauseAfter(repo(aAdminCtx), "requireManager", removeAdmin);
+    await expect(r.setRole("t-a", "hh-b", "viewer")).rejects.toThrow(ForbiddenError);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("removeHousehold: removed host admin -> 403, membership, sharing and ciphertext untouched", async () => {
+    await scenario();
+    await call("bOwner", "/api/trips/t-a/bookings", json("POST", {
+      kind: "other", details: {}, title: "B conf", confirmationNumber: "B-77", visibility: "shared", shareConfirmation: true,
+    }));
+    const before = await snapshot();
+    const r = pauseBefore(repo(aAdminCtx), "unscopedBatchRun", removeAdmin);
+    await expect(r.removeHousehold("t-a", "hh-b")).rejects.toThrow(ForbiddenError);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("leave: demoted collaborating owner -> 403, still collaborating, nothing re-sealed", async () => {
+    await scenario();
+    await call("bOwner", "/api/trips/t-a/bookings", json("POST", {
+      kind: "other", details: {}, title: "B conf", confirmationNumber: "B-77", visibility: "shared", shareConfirmation: true,
+    }));
+    const before = await snapshot();
+    const r = pauseBefore(repo(ids.bOwner), "unscopedBatchRun", demoteBOwner);
+    await expect(r.removeHousehold("t-a", "hh-b")).rejects.toThrow(ForbiddenError);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("redeemInvite: demoted redeeming owner -> 403, invite unclaimed, no membership", async () => {
+    const { token } = await inviteToken();
+    const before = await snapshot();
+    const r = pauseBefore(repo(ids.bOwner), "unscopedBatchRun", demoteBOwner);
+    await expect(r.redeem(token)).rejects.toThrow(ForbiddenError);
+    expect(await snapshot()).toEqual(before);
+    // The invite is still good for an actual owner.
+    await env.DB.prepare("UPDATE household_member SET role='owner' WHERE household_id='hh-b' AND user_id='u-b-owner'").run();
+    expect((await call("bOwner", "/api/trip-invites/redeem", json("POST", { token }))).status).toBe(200);
+  });
+
+  it("the same calls still succeed for callers who keep their role", async () => {
+    const { invite } = await repo(aAdminCtx).createInvite("t-a", "viewer");
+    await repo(aAdminCtx).revokeInvite("t-a", invite.id);
+    await joinB("contributor");
+    expect((await repo(aAdminCtx).setRole("t-a", "hh-b", "viewer")).role).toBe("viewer");
+    await repo(aAdminCtx).removeHousehold("t-a", "hh-b");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_household").first("n")).toBe(0);
+  });
+});
