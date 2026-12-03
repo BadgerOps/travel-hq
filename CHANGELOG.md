@@ -19,6 +19,29 @@ one this file records.
 
 ## Unreleased
 
+- **The multi-household screens now look like the approved Nocturne mockup**
+  (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
+  change: no endpoint, payload or permission changed. The **Decision board**
+  was unstyled HTML. It is now a grid of option cards with a cost box (cash,
+  points, a green "Net $X after credit" line and a CPP pill), *Top pick / Yes
+  / Pass* vote pills with live counts, a full-width **Choose** button, and
+  the winning option outlined in green while the others dim. The **Private
+  ↔ Shared** control is now a two-segment pill: dark *Private*, glowing
+  *Shared*. It is still a single `role="switch"`. On a collaborative trip,
+  booking cards on Overview and Day by day get a blue (shared) or amber
+  (private) left edge. Under each card there is now a bar holding its
+  sharing toggles, or a "Private to <household>" note, and your own
+  bookings show which card paid for them. The top nav has a pill showing
+  the **active household and your role**, which opens the account menu. The
+  menu now has *Switch Household* and *Account* sections. Trip pages put
+  **Share & Collaborators** next to *Add booking* (it is no longer in the ⋯
+  menu) and show a *Shared · N households* / *Shared by …* badge. In
+  **Settings**, calendar feeds moved into the page layout as a card, with
+  "No costs · No confirmations" / "Includes confirmations" badges. The
+  Workers AI allowance is now shown as monthly and daily meters, with a
+  "BYO Anthropic Key · Uncapped" badge when the household's own key is in
+  use. The cancellation radar, card travel-protection boxes and the trip
+  linter were also restyled to match the mockup.
 - **Automatic deploys for `BadgerOps`.** Removed manual reviewer gates from
   the `testing` and `production` GitHub environments and tightened
   `.github/workflows/deploy.yml` so same-repo PRs opened/updated by

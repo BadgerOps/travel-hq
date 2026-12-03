@@ -1,11 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type {
   DecisionGroup,
   DecisionOption,
 } from "../../server/repos/decision.js";
 import type { CardWithPerks } from "../../server/repos/card.js";
+import {
+  ArrowCounterClockwise,
+  CalendarBlank,
+  Check,
+  Heart,
+  MapPin,
+  Plus,
+  Sparkle,
+  ThumbsDown,
+  ThumbsUp,
+  Trash,
+} from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
+import { useIdentity } from "../api/identity.js";
+import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
 const money = (c: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
@@ -35,6 +49,7 @@ export function DecisionBoard({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [cards, setCards] = useState<CardWithPerks[]>([]);
+  const viewerId = useIdentity()?.userId ?? null;
   useEffect(() => {
     void api.decisions
       .list(tripId)
@@ -64,220 +79,374 @@ export function DecisionBoard({
     }
   }
   return (
-    <section>
-      <h2>Decisions</h2>
-      <p>
-        Compare alternatives before adding a winner to your itinerary. Credit
-        estimates use the selected unused statement credit; they do not reserve
-        or spend it.
-      </p>
-      {error && <p role="alert">{error}</p>}
+    <section className="decision-board" aria-labelledby="decision-board-title">
+      <header className="decision-board-head">
+        <span className="card-kicker">Pre-Booking Decision Board</span>
+        <h3 id="decision-board-title" className="decision-board-title">
+          Decisions
+        </h3>
+        <p className="text-muted decision-board-desc">
+          Compare alternatives before adding a winner to your itinerary. Credit
+          estimates use the selected unused statement credit; they do not reserve
+          or spend it.
+        </p>
+      </header>
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
       {canWrite && (
         <form
+          className="decision-new-form"
           onSubmit={(e) => {
             e.preventDefault();
             void act("", "POST", { title });
             setTitle("");
           }}
         >
-          <label>
-            Decision name{" "}
+          <div className="field">
+            <label htmlFor={`decision-new-${tripId}`}>Decision name</label>
             <input
+              id={`decision-new-${tripId}`}
+              className="input"
               required
+              placeholder="e.g. Where do we stay in Lisbon?"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
-          </label>
-          <button disabled={busy}>Add decision</button>
+          </div>
+          <button className="btn btn-primary" disabled={busy}>
+            <Plus size={14} aria-hidden="true" /> Add decision
+          </button>
         </form>
       )}
-      {groups.map((g) => (
-        <section className="card" key={g.id}>
-          <h3>
-            {g.title} — {g.status}
-          </h3>
-          {canWrite && g.status === "decided" && (
-            <button
-              disabled={busy}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Reopen this decision and remove its promoted booking, including any later edits?",
-                  )
-                )
-                  void act(`/${g.id}/reopen`, "POST");
-              }}
-            >
-              Reopen
-            </button>
-          )}
-          {canWrite && g.status === "open" && (
-            <button
-              disabled={busy}
-              onClick={() => void act(`/${g.id}`, "DELETE")}
-            >
-              Delete decision
-            </button>
-          )}
-          <div
-            style={{
-              display: "flex",
-              gap: 16,
-              overflowX: "auto",
-              alignItems: "stretch",
-            }}
-          >
-            {g.options.map((o) => (
-              <article
-                className="card"
-                key={o.id}
-                style={{ minWidth: 240, flex: "1 0 240px" }}
-              >
-                <h4>{o.title}</h4>
-                <p>
-                  {o.kind} · {o.status}
-                </p>
-                {collaborative && o.ownedByViewer === false && (
-                  <p className="tag tag-neutral shared-owner-tag">
-                    Shared by {o.owner_household_name ?? "another household"}
-                  </p>
-                )}
-                {o.cost_cents === null ? (
-                  <p className="text-muted">Cost not shared</p>
+      {groups.map((g) => {
+        const decided = g.status === "decided";
+        const openCount = g.options.filter((o) => o.status === "open").length;
+        return (
+          <section className="card decision-group" key={g.id} aria-label={g.title}>
+            <div className="decision-group-head">
+              <div className="decision-group-title">
+                <h4>{g.title}</h4>
+                {decided ? (
+                  <span className="tag tag-ok">Decided</span>
                 ) : (
-                  <p>
-                    {money(o.cost_cents)} + {(o.points_used ?? 0).toLocaleString()}{" "}
-                    {o.points_program ?? "points"}
-                  </p>
+                  <span className="tag tag-accent">
+                    {openCount} open option{openCount === 1 ? "" : "s"}
+                  </span>
                 )}
-                {o.location && <p>{o.location}</p>}
-                {o.starts_at && (
-                  <p>
-                    {new Date(o.starts_at).toLocaleString(undefined, {
-                      timeZone: o.starts_at_tz ?? "UTC",
-                    })}{" "}
-                    ({o.starts_at_tz})
-                  </p>
-                )}
-                {o.ends_at && (
-                  <p>
-                    Until{" "}
-                    {new Date(o.ends_at).toLocaleString(undefined, {
-                      timeZone: o.ends_at_tz ?? "UTC",
-                    })}{" "}
-                    ({o.ends_at_tz})
-                  </p>
-                )}
-                {o.netCents !== null && <p>Net cost: {money(o.netCents)}</p>}
-                {collaborative && canWrite && o.ownedByViewer !== false && (
-                  <SharingSlider
-                    compact
-                    showConfirmation={false}
-                    householdName={householdName}
+              </div>
+              <div className="decision-group-actions">
+                {canWrite && decided && (
+                  <button
+                    className="btn btn-secondary btn-sm"
                     disabled={busy}
-                    value={{
-                      visibility: o.visibility ?? "private",
-                      shareCost: o.share_cost ?? false,
-                      shareConfirmation: false,
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Reopen this decision and remove its promoted booking, including any later edits?",
+                        )
+                      )
+                        void act(`/${g.id}/reopen`, "POST");
                     }}
-                    onChange={(next) =>
+                  >
+                    <ArrowCounterClockwise size={13} aria-hidden="true" /> Reopen
+                  </button>
+                )}
+                {canWrite && g.status === "open" && (
+                  <button
+                    className="btn btn-danger btn-sm"
+                    disabled={busy}
+                    onClick={() => void act(`/${g.id}`, "DELETE")}
+                  >
+                    <Trash size={13} aria-hidden="true" /> Delete decision
+                  </button>
+                )}
+              </div>
+            </div>
+            {g.options.length === 0 ? (
+              <p className="text-muted decision-empty">
+                No options yet{canWrite && g.status === "open" ? " — add the first one below." : "."}
+              </p>
+            ) : (
+              <div className="grid-3 decision-options">
+                {g.options.map((o) => (
+                  <OptionCard
+                    key={o.id}
+                    option={o}
+                    decided={decided}
+                    viewerId={viewerId}
+                    busy={busy}
+                    collaborative={collaborative}
+                    householdName={householdName}
+                    canWrite={canWrite}
+                    canManage={
+                      canWrite && g.status === "open" && (o.ownedByViewer !== false || moderator)
+                    }
+                    onSharing={(next) =>
                       void act(`/${g.id}/options/${o.id}/sharing`, "PUT", {
                         visibility: next.visibility,
                         share_cost: next.shareCost,
                       })
                     }
+                    onVote={(vote, note) =>
+                      void act(`/${g.id}/options/${o.id}/vote`, "PUT", {
+                        vote,
+                        note,
+                      })
+                    }
+                    onChoose={() => void act(`/${g.id}/options/${o.id}/choose`, "POST")}
+                    onDelete={() => void act(`/${g.id}/options/${o.id}`, "DELETE")}
                   />
-                )}
-                <p className="badge">
-                  {o.cost_cents === null
-                    ? "CPP hidden — cost not shared"
-                    : o.cpp === null
-                    ? "CPP unavailable — enter a comparable cash price"
-                    : `${o.cpp.toFixed(2)} CPP`}
-                </p>
-                {o.votes.map((v) => (
-                  <p key={v.user_id}>
-                    {v.vote}
-                    {v.note ? `: ${v.note}` : ""}
-                  </p>
                 ))}
-                <Vote
-                  option={o}
-                  disabled={busy}
-                  save={(vote, note) =>
-                    void act(`/${g.id}/options/${o.id}/vote`, "PUT", {
-                      vote,
-                      note,
-                    })
-                  }
-                />
-                {canWrite && g.status === "open" && (o.ownedByViewer !== false || moderator) && (
-                  <>
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        void act(`/${g.id}/options/${o.id}/choose`, "POST")
-                      }
-                    >
-                      Choose {o.title}
-                    </button>
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        void act(`/${g.id}/options/${o.id}`, "DELETE")
-                      }
-                    >
-                      Delete option
-                    </button>
-                  </>
-                )}
-              </article>
-            ))}
-          </div>
-          {canWrite && g.status === "open" && (
-            <OptionForm
-              cards={cards}
-              busy={busy}
-              collaborative={collaborative}
-              householdName={householdName}
-              save={(v) => act(`/${g.id}/options`, "POST", v)}
-            />
-          )}
-        </section>
-      ))}
-      {groups.length === 0 && <p>No decisions yet.</p>}
+              </div>
+            )}
+            {canWrite && g.status === "open" && (
+              <OptionForm
+                cards={cards}
+                busy={busy}
+                collaborative={collaborative}
+                householdName={householdName}
+                save={(v) => act(`/${g.id}/options`, "POST", v)}
+              />
+            )}
+          </section>
+        );
+      })}
+      {groups.length === 0 && (
+        <div className="card decision-empty-card">
+          <span className="card-title">No decisions yet.</span>
+          <p className="card-body">
+            Start one to line up flights, stays or activities side by side and vote
+            on them together.
+          </p>
+        </div>
+      )}
     </section>
   );
 }
+
+const VOTES = [
+  { value: "favorite", label: "Top pick", Icon: Heart },
+  { value: "up", label: "Yes", Icon: ThumbsUp },
+  { value: "down", label: "Pass", Icon: ThumbsDown },
+] as const;
+
+function formatWhen(at: string, tz: string | null): string {
+  return new Date(at).toLocaleString(undefined, {
+    timeZone: tz ?? "UTC",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function OptionCard({
+  option: o,
+  decided,
+  viewerId,
+  busy,
+  collaborative,
+  householdName,
+  canWrite,
+  canManage,
+  onSharing,
+  onVote,
+  onChoose,
+  onDelete,
+}: {
+  option: DecisionOption;
+  decided: boolean;
+  viewerId: string | null;
+  busy: boolean;
+  collaborative: boolean;
+  householdName: string;
+  canWrite: boolean;
+  canManage: boolean;
+  onSharing: (next: Sharing) => void;
+  onVote: (vote: string | null, note: string) => void;
+  onChoose: () => void;
+  onDelete: () => void;
+}) {
+  const winner = decided && o.status === "chosen";
+  const archived = decided && !winner;
+  const credited = o.cost_cents !== null && o.netCents !== null && o.netCents < o.cost_cents;
+  const notes = o.votes.filter((v) => v.note);
+  const className = ["option-card", winner && "is-winner", archived && "is-archived"]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <article className={className} aria-label={o.title}>
+      <div className="option-card-top">
+        {winner ? (
+          <span className="tag tag-ok">
+            <Check size={12} weight="bold" aria-hidden="true" /> Chosen &amp; Added to Itinerary
+          </span>
+        ) : (
+          <span className="tag tag-neutral">{archived ? "Not chosen" : "Candidate"}</span>
+        )}
+        <span className="tag tag-neutral option-kind">{o.kind}</span>
+        {collaborative && o.ownedByViewer === false && (
+          <span className="tag tag-shared shared-owner-tag">
+            Shared by {o.owner_household_name ?? "another household"}
+          </span>
+        )}
+      </div>
+      <h5 className="card-title option-title">{o.title}</h5>
+      {(o.location || o.starts_at || o.ends_at) && (
+        <div className="option-meta">
+          {o.location && (
+            <span>
+              <MapPin size={12} aria-hidden="true" /> {o.location}
+            </span>
+          )}
+          {o.starts_at && (
+            <span>
+              <CalendarBlank size={12} aria-hidden="true" />{" "}
+              {formatWhen(o.starts_at, o.starts_at_tz)}
+              {o.ends_at && ` → ${formatWhen(o.ends_at, o.ends_at_tz)}`}
+              {o.starts_at_tz && <span className="option-tz"> {o.starts_at_tz}</span>}
+            </span>
+          )}
+          {!o.starts_at && o.ends_at && (
+            <span>Until {formatWhen(o.ends_at, o.ends_at_tz)}</span>
+          )}
+        </div>
+      )}
+
+      <div className="option-cost">
+        {o.cost_cents === null ? (
+          <p className="text-muted option-cost-hidden">Cost not shared</p>
+        ) : (
+          <div className="option-price">
+            {money(o.cost_cents)}
+            {(o.points_used ?? 0) > 0 && (
+              <span className="option-points">
+                {" "}
+                + {(o.points_used ?? 0).toLocaleString()} {o.points_program ?? "points"}
+              </span>
+            )}
+          </div>
+        )}
+        {credited && (
+          <div className="option-net">
+            <Sparkle size={12} aria-hidden="true" /> Net {money(o.netCents!)} after credit
+          </div>
+        )}
+        <span
+          className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}
+        >
+          {o.cost_cents === null
+            ? "CPP hidden — cost not shared"
+            : o.cpp === null
+              ? "CPP unavailable — enter a comparable cash price"
+              : `${o.cpp.toFixed(2)} CPP`}
+        </span>
+      </div>
+
+      {collaborative && canWrite && o.ownedByViewer !== false && (
+        <SharingSlider
+          compact
+          showConfirmation={false}
+          householdName={householdName}
+          disabled={busy}
+          value={{
+            visibility: o.visibility ?? "private",
+            shareCost: o.share_cost ?? false,
+            shareConfirmation: false,
+          }}
+          onChange={onSharing}
+        />
+      )}
+
+      {notes.length > 0 && (
+        <ul className="option-notes">
+          {notes.map((v) => (
+            <li key={v.user_id}>
+              <span className="option-note-vote">{VOTES.find((x) => x.value === v.vote)?.label ?? v.vote}</span>{" "}
+              {v.note}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Vote
+        option={o}
+        viewerId={viewerId}
+        disabled={busy}
+        save={onVote}
+      />
+
+      {canManage && (
+        <div className="option-actions">
+          <button className="btn btn-primary option-choose" disabled={busy} onClick={onChoose}>
+            Choose {o.title}
+          </button>
+          <button className="btn btn-ghost btn-sm option-delete" disabled={busy} onClick={onDelete}>
+            <Trash size={12} aria-hidden="true" /> Delete option
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 function Vote({
   option,
+  viewerId,
   disabled,
   save,
 }: {
   option: DecisionOption;
+  viewerId: string | null;
   disabled: boolean;
   save: (vote: string | null, note: string) => void;
 }) {
   const [note, setNote] = useState("");
+  const mine = viewerId ? option.votes.find((v) => v.user_id === viewerId)?.vote ?? null : null;
+  const noteId = `vote-note-${option.id}`;
   return (
-    <div>
-      <label>
-        Vote note for {option.title}
-        <input
-          value={note}
-          maxLength={2000}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      </label>
-      {(["up", "down", "favorite", null] as const).map((v) => (
+    <div className="vote-block">
+      <div className="vote-bar" role="group" aria-label={`Votes for ${option.title}`}>
+        {VOTES.map(({ value, label, Icon }) => {
+          const count = option.votes.filter((v) => v.vote === value).length;
+          const active = mine === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              className={`vote-btn${active ? " active" : ""}`}
+              aria-pressed={active}
+              disabled={disabled}
+              onClick={() => save(value, note)}
+            >
+              <Icon size={13} weight={active ? "fill" : "regular"} aria-hidden="true" /> {label}{" "}
+              <span className="vote-count">{count}</span>
+            </button>
+          );
+        })}
         <button
-          key={v ?? "clear"}
+          type="button"
+          className="btn btn-ghost btn-sm vote-clear"
           disabled={disabled}
-          onClick={() => save(v, note)}
+          onClick={() => save(null, note)}
         >
-          {v ?? "Clear vote"}
+          Clear vote
         </button>
-      ))}
+      </div>
+      <label htmlFor={noteId} className="sr-only">
+        Vote note for {option.title}
+      </label>
+      <input
+        id={noteId}
+        className="input vote-note"
+        placeholder="Add a note with your vote (optional)"
+        value={note}
+        maxLength={2000}
+        onChange={(e) => setNote(e.target.value)}
+      />
     </div>
   );
 }
@@ -295,6 +464,7 @@ function OptionForm({
   householdName?: string;
 }) {
   const [kind, setKind] = useState("other");
+  const id = useId();
   const [sharing, setSharing] = useState<Sharing>({
     visibility: "private",
     shareCost: false,
@@ -302,6 +472,8 @@ function OptionForm({
   });
   return (
     <form
+      className="decision-option-form"
+      aria-label="Add an option"
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -339,93 +511,135 @@ function OptionForm({
         });
       }}
     >
-      <h4>Add option</h4>
-      <label>
-        Option title <input name="title" required maxLength={300} />
-      </label>
-      <label>
-        Kind{" "}
-        <select
-          name="kind"
-          value={kind}
-          onChange={(e) => setKind(e.target.value)}
-        >
-          {["other", "flight", "lodging", "car", "activity"].map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
-      </label>
-      {kind === "flight" && (
-        <>
-          <label>
-            Airline <input name="carrier" required />
-          </label>
-          <label>
-            Flight number <input name="flightNumber" required />
-          </label>
-          <label>
-            Origin airport{" "}
-            <input name="originIata" required minLength={3} maxLength={3} />
-          </label>
-          <label>
-            Destination airport{" "}
-            <input
-              name="destinationIata"
-              required
-              minLength={3}
-              maxLength={3}
-            />
-          </label>
-        </>
-      )}
-      {kind === "car" && (
-        <label>
-          Rental company <input name="vendor" required />
-        </label>
-      )}
-      <label>
-        Location <input name="location" />
-      </label>
-      <label>
-        Start (ISO time with Z or offset){" "}
-        <input name="start" placeholder="2026-12-15T10:00:00-07:00" />
-      </label>
-      <label>
-        End (ISO time with Z or offset) <input name="end" />
-      </label>
-      <label>
-        IANA timezone <input name="timezone" defaultValue="UTC" required />
-      </label>
-      <label>
-        Cash ($){" "}
-        <input name="cash" type="number" min="0" step="0.01" required />
-      </label>
-      <label>
-        Points{" "}
-        <input name="points" type="number" min="0" step="1" defaultValue="0" />
-      </label>
-      <label>
-        Points program <input name="program" />
-      </label>
-      <label>
-        Comparable cash price ($){" "}
-        <input name="comparable" type="number" min="0" step="0.01" />
-      </label>
-      <label>
-        Applicable household credit{" "}
-        <select name="credit">
-          <option value="">None</option>
-          {cards.flatMap((c) =>
-            c.perks
-              .filter((p) => !p.usedThisPeriod && p.kind === "statement_credit")
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {c.name}: {p.name} ({money(p.valueCents ?? 0)})
-                </option>
-              )),
-          )}
-        </select>
-      </label>
+      <div className="decision-form-head">
+        <span className="card-kicker">Add an option</span>
+        <span className="text-muted">Cash, points and a comparable price give you a CPP.</span>
+      </div>
+      <div className="decision-form-grid">
+        <F id={id} name="title" label="Option title" wide>
+          <input id={`${id}-title`} className="input" name="title" required maxLength={300} />
+        </F>
+        <F id={id} name="kind" label="Kind">
+          <select
+            id={`${id}-kind`}
+            className="input"
+            name="kind"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
+            {["other", "flight", "lodging", "car", "activity"].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </F>
+        {kind === "flight" && (
+          <>
+            <F id={id} name="carrier" label="Airline">
+              <input id={`${id}-carrier`} className="input" name="carrier" required />
+            </F>
+            <F id={id} name="flightNumber" label="Flight number">
+              <input id={`${id}-flightNumber`} className="input" name="flightNumber" required />
+            </F>
+            <F id={id} name="originIata" label="Origin airport">
+              <input
+                id={`${id}-originIata`}
+                className="input"
+                name="originIata"
+                required
+                minLength={3}
+                maxLength={3}
+              />
+            </F>
+            <F id={id} name="destinationIata" label="Destination airport">
+              <input
+                id={`${id}-destinationIata`}
+                className="input"
+                name="destinationIata"
+                required
+                minLength={3}
+                maxLength={3}
+              />
+            </F>
+          </>
+        )}
+        {kind === "car" && (
+          <F id={id} name="vendor" label="Rental company">
+            <input id={`${id}-vendor`} className="input" name="vendor" required />
+          </F>
+        )}
+        <F id={id} name="location" label="Location">
+          <input id={`${id}-location`} className="input" name="location" />
+        </F>
+        <F id={id} name="start" label="Start (ISO time with Z or offset)">
+          <input
+            id={`${id}-start`}
+            className="input"
+            name="start"
+            placeholder="2026-12-15T10:00:00-07:00"
+          />
+        </F>
+        <F id={id} name="end" label="End (ISO time with Z or offset)">
+          <input id={`${id}-end`} className="input" name="end" />
+        </F>
+        <F id={id} name="timezone" label="IANA timezone">
+          <input
+            id={`${id}-timezone`}
+            className="input"
+            name="timezone"
+            defaultValue="UTC"
+            required
+          />
+        </F>
+        <F id={id} name="cash" label="Cash ($)">
+          <input
+            id={`${id}-cash`}
+            className="input"
+            name="cash"
+            type="number"
+            min="0"
+            step="0.01"
+            required
+          />
+        </F>
+        <F id={id} name="points" label="Points">
+          <input
+            id={`${id}-points`}
+            className="input"
+            name="points"
+            type="number"
+            min="0"
+            step="1"
+            defaultValue="0"
+          />
+        </F>
+        <F id={id} name="program" label="Points program">
+          <input id={`${id}-program`} className="input" name="program" />
+        </F>
+        <F id={id} name="comparable" label="Comparable cash price ($)">
+          <input
+            id={`${id}-comparable`}
+            className="input"
+            name="comparable"
+            type="number"
+            min="0"
+            step="0.01"
+          />
+        </F>
+        <F id={id} name="credit" label="Applicable household credit" wide>
+          <select id={`${id}-credit`} className="input" name="credit">
+            <option value="">None</option>
+            {cards.flatMap((c) =>
+              c.perks
+                .filter((p) => !p.usedThisPeriod && p.kind === "statement_credit")
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {c.name}: {p.name} ({money(p.valueCents ?? 0)})
+                  </option>
+                )),
+            )}
+          </select>
+        </F>
+      </div>
       {collaborative && (
         <SharingSlider
           showConfirmation={false}
@@ -434,7 +648,33 @@ function OptionForm({
           onChange={setSharing}
         />
       )}
-      <button disabled={busy}>Add option</button>
+      <div className="decision-form-actions">
+        <button className="btn btn-primary" disabled={busy}>
+          <Plus size={14} aria-hidden="true" /> Add option
+        </button>
+      </div>
     </form>
+  );
+}
+
+/** One labelled field of the option form. */
+function F({
+  id,
+  name,
+  label,
+  wide = false,
+  children,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`field${wide ? " field-wide" : ""}`}>
+      <label htmlFor={`${id}-${name}`}>{label}</label>
+      {children}
+    </div>
   );
 }

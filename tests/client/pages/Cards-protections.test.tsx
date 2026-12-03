@@ -31,6 +31,11 @@ describe("Cards — travel protections", () => {
       "href",
       "tel:+18005550100",
     );
+    // The mockup's purple callout, with its kicker and a mono hotline badge.
+    const box = list.closest(".card-protections-box")!;
+    expect(box).not.toBeNull();
+    expect(within(box as HTMLElement).getByText("Travel Protections")).toHaveClass("card-kicker");
+    expect(within(list).getByRole("link", { name: "+1 (800) 555-0100" })).toHaveClass("card-protection-hotline");
   });
 
   it("shows no protections block for a card nobody has filled in", async () => {

@@ -549,3 +549,73 @@ describe("Settings — members", () => {
     expect(members.compareDocumentPosition(ingest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe("Settings — Nocturne cards (calendar feeds, AI quota)", () => {
+  const feeds = () => ({
+    list: vi.fn(async () => [
+      { id: "f1", label: "Phone", person_id: null, include_confirmations: 0, revoked_at: null, created_at: "x" },
+      { id: "f2", label: "Work", person_id: "p1", include_confirmations: 1, revoked_at: null, created_at: "x" },
+    ]),
+    create: vi.fn(),
+    revoke: vi.fn(),
+  });
+
+  it("renders calendar feeds as a card inside the settings layout, with safe-content badges", async () => {
+    const api = { ...makeApi(), calendarFeeds: feeds() };
+    renderSettings(api as never);
+    const heading = await screen.findByRole("heading", { name: "Calendar feeds (.ics)" });
+    const card = heading.closest("section")!;
+    expect(card).toHaveClass("card", "calendar-feeds");
+    // Inside the main column, not dropped above the page layout.
+    expect(card.closest(".split-main-rail .settings-main")).not.toBeNull();
+    expect(within(card).getByText("Private .ics Calendar Feeds")).toHaveClass("card-kicker");
+    expect(await within(card).findByText("No costs · No confirmations")).toHaveClass("tag-ok");
+    expect(within(card).getByText("Includes confirmations")).toHaveClass("tag-warn");
+    expect(within(card).getByRole("button", { name: "Revoke Phone" })).toHaveClass("btn-danger");
+    expect(within(card).getByRole("button", { name: "Create feed" })).toHaveClass("btn-primary");
+    expect(within(card).getByLabelText("Feed label")).toHaveClass("input");
+  });
+
+  it("still gives a viewer their feeds card in the forbidden branch", async () => {
+    const api = {
+      ...makeApi({
+        get: vi.fn(async () => {
+          throw new ApiError("/api/settings failed: Forbidden", 403);
+        }),
+      }),
+      calendarFeeds: feeds(),
+    };
+    renderSettings(api as never, "viewer");
+    expect(await screen.findByText(/owners and admins only/i)).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { name: "Calendar feeds (.ics)" });
+    expect(heading.closest(".settings-main")).not.toBeNull();
+  });
+
+  it("shows Workers AI usage as monthly and daily meters", async () => {
+    renderSettings(
+      makeApi({ aiUsage: vi.fn(async () => ({ monthly: 150, monthlyLimit: 200, daily: 19, dailyLimit: 20 })) }),
+    );
+    const quota = await screen.findByRole("group", { name: "Workers AI quota" });
+    const month = within(quota).getByRole("progressbar", { name: /this month/ });
+    expect(month).toHaveAttribute("aria-valuenow", "150");
+    expect(month).toHaveAttribute("aria-valuemax", "200");
+    expect(month.firstElementChild).toHaveClass("meter-fill", "is-warn");
+    expect(month.firstElementChild).toHaveStyle({ width: "75%" });
+    const day = within(quota).getByRole("progressbar", { name: /today/ });
+    expect(day.firstElementChild).toHaveClass("is-danger");
+    expect(within(quota).getByText(/19 \/ 20 today/)).toBeInTheDocument();
+    expect(within(quota).queryByText(/BYO Anthropic Key/)).not.toBeInTheDocument();
+  });
+
+  it("badges a saved BYO Anthropic key as uncapped", async () => {
+    renderSettings(
+      makeApi({
+        get: vi.fn(async () => ({ ...SETTINGS, aiProvider: "anthropic", anthropicKeyConfigured: true })),
+        aiUsage: vi.fn(async () => ({ monthly: 3, monthlyLimit: 200, daily: 1, dailyLimit: 20 })),
+      }),
+    );
+    const quota = await screen.findByRole("group", { name: "Workers AI quota" });
+    expect(await within(quota).findByText("BYO Anthropic Key · Uncapped")).toHaveClass("tag-ok");
+    expect(within(quota).getByRole("progressbar", { name: /this month/ }).firstElementChild).toHaveClass("is-ok");
+  });
+});

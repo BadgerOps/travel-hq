@@ -1,5 +1,5 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type {
@@ -74,6 +74,10 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [testBookings, setTestBookings] = useState<ExtractedBooking[]>([]);
   const canWrite = useCanWrite();
   const isOwner = useIdentity()?.role === "owner";
+  // The SAVED provider, not the form's unsaved choice: the badge states what
+  // extraction is actually billed to right now.
+  const byoAnthropic =
+    settings?.aiProvider === "anthropic" && (settings?.anthropicKeyConfigured ?? false);
   const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   async function refreshUsage() {
@@ -260,9 +264,8 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     return (
       <>
         <SettingsHeader />
-        <CalendarFeeds api={api} canWrite={canWrite} />
-        <div className="settings-main">
-          <div className="card" style={{ maxWidth: 560, alignItems: "flex-start", gap: 10 }}>
+        <div className="settings-main settings-main--narrow">
+          <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
             <span className="card-title">Owners and admins only</span>
             <p className="card-body" style={{ margin: 0 }}>
               Household settings control who is in this household and whose email can write
@@ -273,6 +276,8 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               role — they live on your profile page.
             </p>
           </div>
+          {/* A viewer's own, person-scoped feeds still live here. */}
+          <CalendarFeeds api={api} canWrite={canWrite} />
         </div>
         {/* The build identifier remains visible to viewers reporting a bug. */}
         <AboutBuild />
@@ -283,9 +288,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     return (
       <>
         <SettingsHeader />
-        <CalendarFeeds api={api} canWrite={canWrite} />
-        <div className="settings-main">
+        <div className="settings-main settings-main--narrow">
           <p className="warning" role="alert">{loadFailed}</p>
+          <CalendarFeeds api={api} canWrite={canWrite} />
         </div>
       </>
     );
@@ -294,7 +299,6 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   return (
     <>
       <SettingsHeader />
-      <CalendarFeeds api={api} canWrite={canWrite} />
       {settings === null && <p className="text-muted">Loading…</p>}
       {settings !== null && (
         <div className="split-main-rail">
@@ -304,6 +308,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 including whose mail may write into it. */}
             <HouseholdMembers api={api} />
             {isOwner && <HouseholdAdmin api={api} />}
+            <CalendarFeeds api={api} canWrite={canWrite} />
             <form noValidate onSubmit={save} className="card settings-form">
               <h4>Extraction agent</h4>
               {saveError && <p className="warning" role="alert" style={{ margin: 0 }}>{saveError}</p>}
@@ -357,9 +362,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
               <hr className="hr" />
               <h6 className="section-kicker">Extraction model</h6>
-              {usage && <p>Workers AI: {usage.monthly} / {usage.monthlyLimit} extractions this month;
-                {" "}{usage.daily} / {usage.dailyLimit} today. Limits reset at midnight UTC.
-                Extractions using your Anthropic key are exempt.</p>}
+              {(usage || byoAnthropic) && (
+                <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />
+              )}
               {usageError && <p className="text-muted">{usageError}</p>}
               <div className="field">
                 <label htmlFor="st-provider">AI provider</label>
@@ -664,5 +669,84 @@ function SettingsHeader() {
         <p className="page-subline">How the email ingest agent works for this household.</p>
       </div>
     </header>
+  );
+}
+
+/**
+ * The household's Workers AI allowance as two meters (month, day). With the
+ * household's own Anthropic key active, extraction is billed to that key and
+ * the shared caps do not apply -- said with a badge rather than hidden, since
+ * switching back to Workers AI brings the caps back.
+ */
+function QuotaMeter({
+  usage,
+  byoAnthropic,
+}: {
+  usage: { monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null;
+  byoAnthropic: boolean;
+}) {
+  return (
+    <div className="quota-card" role="group" aria-label="Workers AI quota">
+      <div className="quota-head">
+        <strong>Workers AI quota</strong>
+        {byoAnthropic && <span className="tag tag-ok">BYO Anthropic Key · Uncapped</span>}
+      </div>
+      {usage && (
+        <>
+          <Meter
+            label="This month"
+            used={usage.monthly}
+            limit={usage.monthlyLimit}
+            text={<>{usage.monthly} / {usage.monthlyLimit} extractions this month</>}
+            uncapped={byoAnthropic}
+          />
+          <Meter
+            label="Today"
+            used={usage.daily}
+            limit={usage.dailyLimit}
+            text={<>{usage.daily} / {usage.dailyLimit} today</>}
+            uncapped={byoAnthropic}
+          />
+        </>
+      )}
+      <p className="text-muted quota-note">
+        Limits reset at midnight UTC. Extractions using your Anthropic key are exempt.
+      </p>
+    </div>
+  );
+}
+
+function Meter({
+  label,
+  used,
+  limit,
+  text,
+  uncapped,
+}: {
+  label: string;
+  used: number;
+  limit: number;
+  text: ReactNode;
+  uncapped: boolean;
+}) {
+  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const tone = uncapped ? " is-ok" : pct >= 90 ? " is-danger" : pct >= 70 ? " is-warn" : "";
+  return (
+    <div className="quota-meter">
+      <div className="quota-row">
+        <span className="quota-label">{label}</span>
+        <span className="quota-count">{text}</span>
+      </div>
+      <div
+        className="meter-track"
+        role="progressbar"
+        aria-label={`Workers AI extractions ${label.toLowerCase()}`}
+        aria-valuemin={0}
+        aria-valuemax={limit}
+        aria-valuenow={Math.min(used, limit)}
+      >
+        <div className={`meter-fill${tone}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
   );
 }

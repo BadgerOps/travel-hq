@@ -222,17 +222,37 @@ describe("TripDetail management", () => {
     expect(menu.getByRole("button", { name: "Edit trip" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add booking" })).toBeInTheDocument();
     // Sharing is the owner's alone — an editor is not offered it at all.
-    expect(menu.queryByRole("button", { name: "Share trip" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Share & Collaborators/ })).not.toBeInTheDocument();
   });
 
   it("opens trip sharing for an owner and shows a non-authorizing invite link", async () => {
     renderDetail(makeApi({ ...TRIP, accessRole: "owner" }), "owner");
-    await userEvent.click((await openTripMenu()).getByRole("button", { name: "Share trip" }));
+    const share = await screen.findByRole("button", { name: "Share & Collaborators" });
+    // A visible header action now, not an overflow-menu item.
+    expect(share).toHaveClass("btn", "btn-secondary");
+    expect(screen.queryByTestId("trip-menu")).not.toBeInTheDocument();
+    await userEvent.click(share);
     const dialog = screen.getByRole("dialog", { name: `Share ${TRIP.title}` });
     expect(within(dialog).getByLabelText("Trip link")).toHaveValue(
       `${window.location.origin}/trips/t1`,
     );
     expect(within(dialog).getByText(/does not grant access by itself/i)).toBeInTheDocument();
+  });
+
+  it("badges a trip shared with other households in the header", async () => {
+    renderDetail(makeApi({ ...TRIP, accessRole: "owner", collaboratingHouseholdCount: 2 }), "owner");
+    const badge = await screen.findByText(/Shared · 3 households/);
+    expect(badge).toHaveClass("tag", "tag-shared");
+  });
+
+  it("badges a trip another household shared with us, and still offers its collaborators", async () => {
+    renderDetail(
+      makeApi({ ...TRIP, accessRole: "editor", isSharedTrip: true, ownerHouseholdName: "Bravo" }),
+      "owner",
+    );
+    expect(await screen.findByText(/Shared by Bravo/)).toHaveClass("tag-shared");
+    expect(screen.getByRole("button", { name: "Collaborators" })).toHaveClass("btn-secondary");
+    expect(screen.queryByRole("button", { name: "Share & Collaborators" })).not.toBeInTheDocument();
   });
 
   it("keeps the page and reports a rejected cancel rather than String(err)", async () => {

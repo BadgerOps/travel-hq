@@ -212,13 +212,17 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 /* Severity hues: error is a muted red, gap the app's existing warning amber
    (`.warning`), tip the accent — the mockup's danger/warn/accent triple. */
 .trip-linter {
-  --lint-error: #e0928a;
-  --lint-gap: #d9b98a;
+  --lint-error: var(--color-danger);
+  --lint-gap: var(--color-warn);
   --lint-tip: var(--color-accent);
-  display: grid; gap: 12px; margin-bottom: 20px;
-  border: 1px solid color-mix(in srgb, var(--lint-gap) 40%, transparent);
+  display: grid; gap: 10px; margin-bottom: 20px;
+  padding: 14px 16px;
+  background: rgba(35, 37, 50, 0.85);
+  border: 1px solid rgba(217, 185, 138, 0.35);
 }
 .linter-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.linter-title-group { display: grid; gap: 1px; }
+.linter-kicker { color: var(--color-warn); font-weight: 600; }
 .linter-title { margin: 0; font-size: 15px; }
 .linter-title:focus { outline: none; }
 .linter-title:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
@@ -227,8 +231,14 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 .trip-linter .btn-sm { font-size: 12px; padding: 4px 10px; min-height: 0; gap: 4px; }
 .trip-linter .btn-ghost.btn-sm { padding-inline: 8px; }
 
-.lint-tag-error { background: color-mix(in srgb, var(--lint-error) 22%, transparent); color: var(--lint-error); }
-.lint-tag-gap { background: color-mix(in srgb, var(--lint-gap) 20%, transparent); color: var(--lint-gap); }
+.lint-tag-error {
+  background: var(--color-danger-bg); color: var(--lint-error);
+  border: 1px solid rgba(229, 138, 138, 0.3);
+}
+.lint-tag-gap {
+  background: var(--color-warn-bg); color: var(--lint-gap);
+  border: 1px solid rgba(217, 185, 138, 0.3);
+}
 .lint-tag-tip { background: var(--color-accent-800); color: var(--color-accent-100); }
 .trip-linter .tag { gap: 4px; }
 
@@ -242,9 +252,11 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 .linter-row {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
   padding: 8px 10px; border-radius: 6px; font-size: 13px;
-  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  background: rgba(255, 255, 255, 0.03);
   border-left: 3px solid var(--color-divider);
+  transition: background .12s ease;
 }
+.linter-row:hover { background: rgba(255, 255, 255, 0.05); }
 .linter-row.sev-error { border-left-color: var(--lint-error); }
 .linter-row.sev-gap { border-left-color: var(--lint-gap); }
 .linter-row.sev-tip { border-left-color: var(--lint-tip); }
@@ -255,27 +267,63 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
   .linter-actions { margin-left: 0; width: 100%; }
 }
 
-/* Private <-> Shared slider (#96) */
+/* Private <-> Shared slider (#96) — the mockup's two-segment pill. One
+   button (role="switch"); the segments only paint the state. */
 .sharing-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.sharing-switch {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 4px 10px 4px 4px; border: 1px solid var(--color-divider); border-radius: 999px;
-  background: var(--color-bg); color: inherit; font: inherit; font-size: 13px; cursor: pointer;
+.vis-slider {
+  display: inline-flex; align-items: center; gap: 2px; flex: none;
+  padding: 3px; border-radius: 999px;
+  background: var(--color-bg); border: 1px solid var(--color-neutral-700);
+  color: inherit; font: inherit; cursor: pointer; user-select: none;
 }
-.sharing-switch:disabled { opacity: .55; cursor: not-allowed; }
-.sharing-track {
-  position: relative; width: 40px; height: 22px; border-radius: 999px;
-  background: var(--color-neutral-400); transition: background .18s ease;
-  box-shadow: inset 0 1px 3px rgb(0 0 0 / .25);
+.vis-slider:hover:not(:disabled) { border-color: var(--color-accent-600); }
+.vis-slider:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.vis-slider:disabled { opacity: .6; cursor: not-allowed; }
+.vis-seg {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 11px; border-radius: 999px;
+  color: var(--color-neutral-500); font-size: 11.5px; font-weight: 600;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.sharing-thumb {
-  position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: transform .18s cubic-bezier(.3,1.4,.6,1);
+.vis-seg.is-private {
+  background: var(--color-neutral-800); color: var(--color-neutral-100);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .4);
 }
-.sharing-switch.is-shared .sharing-track { background: var(--color-accent); }
-.sharing-switch.is-shared .sharing-thumb { transform: translateX(18px); }
-.sharing-switch:active:not(:disabled) .sharing-thumb { width: 22px; }
-.sharing-options { display: inline-flex; gap: 12px; font-size: 13px; }
-.sharing-options .is-disabled { opacity: .5; }
-.sharing-slider-compact .sharing-switch { font-size: 12px; }
-.shared-owner-tag { font-size: 12px; }
+.vis-seg.is-shared {
+  background: linear-gradient(135deg, #5469d4 0%, #7d6ce0 100%); color: #fff;
+  box-shadow: 0 1px 8px rgba(125, 108, 224, .45);
+}
+.sharing-label { padding: 0 8px 0 6px; font-size: 12.5px; color: var(--color-neutral-300); white-space: nowrap; }
+.sharing-options { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; }
+.sharing-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sharing-options input { accent-color: var(--color-shared); margin: 0; }
+.sharing-options .is-disabled { opacity: .5; cursor: not-allowed; }
+.shared-owner-tag { font-size: 11.5px; }
+
+/* Booking cards on a collaborative trip: a left accent says who can see the
+   item (blue shared, amber private), and a footer bar holds its controls. */
+.booking-row.is-shared, .booking-row.is-private { border-left: 3px solid var(--color-neutral-600); }
+.booking-row.is-shared { border-left-color: var(--color-shared); }
+.booking-row.is-private {
+  border-left-color: var(--color-warn);
+  background: color-mix(in srgb, var(--color-surface) 92%, #11121c);
+}
+.booking-row--planned.is-private { background: transparent; }
+.booking-row--collab { flex-wrap: wrap; }
+.booking-row--collab > .booking-sharing,
+.booking-row--collab > .booking-subtoggles { flex-basis: 100%; }
+.booking-sharing { display: grid; gap: 4px; min-width: 0; cursor: default; }
+.booking-subtoggles {
+  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
+  padding-top: 9px; margin-top: 2px;
+  border-top: 1px solid var(--color-divider);
+  font-size: 12px; color: var(--color-neutral-400);
+}
+.sharing-private-note { display: inline-flex; align-items: center; gap: 5px; }
+.sharing-private-note strong { color: var(--color-neutral-200); font-weight: 500; }
+.booking-subtoggles.is-shared .sharing-options { color: var(--color-neutral-300); }
+/* The day view's lanes put the bar right under its card. */
+.timeline-lane > .booking-sharing,
+.timeline-lane > .booking-subtoggles { max-width: 760px; margin-top: 6px; }
+.timeline-lane .booking-subtoggles { border-top: 0; padding: 2px 16px 0; }
+.tag-paid-with { font-size: 10.5px; }
