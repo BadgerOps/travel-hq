@@ -10,7 +10,14 @@ export type {
   TripMemberRole,
   TripAccessRole,
 } from "../../server/repos/trip-access.js";
-export type { Booking, BookingStatus } from "../../server/repos/booking.js";
+export type { Booking, BookingStatus, Sharing, SharingInput, Visibility } from "../../server/repos/booking.js";
+export type { CollaboratorRole } from "../../server/repos/base.js";
+export type {
+  TripCollaboratorHousehold,
+  TripCollaboratorInvite,
+  TripCollaborators,
+  TripInvitePreview,
+} from "../../server/repos/collaborative-trip.js";
 export type { Refundability } from "../../server/schemas/cancellation.js";
 export type { ItineraryDay } from "../../server/repos/itinerary.js";
 export type { TripDuplicateGroup } from "../../server/repos/duplicates.js";

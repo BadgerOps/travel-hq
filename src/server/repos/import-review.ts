@@ -295,7 +295,7 @@ export class ImportReviewRepo extends TenantRepo {
     const rows = (await this.all<BookingCandidateRow>(
       `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
          FROM booking
-        WHERE {scope} AND status != 'cancelled'`,
+        WHERE {scope} AND status != 'cancelled' AND owner_household_id = household_id`,
     )).filter((row) => kinds.has(row.kind as DraftBooking["kind"]) && liveTrips.has(row.trip_id));
 
     const bookings = await Promise.all(
@@ -389,7 +389,7 @@ export class ImportReviewRepo extends TenantRepo {
       ? (await this.all<BookingCandidateRow>(
           `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
              FROM booking
-            WHERE {scope} AND trip_id = ?2 AND status != 'cancelled'`,
+            WHERE {scope} AND trip_id = ?2 AND status != 'cancelled' AND owner_household_id = household_id`,
           trip.id,
         )).filter((row) => kinds.has(row.kind as DraftBooking["kind"]))
       : [];

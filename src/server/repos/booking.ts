@@ -1,13 +1,15 @@
 import {
   TenantRepo,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
   householdRoleOf,
 } from "./base.js";
 import type { HouseholdContext } from "./base.js";
-import { Keyring, mask, assertNotMasked } from "../crypto/envelope.js";
-import { openConfirmation, sealConfirmation } from "./confirmation.js";
+import { Keyring, mask, assertNotMasked, isTripEnvelope } from "../crypto/envelope.js";
+import { confirmationRef, sealConfirmation } from "./confirmation.js";
+import { householdCipher } from "./household-key.js";
 import type { HouseholdCipher } from "../crypto/envelope.js";
 import { newId } from "../ids.js";
 import { BOOKING_KINDS, parseDetails } from "../schemas/booking-kinds.js";
@@ -51,6 +53,36 @@ export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 export const REMINDER_MODES = ["inherit", "custom", "off"] as const;
 
 export type ReminderMode = (typeof REMINDER_MODES)[number];
+
+/** The Private <-> Shared slider (#96). Kept in sync with the CHECK in 0026. */
+export const VISIBILITIES = ["private", "shared"] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+
+/**
+ * What the owner household chose to share. `private` never shares cost or
+ * confirmation, whatever the two flags were set to -- normalizeSharing() is
+ * the one place that rule lives, and migration 0026's triggers back it up.
+ */
+export type SharingInput = {
+  visibility?: Visibility;
+  shareCost?: boolean;
+  shareConfirmation?: boolean;
+};
+
+export type Sharing = { visibility: Visibility; shareCost: boolean; shareConfirmation: boolean };
+
+export function normalizeSharing(input: SharingInput | undefined, fallback?: Sharing): Sharing {
+  const visibility = input?.visibility ?? fallback?.visibility ?? "private";
+  if (!(VISIBILITIES as readonly string[]).includes(visibility)) {
+    throw new ValidationError("visibility must be private or shared");
+  }
+  if (visibility === "private") return { visibility, shareCost: false, shareConfirmation: false };
+  return {
+    visibility,
+    shareCost: input?.shareCost ?? fallback?.shareCost ?? false,
+    shareConfirmation: input?.shareConfirmation ?? fallback?.shareConfirmation ?? false,
+  };
+}
 
 /**
  * Ceiling on a custom lead time: a week. Not arbitrary — it is what bounds
@@ -125,6 +157,22 @@ export type Booking = {
   cancellationTerms?: string | null;
   /** The household card that paid (#89). Never another household's card. */
   paidWithCardId?: string | null;
+  /**
+   * Cross-household collaboration (#96). Who owns this row, and what that
+   * household chose to share. On a row the caller does NOT own, cost and
+   * points are null unless `shareCost`, the confirmation mask is null unless
+   * `shareConfirmation`, and the card, people and source email are never
+   * present. Optional in the type for hand-built fixtures; always present in
+   * anything the server produced.
+   */
+  ownerHouseholdId?: string;
+  ownerHouseholdName?: string | null;
+  ownedByViewer?: boolean;
+  visibility?: Visibility;
+  shareCost?: boolean;
+  shareConfirmation?: boolean;
+  /** Whether a confirmation number exists THAT THE CALLER MAY SEE (and reveal). */
+  hasConfirmation?: boolean;
   details: unknown;
   personIds: string[];
   /** Present only in itinerary responses when a booking spans several days. */
@@ -153,6 +201,10 @@ export type CreateBookingInput = {
   refundability?: Refundability | null;
   cancellationTerms?: string | null;
   paidWithCardId?: string | null;
+  /** #96. Defaults to private; only the owner household's owners/admins may share. */
+  visibility?: Visibility;
+  shareCost?: boolean;
+  shareConfirmation?: boolean;
   details: unknown;
 };
 
@@ -262,6 +314,13 @@ export type BookingRow = {
   refundability?: string | null;
   cancellation_terms?: string | null;
   paid_with_card_id?: string | null;
+  /** Optional only so a pre-0026 row shape (a test fixture) still type-checks. */
+  household_id?: string;
+  owner_household_id?: string | null;
+  owner_household_name?: string | null;
+  visibility?: string;
+  share_cost?: number;
+  share_confirmation?: number;
   details: string;
 };
 
@@ -277,11 +336,11 @@ export type BookingRow = {
  * Async: unmasking a stored confirmation number decrypts through the
  * WebCrypto envelope (see `openConfirmation`), which is itself async.
  */
-export async function toBooking(
-  cipher: HouseholdCipher,
+export function toBooking(
   row: BookingRow,
   personIds: string[],
-): Promise<Booking> {
+  confirmation: string | null,
+): Booking {
   return {
     id: row.id,
     tripId: row.trip_id,
@@ -293,7 +352,7 @@ export async function toBooking(
     startsAtTz: row.starts_at_tz,
     endsAt: row.ends_at,
     endsAtTz: row.ends_at_tz,
-    confirmationNumberMasked: mask(await openConfirmation(cipher, row.id, row.confirmation_number)),
+    confirmationNumberMasked: mask(confirmation),
     costCents: row.cost_cents,
     pointsUsed: row.points_used,
     pointsProgram: row.points_program,
@@ -312,6 +371,10 @@ export async function toBooking(
     refundability: isRefundability(row.refundability) ? row.refundability : null,
     cancellationTerms: row.cancellation_terms ?? null,
     paidWithCardId: row.paid_with_card_id ?? null,
+    visibility: row.visibility === "shared" ? "shared" : "private",
+    shareCost: row.visibility === "shared" && row.share_cost === 1,
+    shareConfirmation: row.visibility === "shared" && row.share_confirmation === 1,
+    hasConfirmation: confirmation !== null,
     details: JSON.parse(row.details),
     personIds,
   };
@@ -333,9 +396,106 @@ export abstract class BookingAwareRepo extends TenantRepo {
     super(db, ctx);
   }
 
-  /** The household cipher every subclass seals/opens confirmation numbers with. */
+  /**
+   * The CALLER household's cipher (#96): what its own confirmation numbers
+   * are sealed with. On a collaborator context this is the collaborating
+   * household's DEK, never the trip household's.
+   */
   protected cipher(): HouseholdCipher {
     return this.householdCipher(this.ring);
+  }
+
+  /** Whose row this is. A pre-0026 fixture row without the column is the trip household's. */
+  protected ownerOf(row: Pick<BookingRow, "owner_household_id" | "household_id">): string {
+    return row.owner_household_id ?? row.household_id ?? this.ctx.householdId;
+  }
+
+  protected ownsRow(row: Pick<BookingRow, "owner_household_id" | "household_id">): boolean {
+    return this.ownerOf(row) === this.callerHouseholdId;
+  }
+
+  protected rowSharing(row: Pick<BookingRow, "visibility" | "share_cost" | "share_confirmation">): Sharing {
+    return normalizeSharing({
+      visibility: row.visibility === "shared" ? "shared" : "private",
+      shareCost: row.share_cost === 1,
+      shareConfirmation: row.share_confirmation === 1,
+    });
+  }
+
+  /**
+   * THE visibility predicate (#96), appended after `{scope}` on every booking
+   * read: the caller household's own rows, plus rows another household
+   * explicitly slid to Shared -- and, for a collaborating household, only on
+   * the one trip its context was minted for. `alias` is the booking table's
+   * alias ("" for none); `first` is the first free positional parameter.
+   * The OR is parenthesised, so the tenancy guard (which refuses a bare OR at
+   * the scope's depth) still holds.
+   */
+  protected visibleSql(alias: string, first: number): { sql: string; params: unknown[]; next: number } {
+    const p = alias ? `${alias}.` : "";
+    const params: unknown[] = [this.callerHouseholdId];
+    let sql = ` AND (${p}owner_household_id = ?${first} OR ${p}visibility = 'shared')`;
+    let next = first + 1;
+    if (this.ctx.collaboration) {
+      sql += ` AND ${p}trip_id = ?${next}`;
+      params.push(this.ctx.collaboration.tripId);
+      next += 1;
+    }
+    return { sql, params, next };
+  }
+
+  /** A booking the caller may see, by id; undefined for anything else. */
+  protected async visibleRow(id: string): Promise<BookingRow | undefined> {
+    const v = this.visibleSql("b", 3);
+    return await this.get<BookingRow>(
+      `SELECT b.*, (SELECT name FROM household h WHERE h.id = b.owner_household_id) AS owner_household_name
+         FROM booking b
+        WHERE b.{scope} AND b.id = ?2${v.sql}`,
+      id,
+      ...v.params,
+    );
+  }
+
+  /**
+   * The plaintext confirmation number of `row` IF the caller may see it, for
+   * masking or an audited reveal; null when there is none or it is not
+   * shared with the caller.
+   *
+   *   own row, household-sealed      -> the caller's own DEK
+   *   own row, trip-sealed (`t1.`)   -> the trip key (the owner shared it)
+   *   another household's row        -> ONLY when it is shared with
+   *                                     share_confirmation, and ONLY through
+   *                                     the trip key. A household-sealed value
+   *                                     of another household is never opened.
+   */
+  protected async visibleConfirmation(row: BookingRow): Promise<string | null> {
+    const stored = row.confirmation_number;
+    if (stored === null) return null;
+    const owned = this.ownsRow(row);
+    const sharing = this.rowSharing(row);
+    if (!owned && !sharing.shareConfirmation) return null;
+    if (isTripEnvelope(stored)) {
+      return await (await this.tripCipher(this.ring, row.trip_id)).open(confirmationRef(row.id), stored);
+    }
+    if (!owned) return null;
+    return await this.cipher().open(confirmationRef(row.id), stored);
+  }
+
+  /**
+   * Seal a confirmation number the caller household OWNS, under the key its
+   * sharing state calls for: the trip key when it is shared with
+   * share_confirmation, the caller's own household DEK otherwise.
+   */
+  protected async sealOwnConfirmation(
+    tripId: string,
+    bookingId: string,
+    plaintext: string,
+    sharing: Sharing,
+  ): Promise<string> {
+    if (sharing.visibility === "shared" && sharing.shareConfirmation) {
+      return await (await this.tripCipher(this.ring, tripId)).seal(confirmationRef(bookingId), plaintext);
+    }
+    return await sealConfirmation(this.cipher(), bookingId, plaintext);
   }
 
   /**
@@ -355,13 +515,31 @@ export abstract class BookingAwareRepo extends TenantRepo {
 
   /**
    * THE way a subclass turns a row into a `Booking` for a response: the
-   * shared `toBooking` mapping, then the card id removed for callers who may
-   * not see it (see `canSeeHouseholdCards`). Every list, itinerary and
-   * duplicate result goes through here, so no read path can forget.
+   * shared `toBooking` mapping, then every field the caller may not see
+   * removed. Every list, itinerary and duplicate result goes through here, so
+   * no read path can forget:
+   *
+   *   - card id: only on the caller's own rows, and only for household
+   *     writers (canSeeHouseholdCards). Cards never cross households.
+   *   - another household's row (#96): people, source email and card always
+   *     stripped; cost/points unless that household shared its cost; the
+   *     confirmation mask unless it shared its confirmation number.
    */
   protected async bookingFrom(row: BookingRow, personIds: string[]): Promise<Booking> {
-    const booking = await toBooking(this.cipher(), row, personIds);
-    if (!this.canSeeHouseholdCards()) delete booking.paidWithCardId;
+    const owned = this.ownsRow(row);
+    const booking = toBooking(row, owned ? personIds : [], await this.visibleConfirmation(row));
+    booking.ownerHouseholdId = this.ownerOf(row);
+    booking.ownerHouseholdName = row.owner_household_name ?? null;
+    booking.ownedByViewer = owned;
+    if (!owned || !this.canSeeHouseholdCards()) delete booking.paidWithCardId;
+    if (!owned) {
+      booking.sourceInboundEmailId = null;
+      if (!booking.shareCost) {
+        booking.costCents = null;
+        booking.pointsUsed = null;
+        booking.pointsProgram = null;
+      }
+    }
     return booking;
   }
 
@@ -404,11 +582,15 @@ export abstract class BookingAwareRepo extends TenantRepo {
 }
 
 export class BookingRepo extends BookingAwareRepo {
+  /** Every read filters on ownership/visibility and pins a collaborator to its trip (#96). */
+  static override readonly collaborationAware = true;
+
   async create(input: CreateBookingInput): Promise<Booking> {
     // Redundant with base.ts's own requireWrite() check inside run()/insert() —
     // kept as explicit, belt-and-braces intent at the top of every mutating
     // method, not as the sole enforcement.
     this.requireWrite();
+    this.assertCollaborationTrip(input.tripId);
     assertBookingTiming(input);
     // create() previously checked neither of these, while update() checked
     // that they were whole numbers — so the API accepted on POST exactly the
@@ -419,15 +601,20 @@ export class BookingRepo extends BookingAwareRepo {
     assertCancelByPaired(input);
     assertRefundability(input.refundability);
     assertCancellationTerms(input.cancellationTerms);
+    const sharing = normalizeSharing(input);
+    if (sharing.visibility === "shared") this.requireSharingAuthority();
 
     const trip = await this.get<{ id: string }>(
       "SELECT id FROM trip WHERE {scope} AND id = ?2",
       input.tripId,
     );
     if (!trip) throw new NotFoundError("Trip not found in this household");
-    await this.requireHouseholdCard(input.paidWithCardId);
+    await this.requireOwnCard(input.paidWithCardId);
 
     if (input.sourceInboundEmailId !== undefined && input.sourceInboundEmailId !== null) {
+      // Forwarded mail belongs to the caller household; on another
+      // household's trip there is no inbound email this row could cite.
+      if (this.isCollaborator) throw new NotFoundError("Source inbound email not found in this household");
       const source = await this.get<{ id: string }>(
         "SELECT id FROM inbound_email WHERE {scope} AND id = ?2",
         input.sourceInboundEmailId,
@@ -438,10 +625,8 @@ export class BookingRepo extends BookingAwareRepo {
     if (input.confirmationNumber !== undefined && input.confirmationNumber !== null) {
       // `toBooking()` masks this column with the same `mask()` helper that
       // masks a passport number, so the identical round-trip destruction is
-      // available here: a component that reconstructs a booking body from a
-      // list response (Part B Task 14's DraftCard is exactly that) would
-      // encrypt `••••WN88` over the real code. ValidationError (400), for the
-      // same reason as PersonRepo.update.
+      // available here. ValidationError (400), for the same reason as
+      // PersonRepo.update.
       try {
         assertNotMasked("confirmationNumber", input.confirmationNumber);
       } catch (err) {
@@ -454,6 +639,13 @@ export class BookingRepo extends BookingAwareRepo {
     await this.insert("booking", {
       id,
       trip_id: input.tripId,
+      // #96: the row is OWNED by the caller's household. On another
+      // household's trip, household_id (from insert()) is the trip household
+      // so trip-scoped reads find it; ownership is what keeps it private.
+      owner_household_id: this.callerHouseholdId,
+      visibility: sharing.visibility,
+      share_cost: sharing.shareCost ? 1 : 0,
+      share_confirmation: sharing.shareConfirmation ? 1 : 0,
       source_inbound_email_id: input.sourceInboundEmailId ?? null,
       kind: input.kind,
       title: input.title,
@@ -463,7 +655,7 @@ export class BookingRepo extends BookingAwareRepo {
       ends_at: input.endsAt ?? null,
       ends_at_tz: input.endsAtTz ?? null,
       confirmation_number: input.confirmationNumber
-        ? await sealConfirmation(this.cipher(), id, input.confirmationNumber)
+        ? await this.sealOwnConfirmation(input.tripId, id, input.confirmationNumber, sharing)
         : null,
       cost_cents: input.costCents ?? null,
       points_used: input.pointsUsed ?? null,
@@ -486,37 +678,46 @@ export class BookingRepo extends BookingAwareRepo {
   }
 
   /**
-   * Partial update — the counterpart of TripRepo.update, and the reason the
-   * "there is no PATCH/DELETE booking endpoint to fix it through the API"
-   * warning in routes/trips.ts no longer holds.
+   * Sharing a row with other HOUSEHOLDS is a household decision: only the
+   * owner household's owners/admins make it -- not a trip guest elevated for
+   * one trip, and not a household viewer.
+   */
+  private requireSharingAuthority(): void {
+    this.requireWrite();
+    const role = householdRoleOf(this.ctx);
+    if ((role !== "owner" && role !== "admin") || (this.ctx.tripRole && !this.isCollaborator)) {
+      throw new ForbiddenError("Only household owners and admins may share bookings with other households");
+    }
+  }
+
+  /**
+   * The row, if the caller may see it, and the caller's household OWNS it.
+   * Another household's PRIVATE row is a 404 (its existence is not
+   * disclosed); another household's SHARED row is a 403.
+   */
+  private async ownedRow(id: string): Promise<BookingRow> {
+    const row = await this.visibleRow(id);
+    if (!row) throw new NotFoundError("Booking not found in this household");
+    if (!this.ownsRow(row)) {
+      throw new ForbiddenError("Only the household that added this booking can change it");
+    }
+    return row;
+  }
+
+  /**
+   * Partial update — the counterpart of TripRepo.update.
    *
    * The SET clause is built from the provided keys only, so an absent key
-   * never touches its column and the tri-state stays honest.
-   *
-   * Three things need the STORED row to validate and so cannot be checked at
-   * the HTTP boundary:
-   *
-   *  - the timestamp/zone pairing, which must hold for the EFFECTIVE
-   *    post-patch pair. Clearing `startsAtTz` while a stored `startsAt`
-   *    remains is exactly as broken as posting a timestamp with no zone, and
-   *    is what would put an unzoned instant in front of
-   *    `ItineraryRepo.localDateOf()`;
-   *  - `details` against the effective `kind`, including the case where the
-   *    kind changes and the details do not;
-   *  - nothing else may change while those are being decided, which is why
-   *    every check runs before the single UPDATE.
+   * never touches its column and the tri-state stays honest. Timing pairing,
+   * details-vs-kind and the deadline pair are validated against the STORED
+   * row before the single UPDATE. Only the owner household may update (#96).
    */
   async update(id: string, patch: UpdateBookingInput): Promise<Booking> {
-    // Redundant with base.ts's own requireWrite() check inside run() — kept as
-    // explicit, belt-and-braces intent at the top of every mutating method.
     this.requireWrite();
 
-    const existing = await this.findById(id);
-    if (!existing) throw new NotFoundError("Booking not found in this household");
+    const row = await this.ownedRow(id);
+    const existing = await this.bookingFrom(row, []);
 
-    // Validated here as well as in the route's Zod enum, for the same reason
-    // assertTimezonePaired is: a non-HTTP caller must not be able to move a
-    // booking to a kind `parseDetails` will silently treat as freeform.
     const kind = patch.kind ?? existing.kind;
     if (patch.kind !== undefined && !(BOOKING_KINDS as readonly string[]).includes(patch.kind)) {
       throw new ValidationError(`kind must be one of ${BOOKING_KINDS.join(", ")}`);
@@ -528,23 +729,18 @@ export class BookingRepo extends BookingAwareRepo {
       endsAt: patch.endsAt === undefined ? existing.endsAt : patch.endsAt,
       endsAtTz: patch.endsAtTz === undefined ? existing.endsAtTz : patch.endsAtTz,
     });
-    // The EFFECTIVE deadline pair: clearing only `cancelByTz` under a stored
-    // `cancelBy` is as broken as posting a deadline with no zone.
     assertCancelByPaired({
       cancelBy: patch.cancelBy === undefined ? existing.cancelBy : patch.cancelBy,
       cancelByTz: patch.cancelByTz === undefined ? existing.cancelByTz : patch.cancelByTz,
     });
     assertRefundability(patch.refundability);
     assertCancellationTerms(patch.cancellationTerms);
-    await this.requireHouseholdCard(patch.paidWithCardId);
+    await this.requireOwnCard(patch.paidWithCardId);
 
     let details: unknown;
     if (patch.details !== undefined) {
       details = parseDetails(kind, patch.details);
     } else if (patch.kind !== undefined && patch.kind !== existing.kind) {
-      // The kind moved but the details did not. A flight's details are not a
-      // valid lodging's, so re-validate rather than storing a record the new
-      // kind's schema would reject on the next write.
       try {
         details = parseDetails(kind, existing.details);
       } catch {
@@ -559,15 +755,17 @@ export class BookingRepo extends BookingAwareRepo {
       if (patch.confirmationNumber === null) {
         confirmation = null;
       } else {
-        // `toBooking()` hands out a masked confirmation number; an edit form
-        // that PUTs back what it was shown would otherwise encrypt "••••WN88"
-        // over the real code. Same guard, same 400, as create().
         try {
           assertNotMasked("confirmationNumber", patch.confirmationNumber);
         } catch (err) {
           throw new ValidationError(err instanceof Error ? err.message : String(err));
         }
-        confirmation = await sealConfirmation(this.cipher(), id, patch.confirmationNumber);
+        confirmation = await this.sealOwnConfirmation(
+          row.trip_id,
+          id,
+          patch.confirmationNumber,
+          this.rowSharing(row),
+        );
       }
     }
 
@@ -578,9 +776,6 @@ export class BookingRepo extends BookingAwareRepo {
 
     for (const [key, column] of Object.entries(UPDATE_COLUMNS)) {
       const value = patch[key as keyof typeof UPDATE_COLUMNS];
-      // `undefined` is "not supplied", which is the tri-state's whole point.
-      // Reaching for `key in patch` instead would treat an explicitly-passed
-      // `undefined` as a request to write NULL.
       if (value === undefined) continue;
       if (key === "title" && (typeof value !== "string" || value.trim() === "")) {
         throw new ValidationError("title must be a non-empty string");
@@ -609,12 +804,20 @@ export class BookingRepo extends BookingAwareRepo {
     }
 
     if (sets.length > 0) {
-      // The id is the last caller param, so it takes the next index.
-      await this.run(
-        `UPDATE booking SET ${sets.join(", ")} WHERE {scope} AND id = ?${next}`,
+      // Conditioned on the owner AND on the sharing state the confirmation
+      // was sealed for, so a concurrent un-share cannot be overwritten with a
+      // value sealed under the trip key.
+      const changed = await this.runChanges(
+        `UPDATE booking SET ${sets.join(", ")}
+          WHERE {scope} AND id = ?${next} AND owner_household_id = ?${next + 1}
+            AND visibility = ?${next + 2} AND share_confirmation = ?${next + 3}`,
         ...params,
         id,
+        this.callerHouseholdId,
+        row.visibility ?? "private",
+        row.share_confirmation ?? 0,
       );
+      if (changed === 0) throw new ConflictError("This booking changed while you were editing it; reload and try again");
     }
 
     const updated = await this.findById(id);
@@ -623,18 +826,105 @@ export class BookingRepo extends BookingAwareRepo {
   }
 
   /**
-   * A `paidWithCardId` must name a card in THIS household. The foreign key on
-   * `booking.paid_with_card_id` only proves the card exists somewhere, and
-   * card ids are global, so without this a booking could point at a
-   * neighbour's card and the travel packet would print that household's
-   * benefits hotline and protections. NotFoundError (404), not a validation
-   * 400: answering "that card exists but is not yours" would disclose another
-   * household's card id, so it is indistinguishable from a card that does not
-   * exist — the same rule as every other cross-household id.
+   * The Private <-> Shared slider (#96).
    *
+   * The OWNER household's owners/admins may set any combination. The TRIP
+   * household's owners/admins may additionally MODERATE another household's
+   * shared row -- but only by un-sharing it (back to that household's
+   * Private), never by sharing more, and they can never see or touch another
+   * household's private row (a 404, as if it did not exist).
+   *
+   * The confirmation number moves keys with the slider, in the same
+   * conditional UPDATE: shared + share_confirmation seals it under the trip
+   * key so collaborators can reveal it; anything else re-seals it under the
+   * OWNER household's DEK at once, so the trip key no longer opens it.
+   */
+  async setSharing(id: string, input: SharingInput): Promise<Booking> {
+    this.requireWrite();
+    const row = await this.visibleRow(id);
+    if (!row) throw new NotFoundError("Booking not found in this household");
+    const owned = this.ownsRow(row);
+    const current = this.rowSharing(row);
+    let next: Sharing;
+    if (owned) {
+      this.requireSharingAuthority();
+      next = normalizeSharing(input, current);
+    } else {
+      this.requireTripModerator();
+      next = normalizeSharing({ visibility: "private" });
+      if (input.visibility !== "private" || input.shareCost === true || input.shareConfirmation === true) {
+        throw new ForbiddenError("You can only stop sharing another household's booking");
+      }
+    }
+
+    const owner = this.ownerOf(row);
+    let confirmation = row.confirmation_number;
+    if (confirmation !== null) {
+      const wantsTrip = next.visibility === "shared" && next.shareConfirmation;
+      const isTrip = isTripEnvelope(confirmation);
+      if (wantsTrip !== isTrip) {
+        const ref = confirmationRef(row.id);
+        const tripKeys = await this.tripCipher(this.ring, row.trip_id);
+        if (wantsTrip) {
+          // Only the owner can be sharing MORE, so this is always its own DEK.
+          const plain = await this.cipher().open(ref, confirmation);
+          confirmation = await tripKeys.seal(ref, plain);
+        } else {
+          const plain = await tripKeys.open(ref, confirmation);
+          // Back under the OWNER household's DEK -- the caller's own, or (for
+          // a moderating trip household) the owner's, which the server seals
+          // with and never hands to the caller.
+          const ownerCipher = owned ? this.cipher() : householdCipher(this.d1Handle, owner, this.ring);
+          confirmation = await sealConfirmation(ownerCipher, row.id, plain);
+        }
+      }
+    }
+
+    const changed = await this.runChanges(
+      `UPDATE booking
+          SET visibility = ?2, share_cost = ?3, share_confirmation = ?4, confirmation_number = ?5
+        WHERE {scope} AND id = ?6 AND owner_household_id = ?7
+          AND visibility = ?8 AND share_cost = ?9 AND share_confirmation = ?10
+          AND confirmation_number IS ?11`,
+      next.visibility,
+      next.shareCost ? 1 : 0,
+      next.shareConfirmation ? 1 : 0,
+      confirmation,
+      id,
+      owner,
+      row.visibility ?? "private",
+      row.share_cost ?? 0,
+      row.share_confirmation ?? 0,
+      row.confirmation_number,
+    );
+    if (changed === 0) throw new ConflictError("This booking changed while you were editing it; reload and try again");
+    if (!owned) {
+      // Moderated away: the caller can no longer see it.
+      return (await this.bookingFrom({ ...row, visibility: "private", share_cost: 0, share_confirmation: 0 }, []));
+    }
+    const updated = await this.findById(id);
+    if (!updated) throw new Error("Booking disappeared immediately after a sharing change");
+    return updated;
+  }
+
+  /**
+   * The TRIP household's owners/admins moderate what other households share
+   * on their trip. Never a collaborator, never a trip guest.
+   */
+  private requireTripModerator(): void {
+    const role = householdRoleOf(this.ctx);
+    if (this.isCollaborator || this.ctx.tripRole || (role !== "owner" && role !== "admin")) {
+      throw new ForbiddenError("Only the household that added this booking can change it");
+    }
+  }
+
+  /**
+   * A `paidWithCardId` must name a card in the caller's OWN household -- the
+   * booking's owner (#96). NotFoundError (404) for anything else, so another
+   * household's card id is indistinguishable from one that does not exist.
    * `null`/`undefined` pass: clearing the card, or not mentioning it.
    */
-  private async requireHouseholdCard(cardId: string | null | undefined): Promise<void> {
+  private async requireOwnCard(cardId: string | null | undefined): Promise<void> {
     if (cardId === undefined) return;
     // Including `null`: clearing the card is a change to household payment
     // records too, and a trip guest cannot see which card is there to clear.
@@ -645,54 +935,50 @@ export class BookingRepo extends BookingAwareRepo {
     if (typeof cardId !== "string" || cardId.trim() === "") {
       throw new ValidationError("paidWithCardId must be a card id");
     }
-    const card = await this.get<{ id: string }>(
-      "SELECT id FROM card WHERE {scope} AND id = ?2",
+    const card = await this.unscoped<{ id: string }>(
+      "card ownership check pinned to the caller's own household (never the trip household's)",
+      "SELECT id FROM card WHERE household_id = ? AND id = ?",
+      this.callerHouseholdId,
       cardId,
     );
-    if (!card) throw new NotFoundError("Card not found in this household");
+    if (card.length === 0) throw new NotFoundError("Card not found in this household");
   }
 
   async findById(id: string): Promise<Booking | undefined> {
-    const row = await this.get<BookingRow>("SELECT * FROM booking WHERE {scope} AND id = ?2", id);
-    return row ? this.bookingFrom(row, await this.personIdsFor(row.id)) : undefined;
+    const row = await this.visibleRow(id);
+    return row ? this.bookingFrom(row, this.ownsRow(row) ? await this.personIdsFor(row.id) : []) : undefined;
   }
 
   /**
    * I5: existence-checks the trip itself, distinct from "trip exists but has
-   * no bookings" — both used to return `200 []`, indistinguishable to a
-   * caller that followed a stale or mistyped trip id.
-   *
-   * WARNING — asymmetric with ItineraryRepo.group() by omission: this list
-   * (and RollupRepo.forTrip's SQL) has no notion of an unparseable IANA
-   * zone and will happily return/count a row that ItineraryRepo.group()
-   * silently skips from the day view. Unreachable today because
-   * assertTimezonePaired validates every row at write time; becomes live
-   * the moment a write path bypasses it (e.g. a future email-import
-   * insert). See the matching WARNING on ItineraryRepo.group() and
-   * docs/BACKLOG.md — do not fix this asymmetry piecemeal here, it belongs
-   * with that import work.
+   * no bookings". #96: only the caller household's own rows and rows another
+   * household explicitly shared.
    */
   async listByTrip(tripId: string): Promise<Booking[]> {
+    this.assertCollaborationTrip(tripId);
     const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
+    const v = this.visibleSql("b", 3);
     const rows = await this.all<BookingRow>(
-      `SELECT * FROM booking
-        WHERE {scope} AND trip_id = ?2
-          AND status != 'cancelled'
-        ORDER BY starts_at IS NULL, starts_at`,
+      `SELECT b.*, (SELECT name FROM household h WHERE h.id = b.owner_household_id) AS owner_household_name
+         FROM booking b
+        WHERE b.{scope} AND b.trip_id = ?2
+          AND b.status != 'cancelled'${v.sql}
+        ORDER BY b.starts_at IS NULL, b.starts_at`,
       tripId,
+      ...v.params,
     );
 
-    const peopleByBooking = await this.personIdsByBooking(rows.map((row) => row.id));
+    const peopleByBooking = await this.personIdsByBooking(
+      rows.filter((row) => this.ownsRow(row)).map((row) => row.id),
+    );
     const converted = await Promise.all(rows.map(async (row): Promise<Booking | null> => {
       try {
         return await this.bookingFrom(row, peopleByBooking.get(row.id) ?? []);
       } catch (err) {
-        // A single row that can't be unmasked/formatted (e.g. an envelope
-        // encrypted under a key no longer in the keyring) must not take
-        // down the whole list — degrade that one row and keep going. See
-        // ItineraryRepo.group() for the same policy applied to the day view.
+        // A single row that can't be unmasked/formatted must not take down
+        // the whole list — degrade that one row and keep going.
         console.error(`[BookingRepo] skipping booking ${row.id} in listByTrip: unreadable row`, err);
         return null;
       }
@@ -700,17 +986,23 @@ export class BookingRepo extends BookingAwareRepo {
     return converted.filter((booking): booking is Booking => booking !== null);
   }
 
+  /**
+   * People are household records. Travelers are assigned only by the trip
+   * household, and only on its own bookings: a collaborating household
+   * cannot reach the trip household's people, and the trip household never
+   * attaches its people to another household's row.
+   */
+  private async requirePeopleEditable(bookingId: string): Promise<BookingRow> {
+    if (this.isCollaborator) {
+      throw new ForbiddenError("Travelers can't be assigned to bookings on a trip shared with your household");
+    }
+    return await this.ownedRow(bookingId);
+  }
+
   async assignPerson(bookingId: string, personId: string): Promise<void> {
-    // Redundant with base.ts's own requireWrite() check inside run()/insert() —
-    // kept as explicit, belt-and-braces intent at the top of every mutating
-    // method, not as the sole enforcement.
     this.requireWrite();
+    const booking = await this.requirePeopleEditable(bookingId);
     await this.requireVisiblePerson(personId);
-    const booking = await this.get<{ id: string; trip_id: string }>(
-      "SELECT id, trip_id FROM booking WHERE {scope} AND id = ?2",
-      bookingId,
-    );
-    if (!booking) throw new NotFoundError("Booking not found in this household");
 
     const person = await this.get<{ id: string }>(
       "SELECT id FROM person WHERE {scope} AND id = ?2",
@@ -718,21 +1010,10 @@ export class BookingRepo extends BookingAwareRepo {
     );
     if (!person) throw new NotFoundError("Person not found in this household");
 
-    // Both rows in ONE batch, not two sequential writes. Being on a booking
-    // for a trip means being on that trip — the data model must not allow the
-    // two to diverge. Without the trip_person row a person is visible in
-    // Overview (which reads bookings.personIds) but invisible in the day view
-    // and Travelers tab (which both read trip_person via TripRepo.travelers()),
-    // and two separate calls leave exactly that split behind whenever the
-    // second one fails: a request that returned an error having still half
-    // happened. D1's batch is a single implicit transaction, so the pair now
-    // either both land or neither does. See TripRepo.addTraveler for the
-    // idempotent-insert pattern each statement mirrors.
-    //
-    // Unscoped by design: neither join table carries a household_id of its
-    // own, but the booking (and therefore its trip_id) and the person were
-    // both confirmed in-household by the scoped get() calls above — that is
-    // what makes these writes safe despite bypassing {scope}.
+    // Both rows in ONE batch: being on a booking for a trip means being on
+    // that trip. Unscoped by design: neither join table carries a
+    // household_id, but the booking (and its trip_id) and the person were
+    // both confirmed in-household by the scoped reads above.
     await this.unscopedBatchRun(
       "join-table writes that must not diverge; bookingId, its trip_id, and personId all confirmed in-household by the get() calls above",
       [
@@ -750,12 +1031,8 @@ export class BookingRepo extends BookingAwareRepo {
 
   async unassignPerson(bookingId: string, personId: string): Promise<void> {
     this.requireWrite();
+    await this.requirePeopleEditable(bookingId);
     await this.requireVisiblePerson(personId);
-    const booking = await this.get<{ id: string }>(
-      "SELECT id FROM booking WHERE {scope} AND id = ?2",
-      bookingId,
-    );
-    if (!booking) throw new NotFoundError("Booking not found in this household");
 
     const person = await this.get<{ id: string }>(
       "SELECT id FROM person WHERE {scope} AND id = ?2",
@@ -763,9 +1040,6 @@ export class BookingRepo extends BookingAwareRepo {
     );
     if (!person) throw new NotFoundError("Person not found in this household");
 
-    // This removes only the event edge. The person remains a traveler on the
-    // trip: they may still be assigned to another booking, or may have been
-    // added to the trip before any booking existed.
     await this.unscopedRun(
       "join-table delete; both bookingId and personId already confirmed in-household by get() above",
       "DELETE FROM booking_person WHERE booking_id = ? AND person_id = ?",
@@ -775,81 +1049,70 @@ export class BookingRepo extends BookingAwareRepo {
   }
 
   /**
-   * Hard delete, the counterpart of trips.delete for a single row: the
-   * schema's cascades take `booking_person` and any duplicate dismissal with
-   * it, and `draft_booking.booking_id` (ON DELETE SET NULL) keeps the accepted
-   * draft rather than resurrecting it in the review queue.
-   *
-   * Cancelling is the softer option and stays the default in the UI — this
-   * exists because a duplicate is not a cancelled booking. A cancelled row is
-   * a real event that stopped happening, and leaving one behind per bad import
-   * turns "cancelled" into a junk drawer nobody can read.
+   * Hard delete. The owner household deletes its own rows; the TRIP
+   * household's owners/admins may also remove another household's SHARED row
+   * from their trip (moderation, #96). Another household's private row is a
+   * 404 to everyone else.
    */
   async delete(bookingId: string): Promise<void> {
     this.requireWrite();
-    const booking = await this.get<{ id: string }>(
-      "SELECT id FROM booking WHERE {scope} AND id = ?2",
+    const row = await this.visibleRow(bookingId);
+    if (!row) throw new NotFoundError("Booking not found in this household");
+    if (!this.ownsRow(row)) {
+      this.requireTripModerator();
+      if (row.visibility !== "shared") throw new NotFoundError("Booking not found in this household");
+    }
+    const changed = await this.runChanges(
+      `DELETE FROM booking
+        WHERE {scope} AND id = ?2 AND owner_household_id = ?3
+          AND (owner_household_id = ?4 OR visibility = 'shared')`,
       bookingId,
+      this.ownerOf(row),
+      this.callerHouseholdId,
     );
-    if (!booking) throw new NotFoundError("Booking not found in this household");
-    await this.run("DELETE FROM booking WHERE {scope} AND id = ?2", bookingId);
+    if (changed === 0) throw new NotFoundError("Booking not found in this household");
   }
 
   async setStatus(bookingId: string, status: BookingStatus): Promise<void> {
-    // Redundant with base.ts's own requireWrite() inside run() -- kept as
-    // explicit intent at the top of every mutating method, matching
-    // create()/assignPerson().
     this.requireWrite();
-
-    // Existence-checked before the UPDATE. Without this the UPDATE simply
-    // matches zero rows and the route answers 204 for an id that does not
-    // exist, or belongs to another household. Both must be 404.
-    const booking = await this.get<{ id: string }>(
-      "SELECT id FROM booking WHERE {scope} AND id = ?2",
+    await this.ownedRow(bookingId);
+    await this.run(
+      "UPDATE booking SET status = ?2 WHERE {scope} AND id = ?3 AND owner_household_id = ?4",
+      status,
       bookingId,
+      this.callerHouseholdId,
     );
-    if (!booking) throw new NotFoundError("Booking not found in this household");
-
-    await this.run("UPDATE booking SET status = ?2 WHERE {scope} AND id = ?3", status, bookingId);
   }
 
   /**
    * I3: viewers may see a masked confirmation number but must not be able to
-   * unmask it.
+   * unmask it. I5/#19: an unknown booking, or one under a different trip than
+   * `tripId`, is a 404.
    *
-   * I5: a bookingId that doesn't exist (or belongs to another household) now
-   * throws NotFoundError, distinct from "this booking exists but has no
-   * confirmation number", which still resolves to `null`.
-   *
-   * Issue #19: `tripId` is the PARENT the reveal is being performed under, and
-   * it is part of the lookup, not a decoration. The HTTP surface is a nested
-   * resource (POST /api/trips/:tripId/bookings/:bookingId/reveal); before this
-   * argument existed the :tripId segment was read and discarded, so any
-   * booking in the household could be revealed under any other trip's URL. The
-   * disclosure boundary was never crossed (household scoping saw to that), but
-   * the audit record that reveal now writes would have named a trip that had
-   * nothing to do with the booking -- a wrong answer to "where did this
-   * happen", which is worse than no answer.
-   *
-   * Optional so a non-nested caller (a repo-level test, a future job with no
-   * trip in hand) is not forced to invent one; passing it is what the nested
-   * route does, and a mismatch is a 404 -- the same answer as a booking that
-   * genuinely is not there, disclosing nothing about which trips exist.
+   * #96: another household's PRIVATE booking is a 404; another household's
+   * shared booking whose confirmation number was NOT shared is a 403. A
+   * shared confirmation is opened only through the trip key. The caller
+   * records the reveal in the audit log (both households' when they differ,
+   * see the reveal route) -- `ownerHouseholdId` is returned for exactly that.
    */
-  async revealConfirmation(bookingId: string, tripId?: string): Promise<string | null> {
+  async revealConfirmationDetailed(
+    bookingId: string,
+    tripId?: string,
+  ): Promise<{ value: string | null; ownerHouseholdId: string; tripId: string }> {
     this.requireReveal();
-    const row = tripId
-      ? await this.get<{ value: string | null }>(
-          "SELECT confirmation_number AS value FROM booking WHERE {scope} AND id = ?2 AND trip_id = ?3",
-          bookingId,
-          tripId,
-        )
-      : await this.get<{ value: string | null }>(
-          "SELECT confirmation_number AS value FROM booking WHERE {scope} AND id = ?2",
-          bookingId,
-        );
-    if (!row) throw new NotFoundError("Booking not found on this trip in this household");
-    return openConfirmation(this.cipher(), bookingId, row.value);
+    const row = await this.visibleRow(bookingId);
+    if (!row || (tripId !== undefined && row.trip_id !== tripId)) {
+      throw new NotFoundError("Booking not found on this trip in this household");
+    }
+    const owned = this.ownsRow(row);
+    if (!owned && !this.rowSharing(row).shareConfirmation) {
+      throw new ForbiddenError("This household has not shared this confirmation number");
+    }
+    return { value: await this.visibleConfirmation(row), ownerHouseholdId: this.ownerOf(row), tripId: row.trip_id };
+  }
+
+  async revealConfirmation(bookingId: string, tripId?: string): Promise<string | null> {
+    return (await this.revealConfirmationDetailed(bookingId, tripId)).value;
   }
 }
 

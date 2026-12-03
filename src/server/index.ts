@@ -1,5 +1,6 @@
 import { calendarFeeds } from "./routes/calendar-feeds.js";
 import { decisions } from "./routes/decisions.js";
+import { tripCollaborators, tripInvites } from "./routes/trip-collaboration.js";
 import { CalendarFeedRepo } from "./repos/calendar-feed.js";
 import { calendar } from "./calendar.js";
 import { Hono } from "hono";
@@ -32,6 +33,7 @@ import type { Logger } from "./logging.js";
 import { createAnthropicClient } from "./ingest/providers.js";
 import type { AnthropicClientFactory } from "./ingest/providers.js";
 import { WorkersAiModelCatalog } from "./ingest/model-catalog.js";
+import type { TripScope } from "./trip-authorization.js";
 import {
   authorizeBooking,
   authorizeChecklistItem,
@@ -91,6 +93,13 @@ export type AppEnv = {
     db: D1Database;
     ring: Keyring;
     identity: Identity;
+    /**
+     * Set by authorizeTrip/authorizeBooking: the repository context for the
+     * addressed trip. Read it through tripScopeOf(). For a collaborating
+     * household this is a separate trip-pinned context (#96); `identity`
+     * always stays the caller's own household.
+     */
+    tripScope?: TripScope;
     /** Who is calling, before household selection; set on every /api/* request. */
     principal: Principal;
     authMode: AuthMode;
@@ -152,7 +161,7 @@ function isAccountPath(path: string): boolean {
 }
 
 /** Prefixes whose every body-carrying mutation must be application/json. */
-const JSON_ONLY_PREFIXES = [...ACCOUNT_PREFIXES, "/api/household"];
+const JSON_ONLY_PREFIXES = [...ACCOUNT_PREFIXES, "/api/household", "/api/trip-invites"];
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 function requiresJsonBody(path: string, req: Request): boolean {
@@ -190,7 +199,9 @@ function matchedRoutePattern(c: Context<AppEnv>): string | null {
  */
 export function loggablePath(pathname: string): string {
   if (pathname.startsWith("/api/calendar/")) return "/api/calendar/[redacted].ics";
-  return pathname.replace(/^\/invite\/[^/]*/, "/invite/:token");
+  return pathname
+    .replace(/^\/invite\/[^/]*/, "/invite/:token")
+    .replace(/^\/trip-invite\/[^/]*/, "/trip-invite/:token");
 }
 
 /**
@@ -465,6 +476,10 @@ export function createApp(overrides: AppOverrides = {}) {
   app.route("/api/household", household);
   app.route("/api/trips", trips);
   app.route("/api/trips", decisions);
+  // Cross-household collaboration (#96): management under the trip (behind
+  // authorizeTrip above), redemption at the household level.
+  app.route("/api/trips", tripCollaborators);
+  app.route("/api/trip-invites", tripInvites);
   app.route("/api/calendar-feeds", calendarFeeds);
   app.route("/api", itinerary);
   app.route("/api/bookings", bookings);

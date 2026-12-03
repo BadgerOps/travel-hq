@@ -4,6 +4,8 @@ import type { Booking, ItineraryDay, Person } from "../api/types.js";
 import { PersonFilter } from "./PersonFilter.js";
 import { DatePager } from "./DatePager.js";
 import { SharedAgenda } from "./SharedAgenda.js";
+import { BookingSharingControl } from "../components/SharingSlider.js";
+import { useCanWrite } from "../api/identity.js";
 import "./dayview.css";
 
 /**
@@ -23,6 +25,9 @@ export function DayView({
   requestedDate = null,
   onDateChange,
   today = new Intl.DateTimeFormat("en-CA").format(new Date()),
+  collaborative = false,
+  householdName = "your household",
+  onSharingChanged,
 }: {
   tripId: string;
   people: Person[];
@@ -48,7 +53,12 @@ export function DayView({
    * test. Mid-trip, "Open day view" must land on the current day, not the
    * trip's first day with entries. */
   today?: string;
+  /** More than one household on the trip (#96): a sharing slider per card. */
+  collaborative?: boolean;
+  householdName?: string;
+  onSharingChanged?: () => void;
 }) {
+  const canWrite = useCanWrite();
   const [days, setDays] = useState<ItineraryDay[] | null>(null);
   const [personId, setPersonId] = useState<string | null>(null);
   // The calendar date, not the array index: an index survives a refetch only
@@ -169,6 +179,20 @@ export function DayView({
           bookings={current.bookings}
           people={people}
           onBookingClick={onBookingClick}
+          renderExtra={
+            collaborative
+              ? (b) => (
+                  <BookingSharingControl
+                    key={`${b.id}:${b.visibility}:${b.shareCost}:${b.shareConfirmation}`}
+                    booking={b}
+                    api={api}
+                    householdName={householdName}
+                    canWrite={canWrite}
+                    onChanged={onSharingChanged}
+                  />
+                )
+              : undefined
+          }
         />
       ) : (
         <p className="text-muted">

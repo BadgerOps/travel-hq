@@ -1,6 +1,7 @@
 import { log } from "../logging.js";
-import type { HouseholdCipher, Keyring } from "../crypto/envelope.js";
+import type { HouseholdCipher, Keyring, TripCipher } from "../crypto/envelope.js";
 import { householdCipher } from "./household-key.js";
+import { tripCipher } from "./trip-key.js";
 
 export type Role = "owner" | "admin" | "viewer";
 
@@ -21,11 +22,46 @@ export type HouseholdContext = {
    * household role. Read it through `householdRoleOf`.
    */
   householdRole?: Role;
+  /**
+   * Cross-tenant trip collaboration (#96). Present ONLY on the trip-scoped
+   * context built for a member of household B acting on a trip owned by
+   * household A, after CollaborativeTripRepo authorized it. Then:
+   *
+   *   householdId          = A, the TRIP household: what {scope} binds, so
+   *                          trip rows (household_id = A) are reachable;
+   *   collaboration.callerHouseholdId = B: whose rows the caller OWNS, whose
+   *                          DEK it seals with, and whose cards it may use;
+   *   collaboration.tripId = the ONE trip this context is good for.
+   *
+   * TenantRepo refuses to construct any repository that has not declared
+   * itself collaboration-aware with such a context, so a person, card,
+   * settings, inbound-email, audit or trip-list repository can never be handed
+   * household A's scope on behalf of somebody from household B.
+   */
+  collaboration?: CollaborationScope;
+};
+
+export type CollaboratorRole = "contributor" | "viewer";
+
+export type CollaborationScope = {
+  tripId: string;
+  callerHouseholdId: string;
+  callerHouseholdRole: Role;
+  collaboratorRole: CollaboratorRole;
 };
 
 /** The caller's real household role, whatever a trip elevation did to `role`. */
 export function householdRoleOf(ctx: HouseholdContext): Role {
-  return ctx.householdRole ?? ctx.role;
+  return ctx.collaboration?.callerHouseholdRole ?? ctx.householdRole ?? ctx.role;
+}
+
+/**
+ * The household the CALLER belongs to (and acts for). Equal to
+ * `ctx.householdId` everywhere except a collaborator's trip-scoped context,
+ * where `householdId` is the trip household and this is the caller's own.
+ */
+export function callerHouseholdOf(ctx: HouseholdContext): string {
+  return ctx.collaboration?.callerHouseholdId ?? ctx.householdId;
 }
 
 const ROLES: readonly Role[] = ["owner", "admin", "viewer"];
@@ -220,6 +256,16 @@ export abstract class TenantRepo {
   private readonly db: D1Database;
   protected readonly ctx: HouseholdContext;
 
+  /**
+   * Opt-in, per subclass (#96): may this repository be constructed with a
+   * collaborator's trip-scoped context? False unless a subclass overrides it,
+   * and a subclass that does is promising that every read it serves filters
+   * on ownership/visibility and every query is pinned to
+   * `ctx.collaboration.tripId`. tests/server/architecture.test.ts keeps the
+   * list of subclasses that make that promise explicit.
+   */
+  static readonly collaborationAware: boolean = false;
+
   constructor(db: D1Database, ctx: HouseholdContext) {
     if (typeof ctx.householdId !== "string" || ctx.householdId.trim() === "") {
       throw new TenantScopeError("HouseholdContext.householdId must be a non-empty string");
@@ -230,8 +276,58 @@ export abstract class TenantRepo {
     if (!ROLES.includes(ctx.role)) {
       throw new TenantScopeError(`HouseholdContext.role must be one of ${ROLES.join(", ")}`);
     }
+    if (ctx.collaboration !== undefined) {
+      const c = ctx.collaboration;
+      const repoClass = new.target as unknown as { collaborationAware?: boolean; name: string };
+      if (repoClass.collaborationAware !== true) {
+        throw new TenantScopeError(
+          "This repository may not be used with a cross-household trip collaboration context",
+        );
+      }
+      if (
+        typeof c.tripId !== "string" || c.tripId.trim() === "" ||
+        typeof c.callerHouseholdId !== "string" || c.callerHouseholdId.trim() === "" ||
+        c.callerHouseholdId === ctx.householdId ||
+        !ROLES.includes(c.callerHouseholdRole) ||
+        (c.collaboratorRole !== "contributor" && c.collaboratorRole !== "viewer")
+      ) {
+        throw new TenantScopeError("Invalid trip collaboration context");
+      }
+    }
     this.db = db;
     this.ctx = ctx;
+  }
+
+  /**
+   * The D1 handle, for infrastructure that is not itself a query: the key
+   * stores (household/trip DEKs) a collaboration-aware repository hands a
+   * value to after it has authorized the caller. Never for SQL -- every
+   * statement still goes through the scoped/unscoped methods below.
+   */
+  protected get d1Handle(): D1Database {
+    return this.db;
+  }
+
+  /** See callerHouseholdOf(). */
+  protected get callerHouseholdId(): string {
+    return callerHouseholdOf(this.ctx);
+  }
+
+  /** True when this request is a collaborating household acting on another household's trip. */
+  protected get isCollaborator(): boolean {
+    return this.ctx.collaboration !== undefined;
+  }
+
+  /**
+   * A collaborator context is valid for exactly one trip. Every
+   * collaboration-aware method that takes a trip id calls this first, so a
+   * context minted for trip T can never read household A's other trips.
+   * 404, not 403: a collaborator learns nothing about A's other trip ids.
+   */
+  protected assertCollaborationTrip(tripId: string): void {
+    if (this.ctx.collaboration && this.ctx.collaboration.tripId !== tripId) {
+      throw new NotFoundError("Trip not found");
+    }
   }
 
   private cipherMemo: { ring: Keyring; cipher: HouseholdCipher } | undefined;
@@ -245,10 +341,32 @@ export abstract class TenantRepo {
    * unwraps its DEK at most once.
    */
   protected householdCipher(ring: Keyring): HouseholdCipher {
+    // The CALLER's household (#96): on a collaborator's trip-scoped context
+    // `householdId` is the trip household, whose DEK the caller must never
+    // be handed. Identical to householdId everywhere else.
     if (this.cipherMemo?.ring !== ring) {
-      this.cipherMemo = { ring, cipher: householdCipher(this.db, this.ctx.householdId, ring) };
+      this.cipherMemo = { ring, cipher: householdCipher(this.db, this.callerHouseholdId, ring) };
     }
     return this.cipherMemo.cipher;
+  }
+
+  private readonly tripCipherMemo = new Map<string, { ring: Keyring; cipher: TripCipher }>();
+
+  /**
+   * The per-TRIP cipher (#96) for confirmation numbers an owner household has
+   * explicitly shared with everyone on the trip. Only for a trip this
+   * repository's scope can see: the trip must exist in `ctx.householdId` (the
+   * trip household), and a collaborator context must be pinned to it.
+   */
+  protected async tripCipher(ring: Keyring, tripId: string): Promise<TripCipher> {
+    this.assertCollaborationTrip(tripId);
+    const memo = this.tripCipherMemo.get(tripId);
+    if (memo?.ring === ring) return memo.cipher;
+    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    if (!trip) throw new NotFoundError("Trip not found");
+    const cipher = tripCipher(this.db, tripId, ring);
+    this.tripCipherMemo.set(tripId, { ring, cipher });
+    return cipher;
   }
 
   /**

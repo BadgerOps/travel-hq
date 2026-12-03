@@ -8,6 +8,14 @@ import { Audit } from "./pages/Audit.js";
 import { Cards } from "./pages/Cards.js";
 import { Import } from "./pages/Import.js";
 import { Settings } from "./pages/Settings.js";
+import { TRIP_INVITE_PATH, TripInviteLanding } from "./components/TripInviteLanding.js";
+import { useHouseholds } from "./api/identity.js";
+
+function TripInviteRoute({ token }: { token: string | null }) {
+  const { households, activeHouseholdId } = useHouseholds();
+  const active = households.find((h) => h.id === activeHouseholdId) ?? households.find((h) => h.active);
+  return <TripInviteLanding token={token} householdName={active?.name ?? null} />;
+}
 
 /**
  * Every route in the app.
@@ -20,9 +28,12 @@ import { Settings } from "./pages/Settings.js";
  * behaviour rather than a one-to-one mapping, was the only thing in the file
  * that could not be asserted. It is here so it can be.
  */
-export function AppRoutes() {
+export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string | null } = {}) {
   return (
     <Switch>
+      {/* #96: a household trip invite. The token was read from the #fragment
+          (and wiped from history) by main.tsx before anything rendered. */}
+      <Route path={TRIP_INVITE_PATH}>{() => <TripInviteRoute token={tripInviteToken} />}</Route>
       {/* Home, Trips, Me, Audit and the rest all take optional props
           (api/today/…) for testing; the real mount uses the defaults — the
           module singleton and the actual clock — so each is wired via a thunk

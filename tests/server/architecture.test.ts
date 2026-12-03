@@ -311,6 +311,80 @@ describe("architecture", () => {
   });
 
   /**
+   * Issue #96: cross-household trip collaboration. Reading ACROSS households is
+   * the one thing the tenancy layer exists to prevent, so the repositories that
+   * do it on purpose are an explicit allowlist, alongside TripAccessRepo (the
+   * trip-guest precedent): a third cannot appear without editing this test.
+   */
+  it("keeps cross-household repositories on an explicit allowlist", () => {
+    const CROSS_HOUSEHOLD_REPOS = new Set([
+      join("repos", "trip-access.ts"),
+      join("repos", "collaborative-trip.ts"),
+    ]);
+    // Tables that only exist to connect households. Reading them is crossing.
+    const crossing = /\btrip_collaborator_(household|invite)\b/;
+    // A per-trip read of the collaborator COUNT for the owner's own trip list
+    // is not a crossing (no other household's data); it is the one exception.
+    const COUNT_ONLY = new Set([join("repos", "trip.ts")]);
+    const offenders = collectTsFiles(SERVER_ROOT)
+      .map((abs) => relative(SERVER_ROOT, abs))
+      .filter((rel) => crossing.test(stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"))))
+      .filter((rel) => !CROSS_HOUSEHOLD_REPOS.has(rel) && !COUNT_ONLY.has(rel));
+    expect(offenders, "cross-household tables read outside the allowlisted repositories").toEqual([]);
+    const trip = stripComments(readFileSync(join(SERVER_ROOT, "repos", "trip.ts"), "utf8"));
+    for (const match of trip.matchAll(/trip_collaborator_household[^)]*/g)) {
+      expect(match[0]).toMatch(/c\.trip_id = t\.id/);
+    }
+    for (const rel of CROSS_HOUSEHOLD_REPOS) {
+      expect(readFileSync(join(SERVER_ROOT, rel), "utf8"), rel).toMatch(/extends TenantRepo/);
+    }
+  });
+
+  /**
+   * The trip-scoped context a collaborating household gets names the TRIP
+   * household in `householdId`. TenantRepo refuses to build any repository
+   * with it unless the class opts in -- and the opt-ins are listed here, so
+   * adding one (a promise that every query filters on ownership and pins the
+   * trip) is a reviewed decision.
+   */
+  it("lists every collaboration-aware repository explicitly", () => {
+    const declared = collectTsFiles(join(SERVER_ROOT, "repos"))
+      .flatMap((abs) => {
+        const src = stripComments(readFileSync(abs, "utf8"));
+        return [...src.matchAll(/class (\w+)[^{]*\{[^]*?static (?:override )?readonly collaborationAware = true/g)]
+          .map(() => relative(SERVER_ROOT, abs));
+      })
+      .sort();
+    expect(declared).toEqual(
+      [
+        join("repos", "booking.ts"),
+        join("repos", "decision.ts"),
+        join("repos", "duplicates.ts"),
+        join("repos", "itinerary.ts"),
+        join("repos", "rollup.ts"),
+      ].sort(),
+    );
+    const base = stripComments(readFileSync(join(SERVER_ROOT, "repos", "base.ts"), "utf8"));
+    expect(base).toMatch(/static readonly collaborationAware: boolean = false/);
+    expect(base).toMatch(/repoClass\.collaborationAware !== true/);
+  });
+
+  /** Household trip invite links: hashed at rest, carried in a #fragment, never a path. */
+  it("stores trip invite tokens only as hashes and keeps them out of URLs", () => {
+    const migration = readFileSync(join(REPO_ROOT, "migrations", "0026_cross_tenant_trip_collab.sql"), "utf8");
+    expect(migration).toMatch(/token_hash\s+TEXT NOT NULL UNIQUE/);
+    expect(migration).not.toMatch(/^\s*token\s+TEXT/m);
+    const repo = stripComments(readFileSync(join(SERVER_ROOT, "repos", "collaborative-trip.ts"), "utf8"));
+    expect(repo).toContain("sha256Hex(");
+    expect(repo).toContain("claim_id");
+    const routes = readFileSync(join(SERVER_ROOT, "routes", "trip-collaboration.ts"), "utf8");
+    expect(routes).toMatch(/\/trip-invite#\$\{/);
+    expect(stripComments(routes)).not.toMatch(/req\.(param|query)\(["']token/);
+    const toml = readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8");
+    for (const m of toml.matchAll(/^run_worker_first\s*=\s*\[(.*)\]/gm)) expect(m[1]).not.toContain("trip-invite");
+  });
+
+  /**
    * package.json's version is not decoration: vite.config.ts substitutes it
    * into the bundle as __APP_VERSION__, and Settings shows it so a bug report
    * can name the build it came from. That number is only useful if it agrees
