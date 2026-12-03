@@ -28,6 +28,7 @@ import { errorMessage } from "../lib/errors.js";
 import { passportStatus, passportWarningText } from "../lib/passport.js";
 import { PersonChip, PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
+import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -501,6 +502,7 @@ function BookingRow({
         {/* No per-row price: the overview stays event-focused (tested product
             decision) — money lives in the rail's Trip cost card and the Costs
             tab, not beside every booking. */}
+        <RefundabilityBadge value={b.refundability} />
         {b.status === "booked" && <span className="tag tag-accent">Booked</span>}
         {isDraft && <span className="tag tag-neutral">Draft</span>}
         {needsBooking && <span className="tag tag-neutral">Needs booking</span>}

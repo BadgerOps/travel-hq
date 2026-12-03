@@ -5,7 +5,15 @@ import { newId } from "../ids.js";
 import { BOOKING_KINDS, importedDetails, parseDetails } from "../schemas/booking-kinds.js";
 import type { BookingKind } from "../schemas/booking-kinds.js";
 import { isValidTimestamp, isValidTimezone } from "../time.js";
-import { assertBookingTiming, assertNonNegativeAmount } from "./validation.js";
+import {
+  assertBookingTiming,
+  assertCancelByPaired,
+  assertCancellationTerms,
+  assertNonNegativeAmount,
+  assertRefundability,
+  isRefundability,
+} from "./validation.js";
+import type { Refundability } from "./validation.js";
 
 export const DRAFT_BOOKING_STATUSES = ["pending", "accepted", "dismissed"] as const;
 export type DraftBookingStatus = (typeof DRAFT_BOOKING_STATUSES)[number];
@@ -24,6 +32,15 @@ export type DraftBooking = {
   endsAt: string | null;
   endsAtTz: string | null;
   confirmationNumber: string | null;
+  /**
+   * Cancellation facts read off the confirmation (#87), carried onto the
+   * booking at accept. Optional in the TYPE only so hand-built client
+   * fixtures need not spell them; `toDraftBooking` always sets them.
+   */
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  cancellationTerms?: string | null;
   source: DraftBookingSource;
   extracted: unknown;
   status: DraftBookingStatus;
@@ -43,6 +60,10 @@ export type CreateDraftBookingInput = {
   endsAt?: string | null;
   endsAtTz?: string | null;
   confirmationNumber?: string | null;
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  cancellationTerms?: string | null;
   source: DraftBookingSource;
   extracted?: unknown;
 };
@@ -101,6 +122,11 @@ export type UpdateDraftBookingInput = {
    * time and hand the trip page ciphertext of ciphertext.
    */
   confirmationNumber?: string | null;
+  /** Tri-state; the EFFECTIVE pair must be both-or-neither, as on a booking. */
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  cancellationTerms?: string | null;
   costCents?: number | null;
   details?: unknown;
 };
@@ -119,6 +145,10 @@ const UPDATE_COLUMNS = {
   endsAt: "ends_at",
   endsAtTz: "ends_at_tz",
   confirmationNumber: "confirmation_number",
+  cancelBy: "cancel_by",
+  cancelByTz: "cancel_by_tz",
+  refundability: "refundability",
+  cancellationTerms: "cancellation_terms",
 } as const;
 
 type Row = {
@@ -133,6 +163,10 @@ type Row = {
   ends_at: string | null;
   ends_at_tz: string | null;
   confirmation_number: string | null;
+  cancel_by: string | null;
+  cancel_by_tz: string | null;
+  refundability: string | null;
+  cancellation_terms: string | null;
   source: DraftBookingSource;
   extracted_json: string;
   status: DraftBookingStatus;
@@ -181,9 +215,10 @@ export class DraftBookingRepo extends TenantRepo {
           `INSERT INTO draft_booking (
              id, household_id, inbound_email_id, ordinal, kind, title, location,
              starts_at, starts_at_tz, ends_at, ends_at_tz,
-             confirmation_number, source, extracted_json, status,
+             confirmation_number, cancel_by, cancel_by_tz, refundability,
+             cancellation_terms, source, extracted_json, status,
              booking_id, created_at, resolved_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?, NULL)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?, NULL)`,
         )
         .bind(
           id,
@@ -198,6 +233,10 @@ export class DraftBookingRepo extends TenantRepo {
           input.endsAt ?? null,
           input.endsAtTz ?? null,
           input.confirmationNumber ?? null,
+          input.cancelBy ?? null,
+          input.cancelByTz ?? null,
+          input.refundability ?? null,
+          blankToNull(input.cancellationTerms),
           input.source,
           JSON.stringify(input.extracted ?? {}),
           now,
@@ -311,6 +350,12 @@ export class DraftBookingRepo extends TenantRepo {
       endsAtTz: patch.endsAtTz === undefined ? current.endsAtTz : patch.endsAtTz,
     });
     assertNonNegativeAmount("costCents", patch.costCents);
+    assertCancelByPaired({
+      cancelBy: patch.cancelBy === undefined ? current.cancelBy : patch.cancelBy,
+      cancelByTz: patch.cancelByTz === undefined ? current.cancelByTz : patch.cancelByTz,
+    });
+    assertRefundability(patch.refundability);
+    assertCancellationTerms(patch.cancellationTerms);
 
     let confirmationNumber: string | null | undefined;
     if (patch.confirmationNumber !== undefined) {
@@ -363,6 +408,11 @@ export class DraftBookingRepo extends TenantRepo {
       endsAt: patch.endsAt,
       endsAtTz: patch.endsAtTz,
       confirmationNumber,
+      cancelBy: patch.cancelBy,
+      cancelByTz: patch.cancelByTz,
+      refundability: patch.refundability,
+      cancellationTerms:
+        patch.cancellationTerms === undefined ? undefined : blankToNull(patch.cancellationTerms),
     };
 
     const sets: string[] = [];
@@ -471,6 +521,15 @@ function validateDraft(input: CreateDraftBookingInput): void {
   }
   assertPair("startsAt", input.startsAt, input.startsAtTz);
   assertPair("endsAt", input.endsAt, input.endsAtTz);
+  assertCancelByPaired(input);
+  assertRefundability(input.refundability);
+  assertCancellationTerms(input.cancellationTerms);
+}
+
+function blankToNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
 }
 
 function assertPair(name: string, at: string | null | undefined, tz: string | null | undefined): void {
@@ -502,6 +561,10 @@ function toDraftBooking(row: Row): DraftBooking {
     endsAt: row.ends_at,
     endsAtTz: row.ends_at_tz,
     confirmationNumber: row.confirmation_number,
+    cancelBy: row.cancel_by ?? null,
+    cancelByTz: row.cancel_by_tz ?? null,
+    refundability: isRefundability(row.refundability) ? row.refundability : null,
+    cancellationTerms: row.cancellation_terms ?? null,
     source: row.source,
     extracted,
     status: row.status,

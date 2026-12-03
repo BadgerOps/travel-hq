@@ -51,6 +51,41 @@ function describePerk(perk: PerkWithStatus): string {
   return parts.join(" · ");
 }
 
+const CDW_LABELS = {
+  primary: "Primary rental CDW",
+  secondary: "Secondary rental CDW",
+  none: "No rental CDW",
+} as const;
+
+/**
+ * The card's travel protections (#89), as recorded. Renders nothing until at
+ * least one is — an empty "Protections" heading on every tile would read as
+ * "this card has none", which nobody has actually checked.
+ */
+export function CardProtections({ card }: { card: Card }) {
+  const rows: Array<[string, React.ReactNode]> = [];
+  if (card.rentalCdw) rows.push(["Rental car", CDW_LABELS[card.rentalCdw]]);
+  if (card.tripDelayTerms) rows.push(["Trip delay", card.tripDelayTerms]);
+  if (card.baggageTerms) rows.push(["Baggage", card.baggageTerms]);
+  if (card.benefitsPhone) {
+    rows.push([
+      "Benefits hotline",
+      <a href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}>{card.benefitsPhone}</a>,
+    ]);
+  }
+  if (rows.length === 0) return null;
+  return (
+    <dl className="card-protections" aria-label={`${card.name} travel protections`}>
+      {rows.map(([label, value]) => (
+        <div key={label} className="card-protection-row">
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
   const canWrite = useCanWrite();
 
@@ -286,6 +321,8 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
                     )}
                   </div>
                 )}
+
+                <CardProtections card={card} />
 
                 {card.perks.length === 0 ? (
                   <p className="card-body" style={{ margin: 0 }}>
