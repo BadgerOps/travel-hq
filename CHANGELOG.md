@@ -19,6 +19,82 @@ one this file records.
 
 ## Unreleased
 
+- **Plan a trip with another household (#96, closes #85).** A trip's owners
+  and admins can now invite a whole other household onto it from **Share
+  trip → Collaborating households**, as a *contributor* (adds its own
+  bookings and decision options) or a *viewer*. The invite is a single-use,
+  7-day `/trip-invite#<token>` link: the token lives only in the URL
+  fragment, is wiped from the address bar before anything renders, reaches
+  the server only in a JSON body, and is stored only as a SHA-256 hash.
+  Only an **owner** of the receiving household can accept it, a trip can
+  never be shared with the household that owns it, and two simultaneous
+  redemptions cannot both win (an atomic D1 batch guarded by a random
+  `claim_id`). The trip household can list and revoke pending invites,
+  change a household's role, or remove it; a collaborating household's owner
+  can **Leave shared trip**. Shared trips appear in the other household's
+  trip list marked "Shared by …", with `isSharedTrip`, `ownerHouseholdId`,
+  `ownerHouseholdName` and `collaboratorRole` on `GET /api/trips`.
+- **Private ↔ Shared slider.** Everything a household adds to a shared trip
+  is **Private · Only [household]** by default. Sliding it to **Shared ·
+  Everyone on trip** shows it to the other households — without its cost or
+  confirmation number unless **Share cost** / **Share confirmation #** are
+  ticked as well. The slider is on new bookings, inline on Overview and Day
+  by day cards, and on Decision Board options. Another household's card,
+  travellers, source email, points and (unless shared) cost and
+  confirmation are stripped from every read; its private rows are 404 even
+  by direct id. Only the owning household's owners/admins can edit, delete
+  or re-share an item; the trip household can moderate (un-share or delete)
+  another household's *shared* items, never its private ones. Duplicate
+  merges across owners are refused, and promoting a decision option keeps
+  its owner and visibility.
+- **Per-trip key for shared confirmation numbers.** A confirmation number
+  shared with the trip is re-sealed under a per-trip data key (`t1.`
+  envelopes bound to trip, booking and field); un-sharing, removing a
+  household or leaving re-seals it under the owner household's own key at
+  once. Another household revealing it is recorded in both households' audit
+  logs.
+- **Costs split.** The Costs tab and `GET /api/trips/:id/rollup` separate
+  **Your household costs** from **Shared trip costs** (only spend another
+  household explicitly shared). Points balances, calendar (.ics) feeds,
+  reminders, the cancellation radar, checklists and import matching only
+  ever see the household's own bookings.
+- **Hardening.** Only real members of a household (owners, admins, and
+  viewers with a linked person) see trips shared with it -- an individual
+  guest on one of its trips does not. Every collaboration-sensitive write
+  re-checks the caller's live membership and collaborator role in the same
+  SQL statement, so a request in flight when a household is removed (or a
+  member demoted) writes nothing. Ordinary option edits never rewrite sharing
+  columns. Duplicate merges, reopening a decision, and household removal/leave
+  (including the re-seal of shared confirmation numbers) commit
+  all-or-nothing behind a one-off `write_claim`, binding a fixed number of
+  parameters however many rows are involved; a merge refuses (409) if any column of any row it
+  read changed meanwhile. Deleting a trip -- or the whole household that
+  hosts it -- is refused (409) while another household, including one that
+  has left, still has bookings or options on it; a refused household delete
+  also leaves its forward address untouched. Both audit entries for a
+  cross-household reveal are written atomically before the value is
+  returned. Import matching reads trip-key confirmation numbers. A trip
+  invite opened while signed out survives sign-in (tab-scoped
+  sessionStorage, 30 minutes, cleared on accept, "Not now" or an invalid
+  link).
+- **Access is computed per request.** A member's effective role on a shared
+  trip is the lower of their household role and the household's
+  collaborator role, so demoting the household or removing someone from it
+  takes effect on their next request.
+- New endpoints: `GET /api/trips/:id/collaborators`,
+  `POST /api/trips/:id/collaborator-invites`,
+  `DELETE /api/trips/:id/collaborator-invites/:inviteId`,
+  `PUT|DELETE /api/trips/:id/collaborators/:householdId`,
+  `POST /api/trip-invites/preview`, `POST /api/trip-invites/redeem`,
+  `PUT /api/bookings/:id/sharing`,
+  `PUT /api/trips/:id/decisions/:groupId/options/:optionId/sharing`.
+  Migration `0026_cross_tenant_trip_collab.sql` adds
+  `trip_collaborator_household`, `trip_collaborator_invite`, `trip_key`, and
+  `owner_household_id` / `visibility` / `share_cost` (/ `share_confirmation`)
+  on `booking` and `decision_option`, with triggers that keep ownership
+  immutable, keep private rows from sharing anything, and require a linked
+  card to belong to the booking's owner household.
+
 - **Free-cancellation radar and refundability (#87).** A booking can now
   record when its free-cancellation window closes (an instant plus the zone
   the property stated it in, always both or neither), whether cancelling

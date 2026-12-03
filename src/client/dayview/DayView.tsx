@@ -4,6 +4,8 @@ import type { Booking, ItineraryDay, Person } from "../api/types.js";
 import { PersonFilter } from "./PersonFilter.js";
 import { DatePager } from "./DatePager.js";
 import { SharedAgenda } from "./SharedAgenda.js";
+import { BookingSharingControl } from "../components/SharingSlider.js";
+import { useCanWrite } from "../api/identity.js";
 import "./dayview.css";
 
 /**
@@ -23,6 +25,10 @@ export function DayView({
   requestedDate = null,
   onDateChange,
   today = new Intl.DateTimeFormat("en-CA").format(new Date()),
+  collaborative = false,
+  householdName = "your household",
+  onSharingChanged,
+  reloadKey = 0,
 }: {
   tripId: string;
   people: Person[];
@@ -48,7 +54,14 @@ export function DayView({
    * test. Mid-trip, "Open day view" must land on the current day, not the
    * trip's first day with entries. */
   today?: string;
+  /** More than one household on the trip (#96): a sharing slider per card. */
+  collaborative?: boolean;
+  householdName?: string;
+  onSharingChanged?: () => void;
+  /** The caller's reload counter: bumping it refetches the itinerary. */
+  reloadKey?: number;
 }) {
+  const canWrite = useCanWrite();
   const [days, setDays] = useState<ItineraryDay[] | null>(null);
   const [personId, setPersonId] = useState<string | null>(null);
   // The calendar date, not the array index: an index survives a refetch only
@@ -62,6 +75,9 @@ export function DayView({
   // truly isn't available" the actual behavior.
   const [date, setDate] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped on every itinerary load, so a sharing control can tell a fresh
+  // server answer from a stale in-flight one even when values match (#96).
+  const [dataVersion, setDataVersion] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +90,7 @@ export function DayView({
       .then((d) => {
         if (cancelled) return;
         setDays(d);
+        setDataVersion((n) => n + 1);
         setDate((current) => {
           if (current && d.some((day) => day.date === current)) return current;
           // The previously-viewed date isn't in the new set (first load, or
@@ -109,7 +126,7 @@ export function DayView({
     return () => {
       cancelled = true;
     };
-  }, [api, tripId, personId]);
+  }, [api, tripId, personId, reloadKey]);
 
   // A date that arrives *after* the first load has settled — a hand-edited
   // hash, or a history entry that lands here without remounting — has to move
@@ -169,6 +186,21 @@ export function DayView({
           bookings={current.bookings}
           people={people}
           onBookingClick={onBookingClick}
+          renderExtra={
+            collaborative
+              ? (b) => (
+                  <BookingSharingControl
+                    key={b.id}
+                    booking={b}
+                    api={api}
+                    householdName={householdName}
+                    canWrite={canWrite}
+                    onChanged={onSharingChanged}
+                    refreshVersion={dataVersion}
+                  />
+                )
+              : undefined
+          }
         />
       ) : (
         <p className="text-muted">

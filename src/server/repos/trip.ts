@@ -1,7 +1,8 @@
-import { TenantRepo, NotFoundError, ValidationError } from "./base.js";
+import { TenantRepo, ConflictError, NotFoundError, ValidationError } from "./base.js";
 import { newId } from "../ids.js";
 import { assertTripDateRange } from "./validation.js";
 import type { TripAccessRole, TripMemberRole } from "./trip-access.js";
+import type { CollaboratorRole } from "./base.js";
 
 /**
  * Exported as a value, not only a type: the update route's Zod enum and the
@@ -27,6 +28,19 @@ export type Trip = {
   photoUrl: string | null;
   /** Permission for the signed-in account on this trip. */
   accessRole?: TripAccessRole;
+  /**
+   * Cross-household collaboration (#96). `isSharedTrip` is true when the trip
+   * belongs to ANOTHER household and was shared with the caller's household;
+   * `collaboratorRole` is then that household's role on it. Owned trips carry
+   * `isSharedTrip: false` and how many households collaborate on them.
+   */
+  isSharedTrip?: boolean;
+  ownerHouseholdId?: string;
+  ownerHouseholdName?: string | null;
+  collaboratorRole?: CollaboratorRole | null;
+  viewerHouseholdId?: string;
+  viewerHouseholdName?: string | null;
+  collaboratingHouseholdCount?: number;
 };
 
 export type CreateTripInput = {
@@ -76,8 +90,11 @@ const UPDATE_COLUMNS = {
   photoUrl: "photo_url",
 } as const;
 
-type TripRow = {
+export type TripRow = {
   id: string;
+  household_id: string;
+  owner_household_name?: string | null;
+  collaborating_household_count?: number;
   title: string;
   destination: string | null;
   starts_on: string | null;
@@ -198,7 +215,26 @@ export class TripRepo extends TenantRepo {
     if (!(await this.findById(id))) {
       throw new NotFoundError("Trip not found in this household");
     }
-    await this.run("DELETE FROM trip WHERE {scope} AND id = ?2", id);
+    // #96: a trip other households collaborate on can hold THEIR bookings and
+    // decision options -- including private ones the trip household cannot
+    // see. The cascade would destroy them, so the DELETE itself refuses
+    // (atomically, in the same statement) while any foreign-owned item
+    // remains; the household that owns them must remove them, or leave.
+    const changed = await this.runChanges(
+      `DELETE FROM trip WHERE {scope} AND id = ?2
+         AND NOT EXISTS (SELECT 1 FROM booking b
+                          WHERE b.trip_id = trip.id AND b.owner_household_id <> trip.household_id)
+         AND NOT EXISTS (SELECT 1 FROM decision_option o JOIN decision_group g ON g.id = o.group_id
+                          WHERE g.trip_id = trip.id AND o.owner_household_id <> trip.household_id)`,
+      id,
+    );
+    if (changed === 0) {
+      if (!(await this.findById(id))) throw new NotFoundError("Trip not found in this household");
+      throw new ConflictError(
+        "Another household still has bookings or options on this trip, so it can't be deleted. " +
+          "Cancel the trip instead, or ask them to remove their items first.",
+      );
+    }
   }
 
   /**
@@ -249,7 +285,9 @@ export class TripRepo extends TenantRepo {
   async list(): Promise<Trip[]> {
     if (this.ctx.role === "viewer") {
       const rows = await this.all<TripRow & { access_role: TripMemberRole }>(
-        `SELECT t.*, tm.role AS access_role
+        `SELECT t.*, tm.role AS access_role,
+              (SELECT name FROM household h WHERE h.id = t.household_id) AS owner_household_name,
+              (SELECT COUNT(*) FROM trip_collaborator_household c WHERE c.trip_id = t.id) AS collaborating_household_count
            FROM trip t
            JOIN trip_member tm ON tm.trip_id = t.id
           WHERE {scope} AND tm.user_id = ?2
@@ -259,9 +297,12 @@ export class TripRepo extends TenantRepo {
       return rows.map(toTrip);
     }
     const rows = await this.all<TripRow>(
-      `SELECT * FROM trip
+      `SELECT t.*,
+              (SELECT name FROM household h WHERE h.id = t.household_id) AS owner_household_name,
+              (SELECT COUNT(*) FROM trip_collaborator_household c WHERE c.trip_id = t.id) AS collaborating_household_count
+         FROM trip t
         WHERE {scope}
-        ORDER BY starts_on IS NULL, starts_on`,
+        ORDER BY t.starts_on IS NULL, t.starts_on`,
     );
     const accessRole = this.ctx.role === "owner" ? "owner" : "editor";
     return rows.map((row) => toTrip({ ...row, access_role: accessRole }));
@@ -269,7 +310,11 @@ export class TripRepo extends TenantRepo {
 
   async findById(id: string): Promise<Trip | undefined> {
     const row = await this.get<TripRow>(
-      "SELECT * FROM trip WHERE {scope} AND id = ?2",
+      `SELECT t.*,
+              (SELECT name FROM household h WHERE h.id = t.household_id) AS owner_household_name,
+              (SELECT COUNT(*) FROM trip_collaborator_household c WHERE c.trip_id = t.id) AS collaborating_household_count
+         FROM trip t
+        WHERE {scope} AND t.id = ?2`,
       id,
     );
     if (!row) return undefined;
@@ -326,7 +371,7 @@ export class TripRepo extends TenantRepo {
   }
 }
 
-function toTrip(r: TripRow): Trip {
+export function toTrip(r: TripRow): Trip {
   return {
     id: r.id,
     title: r.title,
@@ -337,5 +382,12 @@ function toTrip(r: TripRow): Trip {
     notes: r.notes,
     photoUrl: r.photo_url,
     accessRole: r.access_role ?? "owner",
+    isSharedTrip: false,
+    ownerHouseholdId: r.household_id,
+    ownerHouseholdName: r.owner_household_name ?? null,
+    collaboratorRole: null,
+    viewerHouseholdId: r.household_id,
+    viewerHouseholdName: r.owner_household_name ?? null,
+    collaboratingHouseholdCount: r.collaborating_household_count ?? 0,
   };
 }

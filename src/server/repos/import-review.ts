@@ -9,9 +9,10 @@ import type { HouseholdContext } from "./base.js";
 import { DraftBookingRepo } from "./draft-booking.js";
 import type { DraftBooking } from "./draft-booking.js";
 import { InboundEmailRepo } from "./inbound-email.js";
-import { matchableConfirmation, sealConfirmation } from "./confirmation.js";
+import { confirmationRef, matchableConfirmation, sealConfirmation } from "./confirmation.js";
 import { TripRepo } from "./trip.js";
 import type { Trip } from "./trip.js";
+import { isTripEnvelope } from "../crypto/envelope.js";
 import type { Keyring } from "../crypto/envelope.js";
 import { findDuplicates } from "../dedupe.js";
 import type { DuplicateCandidate, DuplicateGroup } from "../dedupe.js";
@@ -103,6 +104,24 @@ export type ImportReviewResult = {
 type DateRange = { startsOn: string; endsOn: string };
 
 export class ImportReviewRepo extends TenantRepo {
+  /**
+   * A booking's confirmation number, decrypted for matching only (never
+   * returned). The household's OWN bookings only; one it shared with its
+   * trip's other households (#96) is sealed under the trip key (`t1.`), so
+   * it is opened with that, or it would look like "no confirmation" -- losing
+   * both a match and the negative evidence of a different number.
+   */
+  private async matchable(row: { id: string; trip_id: string; confirmation_number: string | null }): Promise<string | null> {
+    if (row.confirmation_number !== null && isTripEnvelope(row.confirmation_number)) {
+      try {
+        return await (await this.tripCipher(this.ring, row.trip_id)).open(confirmationRef(row.id), row.confirmation_number);
+      } catch {
+        return null;
+      }
+    }
+    return await matchableConfirmation(this.householdCipher(this.ring), row.confirmation_number, row.id);
+  }
+
   private readonly drafts: DraftBookingRepo;
   private readonly emails: InboundEmailRepo;
   private readonly trips: TripRepo;
@@ -295,7 +314,7 @@ export class ImportReviewRepo extends TenantRepo {
     const rows = (await this.all<BookingCandidateRow>(
       `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
          FROM booking
-        WHERE {scope} AND status != 'cancelled'`,
+        WHERE {scope} AND status != 'cancelled' AND owner_household_id = household_id`,
     )).filter((row) => kinds.has(row.kind as DraftBooking["kind"]) && liveTrips.has(row.trip_id));
 
     const bookings = await Promise.all(
@@ -309,7 +328,7 @@ export class ImportReviewRepo extends TenantRepo {
           startsAt: row.starts_at,
           // Decrypted to compare, never returned: PendingImportDuplicate
           // carries a title and a trip, not a confirmation number.
-          confirmation: await matchableConfirmation(this.householdCipher(this.ring), row.confirmation_number, row.id),
+          confirmation: await this.matchable(row),
         } satisfies DuplicateCandidate,
       })),
     );
@@ -389,7 +408,7 @@ export class ImportReviewRepo extends TenantRepo {
       ? (await this.all<BookingCandidateRow>(
           `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
              FROM booking
-            WHERE {scope} AND trip_id = ?2 AND status != 'cancelled'`,
+            WHERE {scope} AND trip_id = ?2 AND status != 'cancelled' AND owner_household_id = household_id`,
           trip.id,
         )).filter((row) => kinds.has(row.kind as DraftBooking["kind"]))
       : [];
@@ -401,7 +420,7 @@ export class ImportReviewRepo extends TenantRepo {
         title: row.title,
         location: row.location,
         startsAt: row.starts_at,
-        confirmation: await matchableConfirmation(this.householdCipher(this.ring), row.confirmation_number, row.id),
+        confirmation: await this.matchable(row),
       } satisfies DuplicateCandidate)),
     );
 

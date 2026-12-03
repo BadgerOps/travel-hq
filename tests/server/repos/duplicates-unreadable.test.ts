@@ -11,6 +11,7 @@ import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import type { CreateBookingInput } from "../../../src/server/repos/booking.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * The keyring the rows were written with, and the one the app has after a
@@ -55,6 +56,7 @@ beforeEach(async () => {
     .bind("hh-a", "A", now).run();
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,starts_on,ends_on,created_at) VALUES (?,?,?,?,?,?)")
     .bind("t1", "hh-a", "Tokyo", "2026-09-01", "2026-09-30", now).run();
+  await seedMembers(env.DB, [ctx]);
 });
 
 describe("a booking whose confirmation cannot be decrypted", () => {

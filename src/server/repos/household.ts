@@ -1,4 +1,4 @@
-import { NotFoundError, TenantRepo, ValidationError } from "./base.js";
+import { ConflictError, NotFoundError, TenantRepo, ValidationError } from "./base.js";
 import { normalizeHouseholdName } from "./account.js";
 
 export type Household = { id: string; name: string };
@@ -55,15 +55,34 @@ export class HouseholdRepo extends TenantRepo {
     if (confirmName.trim() !== current.name) {
       throw new ValidationError("Type the household's name exactly to confirm deleting it");
     }
-    await this.unscopedBatchRun(
+    // #96: the cascade would also destroy OTHER households' bookings and
+    // decision options on this household's trips -- including private ones
+    // and ones kept after a collaborator left. Both statements carry the same
+    // predicate, so while any foreign-owned item remains neither runs: the
+    // forward address is not retired, nothing is deleted, and the caller gets
+    // a 409 (same rule as deleting a single trip).
+    const noForeignItems = `
+      NOT EXISTS (SELECT 1 FROM trip t JOIN booking b ON b.trip_id = t.id
+                   WHERE t.household_id = ? AND b.owner_household_id <> t.household_id)
+      AND NOT EXISTS (SELECT 1 FROM trip t JOIN decision_group g ON g.trip_id = t.id
+                        JOIN decision_option o ON o.group_id = g.id
+                       WHERE t.household_id = ? AND o.owner_household_id <> t.household_id)`;
+    const id = this.ctx.householdId;
+    const results = await this.unscopedBatchRun(
       "deleting the caller's own household by its id; forward-address retirement must land in the same transaction",
       [
         {
-          sql: "UPDATE household_settings SET forward_address = NULL WHERE household_id = ?",
-          params: [this.ctx.householdId],
+          sql: `UPDATE household_settings SET forward_address = NULL WHERE household_id = ? AND ${noForeignItems}`,
+          params: [id, id, id],
         },
-        { sql: "DELETE FROM household WHERE id = ?", params: [this.ctx.householdId] },
+        { sql: `DELETE FROM household WHERE id = ? AND ${noForeignItems}`, params: [id, id, id] },
       ],
     );
+    if ((results[1]?.meta?.changes ?? 0) === 0) {
+      throw new ConflictError(
+        "Another household still has bookings or options on one of this household's trips, so it can't be deleted. " +
+          "Ask them to remove their items first.",
+      );
+    }
   }
 }

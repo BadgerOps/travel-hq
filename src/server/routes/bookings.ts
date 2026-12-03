@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   BookingRepo,
+  VISIBILITIES,
   BOOKING_STATUSES,
   MAX_REMINDER_LEAD_MINUTES,
   REFUNDABILITY_VALUES,
@@ -15,6 +16,17 @@ import { BOOKING_KINDS } from "../schemas/booking-kinds.js";
 import { isValidInstant, isValidTimezone } from "../time.js";
 import { parseMime } from "../ingest/mime.js";
 import type { AppEnv } from "../index.js";
+import { tripScopeOf } from "../trip-authorization.js";
+import { isJsonAction } from "./request.js";
+
+/** The Private <-> Shared slider (#96). Strict: nothing else rides along. */
+const sharingSchema = z
+  .object({
+    visibility: z.enum(VISIBILITIES),
+    shareCost: z.boolean().optional(),
+    shareConfirmation: z.boolean().optional(),
+  })
+  .strict();
 
 const setStatusSchema = z.object({ status: z.enum(BOOKING_STATUSES) });
 
@@ -143,7 +155,7 @@ bookings.get("/:bookingId/artifact", async (c) => {
   }
   const booking = await new BookingRepo(
     c.get("db"),
-    identity,
+    tripScopeOf(c),
     c.get("ring"),
   ).findById(c.req.param("bookingId"));
   if (!booking) throw new NotFoundError("Booking not found in this household");
@@ -184,7 +196,7 @@ bookings.put("/:bookingId", async (c) => {
   // match the kind) and a ZodError from parseDetails all reach app.onError,
   // which is the single place that decides status. No local try/catch.
   return c.json(
-    await new BookingRepo(c.get("db"), c.get("identity"), c.get("ring")).update(
+    await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).update(
       c.req.param("bookingId"),
       parsed.data satisfies UpdateBookingInput,
     ),
@@ -197,7 +209,7 @@ bookings.delete("/:bookingId", async (c) => {
   // import, and from the booking detail dialog behind an explicit confirm.
   // Unknown/cross-household ids (NotFoundError, 404) and a viewer role
   // (ForbiddenError, 403) reach app.onError.
-  await new BookingRepo(c.get("db"), c.get("identity"), c.get("ring")).delete(
+  await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).delete(
     c.req.param("bookingId"),
   );
   return c.body(null, 204);
@@ -216,9 +228,39 @@ bookings.put("/:bookingId/status", async (c) => {
   }
   // Unknown/cross-household booking (NotFoundError, 404) and a viewer role
   // (ForbiddenError, 403) both reach app.onError.
-  await new BookingRepo(c.get("db"), c.get("identity"), c.get("ring")).setStatus(
+  await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).setStatus(
     c.req.param("bookingId"),
     parsed.data.status,
   );
   return c.body(null, 204);
+});
+
+/**
+ * The Private <-> Shared slider (#96). JSON-only (a form cannot produce it),
+ * and origin-checked by the app-wide CSRF middleware. The owner household's
+ * owners/admins set any combination; the trip household's owners/admins may
+ * only un-share another household's shared booking. Re-sealing the
+ * confirmation number between the trip key and the owner household's DEK
+ * happens inside the same conditional write.
+ */
+bookings.put("/:bookingId/sharing", async (c) => {
+  if (!isJsonAction(c.req.raw)) {
+    return c.json({ error: "This endpoint requires application/json" }, 415);
+  }
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+  const parsed = sharingSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid sharing", details: parsed.error.issues }, 400);
+  }
+  return c.json(
+    await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).setSharing(
+      c.req.param("bookingId"),
+      parsed.data,
+    ),
+  );
 });

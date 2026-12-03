@@ -1,8 +1,26 @@
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
+import { newId } from "../ids.js";
+
+/** A plain column name, safe to interpolate. */
+const SNAPSHOT_COLUMN = /^[a-z_][a-z0-9_]*$/;
+
+/** booking's columns, from pragma_table_info (loaded once per isolate). */
+let bookingColumns: string[] | null = null;
+
+/**
+ * An exact, whole-row fingerprint: one flat json_array() over every column
+ * in schema order. JSON keeps NULL, numbers and strings distinct (null vs
+ * "null", 1 vs "1"), and a single function call stays far below SQLite's
+ * expression-depth limit that a chain of `||` would hit.
+ */
+function fingerprintSql(alias: string): string {
+  if (!bookingColumns) throw new Error("booking columns not loaded");
+  return `json_array(${bookingColumns.map((column) => `${alias}.${column}`).join(", ")})`;
+}
 import { BookingAwareRepo } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
-import { confirmationRef, matchableConfirmation, sealConfirmation } from "./confirmation.js";
-import { isV2Envelope } from "../crypto/envelope.js";
+import { confirmationRef, matchableConfirmation } from "./confirmation.js";
+import { isTripEnvelope, isV2Envelope } from "../crypto/envelope.js";
 import { findDuplicates, pairKey } from "../dedupe.js";
 import type { DuplicateCandidate, DuplicateGroup } from "../dedupe.js";
 import { log } from "../logging.js";
@@ -45,8 +63,14 @@ const STATUS_RANK: Record<BookingStatus, number> = {
  * and applying a merge atomically.
  */
 export class DuplicateRepo extends BookingAwareRepo {
+  /** Matches only the caller household's own rows and pins a collaborator to its trip (#96). */
+  static override readonly collaborationAware = true;
+
   async forTrip(tripId: string): Promise<TripDuplicateGroup[]> {
-    const rows = await this.tripBookings(tripId);
+    // Only the caller household's own bookings are candidates (#96): they are
+    // the only ones it could merge or dismiss, and matching would otherwise
+    // compare (and hint at) another household's rows.
+    const rows = (await this.tripBookings(tripId)).filter((row) => this.ownsRow(row));
     if (rows.length < 2) return [];
 
     const candidates: DuplicateCandidate[] = await Promise.all(
@@ -61,7 +85,7 @@ export class DuplicateRepo extends BookingAwareRepo {
         // returns, and unmasking stays behind the audited reveal route.
         // Unreadable rows degrade to no-signal instead of failing the request
         // — see matchableConfirmation.
-        confirmation: await matchableConfirmation(this.cipher(), row.confirmation_number, row.id),
+        confirmation: await this.matchable(row),
       })),
     );
 
@@ -141,13 +165,23 @@ export class DuplicateRepo extends BookingAwareRepo {
       throw new ValidationError("Choose at least one other booking to merge in");
     }
 
-    const rows = await this.tripBookings(tripId);
+    await this.loadFingerprintColumns();
+    const rows = await this.tripBookings(tripId, true);
     const byId = new Map(rows.map((row) => [row.id, row]));
     const keeper = byId.get(keepId);
     if (!keeper) throw new NotFoundError("Booking not found in this trip");
+    // #96: a merge rewrites one row and DELETES the others, so every row in
+    // it must be the caller household's own. Another household's shared row
+    // is refused outright (403) -- and its private rows were never visible.
+    if (!this.ownsRow(keeper)) {
+      throw new ForbiddenError("Only bookings your household added can be merged");
+    }
     const merged = targets.map((id) => {
       const row = byId.get(id);
       if (!row) throw new NotFoundError("Booking not found in this trip");
+      if (this.ownerOf(row) !== this.ownerOf(keeper)) {
+        throw new ForbiddenError("Bookings that belong to different households can't be merged");
+      }
       if (row.kind !== keeper.kind) {
         // Details are validated per kind, so a cross-kind merge would have to
         // either drop the details or write a shape parseDetails() rejects.
@@ -173,15 +207,65 @@ export class DuplicateRepo extends BookingAwareRepo {
       );
     }
 
+    // The caller (owner) household's cards, never the trip household's (#96).
     const householdCards = new Set(
-      (await this.all<{ id: string }>("SELECT id FROM card WHERE {scope}")).map((c) => c.id),
+      (
+        await this.unscoped<{ id: string }>(
+          "card ids pinned to the caller's own household, to validate a carried card link",
+          "SELECT id FROM card WHERE household_id = ?",
+          this.callerHouseholdId,
+        )
+      ).map((c) => c.id),
     );
     const patch = mergePatch(keeper, merged, householdCards);
     patch.confirmationNumber = await this.rebindConfirmation(keeper, merged, patch.confirmationNumber);
     const householdId = this.ctx.householdId;
-    const placeholders = targets.map(() => "?").join(", ");
+    const owner = this.callerHouseholdId;
+
+    // #96 / atomic merge: statement 0 writes a one-off CLAIM only if every
+    // row is still exactly as this merge read it (owner, sharing state,
+    // confirmation number) and the caller's live authority still holds.
+    // Every later statement requires that claim, so if anything moved in
+    // between -- a concurrent un-share, an edit, a removal -- the batch moves
+    // no association and deletes no source booking, and the caller gets 409.
+    const claimId = newId();
+    const claimed = " AND EXISTS (SELECT 1 FROM write_claim mc WHERE mc.id = ?)";
+    const fence = this.writerFence(tripId, "anon");
+    // The claim compares EVERY stored column of the keeper and of every
+    // source -- not just the few the merge reasons about. The patch above is
+    // built from the whole snapshot (cost, points, card, times, details,
+    // cancellation terms, ...), so a concurrent edit to ANY of them must make
+    // the merge refuse (409) rather than overwrite or delete the newer value.
+    // Compared as a whole-row fingerprint read in the SAME query as the
+    // snapshot. The expected (id, fingerprint) pairs travel as ONE JSON
+    // parameter checked through json_each, so the statement binds the same
+    // handful of parameters however many bookings are merged (D1 caps a
+    // statement at 100 bound parameters).
+    const fingerprintOf = (row: BookingRow) =>
+      (row as unknown as { merge_fingerprint?: string }).merge_fingerprint;
+    const expected = [keeper, ...merged].map((row) => {
+      const fingerprint = fingerprintOf(row);
+      if (typeof fingerprint !== "string") throw new Error("Merge snapshot is missing its fingerprint");
+      return [row.id, fingerprint];
+    });
+    const expectedJson = JSON.stringify(expected);
+    const targetsJson = JSON.stringify(targets);
+    const targetSet = "(SELECT value FROM json_each(?))";
+    // Every expected row must match exactly -- same household, trip and
+    // owner, same fingerprint -- and the ids must be distinct, so the count
+    // proves the whole set.
+    const rowGuard = `(SELECT COUNT(*) FROM json_each(?) e JOIN booking g ON g.id = json_extract(e.value, '$[0]')
+          WHERE g.household_id = ? AND g.trip_id = ? AND g.owner_household_id = ?
+            AND ${fingerprintSql("g")} = json_extract(e.value, '$[1]')) = ?
+      AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?`;
+    const rowParams = [expectedJson, householdId, tripId, owner, expected.length, expectedJson, expected.length];
 
     const statements: { sql: string; params: unknown[] }[] = [
+      {
+        sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
+              SELECT ?, ?, 'duplicate_merge', ?, ? WHERE ${rowGuard}${fence.sql}`,
+        params: [claimId, householdId, keepId, new Date().toISOString(), ...rowParams, ...fence.params],
+      },
       {
         sql: `UPDATE booking
                  SET location = ?, starts_at = ?, starts_at_tz = ?,
@@ -190,7 +274,8 @@ export class DuplicateRepo extends BookingAwareRepo {
                      source_inbound_email_id = ?, status = ?, details = ?,
                      cancel_by = ?, cancel_by_tz = ?, refundability = ?,
                      cancellation_terms = ?, paid_with_card_id = ?
-               WHERE id = ? AND household_id = ? AND trip_id = ?`,
+               WHERE id = ? AND household_id = ? AND trip_id = ? AND owner_household_id = ?
+                 AND visibility = ? AND share_confirmation = ?${claimed}`,
         params: [
           patch.location,
           patch.startsAt,
@@ -212,6 +297,10 @@ export class DuplicateRepo extends BookingAwareRepo {
           keepId,
           householdId,
           tripId,
+          owner,
+          keeper.visibility ?? "private",
+          keeper.share_confirmation ?? 0,
+          claimId,
         ],
       },
       // The travelers of every merged booking become travelers of the
@@ -221,8 +310,8 @@ export class DuplicateRepo extends BookingAwareRepo {
       {
         sql: `INSERT OR IGNORE INTO booking_person (booking_id, person_id)
               SELECT ?, person_id FROM booking_person
-               WHERE booking_id IN (${placeholders})`,
-        params: [keepId, ...targets],
+               WHERE booking_id IN ${targetSet}${claimed}`,
+        params: [keepId, targetsJson, claimId],
       },
       // draft_booking.booking_id is ON DELETE SET NULL, so without this the
       // accepted draft that created a merged booking would keep its
@@ -231,25 +320,29 @@ export class DuplicateRepo extends BookingAwareRepo {
       {
         sql: `UPDATE draft_booking
                  SET booking_id = ?
-               WHERE household_id = ? AND booking_id IN (${placeholders})`,
-        params: [keepId, householdId, ...targets],
+               WHERE household_id = ? AND booking_id IN ${targetSet}${claimed}`,
+        params: [keepId, owner, targetsJson, claimId],
       },
       {
         sql: `DELETE FROM booking
-               WHERE household_id = ? AND trip_id = ? AND id IN (${placeholders})`,
-        params: [householdId, tripId, ...targets],
+               WHERE household_id = ? AND trip_id = ? AND owner_household_id = ? AND id IN ${targetSet}${claimed}`,
+        params: [householdId, tripId, owner, targetsJson, claimId],
+      },
+      {
+        sql: "DELETE FROM write_claim WHERE id = ?",
+        params: [claimId],
       },
     ];
 
-    await this.unscopedBatchRun(
-      "atomic duplicate merge: fold prevalidated in-household bookings of one prevalidated in-household trip into one survivor; every statement re-asserts household_id",
+    const results = await this.unscopedBatchRun(
+      "atomic duplicate merge: fold prevalidated in-household bookings of one prevalidated in-household trip into one survivor; every statement re-asserts household_id and requires this merge's claim",
       statements,
     );
+    if ((results[0]?.meta?.changes ?? 0) !== 1) {
+      await this.raiseLostWrite(tripId);
+    }
 
-    const result = await this.get<BookingRow>(
-      "SELECT * FROM booking WHERE {scope} AND id = ?2",
-      keepId,
-    );
+    const result = await this.visibleRow(keepId);
     if (!result) throw new Error("Merged booking disappeared immediately after the merge");
     return this.bookingFrom(result, await this.personIdsFor(keepId));
   }
@@ -275,14 +368,23 @@ export class DuplicateRepo extends BookingAwareRepo {
     merged: BookingRow[],
     stored: string | null,
   ): Promise<string | null> {
-    if (stored === null || keeper.confirmation_number === stored || !isV2Envelope(stored)) {
+    if (stored === null || keeper.confirmation_number === stored) {
+      return stored;
+    }
+    const keeperSharing = this.rowSharing(keeper);
+    const keeperWantsTrip = keeperSharing.visibility === "shared" && keeperSharing.shareConfirmation;
+    // A legacy v1 envelope carries no AAD and may move as-is -- unless the
+    // keeper is shared, where only a trip-key envelope may live (#96).
+    if (!isV2Envelope(stored) && !isTripEnvelope(stored) && !keeperWantsTrip) {
       return stored;
     }
     const source = merged.find((row) => row.confirmation_number === stored);
     try {
       if (!source) throw new Error("moved confirmation has no source row");
-      const plaintext = await this.cipher().open(confirmationRef(source.id), stored);
-      return await sealConfirmation(this.cipher(), keeper.id, plaintext);
+      const plaintext = isTripEnvelope(stored)
+        ? await (await this.tripCipher(this.ring, source.trip_id)).open(confirmationRef(source.id), stored)
+        : await this.cipher().open(confirmationRef(source.id), stored);
+      return await this.sealOwnConfirmation(keeper.trip_id, keeper.id, plaintext, keeperSharing);
     } catch (err) {
       log.warn("unreadable_confirmation", {
         bookingId: source?.id ?? keeper.id,
@@ -310,9 +412,13 @@ export class DuplicateRepo extends BookingAwareRepo {
     }
 
     const rows = await this.tripBookings(tripId);
-    const known = new Set(rows.map((row) => row.id));
+    const byId = new Map(rows.map((row) => [row.id, row]));
     for (const id of unique) {
-      if (!known.has(id)) throw new NotFoundError("Booking not found in this trip");
+      const row = byId.get(id);
+      if (!row) throw new NotFoundError("Booking not found in this trip");
+      if (!this.ownsRow(row)) {
+        throw new ForbiddenError("Only bookings your household added can be marked as distinct");
+      }
     }
 
     const now = new Date().toISOString();
@@ -340,20 +446,52 @@ export class DuplicateRepo extends BookingAwareRepo {
    * pairing a cancelled row with its replacement would report a duplicate on
    * every trip where a booking was rebooked.
    */
-  private async tripBookings(tripId: string): Promise<BookingRow[]> {
+  /**
+   * Every column of `booking`, read from the schema itself so a column added
+   * later is covered by the merge fingerprint without anyone remembering to.
+   */
+  private async loadFingerprintColumns(): Promise<void> {
+    if (bookingColumns) return;
+    const rows = await this.unscoped<{ name: string; cid: number }>(
+      "schema metadata: the booking table's column names, no row data",
+      "PRAGMA table_info(booking)",
+    );
+    const names = [...rows].sort((a, b) => a.cid - b.cid).map((r) => r.name);
+    if (names.length === 0 || names.some((n) => !SNAPSHOT_COLUMN.test(n))) {
+      throw new Error("Unexpected booking schema");
+    }
+    bookingColumns = names;
+  }
+
+  private async tripBookings(tripId: string, withFingerprint = false): Promise<BookingRow[]> {
+    this.assertCollaborationTrip(tripId);
     const trip = await this.get<{ id: string }>(
       "SELECT id FROM trip WHERE {scope} AND id = ?2",
       tripId,
     );
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
+    const v = this.visibleSql("", 3);
     return this.all<BookingRow>(
-      `SELECT * FROM booking
+      `SELECT *${withFingerprint ? `, ${fingerprintSql("booking")} AS merge_fingerprint` : ""} FROM booking
         WHERE {scope} AND trip_id = ?2
-          AND status != 'cancelled'
+          AND status != 'cancelled'${v.sql}
         ORDER BY starts_at IS NULL, starts_at, id`,
       tripId,
+      ...v.params,
     );
+  }
+
+  /** A confirmation number for matching only: own rows, never another household's. */
+  private async matchable(row: BookingRow): Promise<string | null> {
+    if (row.confirmation_number !== null && isTripEnvelope(row.confirmation_number)) {
+      try {
+        return await this.visibleConfirmation(row);
+      } catch {
+        return null;
+      }
+    }
+    return await matchableConfirmation(this.cipher(), row.confirmation_number, row.id);
   }
 
   private async dismissedPairs(): Promise<Set<string>> {

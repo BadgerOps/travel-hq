@@ -9,6 +9,7 @@ import type {
   Person,
   Refundability,
   ReminderMode,
+  Sharing,
   Trip,
   UpdateBookingInput,
 } from "../api/types.js";
@@ -18,6 +19,7 @@ import { utcToZonedLocal, zonedToUtc } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
 import { TravelerToggles } from "../components/TravelerToggles.js";
+import { SharingSlider } from "../components/SharingSlider.js";
 
 /**
  * Exploration 1g: one dialog, a kind segmented control that morphs the middle
@@ -195,6 +197,8 @@ export function BookingDialog({
   api = defaultApi,
   onSaved,
   onClose,
+  collaborative = false,
+  householdName = "your household",
 }: {
   /** Required to CREATE — the trip the new booking is added to. */
   trip?: Trip;
@@ -220,8 +224,20 @@ export function BookingDialog({
   api?: typeof defaultApi;
   onSaved: () => void;
   onClose: () => void;
+  /**
+   * More than one household on the trip (#96): the Private <-> Shared slider
+   * appears, defaulting to Private. Ignored for pending imports.
+   */
+  collaborative?: boolean;
+  householdName?: string;
 }) {
   const editing = booking !== undefined;
+  const [sharing, setSharing] = useState<Sharing>({
+    visibility: booking?.visibility ?? "private",
+    shareCost: booking?.shareCost ?? false,
+    shareConfirmation: booking?.shareConfirmation ?? false,
+  });
+  const showSharing = collaborative && draft === undefined && booking?.ownedByViewer !== false;
   const editingDraft = draft !== undefined;
   /** MODE DIFFERENCE 1 of 3: what the fields below are pre-filled from. */
   const seed: BookingSeed | undefined = booking ?? draft;
@@ -582,6 +598,7 @@ export function BookingDialog({
         ? { cancellationTerms: cancellation.cancellationTerms }
         : {}),
       ...(paidWithCardId === "" ? {} : { paidWithCardId }),
+      ...(showSharing ? sharing : {}),
     });
     for (const personId of selected) {
       await api.bookings.assignPerson(created.id, personId);
@@ -675,6 +692,14 @@ export function BookingDialog({
         : { confirmationNumber: confirmationNumber.trim() }),
     };
     await api.bookings.update(current.id, patch);
+    if (
+      showSharing &&
+      (sharing.visibility !== (current.visibility ?? "private") ||
+        sharing.shareCost !== (current.shareCost ?? false) ||
+        sharing.shareConfirmation !== (current.shareConfirmation ?? false))
+    ) {
+      await api.bookings.setSharing(current.id, sharing);
+    }
 
     // Travellers are a join table, not a column, so they move separately —
     // one call per actual change, never a blanket re-assign.
@@ -1263,6 +1288,13 @@ export function BookingDialog({
             </div>
           )}
         </div>
+
+        {showSharing && (
+          <div className="field">
+            <label>Who can see this</label>
+            <SharingSlider householdName={householdName} value={sharing} onChange={setSharing} />
+          </div>
+        )}
 
         <div className="dialog-actions">
           <button type="button" className="btn btn-secondary" onClick={onClose}>

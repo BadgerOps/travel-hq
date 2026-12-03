@@ -2,7 +2,8 @@ import { z } from "zod";
 import { TenantRepo, ForbiddenError, NotFoundError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import type { Keyring } from "../crypto/envelope.js";
-import { openConfirmation } from "./confirmation.js";
+import { confirmationRef, openConfirmation } from "./confirmation.js";
+import { isTripEnvelope } from "../crypto/envelope.js";
 import { AuditRepo } from "./audit.js";
 import { log } from "../logging.js";
 import { isValidCalendarDate } from "../time.js";
@@ -144,7 +145,8 @@ export class CalendarFeedRepo extends TenantRepo {
               ${feed.include_confirmations ? "b.confirmation_number" : "NULL AS confirmation_number"}
          FROM booking b
          JOIN trip t ON t.id=b.trip_id AND t.household_id=b.household_id
-        WHERE b.{scope} AND t.status <> 'cancelled' AND b.status IN ('planned','booked')
+        WHERE b.{scope} AND b.owner_household_id = b.household_id
+          AND t.status <> 'cancelled' AND b.status IN ('planned','booked')
           AND (b.starts_at IS NOT NULL OR b.kind='lodging')
           AND (?2 IS NULL
             OR EXISTS(SELECT 1 FROM booking_person bp WHERE bp.booking_id=b.id AND bp.person_id=?2)
@@ -184,11 +186,14 @@ export class CalendarFeedRepo extends TenantRepo {
         let confirmation: string | null = null;
         if (feed.include_confirmations && r.confirmation_number !== null) {
           try {
-            confirmation = await openConfirmation(
-              this.householdCipher(this.ring),
-              r.id,
-              r.confirmation_number,
-            );
+            // An own booking whose number the household chose to share on
+            // the trip is sealed under the trip key (#96).
+            confirmation = isTripEnvelope(r.confirmation_number)
+              ? await (await this.tripCipher(this.ring, r.trip_id)).open(
+                  confirmationRef(r.id),
+                  r.confirmation_number,
+                )
+              : await openConfirmation(this.householdCipher(this.ring), r.id, r.confirmation_number);
           } catch (error) {
             log.warn("calendar_confirmation_unreadable", {
               householdId: this.ctx.householdId,

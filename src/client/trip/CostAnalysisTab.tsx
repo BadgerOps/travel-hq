@@ -28,7 +28,7 @@ export function CostAnalysisTab({
   bookings: Booking[];
   rollup: TripRollup;
 }) {
-  const costed = useMemo(
+  const allCosted = useMemo(
     () =>
       bookings.filter(
         (booking) =>
@@ -37,6 +37,13 @@ export function CostAnalysisTab({
       ),
     [bookings],
   );
+  // Cross-household trips (#96): every figure, chart and breakdown below is
+  // THIS household's own spend; what another household chose to share is
+  // reported separately, never mixed into "your" totals.
+  const costed = useMemo(() => allCosted.filter((b) => b.ownedByViewer !== false), [allCosted]);
+  const sharedCosted = useMemo(() => allCosted.filter((b) => b.ownedByViewer === false), [allCosted]);
+  const split = rollup.shared !== undefined && (sharedCosted.length > 0 || rollup.shared.totalCents > 0 ||
+    trip.isSharedTrip === true || (trip.collaboratingHouseholdCount ?? 0) > 0);
   const days = useMemo(() => dailyCosts(trip, costed), [trip, costed]);
   const [selectedDate, setSelectedDate] = useState("");
   const selectedDay = days.find((day) => day.date === selectedDate);
@@ -46,6 +53,7 @@ export function CostAnalysisTab({
 
   return (
     <div style={{ display: "grid", gap: 20 }}>
+      {split && <h5 style={{ margin: 0 }}>Your household costs</h5>}
       <section
         aria-label="Trip cost summary"
         style={{
@@ -54,11 +62,48 @@ export function CostAnalysisTab({
           gap: 12,
         }}
       >
-        <Metric label="Total trip cost" cents={rollup.totalCents} featured />
+        <Metric
+          label={split ? "Your household total" : "Total trip cost"}
+          cents={rollup.totalCents}
+          featured
+        />
         <Metric label="Booked" cents={rollup.bookedCents} />
         <Metric label="Planned" cents={rollup.plannedCents} />
         <Metric label="Average per priced booking" cents={average} />
       </section>
+
+      {split && rollup.shared && (
+        <section className="card" aria-label="Shared trip costs" style={{ display: "grid", gap: 10 }}>
+          <h5 style={{ margin: 0 }}>Shared trip costs</h5>
+          <p className="card-body" style={{ margin: 0 }}>
+            What other households on this trip chose to share. Private bookings, and shared
+            ones whose cost was kept private, are never counted here.
+          </p>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+              gap: 12,
+            }}
+          >
+            <Metric label="Shared total" cents={rollup.shared.totalCents} />
+            <Metric label="Shared booked" cents={rollup.shared.bookedCents} />
+            <Metric label="Shared planned" cents={rollup.shared.plannedCents} />
+          </div>
+          {rollup.shared.households.length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {rollup.shared.households.map((h) => (
+                <li key={h.householdId}>
+                  {h.householdName ?? "Another household"}: {formatMoney(h.totalCents)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {sharedCosted.length > 0 && (
+            <BookingCostBreakdown bookings={sharedCosted} heading="Shared bookings" />
+          )}
+        </section>
+      )}
 
       {rollup.draftCount > 0 && (
         <p className="card-meta" style={{ margin: 0 }}>

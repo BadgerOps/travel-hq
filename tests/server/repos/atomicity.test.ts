@@ -6,6 +6,7 @@ import { HouseholdSettingsRepo } from "../../../src/server/repos/household-setti
 import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * Regression suite for issue #21: multi-row invariants and state transitions
@@ -45,6 +46,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)")
     .bind("p-ava", "hh-a", "Ava", now)
     .run();
+  await seedMembers(env.DB, [ctxA, ctxB]);
 });
 
 /**
