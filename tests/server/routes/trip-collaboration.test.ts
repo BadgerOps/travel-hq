@@ -1091,3 +1091,235 @@ describe("re-review 3: a merge refuses ANY concurrent edit to a row it read", ()
     expect(await bookingRow(third.id)).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Final re-review regressions (#96, review of 43a11bb)
+// ---------------------------------------------------------------------------
+
+/**
+ * A D1 handle that records the most parameters any single statement bound.
+ * Cloudflare D1 refuses a statement with more than 100; local workerd does
+ * not enforce it, so the count itself is the assertion.
+ */
+function countingDb(): { db: D1Database; maxParams: () => number } {
+  let max = 0;
+  const wrapStatement = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, key) {
+        if (key === "bind") {
+          return (...args: unknown[]) => {
+            max = Math.max(max, args.length);
+            return target.bind(...args);
+          };
+        }
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+  const db = new Proxy(env.DB, {
+    get(target, key) {
+      if (key === "prepare") return (sql: string) => wrapStatement(target.prepare(sql));
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  return { db, maxParams: () => max };
+}
+
+/** Like pauseAfter, but runs `during` BEFORE the method's first call. */
+function pauseBefore<T extends object>(repo: T, method: string, during: () => Promise<unknown>): T {
+  const target = repo as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const original = target[method]!.bind(repo);
+  let fired = false;
+  target[method] = async (...args: unknown[]) => {
+    if (!fired) {
+      fired = true;
+      await during();
+    }
+    return original(...args);
+  };
+  return repo;
+}
+
+describe("final review 1: host writes re-check live membership even after the last collaborator leaves", () => {
+  const aAdminCtx = { householdId: "hh-a", userId: "u-a-admin", role: "admin" } as HouseholdContext;
+  const aGuestCtx = {
+    householdId: "hh-a", userId: "u-a-guest", role: "admin", tripRole: "editor", householdRole: "viewer",
+  } as HouseholdContext;
+  const lastCollaboratorLeaves = async () => {
+    await env.DB.prepare("DELETE FROM trip_collaborator_household WHERE trip_id = 't-a'").run();
+  };
+  const revocations = [
+    ["host admin demoted", aAdminCtx, "UPDATE household_member SET role='viewer' WHERE household_id='hh-a' AND user_id='u-a-admin'"],
+    ["host admin removed", aAdminCtx, "DELETE FROM household_member WHERE household_id='hh-a' AND user_id='u-a-admin'"],
+    ["trip editor revoked", aGuestCtx, "DELETE FROM trip_member WHERE trip_id='t-a' AND user_id='u-a-guest'"],
+  ] as const;
+
+  async function setup() {
+    await joinB();
+    await env.DB.prepare("INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES ('t-a','u-a-guest','editor',?)").bind(now).run();
+    const keeper = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" });
+    const source = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC", costCents: 500 });
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("aOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "A opt", cost_cents: 100 })),
+    );
+    return { keeper, source, group, opt };
+  }
+  const groupRow = (id: string) => env.DB.prepare("SELECT status, booking_id FROM decision_group WHERE id = ?").bind(id).first();
+
+  for (const [label, ctx, revokeSql] of revocations) {
+    const revoke = async () => {
+      await env.DB.prepare(revokeSql).run();
+      await lastCollaboratorLeaves();
+    };
+
+    it(`${label} + last collaborator leaves: merge (anonymous) deletes nothing`, async () => {
+      const { keeper, source } = await setup();
+      const before = await bookingRow(source.id);
+      const repo = pauseAfter(new DuplicateRepo(env.DB, ctx, ring), "rebindConfirmation", revoke);
+      await expect(repo.merge("t-a", keeper.id, [source.id])).rejects.toThrow(ForbiddenError);
+      expect(await bookingRow(source.id)).toEqual(before);
+    });
+
+    it(`${label} + last collaborator leaves: chooseOption (anonymous) promotes nothing`, async () => {
+      const { group, opt } = await setup();
+      const repo = pauseAfter(new DecisionRepo(env.DB, ctx), "option", revoke);
+      await expect(repo.chooseOption("t-a", group.id, opt.id)).rejects.toThrow(ForbiddenError);
+      expect(await groupRow(group.id)).toEqual({ status: "open", booking_id: null });
+    });
+
+    it(`${label} + last collaborator leaves: reopenGroup (anonymous) undoes nothing`, async () => {
+      const { group, opt } = await setup();
+      const { bookingId } = await new DecisionRepo(env.DB, ids.aOwner).chooseOption("t-a", group.id, opt.id);
+      const repo = pauseAfter(new DecisionRepo(env.DB, ctx), "group", revoke);
+      await expect(repo.reopenGroup("t-a", group.id)).rejects.toThrow(ForbiddenError);
+      expect(await groupRow(group.id)).toEqual({ status: "decided", booking_id: bookingId });
+      expect(await bookingRow(bookingId)).not.toBeNull();
+    });
+
+    it(`${label} + last collaborator leaves: booking edit (numbered) changes nothing`, async () => {
+      const { keeper } = await setup();
+      const repo = pauseAfter(new BookingRepo(env.DB, ctx, ring), "visibleRow", revoke);
+      await expect(repo.update(keeper.id, { title: "late" })).rejects.toThrow(ForbiddenError);
+      expect((await bookingRow(keeper.id))?.title).toBe("Dinner");
+    });
+  }
+
+  it("a trip that never had a collaborator is fenced too", async () => {
+    const keeper = await createBooking("aOwner", "t-a", { title: "Solo" });
+    const repo = pauseAfter(new BookingRepo(env.DB, aAdminCtx, ring), "visibleRow", async () => {
+      await env.DB.prepare("UPDATE household_member SET role='viewer' WHERE household_id='hh-a' AND user_id='u-a-admin'").run();
+    });
+    await expect(repo.update(keeper.id, { title: "late" })).rejects.toThrow(ForbiddenError);
+    expect((await bookingRow(keeper.id))?.title).toBe("Solo");
+  });
+});
+
+describe("final review 2: claim statements stay within D1's 100-parameter limit", () => {
+  it("removes a household with 23 trip-sealed confirmations in one atomic batch", async () => {
+    await joinB();
+    const created: Booking[] = [];
+    for (let i = 0; i < 23; i++) {
+      created.push(
+        await createBooking("bOwner", "t-a", {
+          title: `B ${i}`, confirmationNumber: `B-CONF-${i}`, visibility: "shared", shareConfirmation: true,
+        }),
+      );
+    }
+    for (const b of created) expect(await storedConfirmation(b.id)).toMatch(/^t1\./);
+
+    const { db, maxParams } = countingDb();
+    await new CollaborativeTripRepo(db, ids.aOwner, ring).removeHousehold("t-a", "hh-b");
+    expect(maxParams()).toBeGreaterThan(0);
+    expect(maxParams()).toBeLessThanOrEqual(100);
+
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_household WHERE trip_id='t-a'").first("n")).toBe(0);
+    const toB = await householdCipher(env.DB, "hh-b", ring);
+    for (const [i, b] of created.entries()) {
+      const row = await bookingRow(b.id);
+      expect(row).toMatchObject({ visibility: "private", share_confirmation: 0 });
+      expect(row!.confirmation_number).not.toMatch(/^t1\./);
+      expect(await toB.open(confirmationRef(b.id), row!.confirmation_number!)).toBe(`B-CONF-${i}`);
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM write_claim").first("n")).toBe(0);
+  });
+
+  // 30 is the reviewer's boundary (101 parameters under per-row binding);
+  // 45 is far past it whatever the fence costs.
+  it.each([30, 45])("merges %i bookings on a collaborative trip in one atomic batch", async (count) => {
+    await joinB();
+    const all: Booking[] = [];
+    for (let i = 0; i < count; i++) {
+      all.push(await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" }));
+    }
+    const [keeper, ...rest] = all;
+    const { db, maxParams } = countingDb();
+    await new DuplicateRepo(db, ids.aOwner, ring).merge("t-a", keeper!.id, rest.map((b) => b.id));
+    expect(maxParams()).toBeGreaterThan(0);
+    expect(maxParams()).toBeLessThanOrEqual(100);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM booking WHERE trip_id='t-a'").first("n")).toBe(1);
+    expect(await bookingRow(keeper!.id)).not.toBeNull();
+  });
+
+  it("a 30-booking merge that loses its race to one source edit still changes nothing", async () => {
+    const all: Booking[] = [];
+    for (let i = 0; i < 30; i++) {
+      all.push(await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" }));
+    }
+    const [keeper, ...rest] = all;
+    const repo = pauseAfter(new DuplicateRepo(env.DB, ids.aOwner, ring), "rebindConfirmation", async () => {
+      expect((await call("aOwner", `/api/bookings/${rest[29 - 1]!.id}`, json("PUT", { costCents: 9900 }))).status).toBe(200);
+    });
+    await expect(repo.merge("t-a", keeper!.id, rest.map((b) => b.id))).rejects.toThrow(ConflictError);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM booking WHERE trip_id='t-a'").first("n")).toBe(30);
+  });
+});
+
+describe("final review 3: reopening a decision is all-or-nothing", () => {
+  async function decidedByB() {
+    await joinB();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const option = await body<{ id: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "B hotel", cost_cents: 100, visibility: "shared" })),
+    );
+    const { bookingId } = await body<{ bookingId: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options/${option.id}/choose`, json("POST", {})),
+    );
+    return { group, option, bookingId };
+  }
+  const state = async (groupId: string) => ({
+    group: await env.DB.prepare("SELECT status, booking_id FROM decision_group WHERE id = ?").bind(groupId).first(),
+    options: (await env.DB.prepare("SELECT id, status FROM decision_option WHERE group_id = ? ORDER BY id").bind(groupId).all()).results,
+  });
+
+  it("a host moderator's reopen paused across B un-sharing the promoted booking: 409, zero mutations", async () => {
+    const { group, bookingId } = await decidedByB();
+    const before = await state(group.id);
+    expect(before.group).toEqual({ status: "decided", booking_id: bookingId });
+    const repo = pauseBefore(new DecisionRepo(env.DB, ids.aOwner), "unscopedBatchRun", async () => {
+      expect((await call("bOwner", `/api/bookings/${bookingId}/sharing`, json("PUT", { visibility: "private" }))).status).toBe(200);
+    });
+    await expect(repo.reopenGroup("t-a", group.id)).rejects.toThrow(ConflictError);
+    expect(await state(group.id)).toEqual(before);
+    expect(await bookingRow(bookingId)).toMatchObject({ visibility: "private" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM write_claim").first("n")).toBe(0);
+  });
+
+  it("a reopen paused across a re-decision changes nothing either", async () => {
+    const { group, bookingId } = await decidedByB();
+    const repo = pauseBefore(new DecisionRepo(env.DB, ids.aOwner), "unscopedBatchRun", async () => {
+      await env.DB.prepare("UPDATE decision_group SET booking_id = NULL WHERE id = ?").bind(group.id).run();
+    });
+    await expect(repo.reopenGroup("t-a", group.id)).rejects.toThrow(ConflictError);
+    expect(await state(group.id)).toMatchObject({ group: { status: "decided", booking_id: null } });
+    expect(await bookingRow(bookingId)).not.toBeNull();
+  });
+
+  it("the uncontested reopen still works for the moderator and the owner", async () => {
+    const first = await decidedByB();
+    await new DecisionRepo(env.DB, ids.aOwner).reopenGroup("t-a", first.group.id);
+    expect((await state(first.group.id)).group).toEqual({ status: "open", booking_id: null });
+    expect(await bookingRow(first.bookingId)).toBeNull();
+  });
+});

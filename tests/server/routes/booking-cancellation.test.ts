@@ -6,6 +6,7 @@ import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
 import type { Booking } from "../../../src/server/repos/booking.js";
 import type { Card } from "../../../src/server/repos/card.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * The HTTP surface of #87/#89: cancellation facts and card linking on the
@@ -65,6 +66,7 @@ beforeEach(async () => {
       .bind(id, id, now)
       .run();
   }
+  await seedMembers(env.DB, [ownerA, ownerB]);
 });
 
 describe("booking cancellation facts over HTTP", () => {

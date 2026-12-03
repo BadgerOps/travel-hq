@@ -4,6 +4,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
+import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
 const owner: Identity = { userId: "u1", email: "badger@example.com", householdId: "hh-a", role: "owner" };
@@ -74,6 +75,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-a", "Badger", now).run();
   await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-b", "Other", now).run();
   app = appAs(owner);
+  await seedMembers(env.DB, [owner]);
 });
 
 describe("GET /api/trips/:tripId/duplicates", () => {

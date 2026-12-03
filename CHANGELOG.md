@@ -64,9 +64,10 @@ one this file records.
   re-checks the caller's live membership and collaborator role in the same
   SQL statement, so a request in flight when a household is removed (or a
   member demoted) writes nothing. Ordinary option edits never rewrite sharing
-  columns. Duplicate merges and household removal/leave (including the
-  re-seal of shared confirmation numbers) commit all-or-nothing behind a
-  one-off `write_claim`; a merge refuses (409) if any column of any row it
+  columns. Duplicate merges, reopening a decision, and household removal/leave
+  (including the re-seal of shared confirmation numbers) commit
+  all-or-nothing behind a one-off `write_claim`, binding a fixed number of
+  parameters however many rows are involved; a merge refuses (409) if any column of any row it
   read changed meanwhile. Deleting a trip -- or the whole household that
   hosts it -- is refused (409) while another household, including one that
   has left, still has bookings or options on it; a refused household delete

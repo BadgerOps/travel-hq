@@ -6,6 +6,7 @@ import { CardRepo } from "../../../src/server/repos/card.js";
 import { DuplicateRepo } from "../../../src/server/repos/duplicates.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * Review finding #3: merging two imports of one reservation must not lose
@@ -29,6 +30,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
     .bind("t1", "hh-a", "Glacier", now)
     .run();
+  await seedMembers(env.DB, [owner]);
 });
 
 function tour(extra: Partial<CreateBookingInput> = {}) {

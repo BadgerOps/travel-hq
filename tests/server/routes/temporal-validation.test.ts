@@ -4,6 +4,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * Issue #23, at the HTTP boundary. The repository is the enforcement point
@@ -67,6 +68,7 @@ beforeEach(async () => {
     verify: (async () => owner) as (req: Request, e: AppBindings) => Promise<Identity>,
     ring,
   });
+  await seedMembers(env.DB, [owner]);
 });
 
 describe("POST /api/trips", () => {

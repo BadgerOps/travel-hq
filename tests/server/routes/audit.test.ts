@@ -5,6 +5,7 @@ import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
 import type { AuditEntry } from "../../../src/server/repos/audit.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * Issue #8, item 4: the reveal audit trail is PERSISTED and OWNER-VIEWABLE.
@@ -72,6 +73,7 @@ beforeEach(async () => {
   app = appAs(owner);
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+  await seedMembers(env.DB, [owner, admin]);
 });
 
 afterEach(() => {

@@ -6,6 +6,7 @@ import { RollupRepo } from "../../../src/server/repos/rollup.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { NotFoundError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
 const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
@@ -20,6 +21,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t1", "hh-a", "Trip", now).run();
+  await seedMembers(env.DB, [ctxA, ctxB]);
 });
 
 describe("RollupRepo", () => {

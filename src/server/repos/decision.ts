@@ -559,26 +559,47 @@ export class DecisionRepo extends TenantRepo {
     } else {
       this.requireTripHousehold();
     }
+    // One atomic claim gates EVERY statement (#96 re-review 3): it is
+    // written only if, at commit time, the group still records exactly the
+    // promotion read above, the caller may still remove that booking (its
+    // owner -- or a trip-household moderator while it is SHARED), and the
+    // caller's live writer authority holds. A concurrent un-share,
+    // re-decision or revocation therefore changes nothing at all: no
+    // half-reopened group still pointing at a private booking.
     const fence = this.writerFence(t, "anon");
-    // Every statement carries the live-authority fence, so a request whose
-    // access was revoked mid-flight changes nothing at all.
-    await this.unscopedBatchRun(
-      "Undo only the recorded promotion in this household; all statements atomic",
+    const claimId = newId();
+    const claimed = " AND EXISTS (SELECT 1 FROM write_claim rc WHERE rc.id = ?)";
+    const bookingGuard = group.booking_id
+      ? ` AND EXISTS (SELECT 1 FROM booking rb WHERE rb.id = ? AND rb.household_id = ? AND (rb.owner_household_id = ?${
+          this.isTripModerator() ? " OR rb.visibility = 'shared'" : ""
+        }))`
+      : "";
+    const bookingParams = group.booking_id ? [group.booking_id, h, this.callerHouseholdId] : [];
+    const results = await this.unscopedBatchRun(
+      "Undo only the recorded promotion in this household; every statement requires this operation's claim",
       [
         {
-          sql: `UPDATE decision_option SET status='open' WHERE household_id=? AND group_id=? AND EXISTS(SELECT 1 FROM decision_group WHERE id=? AND booking_id IS ? AND status='decided')${fence.sql}`,
-          params: [h, g, g, group.booking_id, ...fence.params],
+          sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
+                SELECT ?, ?, 'decision_reopen', ?, ?
+                 WHERE EXISTS (SELECT 1 FROM decision_group rg WHERE rg.id = ? AND rg.household_id = ? AND rg.trip_id = ?
+                                 AND rg.status = 'decided' AND rg.booking_id IS ?)${bookingGuard}${fence.sql}`,
+          params: [claimId, h, g, new Date().toISOString(), g, h, t, group.booking_id, ...bookingParams, ...fence.params],
         },
         {
-          sql: `UPDATE decision_group SET status='open',booking_id=NULL WHERE household_id=? AND id=? AND booking_id IS ? AND status='decided'${fence.sql}`,
-          params: [h, g, group.booking_id, ...fence.params],
+          sql: `UPDATE decision_option SET status='open' WHERE household_id=? AND group_id=?${claimed}`,
+          params: [h, g, claimId],
         },
         {
-          sql: `DELETE FROM booking WHERE household_id=? AND id=? AND (owner_household_id=? OR visibility='shared')${fence.sql}`,
-          params: [h, group.booking_id, this.callerHouseholdId, ...fence.params],
+          sql: `UPDATE decision_group SET status='open',booking_id=NULL WHERE household_id=? AND id=? AND booking_id IS ?${claimed}`,
+          params: [h, g, group.booking_id, claimId],
         },
+        {
+          sql: `DELETE FROM booking WHERE household_id=? AND id=?${claimed}`,
+          params: [h, group.booking_id, claimId],
+        },
+        { sql: "DELETE FROM write_claim WHERE id = ?", params: [claimId] },
       ],
     );
-    if ((await this.group(t, g)).status !== "open") await this.raiseLostWrite(t);
+    if ((results[0]?.meta?.changes ?? 0) !== 1) await this.raiseLostWrite(t);
   }
 }

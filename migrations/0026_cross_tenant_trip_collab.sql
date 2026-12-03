@@ -194,7 +194,7 @@ END;
 CREATE TABLE write_claim (
   id            TEXT PRIMARY KEY,
   household_id  TEXT NOT NULL REFERENCES household(id) ON DELETE CASCADE,
-  kind          TEXT NOT NULL CHECK (kind IN ('duplicate_merge','collaborator_revoke')),
+  kind          TEXT NOT NULL CHECK (kind IN ('duplicate_merge','collaborator_revoke','decision_reopen')),
   subject_id    TEXT NOT NULL,
   created_at    TEXT NOT NULL
 );

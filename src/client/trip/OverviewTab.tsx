@@ -70,6 +70,7 @@ export function OverviewTab({
   today = new Intl.DateTimeFormat("en-CA").format(new Date()),
   collaborative = false,
   householdName = "your household",
+  refreshVersion = 0,
 }: {
   trip: Trip;
   bookings: Booking[];
@@ -96,6 +97,8 @@ export function OverviewTab({
   /** More than one household on the trip (#96): show the sharing slider. */
   collaborative?: boolean;
   householdName?: string;
+  /** Bumped by the caller each time `bookings` arrives fresh from the server. */
+  refreshVersion?: number;
 }) {
   // Cancelled bookings are not part of the trip. Keep this event-focused
   // overview aligned with the itinerary and the separate Costs tab.
@@ -218,6 +221,7 @@ export function OverviewTab({
                     collaborative={collaborative}
                     householdName={householdName}
                     onSharingChanged={onStatusChanged}
+                    refreshVersion={refreshVersion}
                   />
                 ))}
               </div>
@@ -443,6 +447,7 @@ function BookingRow({
   collaborative = false,
   householdName = "your household",
   onSharingChanged,
+  refreshVersion,
 }: {
   booking: Booking;
   trip: Trip;
@@ -454,6 +459,7 @@ function BookingRow({
   collaborative?: boolean;
   householdName?: string;
   onSharingChanged?: () => void;
+  refreshVersion?: number;
 }) {
   const canWrite = useCanWrite();
   const Icon = ICONS[b.kind] ?? Ticket;
@@ -519,6 +525,7 @@ function BookingRow({
               householdName={householdName}
               canWrite={canWrite}
               onChanged={onSharingChanged}
+              refreshVersion={refreshVersion}
             />
           )}
         </div>

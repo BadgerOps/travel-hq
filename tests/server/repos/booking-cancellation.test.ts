@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * Issues #87 / #89: cancellation deadlines, refundability, and the card that
@@ -48,6 +49,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
     .bind("t1", "hh-a", "Glacier", now)
     .run();
+  await seedMembers(env.DB, [owner, viewer, ownerB]);
 });
 
 const bookings = (ctx: HouseholdContext = owner) => new BookingRepo(env.DB, ctx, ring);

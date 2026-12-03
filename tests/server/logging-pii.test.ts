@@ -5,6 +5,7 @@ import { createApp } from "../../src/server/index.js";
 import type { AppBindings } from "../../src/server/index.js";
 import type { Identity } from "../../src/server/auth.js";
 import { createLogger, scrub, log } from "../../src/server/logging.js";
+import { seedMembers } from "./helpers/members.js";
 
 /**
  * Issue #8, item 5: "no PII in logs", as an automated guard rather than a
@@ -77,6 +78,7 @@ beforeEach(async () => {
     .run();
   app = createApp({ verify: async () => identity, ring });
   captureConsole();
+  await seedMembers(env.DB, [identity]);
 });
 
 afterEach(() => {
