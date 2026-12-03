@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { OverviewTab } from "../../../src/client/trip/OverviewTab.js";
 import { DayView } from "../../../src/client/dayview/DayView.js";
+import { IdentityProvider, TripRoleBoundary } from "../../../src/client/api/identity.js";
 
 /**
  * Finding 2: OverviewTab renders against the household's full `people` list;
@@ -87,16 +88,20 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
       bookings: { setSharing: vi.fn() },
       cards: { list: vi.fn(async () => [{ id: "card-1", name: "Sapphire Reserve", perks: [] }]) },
     };
+    const me = async () => ({ userId: "u1", email: "a@example.com", householdId: "hh-a", role: "owner" });
     render(
-      <OverviewTab
-        trip={TRIP}
-        bookings={collab as never}
-        people={HOUSEHOLD_PEOPLE as never}
-        api={api as never}
-        collaborative
-        householdName="Alpha"
-      />,
+      <IdentityProvider api={{ me } as never}>
+        <OverviewTab
+          trip={TRIP}
+          bookings={collab as never}
+          people={HOUSEHOLD_PEOPLE as never}
+          api={api as never}
+          collaborative
+          householdName="Alpha"
+        />
+      </IdentityProvider>,
     );
+    await screen.findByText("Shared flight");
     const shared = rowOf("Shared flight");
     expect(shared).toHaveClass("is-shared");
     expect(within(shared as HTMLElement).getByLabelText("Share cost")).toBeChecked();
@@ -113,6 +118,46 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
     expect(within(theirs as HTMLElement).getByText("Shared by Bravo")).toBeInTheDocument();
     expect(within(theirs as HTMLElement).queryByRole("switch")).toBeNull();
     expect(within(theirs as HTMLElement).queryByText(/Paid w\//)).toBeNull();
+  });
+
+  function renderAs(householdRole: "owner" | "admin" | "viewer") {
+    const api = {
+      trips: { revealConfirmation: vi.fn() },
+      bookings: { setSharing: vi.fn() },
+      cards: { list: vi.fn(async () => [{ id: "card-1", name: "Sapphire Reserve", perks: [] }]) },
+    };
+    const me = async () => ({ userId: "u1", email: "a@example.com", householdId: "hh-a", role: householdRole });
+    render(
+      <IdentityProvider api={{ me } as never}>
+        {/* A trip editor -- useCanWrite() says yes -- whatever the household role. */}
+        <TripRoleBoundary role="editor">
+          <OverviewTab
+            trip={TRIP}
+            bookings={collab as never}
+            people={HOUSEHOLD_PEOPLE as never}
+            api={api as never}
+            collaborative
+            householdName="Alpha"
+          />
+        </TripRoleBoundary>
+      </IdentityProvider>,
+    );
+    return api;
+  }
+
+  it("never asks a household viewer's cards, even as a trip editor", async () => {
+    const api = renderAs("viewer");
+    // Wait for the identity to resolve: the editor's slider is still offered.
+    expect(await screen.findAllByRole("switch")).toHaveLength(2);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.cards.list).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Paid w\//)).toBeNull();
+  });
+
+  it("names the card for a household admin", async () => {
+    const api = renderAs("admin");
+    expect(await screen.findByText(/Paid w\/ Sapphire Reserve/)).toBeInTheDocument();
+    expect(api.cards.list).toHaveBeenCalled();
   });
 
   it("leaves single-household rows unaccented", () => {

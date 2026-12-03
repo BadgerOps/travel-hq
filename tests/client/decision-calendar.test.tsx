@@ -126,6 +126,49 @@ describe("decisions and calendar UI", () => {
     expect(screen.getByRole("button", { name: "Reopen" })).toHaveClass("btn-secondary");
     expect(screen.queryByRole("button", { name: "Delete decision" })).toBeNull();
   });
+  it("labels each end of a cross-timezone option with its own zone", async () => {
+    const api = createApi();
+    const award = groups[0]!.options[0]!;
+    api.decisions.list = vi.fn().mockResolvedValue([
+      {
+        ...groups[0],
+        options: [
+          {
+            ...award,
+            starts_at: "2026-12-15T17:00:00.000Z",
+            starts_at_tz: "America/Denver",
+            ends_at: "2026-12-16T10:30:00.000Z",
+            ends_at_tz: "Europe/Lisbon",
+          },
+          {
+            ...award,
+            id: "o2",
+            title: "Hotel",
+            starts_at: "2026-12-16T15:00:00.000Z",
+            starts_at_tz: "Europe/Lisbon",
+            ends_at: "2026-12-18T11:00:00.000Z",
+            ends_at_tz: "Europe/Lisbon",
+          },
+          { ...award, id: "o3", title: "Late", ends_at: "2026-12-20T12:00:00.000Z", ends_at_tz: "Asia/Tokyo" },
+        ],
+      },
+    ]);
+    api.cards.list = vi.fn().mockResolvedValue([]);
+    render(<DecisionBoard tripId="t" api={api} canWrite={false} onChanged={() => {}} />);
+    const flight = await screen.findByRole("article", { name: "Award" });
+    const when = flight.querySelector(".option-when")!;
+    const zones = [...when.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim());
+    expect(zones).toEqual(["America/Denver", "Europe/Lisbon"]);
+    // Zone follows its own timestamp: Denver before the arrow, Lisbon after.
+    expect(when.textContent!.indexOf("America/Denver")).toBeLessThan(when.textContent!.indexOf("→"));
+    expect(when.textContent!.indexOf("Europe/Lisbon")).toBeGreaterThan(when.textContent!.indexOf("→"));
+
+    const hotel = screen.getByRole("article", { name: "Hotel" }).querySelector(".option-when")!;
+    expect([...hotel.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim())).toEqual(["Europe/Lisbon"]);
+
+    const late = screen.getByRole("article", { name: "Late" }).querySelector(".option-when")!;
+    expect(late).toHaveTextContent(/^Until .*Asia\/Tokyo$/);
+  });
   it("styles the open board's controls as Nocturne buttons", async () => {
     const api = createApi();
     api.decisions.list = vi.fn().mockResolvedValue(groups);

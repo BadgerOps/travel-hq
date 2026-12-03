@@ -31,7 +31,7 @@ import { PersonChip, PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
-import { useCanWrite } from "../api/identity.js";
+import { useCanWrite, useIdentity } from "../api/identity.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -109,12 +109,21 @@ export function OverviewTab({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // The household's own cards, only to name the one a booking was paid with
-  // ("Paid w/ Sapphire"). Best effort and writers only (viewers cannot read
-  // cards): a failure just leaves the badge off.
-  const canWriteHousehold = useCanWrite();
+  // ("Paid w/ Sapphire"). Keyed to the HOUSEHOLD role, not useCanWrite():
+  // that follows TripRoleBoundary, and a household viewer who is a trip
+  // editor still cannot read cards (the call would only 403). Unlike
+  // useCanWrite this fails CLOSED: the badge is a nicety, so an unknown
+  // identity (/api/me in flight, or a render with no IdentityProvider) just
+  // shows no badge rather than spending a request that may 403.
+  const householdRole = useIdentity()?.role;
+  const canReadCards = householdRole === "owner" || householdRole === "admin";
   const [cardNames, setCardNames] = useState<Map<string, string>>(() => new Map());
   useEffect(() => {
-    if (!canWriteHousehold || typeof api.cards?.list !== "function") return;
+    if (!canReadCards) {
+      setCardNames((prev) => (prev.size === 0 ? prev : new Map()));
+      return;
+    }
+    if (typeof api.cards?.list !== "function") return;
     let cancelled = false;
     Promise.resolve()
       .then(() => api.cards.list())
@@ -129,7 +138,7 @@ export function OverviewTab({
     return () => {
       cancelled = true;
     };
-  }, [api, canWriteHousehold]);
+  }, [api, canReadCards]);
 
   // The day-breakdown strip's data. The server owns the timezone-correct
   // grouping and sort (ItineraryRepo) — this component only merges in the
@@ -247,7 +256,7 @@ export function OverviewTab({
                     onSharingChanged={onStatusChanged}
                     refreshVersion={refreshVersion}
                     paidWithCardName={
-                      b.ownedByViewer !== false && b.paidWithCardId
+                      canReadCards && b.ownedByViewer !== false && b.paidWithCardId
                         ? cardNames.get(b.paidWithCardId)
                         : undefined
                     }
