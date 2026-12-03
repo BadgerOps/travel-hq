@@ -173,19 +173,17 @@ Defined in `.github/workflows/` (added by the CI/CD plan):
 - **Every PR** runs the full suite — server tests on `@cloudflare/vitest-plugin`
   (local D1), client tests on jsdom, typecheck, and the client build. This is
   the gate; nothing deploys if it is red.
-- **A PR from a branch in this repo** whose tests passed queues a deploy to
-  the **testing** Worker. It waits until the owner approves it (the `testing`
-  GitHub environment requires a reviewer), so you can try it live on demand.
-  Dependabot PRs are excluded and never queue a testing deploy.
+- **A PR from a branch in this repo opened and updated by `BadgerOps`** whose
+  tests passed deploys automatically to the **testing** Worker. Dependabot PRs
+  and PRs from any other actor never deploy to testing.
 - **A PR from a fork** runs tests only, and only after the owner approves the
   workflow run (Actions setting: approval required for all external
   contributors). The deploy job is skipped and the Cloudflare token is never
   exposed to fork code — deliberate, because this is a public repo. Deploy a
   fork's preview by hand after reviewing it.
-- **Merge to `master`** re-runs the full suite, then queues the **production**
-  deploy, which waits for the owner's approval (the `production` environment
-  requires a reviewer and only accepts deployments from `master`). A red suite
-  blocks it.
+- **Merge to `master` by `BadgerOps`** re-runs the full suite, then deploys
+  automatically to **production** (the `production` environment only accepts
+  deployments from `master`). A red suite blocks it.
 
 `master` is protected by the **Protect master** ruleset (modelled on
 `BadgerOps/terraform-provider-unifi`): no direct pushes, force-pushes or
