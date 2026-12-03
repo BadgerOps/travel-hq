@@ -58,6 +58,21 @@ one this file records.
   household explicitly shared). Points balances, calendar (.ics) feeds,
   reminders, the cancellation radar, checklists and import matching only
   ever see the household's own bookings.
+- **Hardening.** Only real members of a household (owners, admins, and
+  viewers with a linked person) see trips shared with it -- an individual
+  guest on one of its trips does not. Every collaboration-sensitive write
+  re-checks the caller's live membership and collaborator role in the same
+  SQL statement, so a request in flight when a household is removed (or a
+  member demoted) writes nothing. Ordinary option edits never rewrite sharing
+  columns. Duplicate merges and household removal/leave (including the
+  re-seal of shared confirmation numbers) commit all-or-nothing behind a
+  one-off `write_claim`. Deleting a trip is refused (409) while another
+  household still has bookings or options on it. Both audit entries for a
+  cross-household reveal are written atomically before the value is
+  returned. Import matching reads trip-key confirmation numbers. A trip
+  invite opened while signed out survives sign-in (tab-scoped
+  sessionStorage, 30 minutes, cleared on accept, "Not now" or an invalid
+  link).
 - **Access is computed per request.** A member's effective role on a shared
   trip is the lower of their household role and the household's
   collaborator role, so demoting the household or removing someone from it

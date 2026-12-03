@@ -4,7 +4,14 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BookingSharingControl, SharingSlider } from "../../../src/client/components/SharingSlider.js";
 import { TripAccessDialog } from "../../../src/client/trip/TripAccessDialog.js";
-import { TripInviteLanding, takeTripInviteToken } from "../../../src/client/components/TripInviteLanding.js";
+import {
+  PENDING_TRIP_INVITE_KEY,
+  PENDING_TRIP_INVITE_TTL_MS,
+  TripInviteLanding,
+  takeTripInviteToken,
+} from "../../../src/client/components/TripInviteLanding.js";
+import { AuthGate } from "../../../src/client/components/AuthGate.js";
+import { IdentityProvider } from "../../../src/client/api/identity.js";
 import { CostAnalysisTab } from "../../../src/client/trip/CostAnalysisTab.js";
 import { BookingDialog } from "../../../src/client/trip/BookingDialog.js";
 import { radarEntries } from "../../../src/client/lib/cancellation.js";
@@ -437,5 +444,157 @@ describe("DecisionBoard on a collaborative trip", () => {
     expect(switches).toHaveLength(2);
     await userEvent.click(switches[0]!);
     expect(action).toHaveBeenCalledWith("t-a", "/g/options/mine/sharing", "PUT", { visibility: "shared", share_cost: false });
+  });
+});
+
+describe("review finding 10: the sharing switch follows refreshed server state", () => {
+  it("re-renders the same booking id with new server privacy and submits from it", async () => {
+    const setSharing = vi.fn(async (_id: string, s: Sharing) => booking({ ...s, ownedByViewer: true }));
+    const api = { bookings: { setSharing } } as never;
+    const shared = booking({ visibility: "shared", shareCost: true, shareConfirmation: true, ownedByViewer: true });
+    const { rerender } = render(
+      <BookingSharingControl booking={shared} api={api} householdName="Alpha" canWrite />,
+    );
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText("Share confirmation #")).toBeChecked();
+
+    // A reload: the trip household moderated it back to Private.
+    rerender(
+      <BookingSharingControl
+        booking={booking({ visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true })}
+        api={api}
+        householdName="Alpha"
+        canWrite
+      />,
+    );
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByLabelText("Share cost")).not.toBeChecked();
+
+    // The next click starts from the SERVER state, not the stale flags.
+    await userEvent.click(screen.getByRole("switch"));
+    expect(setSharing).toHaveBeenLastCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+  });
+
+  it("applies the canonical booking the server returns", async () => {
+    // The server refuses to share the cost (e.g. normalizes it away).
+    const setSharing = vi.fn(async () => booking({ visibility: "shared", shareCost: false, shareConfirmation: false }));
+    render(
+      <BookingSharingControl
+        booking={booking({ visibility: "shared", shareCost: false, ownedByViewer: true })}
+        api={{ bookings: { setSharing } } as never}
+        householdName="Alpha"
+        canWrite
+      />,
+    );
+    await userEvent.click(screen.getByLabelText("Share cost"));
+    await waitFor(() => expect(setSharing).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByLabelText("Share cost")).not.toBeChecked());
+  });
+});
+
+describe("review finding 9: a trip invite survives signing in", () => {
+  function memoryStorage(): Storage {
+    const map = new Map<string, string>();
+    return {
+      get length() { return map.size; },
+      clear: () => map.clear(),
+      getItem: (k: string) => map.get(k) ?? null,
+      key: (i: number) => [...map.keys()][i] ?? null,
+      removeItem: (k: string) => void map.delete(k),
+      setItem: (k: string, v: string) => void map.set(k, String(v)),
+    };
+  }
+
+  it("keeps the token tab-scoped across a signed-out round trip, then clears it on redemption", async () => {
+    window.sessionStorage.clear();
+    const localBefore = JSON.stringify({ ...window.localStorage });
+    // 1. The link is opened while signed out.
+    window.history.pushState(null, "", "/trip-invite#secret-trip-token-123");
+    expect(takeTripInviteToken()).toBe("secret-trip-token-123");
+    expect(window.location.hash).toBe("");
+    expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toContain("secret-trip-token-123");
+    expect(JSON.stringify({ ...window.localStorage })).toBe(localBefore);
+
+    // 2. Signed out: the sign-in link returns to /trip-invite and never carries the token.
+    const unauthorized = () => Promise.reject(new ApiError("401", 401, "Unauthorized", undefined, "google"));
+    const authApi = { me: unauthorized, households: { list: unauthorized, select: unauthorized, create: unauthorized } };
+    const { unmount } = render(
+      <IdentityProvider api={authApi as never}>
+        <AuthGate api={authApi as never}>
+          <p>app</p>
+        </AuthGate>
+      </IdentityProvider>,
+    );
+    const link = await screen.findByRole("link", { name: "Sign in with Google" });
+    expect(link.getAttribute("href")).toBe(`/auth/google/start?next=${encodeURIComponent("/trip-invite")}`);
+    expect(link.getAttribute("href")).not.toContain("secret");
+    unmount();
+
+    // 3. Back from Google, signed in, on /trip-invite with no fragment.
+    window.history.pushState(null, "", "/trip-invite");
+    const restored = takeTripInviteToken();
+    expect(restored).toBe("secret-trip-token-123");
+    const redeem = vi.fn(async () => ({ tripId: "t-a", role: "contributor" as const }));
+    const navigate = vi.fn();
+    render(
+      <TripInviteLanding
+        token={restored}
+        householdName="Bravo"
+        api={{
+          tripInvites: {
+            preview: async () => ({
+              tripTitle: "Lisbon", destination: null, startsOn: null, endsOn: null,
+              ownerHouseholdName: "Alpha", role: "contributor" as const, expiresAt: "x",
+            }),
+            redeem,
+          },
+        } as never}
+        navigate={navigate}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Accept for Bravo" }));
+    expect(redeem).toHaveBeenCalledWith("secret-trip-token-123");
+    expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
+    window.history.pushState(null, "", "/");
+  });
+
+  it("expires, and is cleared when abandoned or invalid", async () => {
+    const storage = memoryStorage();
+    const hist = { state: null, replaceState: vi.fn() } as unknown as History;
+    expect(takeTripInviteToken({ pathname: "/trip-invite", hash: "#tok-abc" } as Location, hist, storage, 1_000)).toBe("tok-abc");
+    expect(takeTripInviteToken({ pathname: "/trip-invite", hash: "" } as Location, hist, storage, 2_000)).toBe("tok-abc");
+    expect(
+      takeTripInviteToken({ pathname: "/trip-invite", hash: "" } as Location, hist, storage, 1_000 + PENDING_TRIP_INVITE_TTL_MS + 1),
+    ).toBeNull();
+    expect(storage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
+    // Other pages never read it.
+    takeTripInviteToken({ pathname: "/trip-invite", hash: "#tok-def" } as Location, hist, storage, 1_000);
+    expect(takeTripInviteToken({ pathname: "/trips", hash: "" } as Location, hist, storage, 1_000)).toBeNull();
+
+    // Abandoned ("Not now").
+    window.sessionStorage.setItem(PENDING_TRIP_INVITE_KEY, JSON.stringify({ token: "t", expiresAt: Date.now() + 60_000 }));
+    const navigate = vi.fn();
+    const preview = async () => ({
+      tripTitle: "Lisbon", destination: null, startsOn: null, endsOn: null,
+      ownerHouseholdName: "Alpha", role: "viewer" as const, expiresAt: "x",
+    });
+    const { unmount } = render(
+      <TripInviteLanding token="t" api={{ tripInvites: { preview, redeem: vi.fn() } } as never} navigate={navigate} />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
+    expect(navigate).toHaveBeenCalledWith("/");
+    unmount();
+
+    // Invalid.
+    window.sessionStorage.setItem(PENDING_TRIP_INVITE_KEY, JSON.stringify({ token: "t", expiresAt: Date.now() + 60_000 }));
+    render(
+      <TripInviteLanding
+        token="t"
+        api={{ tripInvites: { preview: async () => { throw new ApiError("404", 404); }, redeem: vi.fn() } } as never}
+      />,
+    );
+    expect(await screen.findByText("This trip invite is no longer valid")).toBeInTheDocument();
+    expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
   });
 });

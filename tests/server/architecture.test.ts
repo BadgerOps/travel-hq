@@ -326,10 +326,18 @@ describe("architecture", () => {
     // A per-trip read of the collaborator COUNT for the owner's own trip list
     // is not a crossing (no other household's data); it is the one exception.
     const COUNT_ONLY = new Set([join("repos", "trip.ts")]);
+    // TenantRepo.writerFence(): the live-authority fence every
+    // collaboration-sensitive write carries. It reads these tables only inside
+    // EXISTS predicates of the caller's OWN write -- it returns no row.
+    const FENCE_ONLY = new Set([join("repos", "base.ts")]);
     const offenders = collectTsFiles(SERVER_ROOT)
       .map((abs) => relative(SERVER_ROOT, abs))
       .filter((rel) => crossing.test(stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"))))
-      .filter((rel) => !CROSS_HOUSEHOLD_REPOS.has(rel) && !COUNT_ONLY.has(rel));
+      .filter((rel) => !CROSS_HOUSEHOLD_REPOS.has(rel) && !COUNT_ONLY.has(rel) && !FENCE_ONLY.has(rel));
+    const base = stripComments(readFileSync(join(SERVER_ROOT, "repos", "base.ts"), "utf8"));
+    for (const match of base.matchAll(/[^\n]*trip_collaborator_(household|invite)[^\n]*/g)) {
+      expect(match[0], "base.ts may reference collaboration tables only inside an EXISTS fence").toMatch(/EXISTS \(SELECT 1 FROM trip_collaborator_household fence_/);
+    }
     expect(offenders, "cross-household tables read outside the allowlisted repositories").toEqual([]);
     const trip = stripComments(readFileSync(join(SERVER_ROOT, "repos", "trip.ts"), "utf8"));
     for (const match of trip.matchAll(/trip_collaborator_household[^)]*/g)) {

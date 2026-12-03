@@ -1,4 +1,4 @@
-import { TenantRepo, NotFoundError, ValidationError } from "./base.js";
+import { TenantRepo, ConflictError, NotFoundError, ValidationError } from "./base.js";
 import { newId } from "../ids.js";
 import { assertTripDateRange } from "./validation.js";
 import type { TripAccessRole, TripMemberRole } from "./trip-access.js";
@@ -215,7 +215,26 @@ export class TripRepo extends TenantRepo {
     if (!(await this.findById(id))) {
       throw new NotFoundError("Trip not found in this household");
     }
-    await this.run("DELETE FROM trip WHERE {scope} AND id = ?2", id);
+    // #96: a trip other households collaborate on can hold THEIR bookings and
+    // decision options -- including private ones the trip household cannot
+    // see. The cascade would destroy them, so the DELETE itself refuses
+    // (atomically, in the same statement) while any foreign-owned item
+    // remains; the household that owns them must remove them, or leave.
+    const changed = await this.runChanges(
+      `DELETE FROM trip WHERE {scope} AND id = ?2
+         AND NOT EXISTS (SELECT 1 FROM booking b
+                          WHERE b.trip_id = trip.id AND b.owner_household_id <> trip.household_id)
+         AND NOT EXISTS (SELECT 1 FROM decision_option o JOIN decision_group g ON g.id = o.group_id
+                          WHERE g.trip_id = trip.id AND o.owner_household_id <> trip.household_id)`,
+      id,
+    );
+    if (changed === 0) {
+      if (!(await this.findById(id))) throw new NotFoundError("Trip not found in this household");
+      throw new ConflictError(
+        "Another household still has bookings or options on this trip, so it can't be deleted. " +
+          "Cancel the trip instead, or ask them to remove their items first.",
+      );
+    }
   }
 
   /**

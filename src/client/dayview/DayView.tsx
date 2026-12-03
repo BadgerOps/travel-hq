@@ -183,7 +183,7 @@ export function DayView({
             collaborative
               ? (b) => (
                   <BookingSharingControl
-                    key={`${b.id}:${b.visibility}:${b.shareCost}:${b.shareConfirmation}`}
+                    key={b.id}
                     booking={b}
                     api={api}
                     householdName={householdName}
