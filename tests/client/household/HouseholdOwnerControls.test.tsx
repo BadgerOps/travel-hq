@@ -190,10 +190,31 @@ describe("Shell account menu (#90, #91)", () => {
   it("offers a household switcher only with two or more households, and switching selects it", async () => {
     const providerApi = renderShell(households, { email: "ava@example.com", role: "owner", displayName: "Ava Badger" });
     await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
-    const group = screen.getByRole("group", { name: "Household" });
+    const group = screen.getByRole("group", { name: "Switch Household" });
     expect(within(group).getByRole("radio", { name: "Alpha" })).toBeChecked();
     await userEvent.click(within(group).getByRole("radio", { name: "Bravo" }));
     await waitFor(() => expect(providerApi.households.select).toHaveBeenCalledWith("hh-b"));
+  });
+
+  it("shows the active household pill beside the avatar, and it opens the account menu", async () => {
+    renderShell(households, { email: "ava@example.com", role: "owner", displayName: "Ava Badger" });
+    const pill = await screen.findByRole("button", { name: "Active household: Alpha (owner)" });
+    expect(pill).toHaveClass("household-pill-btn");
+    expect(pill).toHaveTextContent("Alpha");
+    expect(pill).toHaveTextContent("owner");
+    expect(pill).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(pill);
+    expect(pill).toHaveAttribute("aria-expanded", "true");
+    const menu = within(screen.getByTestId("nav-user-menu"));
+    expect(menu.getByText("Switch Household")).toBeInTheDocument();
+    expect(menu.getByText("Account")).toBeInTheDocument();
+    expect(menu.getByRole("radio", { name: "Alpha" }).closest("label")).toHaveClass("active");
+    expect(menu.getByRole("radio", { name: "Bravo" }).closest("label")).not.toHaveClass("active");
+  });
+
+  it("names a viewer's role on the pill", async () => {
+    renderShell([{ ...households[1]!, active: true }], { email: "v@example.com", role: "viewer" });
+    expect(await screen.findByRole("button", { name: "Active household: Bravo (viewer)" })).toBeInTheDocument();
   });
 
   it("hides the switcher for a single household and shows the display name", async () => {
@@ -201,7 +222,7 @@ describe("Shell account menu (#90, #91)", () => {
     const button = await screen.findByRole("button", { name: "Account menu" });
     expect(button).toHaveTextContent("A");
     await userEvent.click(button);
-    expect(screen.queryByRole("group", { name: "Household" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Switch Household" })).not.toBeInTheDocument();
     expect(screen.getByText("Ava Badger")).toBeInTheDocument();
   });
 

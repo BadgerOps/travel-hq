@@ -8,7 +8,7 @@ import {
   MapPin,
   PencilSimple,
   Plus,
-  ShareNetwork,
+  UsersThree,
 } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { TripRoleBoundary, useCanWrite } from "../api/identity.js";
@@ -68,19 +68,13 @@ type HashView = { tab: TabId; date: string | null };
  */
 function TripMenu({
   tripTitle,
-  canShare,
   canEdit = true,
-  shareLabel = "Share trip",
   onEdit,
-  onShare,
   onCheckDuplicates,
 }: {
   tripTitle: string;
-  canShare: boolean;
   canEdit?: boolean;
-  shareLabel?: string;
   onEdit: () => void;
-  onShare: () => void;
   onCheckDuplicates: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -130,11 +124,6 @@ function TripMenu({
           {canEdit && (
             <button type="button" className="btn btn-ghost" onClick={choose(onEdit)}>
               <PencilSimple size={14} /> Edit trip
-            </button>
-          )}
-          {canShare && (
-            <button type="button" className="btn btn-ghost" onClick={choose(onShare)}>
-              <ShareNetwork size={14} /> {shareLabel}
             </button>
           )}
           <button type="button" className="btn btn-ghost" onClick={choose(onCheckDuplicates)}>
@@ -406,6 +395,8 @@ export function TripDetail({
   // household adds and manages only its own bookings and options.
   const sharedTrip = trip.isSharedTrip === true;
   const collaborative = isCollaborativeTrip(trip);
+  const collaboratorCount = trip.collaboratingHouseholdCount ?? 0;
+  const canShare = accessRole === "owner" || sharedTrip;
   const householdName = trip.viewerHouseholdName ?? "your household";
   const tabs = sharedTrip
     ? TABS.filter((t) => t.id !== "travelers" && t.id !== "checklist")
@@ -439,10 +430,18 @@ export function TripDetail({
           <div className="banner-title-block">
             <div className="banner-title-row">
               <h2>{trip.title}</h2>
-              {sharedTrip && (
-                <span className="tag tag-neutral">
-                  Shared by {trip.ownerHouseholdName ?? "another household"}
+              {sharedTrip ? (
+                <span className="tag tag-shared trip-shared-tag">
+                  <UsersThree size={12} aria-hidden="true" /> Shared by{" "}
+                  {trip.ownerHouseholdName ?? "another household"}
                 </span>
+              ) : (
+                collaboratorCount > 0 && (
+                  <span className="tag tag-shared trip-shared-tag">
+                    <UsersThree size={12} aria-hidden="true" /> Shared · {collaboratorCount + 1}{" "}
+                    households
+                  </span>
+                )
               )}
               <span className={state === "cancelled" ? "tag tag-neutral" : "tag tag-accent"}>
                 {tripStateBadge(trip, today)}
@@ -474,12 +473,22 @@ export function TripDetail({
               <TripMenu
                 tripTitle={trip.title}
                 canEdit={!sharedTrip}
-                shareLabel={sharedTrip ? "Shared trip" : "Share trip"}
-                canShare={accessRole === "owner" || sharedTrip}
                 onEdit={() => setEditing(true)}
-                onShare={() => setSharing(true)}
                 onCheckDuplicates={() => setDuplicateCheck((value) => value + 1)}
               />
+            )}
+            {/* Sharing is a first-class action, not an overflow item: the
+                owner invites households and guests here, and a collaborating
+                household sees who else is on the trip (and can leave it). */}
+            {canShare && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setSharing(true)}
+              >
+                <UsersThree size={14} aria-hidden="true" />{" "}
+                {sharedTrip ? "Collaborators" : "Share & Collaborators"}
+              </button>
             )}
             {canWrite && (
               <button

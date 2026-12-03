@@ -86,6 +86,14 @@ describe("CancellationRadar", () => {
     renderRadar();
     const row = await screen.findByTestId("cancel-radar-row");
     expect(within(row).getByText("1d 12h left")).toHaveClass("cancel-countdown-urgent");
+    // Nocturne strip: amber container, nested dark item, red inside 3 days.
+    expect(within(row).getByText("1d 12h left")).toHaveClass("tag-danger");
+    expect(row).toHaveClass("radar-item");
+    expect(row.closest("section")).toHaveClass("radar-strip");
+    expect(screen.getByText("1 active cutoff")).toHaveClass("tag-warn");
+    expect(
+      within(row).getByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+    ).toHaveClass("btn-primary");
     expect(within(row).getByRole("link", { name: "Lake McDonald Lodge" })).toHaveAttribute(
       "href",
       "/trips/t1",
@@ -109,7 +117,7 @@ describe("CancellationRadar", () => {
       cancelReminderBookingId: "b1",
       expectedCancelBy: "2026-10-03T00:00:00.000Z",
     });
-    expect(await screen.findByText("Reminder added")).toBeInTheDocument();
+    expect(await screen.findByText("Reminder added")).toHaveClass("tag-ok");
   });
 
   it("recognizes a reminder already on the checklist by its key, not its label", async () => {

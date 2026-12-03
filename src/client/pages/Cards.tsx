@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PencilSimple, Plus, Trash } from "@phosphor-icons/react";
+import { PencilSimple, Plus, ShieldCheck, Trash } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { Card, CardWithPerks, PerkWithStatus } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -70,19 +70,26 @@ export function CardProtections({ card }: { card: Card }) {
   if (card.benefitsPhone) {
     rows.push([
       "Benefits hotline",
-      <a href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}>{card.benefitsPhone}</a>,
+      <a className="card-protection-hotline" href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}>
+        {card.benefitsPhone}
+      </a>,
     ]);
   }
   if (rows.length === 0) return null;
   return (
-    <dl className="card-protections" aria-label={`${card.name} travel protections`}>
-      {rows.map(([label, value]) => (
-        <div key={label} className="card-protection-row">
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="card-protections-box">
+      <span className="card-kicker" aria-hidden="true">
+        <ShieldCheck size={12} /> Travel Protections
+      </span>
+      <dl className="card-protections" aria-label={`${card.name} travel protections`}>
+        {rows.map(([label, value]) => (
+          <div key={label} className="card-protection-row">
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

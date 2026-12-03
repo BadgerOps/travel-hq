@@ -157,6 +157,29 @@ describe("BookingSharingControl", () => {
     expect(screen.getByText("Shared by Bravo")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).toBeNull();
   });
+
+  it("renders the two-segment pill and the booking-card subtoggle bar", async () => {
+    const setSharing = vi.fn(async (_id: string, s: Sharing) => booking({ ...s, ownedByViewer: true }));
+    const { container } = render(
+      <BookingSharingControl
+        booking={booking({ visibility: "private", ownedByViewer: true })}
+        api={{ bookings: { setSharing } } as never}
+        householdName="Alpha"
+        canWrite
+      />,
+    );
+    const toggle = screen.getByRole("switch", { name: "Visibility: Private · Only Alpha" });
+    expect(toggle).toHaveClass("vis-slider");
+    expect(toggle.querySelector(".vis-seg.is-private")).toHaveTextContent("Private");
+    expect(container.querySelector(".booking-subtoggles")).toHaveTextContent("Private to Alpha");
+    toggle.focus();
+    await userEvent.keyboard(" ");
+    expect(setSharing).toHaveBeenCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+    await waitFor(() => expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByRole("switch").querySelector(".vis-seg.is-shared")).toHaveTextContent("Shared");
+    expect(screen.getByLabelText("Share cost")).toBeEnabled();
+    expect(screen.getByLabelText("Share confirmation #")).toBeEnabled();
+  });
 });
 
 function accessApi() {
@@ -468,7 +491,9 @@ describe("review finding 10: the sharing switch follows refreshed server state",
       />,
     );
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByLabelText("Share cost")).not.toBeChecked();
+    // A Private card trades the share boxes for its "Private to" note.
+    expect(screen.queryByLabelText("Share cost")).toBeNull();
+    expect(screen.getByText(/Private to/)).toHaveTextContent("Private to Alpha");
 
     // The next click starts from the SERVER state, not the stale flags.
     await userEvent.click(screen.getByRole("switch"));

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
+import { CalendarBlank, Check, Copy, EyeSlash, Plus, Warning } from "@phosphor-icons/react";
 export function CalendarFeeds({
   api = defaultApi,
   canWrite = true,
@@ -34,15 +35,31 @@ export function CalendarFeeds({
       setBusy(false);
     }
   }
+  const live = feeds.filter((f) => !f.revoked_at);
+  const revoked = feeds.length - live.length;
   return (
-    <section className="card">
-      <h3>Calendar feeds (.ics)</h3>
-      <p>
+    <section className="card calendar-feeds" aria-labelledby="calendar-feeds-title">
+      <div className="calendar-feeds-head">
+        <span className="card-kicker">Private .ics Calendar Feeds</span>
+        <span className="tag tag-neutral tag-sm">
+          {live.length} active{revoked > 0 ? ` · ${revoked} revoked` : ""}
+        </span>
+      </div>
+      <h4 id="calendar-feeds-title" className="calendar-feeds-title">
+        <CalendarBlank size={16} aria-hidden="true" /> Calendar feeds (.ics)
+      </h4>
+      <p className="card-body calendar-feeds-body">
+        Subscribe once in Apple or Google Calendar and your trips stay in sync.
         Anyone with a feed link can read its calendar. Revoking stops future
         updates; your calendar app may retain earlier events.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="warning" role="alert" style={{ margin: 0 }}>
+          {error}
+        </p>
+      )}
       <form
+        className="calendar-feed-form"
         onSubmit={(e) => {
           e.preventDefault();
           void act(async () => {
@@ -56,17 +73,25 @@ export function CalendarFeeds({
           });
         }}
       >
-        <label>
-          Feed label{" "}
-          <input
-            required
-            maxLength={100}
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </label>
+        <div className="field">
+          <label htmlFor="calendar-feed-label">Feed label</label>
+          <div className="calendar-feed-create">
+            <input
+              id="calendar-feed-label"
+              className="input"
+              required
+              maxLength={100}
+              placeholder="e.g. Ava's phone"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+            <button className="btn btn-primary" disabled={busy}>
+              <Plus size={14} aria-hidden="true" /> Create feed
+            </button>
+          </div>
+        </div>
         {canWrite && (
-          <label>
+          <label className="calendar-feed-check">
             <input
               type="checkbox"
               checked={confirmations}
@@ -75,47 +100,77 @@ export function CalendarFeeds({
             Include confirmation numbers
           </label>
         )}
-        <button disabled={busy}>Create feed</button>
       </form>
       {url && (
-        <div>
-          <p>
-            Copy this private URL now. It will not be shown again after leaving
-            this page.
+        <div className="calendar-feed-new" role="group" aria-label="New feed link">
+          <p className="calendar-feed-new-note">
+            <Warning size={13} aria-hidden="true" /> Copy this private URL now. It will
+            not be shown again after leaving this page.
           </p>
-          <input aria-label="New private calendar URL" readOnly value={url} />
-          <button
-            onClick={() => {
-              void navigator.clipboard
-                .writeText(url)
-                .then(() => setCopied(true))
-                .catch(() => setError("Copy failed. Select and copy the URL."));
-            }}
-          >
-            {copied ? "Copied" : "Copy URL"}
-          </button>
-          <button onClick={() => setUrl("")}>Hide URL</button>
+          <input
+            className="input calendar-feed-url"
+            aria-label="New private calendar URL"
+            readOnly
+            value={url}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+          <div className="calendar-feed-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(url)
+                  .then(() => setCopied(true))
+                  .catch(() => setError("Copy failed. Select and copy the URL."));
+              }}
+            >
+              {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+              {copied ? "Copied" : "Copy URL"}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUrl("")}>
+              <EyeSlash size={13} aria-hidden="true" /> Hide URL
+            </button>
+          </div>
         </div>
       )}
-      {feeds.map((f) => (
-        <div key={f.id}>
-          {f.label} —{" "}
-          {f.revoked_at ? "Revoked" : f.person_id ? "Personal" : "Household"}{" "}
-          {!f.revoked_at && (
-            <button
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  await api.calendarFeeds.revoke(f.id);
-                  setUrl("");
-                })
-              }
-            >
-              Revoke {f.label}
-            </button>
-          )}
-        </div>
-      ))}
+      {feeds.length > 0 && (
+        <ul className="calendar-feed-list">
+          {feeds.map((f) => (
+            <li key={f.id} className={`calendar-feed-row${f.revoked_at ? " is-revoked" : ""}`}>
+              <div className="calendar-feed-row-main">
+                <strong className="calendar-feed-label">{f.label}</strong>
+                <span className="calendar-feed-tags">
+                  <span className="tag tag-neutral tag-sm">
+                    {f.revoked_at ? "Revoked" : f.person_id ? "Personal" : "Household"}
+                  </span>
+                  {!f.revoked_at &&
+                    (f.include_confirmations ? (
+                      <span className="tag tag-warn tag-sm">Includes confirmations</span>
+                    ) : (
+                      <span className="tag tag-ok tag-sm">No costs · No confirmations</span>
+                    ))}
+                </span>
+              </div>
+              {!f.revoked_at && (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      await api.calendarFeeds.revoke(f.id);
+                      setUrl("");
+                    })
+                  }
+                >
+                  Revoke {f.label}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

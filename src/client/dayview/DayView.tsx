@@ -201,6 +201,11 @@ export function DayView({
                 )
               : undefined
           }
+          rowClassName={
+            collaborative
+              ? (b) => (b.visibility === "shared" ? "is-shared" : "is-private")
+              : undefined
+          }
         />
       ) : (
         <p className="text-muted">

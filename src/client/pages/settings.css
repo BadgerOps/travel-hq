@@ -160,3 +160,115 @@
   opacity: 0.8;
   overflow-wrap: anywhere;
 }
+
+/* The two non-form states (viewer 403, load failure) keep one readable column. */
+.settings-main--narrow { max-width: 640px; }
+
+/* ── Workers AI quota meter ──
+   Month and day as progress bars; green + a BYO badge when the household's
+   own Anthropic key is billed instead of the shared allowance. */
+.quota-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-divider);
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+}
+.quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.quota-meter { display: grid; gap: 5px; }
+.quota-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.quota-label { color: var(--color-neutral-400); }
+.quota-count { font-variant-numeric: tabular-nums; }
+.quota-note { margin: 0; font-size: 11.5px; }
+
+/* ── Private .ics calendar feeds ── */
+.calendar-feeds { gap: 10px; border: 1px solid var(--color-divider); }
+.calendar-feeds-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.calendar-feeds-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+}
+.calendar-feeds-title svg { color: var(--color-accent); }
+.calendar-feeds-body { flex: none; }
+.calendar-feed-form { display: grid; gap: 8px; }
+.calendar-feed-create { display: flex; gap: 8px; flex-wrap: wrap; }
+.calendar-feed-create .input { flex: 1 1 200px; min-width: 0; }
+.calendar-feed-create .btn { flex: none; min-height: 36px; }
+.calendar-feed-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--color-neutral-300);
+  cursor: pointer;
+}
+.calendar-feed-check input { accent-color: var(--color-accent); margin: 0; }
+
+/* The one-time URL: amber-edged, because it is shown exactly once. */
+.calendar-feed-new {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 185, 138, 0.35);
+  background: var(--color-warn-bg);
+}
+.calendar-feed-new-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-warn);
+}
+.calendar-feed-url.input {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--color-bg);
+}
+.calendar-feed-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.calendar-feed-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.calendar-feed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  font-size: 12.5px;
+}
+.calendar-feed-row.is-revoked { opacity: 0.55; }
+.calendar-feed-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.calendar-feed-label { font-weight: 500; overflow-wrap: anywhere; }
+.calendar-feed-tags { display: inline-flex; gap: 6px; flex-wrap: wrap; }
