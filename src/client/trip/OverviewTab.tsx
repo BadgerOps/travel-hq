@@ -5,6 +5,7 @@ import {
   Car,
   CheckSquare,
   Confetti,
+  CreditCard,
   Square,
   Ticket,
   WarningCircle,
@@ -30,7 +31,7 @@ import { PersonChip, PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
-import { useCanWrite } from "../api/identity.js";
+import { useCanWrite, useIdentity } from "../api/identity.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -106,6 +107,38 @@ export function OverviewTab({
 
   const [failed, setFailed] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // The household's own cards, only to name the one a booking was paid with
+  // ("Paid w/ Sapphire"). Keyed to the HOUSEHOLD role, not useCanWrite():
+  // that follows TripRoleBoundary, and a household viewer who is a trip
+  // editor still cannot read cards (the call would only 403). Unlike
+  // useCanWrite this fails CLOSED: the badge is a nicety, so an unknown
+  // identity (/api/me in flight, or a render with no IdentityProvider) just
+  // shows no badge rather than spending a request that may 403.
+  const householdRole = useIdentity()?.role;
+  const canReadCards = householdRole === "owner" || householdRole === "admin";
+  const [cardNames, setCardNames] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    if (!canReadCards) {
+      setCardNames((prev) => (prev.size === 0 ? prev : new Map()));
+      return;
+    }
+    if (typeof api.cards?.list !== "function") return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => api.cards.list())
+      .then(
+        (cards) => {
+          if (!cancelled && Array.isArray(cards)) {
+            setCardNames(new Map(cards.map((c) => [c.id, c.name])));
+          }
+        },
+        () => {},
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, canReadCards]);
 
   // The day-breakdown strip's data. The server owns the timezone-correct
   // grouping and sort (ItineraryRepo) — this component only merges in the
@@ -222,6 +255,11 @@ export function OverviewTab({
                     householdName={householdName}
                     onSharingChanged={onStatusChanged}
                     refreshVersion={refreshVersion}
+                    paidWithCardName={
+                      canReadCards && b.ownedByViewer !== false && b.paidWithCardId
+                        ? cardNames.get(b.paidWithCardId)
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -448,6 +486,7 @@ function BookingRow({
   householdName = "your household",
   onSharingChanged,
   refreshVersion,
+  paidWithCardName,
 }: {
   booking: Booking;
   trip: Trip;
@@ -460,6 +499,8 @@ function BookingRow({
   householdName?: string;
   onSharingChanged?: () => void;
   refreshVersion?: number;
+  /** The owning household's card this was paid with, when known. */
+  paidWithCardName?: string;
 }) {
   const canWrite = useCanWrite();
   const Icon = ICONS[b.kind] ?? Ticket;
@@ -477,6 +518,8 @@ function BookingRow({
     provisional && "booking-row--planned",
     EVENT_KINDS.has(b.kind) && "booking-row--event",
     onBookingClick && "booking-row--click",
+    collaborative && "booking-row--collab",
+    collaborative && (b.visibility === "shared" ? "is-shared" : "is-private"),
   ]
     .filter(Boolean)
     .join(" ");
@@ -518,16 +561,6 @@ function BookingRow({
               />
             </span>
           )}
-          {collaborative && (
-            <BookingSharingControl
-              booking={b}
-              api={api}
-              householdName={householdName}
-              canWrite={canWrite}
-              onChanged={onSharingChanged}
-              refreshVersion={refreshVersion}
-            />
-          )}
         </div>
       </div>
       <div className="booking-meta">
@@ -535,6 +568,11 @@ function BookingRow({
         {/* No per-row price: the overview stays event-focused (tested product
             decision) — money lives in the rail's Trip cost card and the Costs
             tab, not beside every booking. */}
+        {paidWithCardName && (
+          <span className="tag tag-accent tag-paid-with" title="Card used to pay for this booking">
+            <CreditCard size={12} aria-hidden="true" /> Paid w/ {paidWithCardName}
+          </span>
+        )}
         <RefundabilityBadge value={b.refundability} />
         {b.status === "booked" && <span className="tag tag-accent">Booked</span>}
         {isDraft && <span className="tag tag-neutral">Draft</span>}
@@ -554,6 +592,16 @@ function BookingRow({
           </button>
         )}
       </div>
+      {collaborative && (
+        <BookingSharingControl
+          booking={b}
+          api={api}
+          householdName={householdName}
+          canWrite={canWrite}
+          onChanged={onSharingChanged}
+          refreshVersion={refreshVersion}
+        />
+      )}
     </div>
   );
 }

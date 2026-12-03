@@ -5,6 +5,7 @@ import { useHouseholds } from "../api/identity.js";
 import {
   CheckSquare,
   House,
+  HouseLine,
   PaperPlaneTilt,
   SuitcaseRolling,
   TrayArrowDown,
@@ -123,6 +124,7 @@ function AccountMenu({
   const { households, activeHouseholdId, switchHousehold } = useHouseholds();
   const [switching, setSwitching] = useState(false);
   const label = displayName ?? email;
+  const active = households.find((h) => h.id === activeHouseholdId) ?? null;
 
   /* Lands on Today rather than staying put: the page you were on (a trip, a
      booking) belongs to the household you just left. The provider remounts
@@ -173,6 +175,23 @@ function AccountMenu({
 
   return (
     <div className="nav-user-wrap" ref={wrapRef}>
+      {/* The household every page is acting for, at a glance. Same menu as
+          the avatar: that is where the switcher lives. */}
+      {active && (
+        <button
+          type="button"
+          className="household-pill-btn"
+          aria-label={`Active household: ${active.name} (${active.role})`}
+          title="Switch household"
+          aria-expanded={open}
+          aria-controls="nav-user-menu"
+          onClick={() => setOpen((o) => !o)}
+        >
+          <HouseLine size={14} aria-hidden="true" />
+          <span className="household-pill-name">{active.name}</span>
+          <span className="tag tag-neutral tag-sm household-pill-role">{active.role}</span>
+        </button>
+      )}
       <button
         type="button"
         ref={buttonRef}
@@ -187,16 +206,21 @@ function AccountMenu({
       </button>
       {open && (
         <div className="nav-user-menu" id="nav-user-menu" data-testid="nav-user-menu">
-          {displayName && <span className="nav-user-name">{displayName}</span>}
-          <span className="nav-user-email">{email}</span>
+          <div className="nav-user-header">
+            {displayName && <span className="nav-user-name">{displayName}</span>}
+            <span className="nav-user-email">{email}</span>
+          </div>
           {/* Only with two or more: a switcher with one option is noise. A
               radio group rather than links, because choosing one changes
               which household EVERY page acts on, not where you are. */}
           {households.length > 1 && (
             <fieldset className="nav-household-switcher" disabled={switching}>
-              <legend>Household</legend>
+              <legend className="nav-menu-section">Switch Household</legend>
               {households.map((h) => (
-                <label key={h.id} className="nav-household-option">
+                <label
+                  key={h.id}
+                  className={`nav-household-option${h.id === activeHouseholdId ? " active" : ""}`}
+                >
                   <input
                     type="radio"
                     name="active-household"
@@ -204,11 +228,17 @@ function AccountMenu({
                     checked={h.id === activeHouseholdId}
                     onChange={() => void choose(h.id)}
                   />
-                  <span>{h.name}</span>
+                  <span className="nav-household-name">{h.name}</span>
+                  {/* Hidden from the radio's name ("Alpha", not "Alpha
+                      owner"); the role is still in the title. */}
+                  <span className="tag tag-neutral tag-sm" aria-hidden="true" title={h.role}>
+                    {h.role}
+                  </span>
                 </label>
               ))}
             </fieldset>
           )}
+          <span className="nav-menu-section" aria-hidden="true">Account</span>
           {/* Outside the sharedOnly gate on purpose. Your profile is your own
               row, and the activity log is scoped by the SERVER — an owner
               reads the household's history, everyone else reads only the

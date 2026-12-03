@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { Timer } from "@phosphor-icons/react";
+import { Check, Timer } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import {
   cancelReminderKey,
@@ -103,14 +103,19 @@ export function CancellationRadar({
     }
   }
 
+  const count = entries.length;
   return (
-    <section className="card cancel-radar" aria-labelledby="cancel-radar-title">
+    <section className="radar-strip cancel-radar" aria-labelledby="cancel-radar-title">
       <div className="cancel-radar-head">
-        <Timer size={16} aria-hidden="true" />
-        <h6 id="cancel-radar-title" className="card-kicker" style={{ margin: 0 }}>
-          Free-cancellation radar
-        </h6>
-        <span className="cancel-radar-note">Deadlines in the next 14 days</span>
+        <div className="cancel-radar-heading">
+          <h6 id="cancel-radar-title" className="card-kicker cancel-radar-kicker">
+            <Timer size={13} aria-hidden="true" /> Free-cancellation radar
+          </h6>
+          <span className="cancel-radar-note">Deadlines in the next 14 days</span>
+        </div>
+        <span className="tag tag-warn cancel-radar-count">
+          {count} active cutoff{count === 1 ? "" : "s"}
+        </span>
       </div>
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
@@ -121,10 +126,12 @@ export function CancellationRadar({
         {entries.map((entry) => {
           const { booking, trip, msLeft } = entry;
           const tone = countdownTone(msLeft);
+          // The mockup's urgency split: red inside three days, amber after.
+          const urgency = msLeft <= 3 * 86_400_000 ? "tag-danger" : "tag-warn";
           return (
-            <li key={booking.id} className="cancel-radar-row" data-testid="cancel-radar-row">
+            <li key={booking.id} className="radar-item cancel-radar-row" data-testid="cancel-radar-row">
               <span
-                className={`tag cancel-countdown cancel-countdown-${tone}`}
+                className={`tag ${urgency} cancel-countdown cancel-countdown-${tone}`}
                 aria-label={`${countdownText(msLeft)} to cancel ${booking.title}`}
               >
                 {countdownText(msLeft)}
@@ -141,11 +148,13 @@ export function CancellationRadar({
               </div>
               {canWrite &&
                 (added.has(booking.id) ? (
-                  <span className="tag tag-neutral">Reminder added</span>
+                  <span className="tag tag-ok cancel-radar-added">
+                    <Check size={12} weight="bold" aria-hidden="true" /> Reminder added
+                  </span>
                 ) : (
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="btn btn-primary btn-sm"
                     disabled={busy === booking.id}
                     aria-label={`Add 48h checklist reminder for ${booking.title}`}
                     onClick={() => void addReminder(entry)}
