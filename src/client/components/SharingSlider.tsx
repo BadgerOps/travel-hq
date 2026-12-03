@@ -107,11 +107,16 @@ export function BookingSharingControl({
   canWrite: boolean;
   onChanged?: () => void;
 }) {
-  const [value, setValue] = useState<Sharing>({
-    visibility: booking.visibility ?? "private",
-    shareCost: booking.shareCost ?? false,
-    shareConfirmation: booking.shareConfirmation ?? false,
-  });
+  // The switch shows the SERVER's sharing state, except while this control
+  // has a change in flight (or has just applied one) against that same
+  // server state. When a reload brings new props for the same booking -- a
+  // moderator un-shared it, another tab changed it -- the stale local value
+  // no longer matches its base and is dropped, so the next click starts from
+  // what the server actually holds (#96 review finding 10).
+  const server = sharingOf(booking);
+  const serverKey = `${server.visibility}|${server.shareCost}|${server.shareConfirmation}`;
+  const [local, setLocal] = useState<{ base: string; value: Sharing } | null>(null);
+  const value = local && local.base === serverKey ? local.value : server;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,15 +130,16 @@ export function BookingSharingControl({
   if (!canWrite) return null;
 
   async function save(next: Sharing) {
-    const previous = value;
-    setValue(next);
+    setLocal({ base: serverKey, value: next });
     setBusy(true);
     setError(null);
     try {
-      await api.bookings.setSharing(booking.id, next);
+      const canonical = await api.bookings.setSharing(booking.id, next);
+      // Whatever the server settled on is the truth (it normalizes flags).
+      setLocal({ base: serverKey, value: canonical ? sharingOf(canonical) : next });
       onChanged?.();
     } catch (err) {
-      setValue(previous);
+      setLocal(null);
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -156,4 +162,13 @@ export function BookingSharingControl({
       )}
     </span>
   );
+}
+
+function sharingOf(booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">): Sharing {
+  const visibility = booking.visibility ?? "private";
+  return {
+    visibility,
+    shareCost: visibility === "shared" && (booking.shareCost ?? false),
+    shareConfirmation: visibility === "shared" && (booking.shareConfirmation ?? false),
+  };
 }

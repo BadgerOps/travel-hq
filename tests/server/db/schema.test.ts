@@ -51,6 +51,7 @@ describe("migrated schema", () => {
       "trip_member",
       "trip_person",
       "user",
+      "write_claim",
     ]);
   });
 

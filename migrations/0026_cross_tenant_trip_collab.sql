@@ -185,6 +185,20 @@ BEGIN
   SELECT RAISE(ABORT, 'paid_with_card_id must reference a card in the same household as the booking owner');
 END;
 
+-- One-off claim for a multi-statement write that must be all-or-nothing:
+-- an atomic duplicate merge, and the revocation + re-seal when a household
+-- leaves or is removed. The batch's first statement writes the claim ONLY if
+-- every row involved is still exactly as the operation read it (and the
+-- caller's access still holds); every later statement requires it, and the
+-- last statement removes it. A lost race therefore writes nothing at all.
+CREATE TABLE write_claim (
+  id            TEXT PRIMARY KEY,
+  household_id  TEXT NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL CHECK (kind IN ('duplicate_merge','collaborator_revoke')),
+  subject_id    TEXT NOT NULL,
+  created_at    TEXT NOT NULL
+);
+
 -- ---------------------------------------------------------------------------
 -- decision_option: owner + Private/Shared slider
 -- ---------------------------------------------------------------------------

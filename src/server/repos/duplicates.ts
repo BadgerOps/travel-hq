@@ -1,4 +1,5 @@
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
+import { newId } from "../ids.js";
 import { BookingAwareRepo } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
 import { confirmationRef, matchableConfirmation } from "./confirmation.js";
@@ -204,7 +205,42 @@ export class DuplicateRepo extends BookingAwareRepo {
     const owner = this.callerHouseholdId;
     const placeholders = targets.map(() => "?").join(", ");
 
+    // #96 / atomic merge: statement 0 writes a one-off CLAIM only if every
+    // row is still exactly as this merge read it (owner, sharing state,
+    // confirmation number) and the caller's live authority still holds.
+    // Every later statement requires that claim, so if anything moved in
+    // between -- a concurrent un-share, an edit, a removal -- the batch moves
+    // no association and deletes no source booking, and the caller gets 409.
+    const claimId = newId();
+    const claimed = " AND EXISTS (SELECT 1 FROM write_claim mc WHERE mc.id = ?)";
+    const fence = this.writerFence(tripId, "anon");
+    const rowGuards: string[] = [];
+    const rowParams: unknown[] = [];
+    for (const row of [keeper, ...merged]) {
+      rowGuards.push(
+        `EXISTS (SELECT 1 FROM booking g WHERE g.id = ? AND g.household_id = ? AND g.trip_id = ?
+                   AND g.owner_household_id = ? AND g.visibility = ? AND g.share_cost = ?
+                   AND g.share_confirmation = ? AND g.confirmation_number IS ? AND g.status = ?)`,
+      );
+      rowParams.push(
+        row.id,
+        householdId,
+        tripId,
+        owner,
+        row.visibility ?? "private",
+        row.share_cost ?? 0,
+        row.share_confirmation ?? 0,
+        row.confirmation_number,
+        row.status,
+      );
+    }
+
     const statements: { sql: string; params: unknown[] }[] = [
+      {
+        sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
+              SELECT ?, ?, 'duplicate_merge', ?, ? WHERE ${rowGuards.join(" AND ")}${fence.sql}`,
+        params: [claimId, householdId, keepId, new Date().toISOString(), ...rowParams, ...fence.params],
+      },
       {
         sql: `UPDATE booking
                  SET location = ?, starts_at = ?, starts_at_tz = ?,
@@ -214,7 +250,7 @@ export class DuplicateRepo extends BookingAwareRepo {
                      cancel_by = ?, cancel_by_tz = ?, refundability = ?,
                      cancellation_terms = ?, paid_with_card_id = ?
                WHERE id = ? AND household_id = ? AND trip_id = ? AND owner_household_id = ?
-                 AND visibility = ? AND share_confirmation = ?`,
+                 AND visibility = ? AND share_confirmation = ?${claimed}`,
         params: [
           patch.location,
           patch.startsAt,
@@ -239,6 +275,7 @@ export class DuplicateRepo extends BookingAwareRepo {
           owner,
           keeper.visibility ?? "private",
           keeper.share_confirmation ?? 0,
+          claimId,
         ],
       },
       // The travelers of every merged booking become travelers of the
@@ -248,8 +285,8 @@ export class DuplicateRepo extends BookingAwareRepo {
       {
         sql: `INSERT OR IGNORE INTO booking_person (booking_id, person_id)
               SELECT ?, person_id FROM booking_person
-               WHERE booking_id IN (${placeholders})`,
-        params: [keepId, ...targets],
+               WHERE booking_id IN (${placeholders})${claimed}`,
+        params: [keepId, ...targets, claimId],
       },
       // draft_booking.booking_id is ON DELETE SET NULL, so without this the
       // accepted draft that created a merged booking would keep its
@@ -258,20 +295,27 @@ export class DuplicateRepo extends BookingAwareRepo {
       {
         sql: `UPDATE draft_booking
                  SET booking_id = ?
-               WHERE household_id = ? AND booking_id IN (${placeholders})`,
-        params: [keepId, owner, ...targets],
+               WHERE household_id = ? AND booking_id IN (${placeholders})${claimed}`,
+        params: [keepId, owner, ...targets, claimId],
       },
       {
         sql: `DELETE FROM booking
-               WHERE household_id = ? AND trip_id = ? AND owner_household_id = ? AND id IN (${placeholders})`,
-        params: [householdId, tripId, owner, ...targets],
+               WHERE household_id = ? AND trip_id = ? AND owner_household_id = ? AND id IN (${placeholders})${claimed}`,
+        params: [householdId, tripId, owner, ...targets, claimId],
+      },
+      {
+        sql: "DELETE FROM write_claim WHERE id = ?",
+        params: [claimId],
       },
     ];
 
-    await this.unscopedBatchRun(
-      "atomic duplicate merge: fold prevalidated in-household bookings of one prevalidated in-household trip into one survivor; every statement re-asserts household_id",
+    const results = await this.unscopedBatchRun(
+      "atomic duplicate merge: fold prevalidated in-household bookings of one prevalidated in-household trip into one survivor; every statement re-asserts household_id and requires this merge's claim",
       statements,
     );
+    if ((results[0]?.meta?.changes ?? 0) !== 1) {
+      await this.raiseLostWrite(tripId);
+    }
 
     const result = await this.visibleRow(keepId);
     if (!result) throw new Error("Merged booking disappeared immediately after the merge");

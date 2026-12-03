@@ -269,39 +269,63 @@ export class AuditRepo extends TenantRepo {
 
   /**
    * #96: a confirmation number another household explicitly SHARED on a
-   * trip was revealed by this caller. The reveal is already in the caller's
-   * own household log (recordReveal); this writes the same fact into the
-   * OWNER household's log, so the household whose secret it is can see who,
-   * from which trip, unmasked it. No value, ever -- names and ids only.
+   * trip was revealed by this caller. BOTH audit rows -- the revealer's own
+   * household log and the OWNER household's log -- are written in ONE D1
+   * batch, from the validated reveal snapshot, and are not conditioned on the
+   * booking's current state: the plaintext has already been decrypted, so a
+   * concurrent un-share or delete must not be able to make the owner's record
+   * disappear. Both inserts must report a written row, or this throws and the
+   * route never returns the plaintext.
    *
    * Callers must have performed the reveal through BookingRepo (which proved
    * the booking is shared with share_confirmation and on `tripId`) and pass
    * the owner household id BookingRepo returned, never one from a request.
    */
-  async recordCrossHouseholdReveal(ownerHouseholdId: string, input: { subjectId: string; tripId: string }): Promise<void> {
-    if (ownerHouseholdId === this.ctx.householdId) return;
+  async recordCrossHouseholdReveal(
+    ownerHouseholdId: string,
+    input: { subjectId: string; tripId: string },
+  ): Promise<AuditEntry> {
+    if (ownerHouseholdId === this.ctx.householdId) {
+      throw new ValidationError("A cross-household reveal must name another household");
+    }
     this.requireWrite();
     if (!input.tripId || !input.subjectId) {
       throw new ValidationError("A booking audit entry requires its booking and validated trip id");
     }
-    await this.unscopedRun(
-      "cross-household reveal record: the owner household of a booking shared on a trip the caller was authorized for",
-      `INSERT INTO audit_log
+    const at = new Date().toISOString();
+    const entry: AuditEntry = {
+      id: newId(),
+      event: "confirmation_reveal",
+      actorUserId: this.ctx.userId,
+      actorEmail: this.actorEmail(),
+      subjectType: "booking",
+      subjectId: input.subjectId,
+      field: "confirmation_number",
+      tripId: input.tripId,
+      selfService: false,
+      fields: null,
+      at,
+    };
+    const insert = `INSERT INTO audit_log
          (id, household_id, event, actor_user_id, actor_email, subject_type, subject_id, field, trip_id, self_service, detail, at)
-       SELECT ?, ?, 'confirmation_reveal', ?, ?, 'booking', ?, 'confirmation_number', ?, 0, NULL, ?
-        WHERE EXISTS (SELECT 1 FROM booking WHERE id = ? AND trip_id = ? AND owner_household_id = ?
-                         AND visibility = 'shared' AND share_confirmation = 1)`,
-      newId(),
-      ownerHouseholdId,
-      this.ctx.userId,
-      this.actorEmail(),
-      input.subjectId,
-      input.tripId,
-      new Date().toISOString(),
-      input.subjectId,
-      input.tripId,
-      ownerHouseholdId,
+       VALUES (?, ?, 'confirmation_reveal', ?, ?, 'booking', ?, 'confirmation_number', ?, 0, NULL, ?)`;
+    const results = await this.unscopedBatchRun(
+      "cross-household reveal record: the caller's own log and the owner household of a booking shared on a trip the caller was authorized for, atomically",
+      [
+        {
+          sql: insert,
+          params: [entry.id, this.ctx.householdId, this.ctx.userId, entry.actorEmail, input.subjectId, input.tripId, at],
+        },
+        {
+          sql: insert,
+          params: [newId(), ownerHouseholdId, this.ctx.userId, entry.actorEmail, input.subjectId, input.tripId, at],
+        },
+      ],
     );
+    if (results.length !== 2 || results.some((r) => (r.meta?.changes ?? 0) !== 1)) {
+      throw new Error("Cross-household reveal could not be recorded in both audit logs");
+    }
+    return entry;
   }
 
   /**

@@ -264,3 +264,36 @@ describe("ImportReviewRepo.createTripFromDrafts duplicate guard", () => {
     ).resolves.toBeTruthy();
   });
 });
+
+/**
+ * #96 review finding 8: a booking whose confirmation number its household
+ * shared with the trip is sealed under the TRIP key (`t1.`). Import matching
+ * must still read it -- for the positive match and for the negative evidence
+ * of a different number.
+ */
+describe("ImportReviewRepo matching against a trip-key (shared) confirmation", () => {
+  async function sharedBooking(confirmationNumber: string) {
+    const created = await bookings().create(booking({ confirmationNumber }));
+    await bookings().setSharing(created.id, { visibility: "shared", shareConfirmation: true });
+    const stored = await env.DB.prepare("SELECT confirmation_number FROM booking WHERE id = ?")
+      .bind(created.id).first<string>("confirmation_number");
+    expect(stored).toMatch(/^t1\./);
+    return created;
+  }
+
+  it("flags an import with the SAME confirmation number, on the confirmation itself", async () => {
+    await sharedBooking("HX7T2Q");
+    const [draftId] = await makeDrafts(draftInput({ confirmationNumber: "hx7-t2q", title: "DL1423 rebooked" }));
+    const [pending] = await reviews().listPending();
+    expect(pending?.duplicates[0]).toMatchObject({ target: "booking", reason: "confirmation", confidence: "high" });
+    await expect(reviews().acceptIntoTrip([draftId!], "t1")).rejects.toThrow(ConflictError);
+  });
+
+  it("does NOT flag an import with a DIFFERENT confirmation number, however alike it looks", async () => {
+    await sharedBooking("HX7T2Q");
+    const [draftId] = await makeDrafts(draftInput({ confirmationNumber: "ZZ99QQ" }));
+    expect((await reviews().listPending())[0]?.duplicates).toEqual([]);
+    const result = await reviews().acceptIntoTrip([draftId!], "t1");
+    expect(result.acceptedDraftIds).toEqual([draftId]);
+  });
+});

@@ -10,7 +10,13 @@ import { BookingRepo } from "../../../src/server/repos/booking.js";
 import { CardRepo } from "../../../src/server/repos/card.js";
 import { PersonRepo } from "../../../src/server/repos/person.js";
 import { TripRepo } from "../../../src/server/repos/trip.js";
-import { TenantScopeError } from "../../../src/server/repos/base.js";
+import { ConflictError, ForbiddenError, TenantScopeError } from "../../../src/server/repos/base.js";
+import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { CollaborativeTripRepo } from "../../../src/server/repos/collaborative-trip.js";
+import { DecisionRepo } from "../../../src/server/repos/decision.js";
+import { DuplicateRepo } from "../../../src/server/repos/duplicates.js";
+import { AuditRepo } from "../../../src/server/repos/audit.js";
+import { householdCipher } from "../../../src/server/repos/household-key.js";
 import type { Booking } from "../../../src/server/repos/booking.js";
 import type { Trip } from "../../../src/server/repos/trip.js";
 import type { TripRollup } from "../../../src/server/repos/rollup.js";
@@ -37,6 +43,10 @@ const USERS = {
   bAdmin: { id: "u-b-admin", email: "b-admin@example.com", household: "hh-b", role: "admin" },
   bViewer: { id: "u-b-viewer", email: "b-viewer@example.com", household: "hh-b", role: "viewer" },
   cOwner: { id: "u-c-owner", email: "c-owner@example.com", household: "hh-c", role: "owner" },
+  // Individual trip guests (0014): a viewer household_member row and a
+  // trip_member row, but NO linked person -- not real household members.
+  aGuest: { id: "u-a-guest", email: "a-guest@example.com", household: "hh-a", role: "viewer" },
+  bGuest: { id: "u-b-guest", email: "b-guest@example.com", household: "hh-b", role: "viewer" },
 } as const;
 type Who = keyof typeof USERS;
 
@@ -86,6 +96,11 @@ beforeEach(async () => {
   await env.DB.prepare(
     `INSERT INTO person (id,household_id,display_name,created_at) VALUES ('p-a','hh-a','Alice Alpha',?),('p-b','hh-b','Bob Bravo',?)`,
   ).bind(now, now).run();
+  // u-b-viewer is a REAL household viewer: a linked person row, unlike an
+  // individual trip guest (see the guest-only regression below).
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,user_id,display_name,created_at) VALUES ('p-bv','hh-b','u-b-viewer','Val Bravo',?)",
+  ).bind(now).run();
   await env.DB.prepare("INSERT INTO trip_person (trip_id,person_id) VALUES ('t-a','p-a')").run();
 });
 
@@ -293,7 +308,7 @@ describe("hard privacy boundaries between households (#96)", () => {
 
     expect(await body(await call("bOwner", "/api/trips/t-a/travelers"))).toEqual([]);
     const people = await body<{ id: string }[]>(await call("bOwner", "/api/people"));
-    expect(people.map((p) => p.id)).toEqual(["p-b"]);
+    expect(people.map((p) => p.id).sort()).toEqual(["p-b", "p-bv"]);
     const cards = await body<{ id: string }[]>(await call("bOwner", "/api/cards"));
     expect(cards.map((c) => c.id)).toEqual(["card-b"]);
     await expectStatus("bOwner", "/api/trips/t-a2/bookings", {}, 404);
@@ -537,3 +552,345 @@ describe("decision board across households (#96)", () => {
     expect(forA).toMatchObject({ costCents: null, ownedByViewer: false });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Adversarial review regressions (#96, review of c064abe)
+// ---------------------------------------------------------------------------
+
+const ids = {
+  aOwner: { householdId: "hh-a", userId: "u-a-owner", role: "owner" } as HouseholdContext,
+  bOwner: { householdId: "hh-b", userId: "u-b-owner", role: "owner" } as HouseholdContext,
+};
+
+/** B's trip-scoped collaborator context for t-a, exactly as authorizeTrip mints it. */
+async function bScope(): Promise<HouseholdContext> {
+  const scope = await new CollaborativeTripRepo(env.DB, ids.bOwner).collaboratorScope("t-a");
+  if (!scope) throw new Error("B is not collaborating on t-a");
+  return scope;
+}
+
+/**
+ * Pause an in-flight repository call: after `method` resolves on THIS
+ * instance, run `during` before handing its result back -- the window in
+ * which a real concurrent request could act.
+ */
+function pauseAfter<T extends object>(repo: T, method: string, during: () => Promise<unknown>): T {
+  const target = repo as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const original = target[method]!.bind(repo);
+  let fired = false;
+  target[method] = async (...args: unknown[]) => {
+    const result = await original(...args);
+    if (!fired) {
+      fired = true;
+      await during();
+    }
+    return result;
+  };
+  return repo;
+}
+
+async function bookingRow(id: string) {
+  return await env.DB.prepare(
+    "SELECT title, visibility, share_cost, share_confirmation, confirmation_number, status FROM booking WHERE id = ?",
+  ).bind(id).first<{ title: string; visibility: string; share_cost: number; share_confirmation: number; confirmation_number: string | null; status: string }>();
+}
+
+const removeB = () => call("aOwner", "/api/trips/t-a/collaborators/hh-b", { method: "DELETE" });
+const bLeaves = () => call("bOwner", "/api/trips/t-a/collaborators/hh-b", { method: "DELETE" });
+
+describe("finding 1: individual trip guests do not inherit household collaboration", () => {
+  it("a guest of ONE of B's trips sees none of the trips shared with B, nor B's rows on them", async () => {
+    const { bPrivate, bShared } = await scenario();
+    await env.DB.prepare(
+      "INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES ('t-b','u-b-guest','editor',?)",
+    ).bind(now).run();
+
+    // The guest's own trip still works ...
+    expect((await body<Trip[]>(await call("bGuest", "/api/trips"))).map((t) => t.id)).toEqual(["t-b"]);
+    await expectStatus("bGuest", "/api/trips/t-b", {}, 200);
+    // ... but nothing shared with B is reachable: list, lookup, authorization.
+    await expectStatus("bGuest", "/api/trips/t-a", {}, 404);
+    await expectStatus("bGuest", "/api/trips/t-a/bookings", {}, 404);
+    await expectStatus("bGuest", "/api/trips/t-a/rollup", {}, 404);
+    await expectStatus("bGuest", "/api/trips/t-a/decisions", {}, 404);
+    await expectStatus("bGuest", `/api/bookings/${bPrivate.id}/artifact`, {}, 404);
+    await expectStatus("bGuest", `/api/trips/t-a/bookings/${bShared.id}/reveal`, json("POST", {}), 404);
+    await expectStatus("bGuest", `/api/bookings/${bPrivate.id}/sharing`, json("PUT", { visibility: "shared" }), 404);
+    const repo = new CollaborativeTripRepo(env.DB, { householdId: "hh-b", userId: "u-b-guest", role: "viewer" });
+    expect(await repo.collaboratorScope("t-a")).toBeUndefined();
+    expect(await repo.sharedTrips()).toEqual([]);
+    expect(await repo.sharedTrip("t-a")).toBeUndefined();
+    expect(await repo.tripIdForBooking(bPrivate.id)).toBeUndefined();
+
+    // A real viewer of B (linked person) still sees the shared trip read-only.
+    await expectStatus("bViewer", "/api/trips/t-a", {}, 200);
+    expect((await listBookings("bViewer")).some((b) => b.id === bPrivate.id)).toBe(true);
+  });
+});
+
+describe("finding 2: removal/leave fences in-flight collaborator writes", () => {
+  for (const [label, revoke] of [["removed", removeB], ["leaves", bLeaves]] as const) {
+    it(`a sharing request paused while B is ${label} republishes nothing`, async () => {
+      const { bPrivate } = await scenario();
+      const repo = pauseAfter(new BookingRepo(env.DB, await bScope(), ring), "visibleRow", async () => {
+        expect((await revoke()).status).toBe(204);
+      });
+      await expect(
+        repo.setSharing(bPrivate.id, { visibility: "shared", shareCost: true, shareConfirmation: true }),
+      ).rejects.toThrow(ForbiddenError);
+      const row = await bookingRow(bPrivate.id);
+      expect(row).toMatchObject({ visibility: "private", share_cost: 0, share_confirmation: 0 });
+      expect(row?.confirmation_number).toMatch(/^v2\./);
+      // And A sees nothing of it.
+      expect((await listBookings("aOwner")).some((b) => b.id === bPrivate.id)).toBe(false);
+    });
+  }
+
+  it("fences create, edit, status and delete of bookings, and option sharing, after removal", async () => {
+    const { bShared } = await scenario();
+    const scope = await bScope();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "B opt", cost_cents: 100 })),
+    );
+    const bookings = new BookingRepo(env.DB, scope, ring);
+    const decisions = new DecisionRepo(env.DB, scope);
+    expect((await removeB()).status).toBe(204);
+
+    await expect(bookings.create({ tripId: "t-a", kind: "other", title: "late", details: {} })).rejects.toThrow(ForbiddenError);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM booking WHERE title = 'late'").first("n")).toBe(0);
+    // B's rows are private again, so its stale context can no longer write them.
+    const stale = pauseAfter(new BookingRepo(env.DB, scope, ring), "visibleRow", async () => {});
+    await expect(stale.update(bShared.id, { title: "late edit" })).rejects.toThrow();
+    await expect(decisions.setOptionSharing("t-a", group.id, opt.id, { visibility: "shared", share_cost: true })).rejects.toThrow();
+    expect(await env.DB.prepare("SELECT visibility, share_cost FROM decision_option WHERE id = ?").bind(opt.id).first())
+      .toEqual({ visibility: "private", share_cost: 0 });
+    expect((await bookingRow(bShared.id))?.title).toBe("B shared tour");
+  });
+
+  it("an option-sharing request paused across removal changes nothing (403)", async () => {
+    await joinB();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "B opt", cost_cents: 100 })),
+    );
+    const repo = pauseAfter(new DecisionRepo(env.DB, await bScope()), "option", async () => {
+      expect((await removeB()).status).toBe(204);
+    });
+    await expect(repo.setOptionSharing("t-a", group.id, opt.id, { visibility: "shared", share_cost: true }))
+      .rejects.toThrow(ForbiddenError);
+    expect(await env.DB.prepare("SELECT visibility, share_cost FROM decision_option WHERE id = ?").bind(opt.id).first())
+      .toEqual({ visibility: "private", share_cost: 0 });
+  });
+
+  it("a booking edit paused while a household member is removed from B changes nothing", async () => {
+    const { bPrivate } = await scenario();
+    const repo = pauseAfter(new BookingRepo(env.DB, await bScope(), ring), "visibleRow", async () => {
+      await env.DB.prepare("UPDATE household_member SET role = 'viewer' WHERE household_id='hh-b' AND user_id='u-b-owner'").run();
+    });
+    await expect(repo.update(bPrivate.id, { title: "demoted edit" })).rejects.toThrow(ForbiddenError);
+    expect((await bookingRow(bPrivate.id))?.title).toBe("B private flight");
+  });
+});
+
+describe("finding 3: option edits never reverse a privacy change", () => {
+  async function sharedOption() {
+    await joinB();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", {
+        title: "B opt", cost_cents: 100, visibility: "shared", share_cost: true,
+      })),
+    );
+    return { group, opt };
+  }
+  const optionState = (id: string) =>
+    env.DB.prepare("SELECT title, visibility, share_cost FROM decision_option WHERE id = ?").bind(id).first();
+  const unshare = (groupId: string, optId: string) =>
+    call("aOwner", `/api/trips/t-a/decisions/${groupId}/options/${optId}/sharing`, json("PUT", { visibility: "private" }));
+
+  it("an ordinary edit racing an un-share keeps the un-share", async () => {
+    const { group, opt } = await sharedOption();
+    const repo = pauseAfter(new DecisionRepo(env.DB, await bScope()), "option", async () => {
+      expect((await unshare(group.id, opt.id)).status).toBe(204);
+    });
+    await repo.saveOption("t-a", group.id, { title: "Renamed", cost_cents: 100 }, opt.id);
+    expect(await optionState(opt.id)).toEqual({ title: "Renamed", visibility: "private", share_cost: 0 });
+  });
+
+  it("an explicit sharing edit racing an un-share is a 409, and writes nothing", async () => {
+    const { group, opt } = await sharedOption();
+    const repo = pauseAfter(new DecisionRepo(env.DB, await bScope()), "option", async () => {
+      expect((await unshare(group.id, opt.id)).status).toBe(204);
+    });
+    await expect(
+      repo.saveOption("t-a", group.id, { title: "Renamed", cost_cents: 100, visibility: "shared", share_cost: true }, opt.id),
+    ).rejects.toThrow(ConflictError);
+    expect(await optionState(opt.id)).toEqual({ title: "B opt", visibility: "private", share_cost: 0 });
+  });
+
+  it("an edit racing removal is refused (403) and writes nothing", async () => {
+    const { group, opt } = await sharedOption();
+    const repo = pauseAfter(new DecisionRepo(env.DB, await bScope()), "option", async () => {
+      expect((await removeB()).status).toBe(204);
+    });
+    await expect(repo.saveOption("t-a", group.id, { title: "Renamed", cost_cents: 100 }, opt.id)).rejects.toThrow(ForbiddenError);
+    expect(await optionState(opt.id)).toEqual({ title: "B opt", visibility: "private", share_cost: 0 });
+  });
+
+  it("an individual trip editor can edit an option but never share it", async () => {
+    await joinB();
+    await env.DB.prepare("INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES ('t-a','u-a-guest','editor',?)").bind(now).run();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("aOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "A opt", cost_cents: 100 })),
+    );
+    const path = `/api/trips/t-a/decisions/${group.id}/options/${opt.id}`;
+    await expectStatus("aGuest", path, json("PUT", { title: "A opt 2", cost_cents: 100 }), 200);
+    await expectStatus("aGuest", path, json("PUT", { title: "A opt 3", cost_cents: 100, visibility: "shared" }), 403);
+    await expectStatus("aGuest", path, json("PUT", { title: "A opt 3", cost_cents: 100, visibility: "private" }), 403);
+    expect(await optionState(opt.id)).toEqual({ title: "A opt 2", visibility: "private", share_cost: 0 });
+  });
+});
+
+describe("finding 4: a duplicate merge that loses its race deletes nothing", () => {
+  it("leaves every source booking untouched when the keeper changed mid-merge", async () => {
+    await joinB();
+    const keeper = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" });
+    const source = await createBooking("aOwner", "t-a", {
+      title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC", confirmationNumber: "SRC-ONLY-77", costCents: 4200,
+    });
+    const before = await bookingRow(source.id);
+    const repo = pauseAfter(new DuplicateRepo(env.DB, ids.aOwner, ring), "rebindConfirmation", async () => {
+      // A concurrent privacy change on the keeper.
+      expect((await call("aOwner", `/api/bookings/${keeper.id}/sharing`, json("PUT", { visibility: "shared" }))).status).toBe(200);
+    });
+    await expect(repo.merge("t-a", keeper.id, [source.id])).rejects.toThrow(ConflictError);
+    expect(await bookingRow(source.id)).toEqual(before);
+    expect(await env.DB.prepare("SELECT cost_cents FROM booking WHERE id = ?").bind(source.id).first("cost_cents")).toBe(4200);
+    expect(await bookingRow(keeper.id)).toMatchObject({ visibility: "shared", confirmation_number: null });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM write_claim").first("n")).toBe(0);
+    // Without the race, the same merge goes through.
+    const merged = await new DuplicateRepo(env.DB, ids.aOwner, ring).merge("t-a", keeper.id, [source.id]);
+    expect(merged.id).toBe(keeper.id);
+    expect(await bookingRow(source.id)).toBeNull();
+  });
+});
+
+describe("finding 5: deleting the host trip never destroys another household's items", () => {
+  it("refuses (409) for the host owner and for an individual trip editor while B has items", async () => {
+    const { bPrivate, bShared } = await scenario();
+    await env.DB.prepare("INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES ('t-a','u-a-guest','editor',?)").bind(now).run();
+    await expectStatus("aOwner", "/api/trips/t-a", { method: "DELETE" }, 409);
+    await expectStatus("aGuest", "/api/trips/t-a", { method: "DELETE" }, 409);
+    expect(await bookingRow(bPrivate.id)).not.toBeNull();
+    expect(await bookingRow(bShared.id)).not.toBeNull();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip WHERE id='t-a'").first("n")).toBe(1);
+  });
+
+  it("refuses while only a private decision option of B remains, and deletes once B's items are gone", async () => {
+    await joinB();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "B private", cost_cents: 1 })),
+    );
+    await expectStatus("aOwner", "/api/trips/t-a", { method: "DELETE" }, 409);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM decision_option WHERE id = ?").bind(opt.id).first("n")).toBe(1);
+    await expectStatus("bOwner", `/api/trips/t-a/decisions/${group.id}/options/${opt.id}`, json("DELETE", {}), 204);
+    await expectStatus("aOwner", "/api/trips/t-a", { method: "DELETE" }, 204);
+  });
+});
+
+describe("finding 6: revocation and re-sealing commit atomically", () => {
+  class FlakyRepo extends CollaborativeTripRepo {
+    static failures = 0;
+    protected override ownerKeys(householdId: string) {
+      const real = super.ownerKeys(householdId);
+      return {
+        seal: async (...args: Parameters<typeof real.seal>) => {
+          if (FlakyRepo.failures > 0) {
+            FlakyRepo.failures--;
+            throw new Error("injected key failure");
+          }
+          return await real.seal(...args);
+        },
+      };
+    }
+  }
+
+  it("rolls back entirely on a key failure, and a retry then succeeds", async () => {
+    const { bShared } = await scenario();
+    await call("bOwner", `/api/bookings/${bShared.id}/sharing`, json("PUT", { visibility: "shared", shareCost: true, shareConfirmation: true }));
+    const sealed = (await bookingRow(bShared.id))!.confirmation_number!;
+    expect(sealed).toMatch(/^t1\./);
+
+    FlakyRepo.failures = 1;
+    await expect(new FlakyRepo(env.DB, ids.aOwner, ring).removeHousehold("t-a", "hh-b")).rejects.toThrow(/injected/);
+    // Nothing happened: still collaborating, still shared, ciphertext unchanged.
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_household").first("n")).toBe(1);
+    expect(await bookingRow(bShared.id)).toMatchObject({ visibility: "shared", share_confirmation: 1, confirmation_number: sealed });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM write_claim").first("n")).toBe(0);
+
+    await new FlakyRepo(env.DB, ids.aOwner, ring).removeHousehold("t-a", "hh-b");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_household").first("n")).toBe(0);
+    const after = await bookingRow(bShared.id);
+    expect(after).toMatchObject({ visibility: "private", share_cost: 0, share_confirmation: 0 });
+    expect(after?.confirmation_number).toMatch(/^v2\./);
+    expect(await body(await call("bOwner", `/api/trips/t-b/bookings`))).toEqual([]);
+  });
+
+  it("a ciphertext that changes mid-revocation is not clobbered; the revocation re-reads and completes", async () => {
+    const { bShared } = await scenario();
+    await call("bOwner", `/api/bookings/${bShared.id}/sharing`, json("PUT", { visibility: "shared", shareCost: true, shareConfirmation: true }));
+    const repo = new CollaborativeTripRepo(env.DB, ids.aOwner, ring);
+    const keys = repo as unknown as { tripKeys: (t: string) => { open: (...a: unknown[]) => Promise<string> } };
+    const realTripKeys = keys.tripKeys.bind(repo);
+    let raced = false;
+    keys.tripKeys = (t: string) => {
+      const real = realTripKeys(t);
+      return {
+        open: async (...a: unknown[]) => {
+          const plain = await real.open(...a);
+          if (!raced) {
+            raced = true;
+            // B changes the number while A's revocation is preparing.
+            expect((await call("bOwner", `/api/bookings/${bShared.id}`, json("PUT", { confirmationNumber: "BSHR-NEW-1" }))).status).toBe(200);
+          }
+          return plain;
+        },
+      };
+    };
+    await repo.removeHousehold("t-a", "hh-b");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_household").first("n")).toBe(0);
+    expect((await bookingRow(bShared.id))?.confirmation_number).toMatch(/^v2\./);
+    // The NEW number survived, sealed under B's own key -- not the stale one.
+    const stored = (await bookingRow(bShared.id))!.confirmation_number!;
+    expect(await householdCipher(env.DB, "hh-b", ring).open(confirmationRef(bShared.id), stored)).toBe("BSHR-NEW-1");
+  });
+});
+
+describe("finding 7: a cross-household reveal is always on the owner's record", () => {
+  it("records both households' entries even if the booking is un-shared right after decryption", async () => {
+    const { bShared } = await scenario();
+    await call("bOwner", `/api/bookings/${bShared.id}/sharing`, json("PUT", { visibility: "shared", shareCost: true, shareConfirmation: true }));
+    const revealed = await new BookingRepo(env.DB, ids.aOwner, ring).revealConfirmationDetailed(bShared.id, "t-a");
+    expect(revealed.value).toBe("BSHR-9999");
+    // Paused here: B un-shares (and could delete) before the audit write.
+    expect((await call("bOwner", `/api/bookings/${bShared.id}/sharing`, json("PUT", { visibility: "private" }))).status).toBe(200);
+    await new AuditRepo(env.DB, ids.aOwner).recordCrossHouseholdReveal(revealed.ownerHouseholdId, {
+      subjectId: bShared.id,
+      tripId: "t-a",
+    });
+    const rows = await env.DB.prepare(
+      "SELECT household_id FROM audit_log WHERE event='confirmation_reveal' AND subject_id = ? ORDER BY household_id",
+    ).bind(bShared.id).all();
+    expect(rows.results).toEqual([{ household_id: "hh-a" }, { household_id: "hh-b" }]);
+  });
+
+  it("refuses to treat an own-household reveal as cross-household", async () => {
+    await expect(
+      new AuditRepo(env.DB, ids.aOwner).recordCrossHouseholdReveal("hh-a", { subjectId: "x", tripId: "t-a" }),
+    ).rejects.toThrow();
+  });
+});
+

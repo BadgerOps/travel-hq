@@ -484,21 +484,21 @@ trips.post("/:tripId/bookings/:bookingId/reveal", async (c) => {
   // cannot account for is worse than a reveal that failed, so an audit write
   // that fails takes the request down with it (500) rather than handing back
   // plaintext off the record.
-  const entry = await new AuditRepo(db, identity).recordReveal({
-    event: "confirmation_reveal",
-    subjectType: "booking",
-    subjectId: bookingId,
-    field: "confirmation_number",
-    tripId,
-  });
-  // #96: another household's SHARED confirmation number -- the household
-  // whose secret it is gets the same record in its own log.
-  if (value !== null) {
-    await new AuditRepo(db, identity).recordCrossHouseholdReveal(revealed.ownerHouseholdId, {
-      subjectId: bookingId,
-      tripId,
-    });
-  }
+  // #96: another household's SHARED confirmation number -- both households'
+  // logs get the record, atomically, from this validated snapshot.
+  const crossHousehold = value !== null && revealed.ownerHouseholdId !== identity.householdId;
+  const entry = crossHousehold
+    ? await new AuditRepo(db, identity).recordCrossHouseholdReveal(revealed.ownerHouseholdId, {
+        subjectId: bookingId,
+        tripId,
+      })
+    : await new AuditRepo(db, identity).recordReveal({
+        event: "confirmation_reveal",
+        subjectType: "booking",
+        subjectId: bookingId,
+        field: "confirmation_number",
+        tripId,
+      });
 
   // The ephemeral half: the same event in the structured log stream, joined to
   // the row by auditId and to the request by the logger's own requestId. Ids

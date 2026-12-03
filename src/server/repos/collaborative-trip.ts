@@ -1,5 +1,5 @@
 import { newId } from "../ids.js";
-import type { Keyring } from "../crypto/envelope.js";
+import type { HouseholdCipher, Keyring, TripCipher } from "../crypto/envelope.js";
 import { isTripEnvelope } from "../crypto/envelope.js";
 import { randomToken, sha256Hex } from "../oidc/tokens.js";
 import {
@@ -150,6 +150,24 @@ export function effectiveCollaboratorWrite(householdRole: Role, collaboratorRole
   return householdRole !== "viewer" && collaboratorRole === "contributor";
 }
 
+/**
+ * "The caller is a REAL member of the collaborating household `c`" (#96),
+ * re-checked live in every cross-household lookup. Binds one parameter: the
+ * caller's user id.
+ *
+ * Owners and admins are real members. A viewer is one only with a linked
+ * person row in that household -- the same distinction
+ * HouseholdMemberRepo.requireRosterRead() draws. An individual trip guest
+ * (0014) also holds a viewer household_member row, but no person row: they
+ * were invited to ONE trip of that household, and must not inherit every
+ * trip other households share with it.
+ */
+const REAL_MEMBER_SQL = `EXISTS (
+  SELECT 1 FROM household_member rm
+   WHERE rm.household_id = c.household_id AND rm.user_id = ?
+     AND (rm.role IN ('owner','admin')
+          OR EXISTS (SELECT 1 FROM person rp WHERE rp.household_id = rm.household_id AND rp.user_id = rm.user_id)))`;
+
 export class CollaborativeTripRepo extends TenantRepo {
   constructor(
     db: D1Database,
@@ -177,9 +195,11 @@ export class CollaborativeTripRepo extends TenantRepo {
       `SELECT t.household_id, c.role
          FROM trip_collaborator_household c
          JOIN trip t ON t.id = c.trip_id
-        WHERE c.trip_id = ? AND c.household_id = ? AND t.household_id <> c.household_id`,
+        WHERE c.trip_id = ? AND c.household_id = ? AND t.household_id <> c.household_id
+          AND ${REAL_MEMBER_SQL}`,
       tripId,
       this.ctx.householdId,
+      this.ctx.userId,
     );
     const row = rows[0];
     if (!row) return undefined;
@@ -217,9 +237,11 @@ export class CollaborativeTripRepo extends TenantRepo {
          JOIN trip_collaborator_household c ON c.trip_id = b.trip_id AND c.household_id = ?
         WHERE b.id = ?
           AND b.household_id <> c.household_id
-          AND (b.owner_household_id = c.household_id OR b.visibility = 'shared')`,
+          AND (b.owner_household_id = c.household_id OR b.visibility = 'shared')
+          AND ${REAL_MEMBER_SQL}`,
       this.ctx.householdId,
       bookingId,
+      this.ctx.userId,
     );
     return rows[0]?.trip_id;
   }
@@ -236,8 +258,10 @@ export class CollaborativeTripRepo extends TenantRepo {
          JOIN trip t ON t.id = c.trip_id
          JOIN household oh ON oh.id = t.household_id
         WHERE c.household_id = ? AND t.household_id <> c.household_id
+          AND ${REAL_MEMBER_SQL}
         ORDER BY t.starts_on IS NULL, t.starts_on`,
       this.ctx.householdId,
+      this.ctx.userId,
     );
     const viewerName = await this.householdName(this.ctx.householdId);
     return rows.map((row) => this.toSharedTrip(row, viewerName));
@@ -254,9 +278,11 @@ export class CollaborativeTripRepo extends TenantRepo {
          FROM trip_collaborator_household c
          JOIN trip t ON t.id = c.trip_id
          JOIN household oh ON oh.id = t.household_id
-        WHERE c.household_id = ? AND c.trip_id = ? AND t.household_id <> c.household_id`,
+        WHERE c.household_id = ? AND c.trip_id = ? AND t.household_id <> c.household_id
+          AND ${REAL_MEMBER_SQL}`,
       this.ctx.householdId,
       tripId,
+      this.ctx.userId,
     );
     const row = rows[0];
     if (!row) return undefined;
@@ -436,68 +462,122 @@ export class CollaborativeTripRepo extends TenantRepo {
       if (present.length === 0) throw new NotFoundError("That household is not collaborating on this trip");
     }
 
-    await this.unscopedBatchRun(
-      "collaboration revocation: pinned to (trip, departing household); trip ownership or the caller's own membership proved above",
-      [
+    await this.revokeAndReseal(tripId, householdId);
+  }
+
+  /** Seams for the re-seal step; overridable so tests can inject a failure. */
+  protected tripKeys(tripId: string): Pick<TripCipher, "open"> {
+    if (!this.ring) throw new Error("A keyring is required to re-seal shared confirmation numbers");
+    return tripCipher(this.d1Handle, tripId, this.ring);
+  }
+
+  protected ownerKeys(householdId: string): Pick<HouseholdCipher, "seal"> {
+    if (!this.ring) throw new Error("A keyring is required to re-seal shared confirmation numbers");
+    return householdCipher(this.d1Handle, householdId, this.ring);
+  }
+
+  /**
+   * Revocation and re-sealing as ONE atomic step (#96).
+   *
+   *   1. Read every trip-key (`t1.`) confirmation number the departing
+   *      household owns on the trip, and prepare its replacement under that
+   *      household's OWN DEK -- all decryption and encryption happens here,
+   *      before anything is written. A key, D1 or Worker failure in this
+   *      phase changes nothing, and the caller can simply retry.
+   *   2. One D1 batch. Statement 0 writes a claim ONLY if the departing
+   *      household is still collaborating and its trip-key envelopes are
+   *      still exactly the set read in step 1 (same rows, same ciphertext).
+   *      Every later statement -- each ciphertext swap, the privacy reset of
+   *      its bookings and options, and the membership DELETE -- requires that
+   *      claim, and the last statement removes it.
+   *
+   * A concurrent edit in between therefore leaves membership AND ciphertext
+   * untouched (409, retry), instead of revoking access while a confirmation
+   * number is still readable with the trip key.
+   */
+  private async revokeAndReseal(tripId: string, householdId: string): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const rows = await this.unscoped<{ id: string; confirmation_number: string }>(
+        "re-seal read pinned to (trip, departing household) before revocation",
+        `SELECT id, confirmation_number FROM booking
+          WHERE trip_id = ? AND owner_household_id = ? AND household_id <> owner_household_id
+            AND confirmation_number LIKE 't1.%'
+          ORDER BY id`,
+        tripId,
+        householdId,
+      );
+      const replacements: { id: string; from: string; to: string }[] = [];
+      if (rows.length > 0) {
+        const fromTrip = this.tripKeys(tripId);
+        const toOwner = this.ownerKeys(householdId);
+        for (const row of rows) {
+          if (!isTripEnvelope(row.confirmation_number)) continue;
+          const plain = await fromTrip.open(confirmationRef(row.id), row.confirmation_number);
+          replacements.push({
+            id: row.id,
+            from: row.confirmation_number,
+            to: await toOwner.seal(confirmationRef(row.id), plain),
+          });
+        }
+      }
+
+      const claimId = newId();
+      const claimed = " AND EXISTS (SELECT 1 FROM write_claim wc WHERE wc.id = ?)";
+      const exact = replacements
+        .map(() => " AND EXISTS (SELECT 1 FROM booking x WHERE x.id = ? AND x.trip_id = ? AND x.owner_household_id = ? AND x.confirmation_number = ?)")
+        .join("");
+      const exactParams = replacements.flatMap((r) => [r.id, tripId, householdId, r.from]);
+      const statements: { sql: string; params: unknown[] }[] = [
         {
-          sql: "DELETE FROM trip_collaborator_household WHERE trip_id = ? AND household_id = ?",
-          params: [tripId, householdId],
+          sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
+                SELECT ?, ?, 'collaborator_revoke', ?, ?
+                 WHERE EXISTS (SELECT 1 FROM trip_collaborator_household WHERE trip_id = ? AND household_id = ?)
+                   AND (SELECT COUNT(*) FROM booking
+                         WHERE trip_id = ? AND owner_household_id = ? AND household_id <> owner_household_id
+                           AND confirmation_number LIKE 't1.%') = ?${exact}`,
+          params: [
+            claimId, householdId, tripId, new Date().toISOString(),
+            tripId, householdId,
+            tripId, householdId, replacements.length,
+            ...exactParams,
+          ],
         },
+        ...replacements.map((r) => ({
+          sql: `UPDATE booking SET confirmation_number = ?
+                 WHERE id = ? AND trip_id = ? AND owner_household_id = ? AND confirmation_number = ?${claimed}`,
+          params: [r.to, r.id, tripId, householdId, r.from, claimId],
+        })),
         {
           sql: `UPDATE booking SET visibility = 'private', share_cost = 0, share_confirmation = 0
-                 WHERE trip_id = ? AND owner_household_id = ? AND household_id <> owner_household_id`,
-          params: [tripId, householdId],
+                 WHERE trip_id = ? AND owner_household_id = ? AND household_id <> owner_household_id${claimed}`,
+          params: [tripId, householdId, claimId],
         },
         {
           sql: `UPDATE decision_option SET visibility = 'private', share_cost = 0
                  WHERE owner_household_id = ? AND household_id <> owner_household_id
-                   AND group_id IN (SELECT id FROM decision_group WHERE trip_id = ?)`,
-          params: [householdId, tripId],
+                   AND group_id IN (SELECT id FROM decision_group WHERE trip_id = ?)${claimed}`,
+          params: [householdId, tripId, claimId],
         },
-      ]
-    );
-    await this.resealPrivateTripEnvelopes(tripId, householdId);
-  }
-
-  /**
-   * Re-seal, under `ownerHouseholdId`'s own DEK, every confirmation number of
-   * that household's PRIVATE or unshared bookings on `tripId` that is still a
-   * trip-key envelope. Conditioned on the old ciphertext, and repeated until
-   * none remain, so a concurrent writer can neither be clobbered nor leave a
-   * trip-readable value behind.
-   */
-  private async resealPrivateTripEnvelopes(tripId: string, ownerHouseholdId: string): Promise<void> {
-    if (!this.ring) throw new Error("A keyring is required to re-seal shared confirmation numbers");
-    const fromTrip = tripCipher(this.d1Handle, tripId, this.ring);
-    const toOwner = householdCipher(this.d1Handle, ownerHouseholdId, this.ring);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const rows = await this.unscoped<{ id: string; confirmation_number: string }>(
-        "re-seal sweep pinned to (trip, owner household) after revocation",
-        `SELECT id, confirmation_number FROM booking
-          WHERE trip_id = ? AND owner_household_id = ?
-            AND (visibility = 'private' OR share_confirmation = 0)
-            AND confirmation_number LIKE 't1.%'`,
-        tripId,
-        ownerHouseholdId,
+        {
+          sql: `DELETE FROM trip_collaborator_household WHERE trip_id = ? AND household_id = ?${claimed}`,
+          params: [tripId, householdId, claimId],
+        },
+        { sql: "DELETE FROM write_claim WHERE id = ?", params: [claimId] },
+      ];
+      const results = await this.unscopedBatchRun(
+        "atomic collaboration revocation + re-seal: pinned to (trip, departing household); trip ownership or the caller's own membership proved above; every statement requires this operation's claim",
+        statements,
       );
-      if (rows.length === 0) return;
-      for (const row of rows) {
-        if (!isTripEnvelope(row.confirmation_number)) continue;
-        const plain = await fromTrip.open(confirmationRef(row.id), row.confirmation_number);
-        const sealed = await toOwner.seal(confirmationRef(row.id), plain);
-        await this.unscopedBatchRun(
-          "conditional re-seal of one booking pinned to (trip, owner household)",
-          [
-            {
-              sql: `UPDATE booking SET confirmation_number = ?
-                     WHERE id = ? AND trip_id = ? AND owner_household_id = ? AND confirmation_number = ?`,
-              params: [sealed, row.id, tripId, ownerHouseholdId, row.confirmation_number],
-            },
-          ]
-        );
-      }
+      if ((results[0]?.meta?.changes ?? 0) === 1) return;
+      const still = await this.unscoped<{ household_id: string }>(
+        "post-batch check: is the departing household still collaborating?",
+        "SELECT household_id FROM trip_collaborator_household WHERE trip_id = ? AND household_id = ?",
+        tripId,
+        householdId,
+      );
+      if (still.length === 0) throw new NotFoundError("That household is not collaborating on this trip");
     }
-    throw new ConflictError("Shared confirmation numbers changed while un-sharing; try again");
+    throw new ConflictError("Shared confirmation numbers changed while removing this household; try again");
   }
 
   // ---------------------------------------------------- redeeming household

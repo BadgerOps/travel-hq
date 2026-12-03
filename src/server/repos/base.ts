@@ -252,6 +252,9 @@ function scanSql(sql: string): {
  * Bypassing all of the above requires unscoped()/unscopedRun(), which take a
  * human-readable reason so every bypass is greppable.
  */
+/** A fenced write refused because the caller's trip access changed mid-request (#96). */
+export const ACCESS_CHANGED = "Your access to this trip changed; reload and try again";
+
 export abstract class TenantRepo {
   private readonly db: D1Database;
   protected readonly ctx: HouseholdContext;
@@ -316,6 +319,102 @@ export abstract class TenantRepo {
   /** True when this request is a collaborating household acting on another household's trip. */
   protected get isCollaborator(): boolean {
     return this.ctx.collaboration !== undefined;
+  }
+
+  /**
+   * The LIVE-authority fence (#96) every collaboration-sensitive write
+   * appends to its WHERE clause, so authorization is re-checked by the same
+   * statement that writes -- not only by the reads before it. A request that
+   * was authorized, then paused while its household was removed from the
+   * trip, its member was removed from the household, or its role was
+   * lowered, matches zero rows instead of writing.
+   *
+   *   collaborator  the caller is still an owner/admin of its OWN household,
+   *                 and that household still collaborates on the trip as a
+   *                 contributor;
+   *   trip household (only once a trip has collaborators, so single-household
+   *                 trips behave exactly as before): the caller is still an
+   *                 owner/admin of the household -- or, for an individual
+   *                 trip guest, still a household member with an `editor`
+   *                 trip_member row.
+   *
+   * `first` is the first free numbered parameter; pass "anon" to get
+   * anonymous `?` placeholders for unscoped statements. Every OR is inside
+   * parentheses, so the scope guard's bare-OR rule still holds.
+   */
+  protected writerFence(
+    tripId: string,
+    first: number | "anon",
+  ): { sql: string; params: unknown[]; next: number } {
+    let n = typeof first === "number" ? first : 0;
+    const params: unknown[] = [];
+    const ph = (value: unknown): string => {
+      params.push(value);
+      if (first === "anon") return "?";
+      return `?${n++}`;
+    };
+    const user = this.ctx.userId;
+    let sql: string;
+    if (this.ctx.collaboration) {
+      const caller = this.ctx.collaboration.callerHouseholdId;
+      sql =
+        ` AND EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(caller)}` +
+        ` AND fence_m.user_id = ${ph(user)} AND fence_m.role IN ('owner','admin'))` +
+        ` AND EXISTS (SELECT 1 FROM trip_collaborator_household fence_c WHERE fence_c.trip_id = ${ph(tripId)}` +
+        ` AND fence_c.household_id = ${ph(caller)} AND fence_c.role = 'contributor')`;
+    } else {
+      const member = this.ctx.tripRole
+        ? `EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
+          ` AND fence_m.user_id = ${ph(user)})` +
+          ` AND EXISTS (SELECT 1 FROM trip_member fence_t WHERE fence_t.trip_id = ${ph(tripId)}` +
+          ` AND fence_t.user_id = ${ph(user)} AND fence_t.role = 'editor')`
+        : `EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
+          ` AND fence_m.user_id = ${ph(user)} AND fence_m.role IN ('owner','admin'))`;
+      sql =
+        ` AND (NOT EXISTS (SELECT 1 FROM trip_collaborator_household fence_any WHERE fence_any.trip_id = ${ph(tripId)})` +
+        ` OR (${member}))`;
+    }
+    return { sql, params, next: n };
+  }
+
+  /**
+   * A fenced write changed nothing. Says which: 403 when the caller's live
+   * authority (writerFence) no longer holds, otherwise the row itself moved
+   * (409, or 404 with `notFound`).
+   */
+  protected async raiseLostWrite(tripId: string, notFound?: string): Promise<never> {
+    const fence = this.writerFence(tripId, "anon");
+    const { results } = await this.db
+      .prepare(`SELECT 1 AS ok WHERE 1${fence.sql}`)
+      .bind(...(fence.params as never[]))
+      .all();
+    if (results.length === 0) throw new ForbiddenError(ACCESS_CHANGED);
+    if (notFound) throw new NotFoundError(notFound);
+    throw new ConflictError("This changed while you were editing it; reload and try again");
+  }
+
+  /**
+   * insert() for a collaboration-sensitive row: `INSERT ... SELECT ... WHERE
+   * <writerFence>`, returning whether the row was written. The household id
+   * still comes from the context, never the caller.
+   */
+  protected async fencedInsert(table: string, values: Record<string, unknown>, tripId: string): Promise<boolean> {
+    this.requireWrite();
+    if (!IDENTIFIER_RE.test(table)) scopeBug("fencedInsert(): invalid table identifier", `table=${table}`);
+    const withScope: Record<string, unknown> = { ...values, household_id: this.ctx.householdId };
+    const cols = Object.keys(withScope);
+    for (const col of cols) {
+      if (!IDENTIFIER_RE.test(col)) scopeBug("fencedInsert(): invalid column identifier", `table=${table} column=${col}`);
+    }
+    const fence = this.writerFence(tripId, cols.length + 1);
+    const sql = `INSERT INTO ${table} (${cols.join(", ")}) SELECT ${cols
+      .map((_, i) => `?${i + 1}`)
+      .join(", ")} WHERE 1${fence.sql}`;
+    const { meta } = await this.db
+      .prepare(sql)
+      .bind(...(cols.map((c) => withScope[c]) as never[]), ...(fence.params as never[]))
+      .run();
+    return changedRows(meta) > 0;
   }
 
   /**

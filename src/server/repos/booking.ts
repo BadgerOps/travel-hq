@@ -5,6 +5,7 @@ import {
   NotFoundError,
   ValidationError,
   householdRoleOf,
+  ACCESS_CHANGED,
 } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { Keyring, mask, assertNotMasked, isTripEnvelope } from "../crypto/envelope.js";
@@ -636,7 +637,7 @@ export class BookingRepo extends BookingAwareRepo {
 
     const details = parseDetails(input.kind, input.details);
     const id = newId();
-    await this.insert("booking", {
+    const written = await this.fencedInsert("booking", {
       id,
       trip_id: input.tripId,
       // #96: the row is OWNED by the caller's household. On another
@@ -670,7 +671,8 @@ export class BookingRepo extends BookingAwareRepo {
       paid_with_card_id: input.paidWithCardId ?? null,
       details: JSON.stringify(details),
       created_at: new Date().toISOString(),
-    });
+    }, input.tripId);
+    if (!written) throw new ForbiddenError(ACCESS_CHANGED);
 
     const created = await this.findById(id);
     if (!created) throw new Error("Booking disappeared immediately after creation");
@@ -807,17 +809,19 @@ export class BookingRepo extends BookingAwareRepo {
       // Conditioned on the owner AND on the sharing state the confirmation
       // was sealed for, so a concurrent un-share cannot be overwritten with a
       // value sealed under the trip key.
+      const fence = this.writerFence(row.trip_id, next + 4);
       const changed = await this.runChanges(
         `UPDATE booking SET ${sets.join(", ")}
           WHERE {scope} AND id = ?${next} AND owner_household_id = ?${next + 1}
-            AND visibility = ?${next + 2} AND share_confirmation = ?${next + 3}`,
+            AND visibility = ?${next + 2} AND share_confirmation = ?${next + 3}${fence.sql}`,
         ...params,
         id,
         this.callerHouseholdId,
         row.visibility ?? "private",
         row.share_confirmation ?? 0,
+        ...fence.params,
       );
-      if (changed === 0) throw new ConflictError("This booking changed while you were editing it; reload and try again");
+      if (changed === 0) await this.raiseLostWrite(row.trip_id);
     }
 
     const updated = await this.findById(id);
@@ -880,12 +884,13 @@ export class BookingRepo extends BookingAwareRepo {
       }
     }
 
+    const fence = this.writerFence(row.trip_id, 12);
     const changed = await this.runChanges(
       `UPDATE booking
           SET visibility = ?2, share_cost = ?3, share_confirmation = ?4, confirmation_number = ?5
         WHERE {scope} AND id = ?6 AND owner_household_id = ?7
           AND visibility = ?8 AND share_cost = ?9 AND share_confirmation = ?10
-          AND confirmation_number IS ?11`,
+          AND confirmation_number IS ?11${fence.sql}`,
       next.visibility,
       next.shareCost ? 1 : 0,
       next.shareConfirmation ? 1 : 0,
@@ -896,8 +901,9 @@ export class BookingRepo extends BookingAwareRepo {
       row.share_cost ?? 0,
       row.share_confirmation ?? 0,
       row.confirmation_number,
+      ...fence.params,
     );
-    if (changed === 0) throw new ConflictError("This booking changed while you were editing it; reload and try again");
+    if (changed === 0) await this.raiseLostWrite(row.trip_id);
     if (!owned) {
       // Moderated away: the caller can no longer see it.
       return (await this.bookingFrom({ ...row, visibility: "private", share_cost: 0, share_confirmation: 0 }, []));
@@ -1062,26 +1068,31 @@ export class BookingRepo extends BookingAwareRepo {
       this.requireTripModerator();
       if (row.visibility !== "shared") throw new NotFoundError("Booking not found in this household");
     }
+    const fence = this.writerFence(row.trip_id, 5);
     const changed = await this.runChanges(
       `DELETE FROM booking
         WHERE {scope} AND id = ?2 AND owner_household_id = ?3
-          AND (owner_household_id = ?4 OR visibility = 'shared')`,
+          AND (owner_household_id = ?4 OR visibility = 'shared')${fence.sql}`,
       bookingId,
       this.ownerOf(row),
       this.callerHouseholdId,
+      ...fence.params,
     );
-    if (changed === 0) throw new NotFoundError("Booking not found in this household");
+    if (changed === 0) await this.raiseLostWrite(row.trip_id, "Booking not found in this household");
   }
 
   async setStatus(bookingId: string, status: BookingStatus): Promise<void> {
     this.requireWrite();
-    await this.ownedRow(bookingId);
-    await this.run(
-      "UPDATE booking SET status = ?2 WHERE {scope} AND id = ?3 AND owner_household_id = ?4",
+    const row = await this.ownedRow(bookingId);
+    const fence = this.writerFence(row.trip_id, 5);
+    const changed = await this.runChanges(
+      `UPDATE booking SET status = ?2 WHERE {scope} AND id = ?3 AND owner_household_id = ?4${fence.sql}`,
       status,
       bookingId,
       this.callerHouseholdId,
+      ...fence.params,
     );
+    if (changed === 0) await this.raiseLostWrite(row.trip_id, "Booking not found in this household");
   }
 
   /**

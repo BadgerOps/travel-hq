@@ -5,6 +5,7 @@ import {
   ConflictError,
   ForbiddenError,
   householdRoleOf,
+  ACCESS_CHANGED,
 } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { newId } from "../ids.js";
@@ -230,22 +231,30 @@ export class DecisionRepo extends TenantRepo {
   async createGroup(tripId: string, title: string) {
     await this.access(tripId, true);
     const id = newId();
-    await this.insert("decision_group", {
-      id,
-      trip_id: tripId,
-      title: z.string().trim().min(1).max(300).parse(title),
-      created_at: new Date().toISOString(),
-    });
+    const written = await this.fencedInsert(
+      "decision_group",
+      {
+        id,
+        trip_id: tripId,
+        title: z.string().trim().min(1).max(300).parse(title),
+        created_at: new Date().toISOString(),
+      },
+      tripId,
+    );
+    if (!written) throw new ForbiddenError(ACCESS_CHANGED);
     return { id };
   }
   async updateGroup(tripId: string, id: string, title: string) {
     await this.group(tripId, id, true);
     this.requireTripHousehold();
-    await this.run(
-      "UPDATE decision_group SET title=?2 WHERE {scope} AND id=?3",
+    const fence = this.writerFence(tripId, 4);
+    const changed = await this.runChanges(
+      `UPDATE decision_group SET title=?2 WHERE {scope} AND id=?3${fence.sql}`,
       z.string().trim().min(1).max(300).parse(title),
       id,
+      ...fence.params,
     );
+    if (!changed) await this.raiseLostWrite(tripId, "Decision not found");
   }
   async deleteGroup(tripId: string, id: string) {
     const g = await this.group(tripId, id, true);
@@ -262,16 +271,18 @@ export class DecisionRepo extends TenantRepo {
     if (foreignPrivate) {
       throw new ConflictError("Another household has private options in this decision, so it can't be deleted");
     }
+    const fence = this.writerFence(tripId, 4);
     if (
       !(await this.runChanges(
         `DELETE FROM decision_group WHERE {scope} AND id=?2 AND status='open'
            AND NOT EXISTS (SELECT 1 FROM decision_option o WHERE o.group_id = decision_group.id
-                            AND o.owner_household_id <> ?3 AND o.visibility = 'private')`,
+                            AND o.owner_household_id <> ?3 AND o.visibility = 'private')${fence.sql}`,
         id,
         this.callerHouseholdId,
+        ...fence.params,
       ))
     )
-      throw new ConflictError("Decision changed; refresh");
+      await this.raiseLostWrite(tripId);
   }
 
   /** Only the owner household's owners/admins may share an option with other households. */
@@ -318,30 +329,44 @@ export class DecisionRepo extends TenantRepo {
       if (existing.owner_household_id !== this.callerHouseholdId) {
         throw new ForbiddenError("Only the household that added this option can change it");
       }
-      const visibility = sharingInput.visibility ?? (existing.visibility === "shared" ? "shared" : "private");
-      const shareCost = visibility === "shared" && (sharingInput.share_cost ?? existing.share_cost === 1);
-      if (
-        (sharingInput.visibility !== undefined || sharingInput.share_cost !== undefined) &&
-        (visibility !== existing.visibility || (shareCost ? 1 : 0) !== existing.share_cost)
-      ) {
+      // Sharing columns are written ONLY when this request names them (#96):
+      // an ordinary edit must never write back the sharing state it happened
+      // to read, or it would silently undo a concurrent un-share. When they
+      // ARE named, the caller needs sharing authority, and the UPDATE is
+      // conditioned on the sharing state that decision was made against.
+      const sharingNamed = sharingInput.visibility !== undefined || sharingInput.share_cost !== undefined;
+      const guard: unknown[] = [];
+      let guardSql = "";
+      if (sharingNamed) {
         this.requireSharingAuthority();
+        const visibility = sharingInput.visibility ?? (existing.visibility === "shared" ? "shared" : "private");
+        const shareCost = visibility === "shared" && (sharingInput.share_cost ?? existing.share_cost === 1);
+        v.visibility = visibility;
+        v.share_cost = shareCost ? 1 : 0;
       }
-      v.visibility = visibility;
-      v.share_cost = shareCost ? 1 : 0;
       const keys = Object.keys(v);
+      let next = keys.length + 4;
+      if (sharingNamed) {
+        guardSql = ` AND visibility=?${next} AND share_cost=?${next + 1}`;
+        guard.push(existing.visibility, existing.share_cost);
+        next += 2;
+      }
+      const fence = this.writerFence(tripId, next);
       if (
         !(await this.runChanges(
           `UPDATE decision_option SET ${keys
             .map((k, i) => `${k}=?${i + 2}`)
             .join(
               ",",
-            )} WHERE {scope} AND id=?${keys.length + 2} AND owner_household_id=?${keys.length + 3} AND EXISTS(SELECT 1 FROM decision_group g WHERE g.id=decision_option.group_id AND g.status='open')`,
+            )} WHERE {scope} AND id=?${keys.length + 2} AND owner_household_id=?${keys.length + 3} AND EXISTS(SELECT 1 FROM decision_group g WHERE g.id=decision_option.group_id AND g.status='open')${guardSql}${fence.sql}`,
           ...Object.values(v),
           id,
           this.callerHouseholdId,
+          ...guard,
+          ...fence.params,
         ))
       )
-        throw new ConflictError("Decision changed; refresh");
+        await this.raiseLostWrite(tripId);
     } else {
       const visibility = sharingInput.visibility ?? "private";
       const shareCost = visibility === "shared" && sharingInput.share_cost === true;
@@ -355,6 +380,7 @@ export class DecisionRepo extends TenantRepo {
         share_cost: shareCost ? 1 : 0,
         created_at: new Date().toISOString(),
       };
+      const fence = this.writerFence(tripId, Object.keys(values).length + 3);
       const count = await this.runChanges(
         `INSERT INTO decision_option(household_id,group_id,${Object.keys(values).join(",")}) SELECT household_id,id,${Object.keys(
           values,
@@ -362,11 +388,12 @@ export class DecisionRepo extends TenantRepo {
           .map((_, i) => `?${i + 3}`)
           .join(
             ",",
-          )} FROM decision_group WHERE {scope} AND id=?2 AND status='open'`,
+          )} FROM decision_group WHERE {scope} AND id=?2 AND status='open'${fence.sql}`,
         groupId,
         ...Object.values(values),
+        ...fence.params,
       );
-      if (!count) throw new ConflictError("Decision changed; refresh");
+      if (!count) await this.raiseLostWrite(tripId);
     }
     return { id };
   }
@@ -393,19 +420,21 @@ export class DecisionRepo extends TenantRepo {
       visibility = "private";
       shareCost = false;
     }
+    const fence = this.writerFence(tripId, 8);
     if (
       !(await this.runChanges(
         `UPDATE decision_option SET visibility=?2, share_cost=?3
-          WHERE {scope} AND id=?4 AND owner_household_id=?5 AND visibility=?6 AND share_cost=?7`,
+          WHERE {scope} AND id=?4 AND owner_household_id=?5 AND visibility=?6 AND share_cost=?7${fence.sql}`,
         visibility,
         shareCost ? 1 : 0,
         id,
         existing.owner_household_id,
         existing.visibility,
         existing.share_cost,
+        ...fence.params,
       ))
     )
-      throw new ConflictError("Decision changed; refresh");
+      await this.raiseLostWrite(tripId);
   }
 
   private async option(tripId: string, groupId: string, id: string): Promise<OptionRow> {
@@ -427,17 +456,19 @@ export class DecisionRepo extends TenantRepo {
     if (o.owner_household_id !== this.callerHouseholdId && !this.isTripModerator()) {
       throw new ForbiddenError("Only the household that added this option can delete it");
     }
+    const fence = this.writerFence(t, 5);
     if (
       !(await this.runChanges(
         `DELETE FROM decision_option WHERE {scope} AND id=?2 AND owner_household_id=?3
            AND (owner_household_id=?4 OR visibility='shared')
-           AND EXISTS(SELECT 1 FROM decision_group g WHERE g.id=decision_option.group_id AND g.status='open')`,
+           AND EXISTS(SELECT 1 FROM decision_group g WHERE g.id=decision_option.group_id AND g.status='open')${fence.sql}`,
         id,
         o.owner_household_id,
         this.callerHouseholdId,
+        ...fence.params,
       ))
     )
-      throw new ConflictError("Decision changed; refresh");
+      await this.raiseLostWrite(t);
   }
   async vote(t: string, g: string, id: string, value: unknown, note = "") {
     await this.option(t, g, id);
@@ -479,12 +510,13 @@ export class DecisionRepo extends TenantRepo {
     }
     const bookingId = newId();
     const h = this.ctx.householdId;
+    const fence = this.writerFence(t, "anon");
     await this.unscopedBatchRun(
       "Atomic promotion; every statement binds household and group, conditional insert prevents concurrent duplicate winners",
       [
         {
-          sql: `INSERT INTO booking(id,household_id,owner_household_id,visibility,share_cost,share_confirmation,trip_id,kind,title,details,location,starts_at,starts_at_tz,ends_at,ends_at_tz,cost_cents,points_used,points_program,status,created_at) SELECT ?,o.household_id,o.owner_household_id,o.visibility,CASE WHEN o.visibility='shared' THEN o.share_cost ELSE 0 END,0,g.trip_id,o.kind,o.title,o.details,o.location,o.starts_at,o.starts_at_tz,o.ends_at,o.ends_at_tz,o.cost_cents,o.points_used,o.points_program,'planned',? FROM decision_option o JOIN decision_group g ON g.id=o.group_id AND g.household_id=o.household_id WHERE o.household_id=? AND g.id=? AND o.id=? AND g.status='open' AND (o.owner_household_id=? OR o.visibility='shared')`,
-          params: [bookingId, new Date().toISOString(), h, g, id, this.callerHouseholdId],
+          sql: `INSERT INTO booking(id,household_id,owner_household_id,visibility,share_cost,share_confirmation,trip_id,kind,title,details,location,starts_at,starts_at_tz,ends_at,ends_at_tz,cost_cents,points_used,points_program,status,created_at) SELECT ?,o.household_id,o.owner_household_id,o.visibility,CASE WHEN o.visibility='shared' THEN o.share_cost ELSE 0 END,0,g.trip_id,o.kind,o.title,o.details,o.location,o.starts_at,o.starts_at_tz,o.ends_at,o.ends_at_tz,o.cost_cents,o.points_used,o.points_program,'planned',? FROM decision_option o JOIN decision_group g ON g.id=o.group_id AND g.household_id=o.household_id WHERE o.household_id=? AND g.id=? AND o.id=? AND g.status='open' AND (o.owner_household_id=? OR o.visibility='shared')${fence.sql}`,
+          params: [bookingId, new Date().toISOString(), h, g, id, this.callerHouseholdId, ...fence.params],
         },
         {
           sql: `UPDATE decision_group SET status='decided',booking_id=? WHERE household_id=? AND id=? AND status='open' AND EXISTS(SELECT 1 FROM booking WHERE id=?)`,
@@ -496,8 +528,10 @@ export class DecisionRepo extends TenantRepo {
         },
       ],
     );
-    if ((await this.group(t, g)).booking_id !== bookingId)
+    if ((await this.group(t, g)).booking_id !== bookingId) {
+      await this.raiseLostWrite(t);
       throw new ConflictError("Another option was chosen");
+    }
     return { bookingId };
   }
 
@@ -525,22 +559,26 @@ export class DecisionRepo extends TenantRepo {
     } else {
       this.requireTripHousehold();
     }
+    const fence = this.writerFence(t, "anon");
+    // Every statement carries the live-authority fence, so a request whose
+    // access was revoked mid-flight changes nothing at all.
     await this.unscopedBatchRun(
       "Undo only the recorded promotion in this household; all statements atomic",
       [
         {
-          sql: "UPDATE decision_option SET status='open' WHERE household_id=? AND group_id=? AND EXISTS(SELECT 1 FROM decision_group WHERE id=? AND booking_id IS ? AND status='decided')",
-          params: [h, g, g, group.booking_id],
+          sql: `UPDATE decision_option SET status='open' WHERE household_id=? AND group_id=? AND EXISTS(SELECT 1 FROM decision_group WHERE id=? AND booking_id IS ? AND status='decided')${fence.sql}`,
+          params: [h, g, g, group.booking_id, ...fence.params],
         },
         {
-          sql: "UPDATE decision_group SET status='open',booking_id=NULL WHERE household_id=? AND id=? AND booking_id IS ? AND status='decided'",
-          params: [h, g, group.booking_id],
+          sql: `UPDATE decision_group SET status='open',booking_id=NULL WHERE household_id=? AND id=? AND booking_id IS ? AND status='decided'${fence.sql}`,
+          params: [h, g, group.booking_id, ...fence.params],
         },
         {
-          sql: "DELETE FROM booking WHERE household_id=? AND id=? AND (owner_household_id=? OR visibility='shared')",
-          params: [h, group.booking_id, this.callerHouseholdId],
+          sql: `DELETE FROM booking WHERE household_id=? AND id=? AND (owner_household_id=? OR visibility='shared')${fence.sql}`,
+          params: [h, group.booking_id, this.callerHouseholdId, ...fence.params],
         },
       ],
     );
+    if ((await this.group(t, g)).status !== "open") await this.raiseLostWrite(t);
   }
 }
