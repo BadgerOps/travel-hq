@@ -894,3 +894,200 @@ describe("finding 7: a cross-household reveal is always on the owner's record", 
   });
 });
 
+
+// ---------------------------------------------------------------------------
+// Adversarial re-review regressions (#96, review of de3f174)
+// ---------------------------------------------------------------------------
+
+describe("re-review 1: deleting a household never destroys another household's items", () => {
+  async function seedForwardAddress() {
+    await env.DB.prepare(
+      "INSERT INTO household_settings (household_id, forward_address, created_at, updated_at) VALUES ('hh-a','alpha@ingest.example',?,?)",
+    ).bind(now, now).run();
+  }
+  const deleteA = () => call("aOwner", "/api/household", json("DELETE", { confirmName: "Alpha" }));
+  async function assertAIntact() {
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM household WHERE id='hh-a'").first("n")).toBe(1);
+    expect(await env.DB.prepare("SELECT forward_address FROM household_settings WHERE household_id='hh-a'").first("forward_address"))
+      .toBe("alpha@ingest.example");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM retired_forward_address WHERE forward_address='alpha@ingest.example'").first("n"))
+      .toBe(0);
+  }
+
+  it("refuses (409) while a collaborator's booking is on one of its trips", async () => {
+    await seedForwardAddress();
+    const { bPrivate, bShared } = await scenario();
+    expect((await deleteA()).status).toBe(409);
+    await assertAIntact();
+    expect(await bookingRow(bPrivate.id)).not.toBeNull();
+    expect(await bookingRow(bShared.id)).not.toBeNull();
+  });
+
+  it("refuses (409) while only a collaborator's private decision option remains", async () => {
+    await seedForwardAddress();
+    await joinB();
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("bOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "B private", cost_cents: 1 })),
+    );
+    expect((await deleteA()).status).toBe(409);
+    await assertAIntact();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM decision_option WHERE id = ?").bind(opt.id).first("n")).toBe(1);
+  });
+
+  it("refuses (409) for items a DEPARTED collaborator kept, and deletes once they are gone", async () => {
+    await seedForwardAddress();
+    const { bPrivate } = await scenario();
+    expect((await bLeaves()).status).toBe(204);
+    expect((await deleteA()).status).toBe(409);
+    await assertAIntact();
+    expect(await bookingRow(bPrivate.id)).not.toBeNull();
+
+    await env.DB.prepare("DELETE FROM booking WHERE owner_household_id = 'hh-b'").run();
+    expect((await deleteA()).status).toBe(204);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM household WHERE id='hh-a'").first("n")).toBe(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM retired_forward_address WHERE forward_address='alpha@ingest.example'").first("n"))
+      .toBe(1);
+  });
+});
+
+describe("re-review 2: writer fences hold for host callers in numbered AND anonymous modes", () => {
+  const aAdminCtx = { householdId: "hh-a", userId: "u-a-admin", role: "admin" } as HouseholdContext;
+  const aGuestCtx = {
+    householdId: "hh-a", userId: "u-a-guest", role: "admin", tripRole: "editor", householdRole: "viewer",
+  } as HouseholdContext;
+  const demoteAdmin = async () => {
+    await env.DB.prepare("UPDATE household_member SET role='viewer' WHERE household_id='hh-a' AND user_id='u-a-admin'").run();
+  };
+  const removeAdmin = async () => {
+    await env.DB.prepare("DELETE FROM household_member WHERE household_id='hh-a' AND user_id='u-a-admin'").run();
+  };
+  const revokeGuest = async () => {
+    await env.DB.prepare("DELETE FROM trip_member WHERE trip_id='t-a' AND user_id='u-a-guest'").run();
+  };
+  const callers = [
+    ["host admin demoted", aAdminCtx, demoteAdmin],
+    ["host admin removed", aAdminCtx, removeAdmin],
+    ["individual trip editor revoked", aGuestCtx, revokeGuest],
+  ] as const;
+
+  async function setup() {
+    await joinB();
+    await env.DB.prepare("INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES ('t-a','u-a-guest','editor',?)").bind(now).run();
+    const keeper = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" });
+    const source = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC", costCents: 500 });
+    const group = await body<{ id: string }>(await call("aOwner", "/api/trips/t-a/decisions", json("POST", { title: "Hotel" })));
+    const opt = await body<{ id: string }>(
+      await call("aOwner", `/api/trips/t-a/decisions/${group.id}/options`, json("POST", { title: "A opt", cost_cents: 100 })),
+    );
+    return { keeper, source, group, opt };
+  }
+  const groupRow = (id: string) => env.DB.prepare("SELECT status, booking_id FROM decision_group WHERE id = ?").bind(id).first();
+
+  for (const [label, ctx, revoke] of callers) {
+    it(`${label}: duplicate merge (anonymous fence) deletes nothing`, async () => {
+      const { keeper, source } = await setup();
+      const before = await bookingRow(source.id);
+      const repo = pauseAfter(new DuplicateRepo(env.DB, ctx, ring), "rebindConfirmation", revoke);
+      await expect(repo.merge("t-a", keeper.id, [source.id])).rejects.toThrow(ForbiddenError);
+      expect(await bookingRow(source.id)).toEqual(before);
+    });
+
+    it(`${label}: chooseOption (anonymous fence) promotes nothing`, async () => {
+      const { group, opt } = await setup();
+      const repo = pauseAfter(new DecisionRepo(env.DB, ctx), "option", revoke);
+      await expect(repo.chooseOption("t-a", group.id, opt.id)).rejects.toThrow(ForbiddenError);
+      expect(await groupRow(group.id)).toEqual({ status: "open", booking_id: null });
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM booking WHERE title='A opt'").first("n")).toBe(0);
+    });
+
+    it(`${label}: reopenGroup (anonymous fence) undoes nothing`, async () => {
+      const { group, opt } = await setup();
+      const { bookingId } = await new DecisionRepo(env.DB, ids.aOwner).chooseOption("t-a", group.id, opt.id);
+      const repo = pauseAfter(new DecisionRepo(env.DB, ctx), "group", revoke);
+      await expect(repo.reopenGroup("t-a", group.id)).rejects.toThrow(ForbiddenError);
+      expect(await groupRow(group.id)).toEqual({ status: "decided", booking_id: bookingId });
+      expect(await bookingRow(bookingId)).not.toBeNull();
+    });
+
+    it(`${label}: booking edit (numbered fence) changes nothing`, async () => {
+      const { keeper } = await setup();
+      const repo = pauseAfter(new BookingRepo(env.DB, ctx, ring), "visibleRow", revoke);
+      await expect(repo.update(keeper.id, { title: "late" })).rejects.toThrow(ForbiddenError);
+      expect((await bookingRow(keeper.id))?.title).toBe("Dinner");
+    });
+  }
+
+  it("the same host callers, NOT revoked, still merge, choose and reopen", async () => {
+    const { keeper, source, group, opt } = await setup();
+    await new DuplicateRepo(env.DB, aAdminCtx, ring).merge("t-a", keeper.id, [source.id]);
+    expect(await bookingRow(source.id)).toBeNull();
+    const { bookingId } = await new DecisionRepo(env.DB, aGuestCtx).chooseOption("t-a", group.id, opt.id);
+    expect(await bookingRow(bookingId)).not.toBeNull();
+    await new DecisionRepo(env.DB, aAdminCtx).reopenGroup("t-a", group.id);
+    expect(await groupRow(group.id)).toEqual({ status: "open", booking_id: null });
+  });
+});
+
+describe("re-review 3: a merge refuses ANY concurrent edit to a row it read", () => {
+  async function pair() {
+    const keeper = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" });
+    const source = await createBooking("aOwner", "t-a", {
+      title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC", costCents: 4200,
+    });
+    return { keeper, source };
+  }
+  const edits: [string, (keeper: Booking, source: Booking) => Response | Promise<Response>, (keeper: Booking, source: Booking) => Promise<void>][] = [
+    [
+      "source cost",
+      (_k, s) => call("aOwner", `/api/bookings/${s.id}`, json("PUT", { costCents: 9900 })),
+      async (_k, s) => {
+        expect(await env.DB.prepare("SELECT cost_cents FROM booking WHERE id = ?").bind(s.id).first("cost_cents")).toBe(9900);
+      },
+    ],
+    [
+      "source details",
+      (_k, s) => call("aOwner", `/api/bookings/${s.id}`, json("PUT", { details: { note: "window table" } })),
+      async (_k, s) => {
+        expect(await env.DB.prepare("SELECT details FROM booking WHERE id = ?").bind(s.id).first("details")).toContain("window table");
+      },
+    ],
+    [
+      "source card",
+      (_k, s) => call("aOwner", `/api/bookings/${s.id}`, json("PUT", { paidWithCardId: "card-a" })),
+      async (_k, s) => {
+        expect(await env.DB.prepare("SELECT paid_with_card_id FROM booking WHERE id = ?").bind(s.id).first("paid_with_card_id")).toBe("card-a");
+      },
+    ],
+    [
+      "keeper location",
+      (k) => call("aOwner", `/api/bookings/${k.id}`, json("PUT", { location: "Rua Augusta" })),
+      async (k) => {
+        expect(await env.DB.prepare("SELECT location FROM booking WHERE id = ?").bind(k.id).first("location")).toBe("Rua Augusta");
+      },
+    ],
+  ];
+
+  for (const [label, edit, verify] of edits) {
+    it(`${label} edited mid-merge: 409, both rows exactly as the editor left them`, async () => {
+      const { keeper, source } = await pair();
+      const repo = pauseAfter(new DuplicateRepo(env.DB, ids.aOwner, ring), "rebindConfirmation", async () => {
+        expect((await edit(keeper, source)).status).toBe(200);
+      });
+      await expect(repo.merge("t-a", keeper.id, [source.id])).rejects.toThrow(ConflictError);
+      expect(await bookingRow(source.id)).not.toBeNull();
+      expect(await bookingRow(keeper.id)).not.toBeNull();
+      await verify(keeper, source);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM write_claim").first("n")).toBe(0);
+    });
+  }
+
+  it("merges three duplicates at once (fingerprint stays within D1's parameter limit)", async () => {
+    const { keeper, source } = await pair();
+    const third = await createBooking("aOwner", "t-a", { title: "Dinner", startsAt: "2026-12-10T18:00:00Z", startsAtTz: "UTC" });
+    const merged = await new DuplicateRepo(env.DB, ids.aOwner, ring).merge("t-a", keeper.id, [source.id, third.id]);
+    expect(merged.costCents).toBe(4200);
+    expect(await bookingRow(source.id)).toBeNull();
+    expect(await bookingRow(third.id)).toBeNull();
+  });
+});

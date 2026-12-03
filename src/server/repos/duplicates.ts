@@ -1,5 +1,22 @@
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
 import { newId } from "../ids.js";
+
+/** A plain column name, safe to interpolate. */
+const SNAPSHOT_COLUMN = /^[a-z_][a-z0-9_]*$/;
+
+/** booking's columns, from pragma_table_info (loaded once per isolate). */
+let bookingColumns: string[] | null = null;
+
+/**
+ * An exact, whole-row fingerprint: one flat json_array() over every column
+ * in schema order. JSON keeps NULL, numbers and strings distinct (null vs
+ * "null", 1 vs "1"), and a single function call stays far below SQLite's
+ * expression-depth limit that a chain of `||` would hit.
+ */
+function fingerprintSql(alias: string): string {
+  if (!bookingColumns) throw new Error("booking columns not loaded");
+  return `json_array(${bookingColumns.map((column) => `${alias}.${column}`).join(", ")})`;
+}
 import { BookingAwareRepo } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
 import { confirmationRef, matchableConfirmation } from "./confirmation.js";
@@ -148,7 +165,8 @@ export class DuplicateRepo extends BookingAwareRepo {
       throw new ValidationError("Choose at least one other booking to merge in");
     }
 
-    const rows = await this.tripBookings(tripId);
+    await this.loadFingerprintColumns();
+    const rows = await this.tripBookings(tripId, true);
     const byId = new Map(rows.map((row) => [row.id, row]));
     const keeper = byId.get(keepId);
     if (!keeper) throw new NotFoundError("Booking not found in this trip");
@@ -214,26 +232,30 @@ export class DuplicateRepo extends BookingAwareRepo {
     const claimId = newId();
     const claimed = " AND EXISTS (SELECT 1 FROM write_claim mc WHERE mc.id = ?)";
     const fence = this.writerFence(tripId, "anon");
+    // The claim compares EVERY stored column of the keeper and of every
+    // source -- not just the few the merge reasons about. The patch above is
+    // built from the whole snapshot (cost, points, card, times, details,
+    // cancellation terms, ...), so a concurrent edit to ANY of them must make
+    // the merge refuse (409) rather than overwrite or delete the newer value.
+    // Compared as a whole-row fingerprint read in the SAME query as the
+    // snapshot, so each row costs two bound parameters, not one per column
+    // (D1 caps a statement at 100).
+    const fingerprintOf = (row: BookingRow) =>
+      (row as unknown as { merge_fingerprint?: string }).merge_fingerprint;
     const rowGuards: string[] = [];
     const rowParams: unknown[] = [];
     for (const row of [keeper, ...merged]) {
-      rowGuards.push(
-        `EXISTS (SELECT 1 FROM booking g WHERE g.id = ? AND g.household_id = ? AND g.trip_id = ?
-                   AND g.owner_household_id = ? AND g.visibility = ? AND g.share_cost = ?
-                   AND g.share_confirmation = ? AND g.confirmation_number IS ? AND g.status = ?)`,
-      );
-      rowParams.push(
-        row.id,
-        householdId,
-        tripId,
-        owner,
-        row.visibility ?? "private",
-        row.share_cost ?? 0,
-        row.share_confirmation ?? 0,
-        row.confirmation_number,
-        row.status,
-      );
+      const fingerprint = fingerprintOf(row);
+      if (typeof fingerprint !== "string") throw new Error("Merge snapshot is missing its fingerprint");
+      rowGuards.push(`EXISTS (SELECT 1 FROM booking g WHERE g.id = ? AND ${fingerprintSql("g")} = ?)`);
+      rowParams.push(row.id, fingerprint);
     }
+    // And the row set itself: still the trip's, the caller household's own.
+    rowGuards.push(
+      `(SELECT COUNT(*) FROM booking g WHERE g.id IN (${[keepId, ...targets].map(() => "?").join(", ")})
+          AND g.household_id = ? AND g.trip_id = ? AND g.owner_household_id = ?) = ?`,
+    );
+    rowParams.push(keepId, ...targets, householdId, tripId, owner, targets.length + 1);
 
     const statements: { sql: string; params: unknown[] }[] = [
       {
@@ -421,7 +443,24 @@ export class DuplicateRepo extends BookingAwareRepo {
    * pairing a cancelled row with its replacement would report a duplicate on
    * every trip where a booking was rebooked.
    */
-  private async tripBookings(tripId: string): Promise<BookingRow[]> {
+  /**
+   * Every column of `booking`, read from the schema itself so a column added
+   * later is covered by the merge fingerprint without anyone remembering to.
+   */
+  private async loadFingerprintColumns(): Promise<void> {
+    if (bookingColumns) return;
+    const rows = await this.unscoped<{ name: string; cid: number }>(
+      "schema metadata: the booking table's column names, no row data",
+      "PRAGMA table_info(booking)",
+    );
+    const names = [...rows].sort((a, b) => a.cid - b.cid).map((r) => r.name);
+    if (names.length === 0 || names.some((n) => !SNAPSHOT_COLUMN.test(n))) {
+      throw new Error("Unexpected booking schema");
+    }
+    bookingColumns = names;
+  }
+
+  private async tripBookings(tripId: string, withFingerprint = false): Promise<BookingRow[]> {
     this.assertCollaborationTrip(tripId);
     const trip = await this.get<{ id: string }>(
       "SELECT id FROM trip WHERE {scope} AND id = ?2",
@@ -431,7 +470,7 @@ export class DuplicateRepo extends BookingAwareRepo {
 
     const v = this.visibleSql("", 3);
     return this.all<BookingRow>(
-      `SELECT * FROM booking
+      `SELECT *${withFingerprint ? `, ${fingerprintSql("booking")} AS merge_fingerprint` : ""} FROM booking
         WHERE {scope} AND trip_id = ?2
           AND status != 'cancelled'${v.sql}
         ORDER BY starts_at IS NULL, starts_at, id`,

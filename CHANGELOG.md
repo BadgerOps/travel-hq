@@ -66,8 +66,11 @@ one this file records.
   member demoted) writes nothing. Ordinary option edits never rewrite sharing
   columns. Duplicate merges and household removal/leave (including the
   re-seal of shared confirmation numbers) commit all-or-nothing behind a
-  one-off `write_claim`. Deleting a trip is refused (409) while another
-  household still has bookings or options on it. Both audit entries for a
+  one-off `write_claim`; a merge refuses (409) if any column of any row it
+  read changed meanwhile. Deleting a trip -- or the whole household that
+  hosts it -- is refused (409) while another household, including one that
+  has left, still has bookings or options on it; a refused household delete
+  also leaves its forward address untouched. Both audit entries for a
   cross-household reveal are written atomically before the value is
   returned. Import matching reads trip-key confirmation numbers. A trip
   invite opened while signed out survives sign-in (tab-scoped
