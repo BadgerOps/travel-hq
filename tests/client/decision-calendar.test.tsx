@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { DecisionBoard } from "../../src/client/components/DecisionBoard.js";
 import { CalendarFeeds } from "../../src/client/components/CalendarFeeds.js";
 import { createApi } from "../../src/client/api/client.js";
@@ -45,11 +45,11 @@ describe("decisions and calendar UI", () => {
       <DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />,
     );
     expect(await screen.findByText("3.00 CPP")).toBeVisible();
-    expect(screen.getByText("Net cost: $50.00")).toBeVisible();
+    expect(screen.getByText("Net $50.00 after credit")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Vote note for Award"), {
       target: { value: "Good time" },
     });
-    fireEvent.click(screen.getByText("favorite"));
+    fireEvent.click(screen.getByRole("button", { name: /^Top pick/ }));
     await waitFor(() =>
       expect(api.decisions.action).toHaveBeenCalledWith(
         "t",
@@ -85,7 +85,105 @@ describe("decisions and calendar UI", () => {
     await screen.findByText("Award");
     expect(screen.queryByText("Choose Award")).toBeNull();
     expect(screen.queryByText("Add option")).toBeNull();
-    expect(screen.getByText("up")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Yes/ })).toBeVisible();
+  });
+  it("lays options out as Nocturne cards: grid, winner, dimmed runner-up, vote counts", async () => {
+    const api = createApi();
+    const award = groups[0]!.options[0]!;
+    api.decisions.list = vi.fn().mockResolvedValue([
+      {
+        ...groups[0],
+        status: "decided",
+        booking_id: "b",
+        options: [
+          {
+            ...award,
+            status: "chosen",
+            votes: [
+              { user_id: "u1", vote: "favorite", note: "Nonstop!" },
+              { user_id: "u2", vote: "up", note: "" },
+            ],
+          },
+          { ...award, id: "o2", title: "Cash fare", status: "archived", votes: [] },
+        ],
+      },
+    ]);
+    api.cards.list = vi.fn().mockResolvedValue([]);
+    render(<DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />);
+    expect(await screen.findByText("Pre-Booking Decision Board")).toBeVisible();
+    const winner = screen.getByRole("article", { name: "Award" });
+    expect(winner).toHaveClass("option-card", "is-winner");
+    expect(winner.parentElement).toHaveClass("grid-3");
+    expect(winner).toHaveTextContent("Chosen & Added to Itinerary");
+    expect(screen.getByRole("article", { name: "Cash fare" })).toHaveClass("is-archived");
+    const votes = within(winner).getByRole("group", { name: "Votes for Award" });
+    expect(within(votes).getByRole("button", { name: /^Top pick 1/ })).toBeVisible();
+    expect(within(votes).getByRole("button", { name: /^Yes 1/ })).toBeVisible();
+    expect(within(votes).getByRole("button", { name: /^Pass 0/ })).toBeVisible();
+    expect(within(winner).getByText("Nonstop!")).toBeVisible();
+    // Decided: no Choose CTA, and Reopen replaces Delete decision.
+    expect(screen.queryByText("Choose Award")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reopen" })).toHaveClass("btn-secondary");
+    expect(screen.queryByRole("button", { name: "Delete decision" })).toBeNull();
+  });
+  it("labels each end of a cross-timezone option with its own zone", async () => {
+    const api = createApi();
+    const award = groups[0]!.options[0]!;
+    api.decisions.list = vi.fn().mockResolvedValue([
+      {
+        ...groups[0],
+        options: [
+          {
+            ...award,
+            starts_at: "2026-12-15T17:00:00.000Z",
+            starts_at_tz: "America/Denver",
+            ends_at: "2026-12-16T10:30:00.000Z",
+            ends_at_tz: "Europe/Lisbon",
+          },
+          {
+            ...award,
+            id: "o2",
+            title: "Hotel",
+            starts_at: "2026-12-16T15:00:00.000Z",
+            starts_at_tz: "Europe/Lisbon",
+            ends_at: "2026-12-18T11:00:00.000Z",
+            ends_at_tz: "Europe/Lisbon",
+          },
+          { ...award, id: "o3", title: "Late", ends_at: "2026-12-20T12:00:00.000Z", ends_at_tz: "Asia/Tokyo" },
+        ],
+      },
+    ]);
+    api.cards.list = vi.fn().mockResolvedValue([]);
+    render(<DecisionBoard tripId="t" api={api} canWrite={false} onChanged={() => {}} />);
+    const flight = await screen.findByRole("article", { name: "Award" });
+    const when = flight.querySelector(".option-when")!;
+    const zones = [...when.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim());
+    expect(zones).toEqual(["America/Denver", "Europe/Lisbon"]);
+    // Zone follows its own timestamp: Denver before the arrow, Lisbon after.
+    expect(when.textContent!.indexOf("America/Denver")).toBeLessThan(when.textContent!.indexOf("→"));
+    expect(when.textContent!.indexOf("Europe/Lisbon")).toBeGreaterThan(when.textContent!.indexOf("→"));
+
+    const hotel = screen.getByRole("article", { name: "Hotel" }).querySelector(".option-when")!;
+    expect([...hotel.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim())).toEqual(["Europe/Lisbon"]);
+
+    const late = screen.getByRole("article", { name: "Late" }).querySelector(".option-when")!;
+    expect(late).toHaveTextContent(/^Until .*Asia\/Tokyo$/);
+  });
+  it("styles the open board's controls as Nocturne buttons", async () => {
+    const api = createApi();
+    api.decisions.list = vi.fn().mockResolvedValue(groups);
+    api.decisions.action = vi.fn().mockResolvedValue(undefined);
+    api.cards.list = vi.fn().mockResolvedValue([]);
+    render(<DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />);
+    await screen.findByText("Award");
+    expect(screen.getByText("Choose Award")).toHaveClass("btn", "btn-primary");
+    expect(screen.getByRole("button", { name: "Delete decision" })).toHaveClass("btn-danger");
+    expect(screen.getByRole("button", { name: "Add decision" })).toHaveClass("btn-primary");
+    expect(screen.getByLabelText("Decision name")).toHaveClass("input");
+    const form = screen.getByRole("form", { name: "Add an option" });
+    expect(within(form).getByLabelText("Option title")).toHaveClass("input");
+    expect(within(form).getByRole("button", { name: "Add option" })).toHaveClass("btn-primary");
+    expect(screen.getByText("3.00 CPP")).toHaveClass("tag");
   });
   it("shows a private URL once, copies it, and revokes", async () => {
     const api = createApi();

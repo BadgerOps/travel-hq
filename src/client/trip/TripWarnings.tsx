@@ -124,9 +124,14 @@ export function TripWarnings({
   return (
     <section className="card trip-linter" aria-labelledby={headingId} data-testid="trip-linter">
       <div className="linter-head">
-        <h3 id={headingId} ref={headingRef} tabIndex={-1} className="linter-title">
-          Trip check
-        </h3>
+        <div className="linter-title-group">
+          <span className="card-kicker linter-kicker" aria-hidden="true">
+            Trip linter
+          </span>
+          <h3 id={headingId} ref={headingRef} tabIndex={-1} className="linter-title">
+            Trip check
+          </h3>
+        </div>
         <div role="status" className="linter-summary">
           {bySeverity.length === 0 ? (
             <span className="text-muted">All clear — {hidden.length} dismissed</span>

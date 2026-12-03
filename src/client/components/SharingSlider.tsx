@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { api as defaultApi } from "../api/client.js";
 import type { Booking, Sharing } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
+import { Lock, UsersThree } from "@phosphor-icons/react";
 
 /**
  * The Private <-> Shared slider (#96).
@@ -20,6 +21,7 @@ export function SharingSlider({
   disabled = false,
   showConfirmation = true,
   compact = false,
+  layout = "inline",
 }: {
   value: Sharing;
   onChange: (next: Sharing) => void;
@@ -28,6 +30,12 @@ export function SharingSlider({
   /** Decision options have no confirmation number. */
   showConfirmation?: boolean;
   compact?: boolean;
+  /**
+   * "inline" (forms, decision options): the pill with its share boxes beside
+   * it. "card": a booking card's footer bar -- the share boxes while Shared,
+   * a one-line "Private to <household>" note while Private.
+   */
+  layout?: "inline" | "card";
 }) {
   const shared = value.visibility === "shared";
   const set = (next: Partial<Sharing>) => {
@@ -39,44 +47,73 @@ export function SharingSlider({
     );
   };
   const label = shared ? "Shared · Everyone on trip" : `Private · Only ${householdName}`;
-  return (
-    <div className={`sharing-slider${compact ? " sharing-slider-compact" : ""}`}>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={shared}
-        aria-label={`Visibility: ${label}`}
-        className={`sharing-switch${shared ? " is-shared" : ""}`}
-        disabled={disabled}
-        onClick={() => set({ visibility: shared ? "private" : "shared" })}
-      >
-        <span className="sharing-track" aria-hidden="true">
-          <span className="sharing-thumb" />
-        </span>
-        <span className="sharing-label">{label}</span>
-      </button>
-      <span className="sharing-options">
+  // One real switch, drawn as two segments. The segments are decoration
+  // (aria-hidden): the accessible name and aria-checked carry the state, and
+  // Space/Enter toggle it like any button.
+  const toggle = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={shared}
+      aria-label={`Visibility: ${label}`}
+      title={shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`}
+      className={`sharing-switch vis-slider${shared ? " is-shared" : " is-private"}`}
+      disabled={disabled}
+      onClick={() => set({ visibility: shared ? "private" : "shared" })}
+    >
+      <span className={`vis-seg${shared ? "" : " is-private"}`} aria-hidden="true">
+        <Lock size={12} weight="bold" /> Private
+      </span>
+      <span className={`vis-seg${shared ? " is-shared" : ""}`} aria-hidden="true">
+        <UsersThree size={12} weight="bold" /> Shared
+      </span>
+      <span className={layout === "card" || compact ? "sr-only" : "sharing-label"}>{label}</span>
+    </button>
+  );
+  const boxes = (
+    <>
+      <label className={!shared || disabled ? "is-disabled" : undefined}>
+        <input
+          type="checkbox"
+          checked={shared && value.shareCost}
+          disabled={!shared || disabled}
+          onChange={(event) => set({ shareCost: event.target.checked })}
+        />{" "}
+        Share cost
+      </label>
+      {showConfirmation && (
         <label className={!shared || disabled ? "is-disabled" : undefined}>
           <input
             type="checkbox"
-            checked={shared && value.shareCost}
+            checked={shared && value.shareConfirmation}
             disabled={!shared || disabled}
-            onChange={(event) => set({ shareCost: event.target.checked })}
+            onChange={(event) => set({ shareConfirmation: event.target.checked })}
           />{" "}
-          Share cost
+          Share confirmation #
         </label>
-        {showConfirmation && (
-          <label className={!shared || disabled ? "is-disabled" : undefined}>
-            <input
-              type="checkbox"
-              checked={shared && value.shareConfirmation}
-              disabled={!shared || disabled}
-              onChange={(event) => set({ shareConfirmation: event.target.checked })}
-            />{" "}
-            Share confirmation #
-          </label>
+      )}
+    </>
+  );
+
+  if (layout === "card") {
+    return (
+      <div className={`booking-subtoggles${shared ? " is-shared" : " is-private"}`}>
+        {toggle}
+        {shared ? (
+          <span className="sharing-options">{boxes}</span>
+        ) : (
+          <span className="sharing-private-note">
+            <Lock size={12} aria-hidden="true" /> Private to <strong>{householdName}</strong>
+          </span>
         )}
-      </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`sharing-slider${compact ? " sharing-slider-compact" : ""}`}>
+      {toggle}
+      <span className="sharing-options">{boxes}</span>
     </div>
   );
 }
@@ -140,8 +177,11 @@ export function BookingSharingControl({
 
   if (booking.ownedByViewer === false) {
     return (
-      <span className="tag tag-neutral shared-owner-tag">
-        Shared by {booking.ownerHouseholdName ?? "another household"}
+      <span className="booking-subtoggles is-shared">
+        <span className="tag tag-shared shared-owner-tag">
+          <UsersThree size={12} aria-hidden="true" /> Shared by{" "}
+          {booking.ownerHouseholdName ?? "another household"}
+        </span>
       </span>
     );
   }
@@ -172,9 +212,9 @@ export function BookingSharingControl({
   }
 
   return (
-    <span onClick={(event) => event.stopPropagation()} style={{ display: "grid", gap: 4 }}>
+    <span className="booking-sharing" onClick={(event) => event.stopPropagation()}>
       <SharingSlider
-        compact
+        layout="card"
         householdName={householdName}
         value={value}
         disabled={busy}

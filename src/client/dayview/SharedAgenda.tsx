@@ -29,6 +29,7 @@ export function SharedAgenda({
   people,
   onBookingClick,
   renderExtra,
+  rowClassName,
 }: {
   bookings: Booking[];
   people: Pick<Person, "id" | "displayName">[];
@@ -36,6 +37,8 @@ export function SharedAgenda({
   /** Rendered beside (never inside) the card: a card can itself be a button,
    * and the #96 sharing slider is one too. */
   renderExtra?: (booking: Booking) => ReactNode;
+  /** Extra classes for a booking's card (the #96 shared/private accent). */
+  rowClassName?: (booking: Booking) => string | undefined;
 }) {
   return (
     <div className="timeline">
@@ -65,7 +68,13 @@ export function SharedAgenda({
           : alt
             ? "var(--color-accent-2)"
             : "var(--color-accent)";
-        const rowClass = provisional ? "booking-row booking-row--planned" : "booking-row";
+        const rowClass = [
+          "booking-row",
+          provisional && "booking-row--planned",
+          rowClassName?.(b),
+        ]
+          .filter(Boolean)
+          .join(" ");
 
         const sub = [
           b.location,

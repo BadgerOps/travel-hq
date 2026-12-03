@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { OverviewTab } from "../../../src/client/trip/OverviewTab.js";
 import { DayView } from "../../../src/client/dayview/DayView.js";
+import { IdentityProvider, TripRoleBoundary } from "../../../src/client/api/identity.js";
 
 /**
  * Finding 2: OverviewTab renders against the household's full `people` list;
@@ -70,5 +71,117 @@ describe("Overview and day-view booking-set parity", () => {
 
     expect(await within(dayView.container).findByText("Shared flight")).toBeInTheDocument();
     expect(within(dayView.container).getByText("Rehearsal dinner")).toBeInTheDocument();
+  });
+});
+
+describe("collaborative booking cards (Nocturne shared/private accents)", () => {
+  const collab = [
+    { ...booking("b1", "Shared flight", ["p-badger"]), visibility: "shared", shareCost: true, shareConfirmation: false, ownedByViewer: true, paidWithCardId: "card-1" },
+    { ...booking("b2", "Surprise dinner", ["p-badger"]), visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true },
+    { ...booking("b3", "Their tour", ["p-ava"]), visibility: "shared", ownedByViewer: false, ownerHouseholdName: "Bravo", paidWithCardId: "card-1" },
+  ];
+  const rowOf = (title: string) => screen.getByText(title).closest(".booking-row")!;
+
+  it("accents Overview rows, shows the subtoggle bar, and badges the card paid with", async () => {
+    const api = {
+      trips: { revealConfirmation: vi.fn() },
+      bookings: { setSharing: vi.fn() },
+      cards: { list: vi.fn(async () => [{ id: "card-1", name: "Sapphire Reserve", perks: [] }]) },
+    };
+    const me = async () => ({ userId: "u1", email: "a@example.com", householdId: "hh-a", role: "owner" });
+    render(
+      <IdentityProvider api={{ me } as never}>
+        <OverviewTab
+          trip={TRIP}
+          bookings={collab as never}
+          people={HOUSEHOLD_PEOPLE as never}
+          api={api as never}
+          collaborative
+          householdName="Alpha"
+        />
+      </IdentityProvider>,
+    );
+    await screen.findByText("Shared flight");
+    const shared = rowOf("Shared flight");
+    expect(shared).toHaveClass("is-shared");
+    expect(within(shared as HTMLElement).getByLabelText("Share cost")).toBeChecked();
+    expect(await within(shared as HTMLElement).findByText(/Paid w\/ Sapphire Reserve/)).toHaveClass("tag-accent");
+
+    const priv = rowOf("Surprise dinner");
+    expect(priv).toHaveClass("is-private");
+    expect(within(priv as HTMLElement).getByText(/Private to/)).toHaveTextContent("Private to Alpha");
+    expect(within(priv as HTMLElement).queryByLabelText("Share cost")).toBeNull();
+
+    // Another household's booking: no slider, and never their card.
+    const theirs = rowOf("Their tour");
+    expect(theirs).toHaveClass("is-shared");
+    expect(within(theirs as HTMLElement).getByText("Shared by Bravo")).toBeInTheDocument();
+    expect(within(theirs as HTMLElement).queryByRole("switch")).toBeNull();
+    expect(within(theirs as HTMLElement).queryByText(/Paid w\//)).toBeNull();
+  });
+
+  function renderAs(householdRole: "owner" | "admin" | "viewer") {
+    const api = {
+      trips: { revealConfirmation: vi.fn() },
+      bookings: { setSharing: vi.fn() },
+      cards: { list: vi.fn(async () => [{ id: "card-1", name: "Sapphire Reserve", perks: [] }]) },
+    };
+    const me = async () => ({ userId: "u1", email: "a@example.com", householdId: "hh-a", role: householdRole });
+    render(
+      <IdentityProvider api={{ me } as never}>
+        {/* A trip editor -- useCanWrite() says yes -- whatever the household role. */}
+        <TripRoleBoundary role="editor">
+          <OverviewTab
+            trip={TRIP}
+            bookings={collab as never}
+            people={HOUSEHOLD_PEOPLE as never}
+            api={api as never}
+            collaborative
+            householdName="Alpha"
+          />
+        </TripRoleBoundary>
+      </IdentityProvider>,
+    );
+    return api;
+  }
+
+  it("never asks a household viewer's cards, even as a trip editor", async () => {
+    const api = renderAs("viewer");
+    // Wait for the identity to resolve: the editor's slider is still offered.
+    expect(await screen.findAllByRole("switch")).toHaveLength(2);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.cards.list).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Paid w\//)).toBeNull();
+  });
+
+  it("names the card for a household admin", async () => {
+    const api = renderAs("admin");
+    expect(await screen.findByText(/Paid w\/ Sapphire Reserve/)).toBeInTheDocument();
+    expect(api.cards.list).toHaveBeenCalled();
+  });
+
+  it("leaves single-household rows unaccented", () => {
+    render(
+      <OverviewTab
+        trip={TRIP}
+        bookings={collab as never}
+        people={HOUSEHOLD_PEOPLE as never}
+        api={{ trips: { revealConfirmation: vi.fn() } } as never}
+      />,
+    );
+    expect(rowOf("Shared flight")).not.toHaveClass("is-shared");
+    expect(rowOf("Surprise dinner")).not.toHaveClass("is-private");
+  });
+
+  it("accents day-view cards the same way", async () => {
+    const api = {
+      trips: { itinerary: vi.fn(async () => [{ date: "2026-10-09", bookings: collab }]) },
+      bookings: { setSharing: vi.fn() },
+    };
+    render(<DayView tripId="t1" people={TRAVELERS as never} api={api as never} collaborative householdName="Alpha" />);
+    await screen.findByText("Shared flight");
+    expect(rowOf("Shared flight")).toHaveClass("is-shared");
+    expect(rowOf("Surprise dinner")).toHaveClass("is-private");
+    expect(screen.getAllByRole("switch")).toHaveLength(2);
   });
 });
