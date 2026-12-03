@@ -363,6 +363,10 @@ export abstract class TenantRepo {
         ` AND EXISTS (SELECT 1 FROM trip_collaborator_household fence_c WHERE fence_c.trip_id = ${ph(tripId)}` +
         ` AND fence_c.household_id = ${ph(caller)} AND fence_c.role = 'contributor')`;
     } else {
+      // Placeholders are allocated strictly in the order they appear in the
+      // SQL: in "anon" mode the params array IS the binding order, so the
+      // leading NOT EXISTS's trip id must be pushed before the member clause.
+      const anyCollaborator = ph(tripId);
       const member = this.ctx.tripRole
         ? `EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
           ` AND fence_m.user_id = ${ph(user)})` +
@@ -371,7 +375,7 @@ export abstract class TenantRepo {
         : `EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
           ` AND fence_m.user_id = ${ph(user)} AND fence_m.role IN ('owner','admin'))`;
       sql =
-        ` AND (NOT EXISTS (SELECT 1 FROM trip_collaborator_household fence_any WHERE fence_any.trip_id = ${ph(tripId)})` +
+        ` AND (NOT EXISTS (SELECT 1 FROM trip_collaborator_household fence_any WHERE fence_any.trip_id = ${anyCollaborator})` +
         ` OR (${member}))`;
     }
     return { sql, params, next: n };

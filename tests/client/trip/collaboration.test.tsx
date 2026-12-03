@@ -598,3 +598,43 @@ describe("review finding 9: a trip invite survives signing in", () => {
     expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
   });
 });
+
+describe("re-review 4: optimistic sharing state never resurrects after refreshes", () => {
+  const props = (over: Partial<Booking>) => ({
+    booking: booking({ ownedByViewer: true, ...over }),
+    householdName: "Alpha",
+    canWrite: true,
+  });
+
+  it("Shared -> local unshare -> refresh Private -> refresh Shared shows Shared", async () => {
+    const setSharing = vi.fn(async (_id: string, s: Sharing) => booking({ ...s, ownedByViewer: true }));
+    const api = { bookings: { setSharing } } as never;
+    const sharedState = { visibility: "shared" as const, shareCost: true, shareConfirmation: false };
+    const { rerender } = render(<BookingSharingControl {...props(sharedState)} api={api} />);
+    await userEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(setSharing).toHaveBeenCalled());
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+
+    rerender(<BookingSharingControl {...props({ visibility: "private", shareCost: false, shareConfirmation: false })} api={api} />);
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+
+    rerender(<BookingSharingControl {...props(sharedState)} api={api} />);
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText("Share cost")).toBeChecked();
+  });
+
+  it("ignores a setSharing response that arrives after the props refreshed", async () => {
+    let resolve!: (b: Booking) => void;
+    const setSharing = vi.fn(() => new Promise<Booking>((r) => { resolve = r; }));
+    const api = { bookings: { setSharing } } as never;
+    const { rerender } = render(<BookingSharingControl {...props({ visibility: "private" })} api={api} />);
+    await userEvent.click(screen.getByRole("switch"));
+    // A refresh lands first: someone else shared it with the cost.
+    rerender(<BookingSharingControl {...props({ visibility: "shared", shareCost: true })} api={api} />);
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    // Then the stale response arrives.
+    resolve(booking({ visibility: "shared", shareCost: false, shareConfirmation: false }));
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeDisabled());
+    expect(screen.getByLabelText("Share cost")).toBeChecked();
+  });
+});

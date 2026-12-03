@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { api as defaultApi } from "../api/client.js";
 import type { Booking, Sharing } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -109,13 +109,23 @@ export function BookingSharingControl({
 }) {
   // The switch shows the SERVER's sharing state, except while this control
   // has a change in flight (or has just applied one) against that same
-  // server state. When a reload brings new props for the same booking -- a
-  // moderator un-shared it, another tab changed it -- the stale local value
-  // no longer matches its base and is dropped, so the next click starts from
-  // what the server actually holds (#96 review finding 10).
+  // server state (#96 review findings 10 and re-review 4):
+  //
+  //  - every refresh of the server props bumps `revision` and DISCARDS any
+  //    optimistic value, so a later refresh can never resurrect it;
+  //  - a setSharing() response that comes back after such a refresh belongs
+  //    to an obsolete revision and is ignored -- the props are the truth.
+  //
+  // The base check also hides a stale value for the one render before the
+  // effect below clears it.
   const server = sharingOf(booking);
   const serverKey = `${server.visibility}|${server.shareCost}|${server.shareConfirmation}`;
   const [local, setLocal] = useState<{ base: string; value: Sharing } | null>(null);
+  const revision = useRef(0);
+  useEffect(() => {
+    revision.current += 1;
+    setLocal(null);
+  }, [booking.id, serverKey]);
   const value = local && local.base === serverKey ? local.value : server;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,17 +140,24 @@ export function BookingSharingControl({
   if (!canWrite) return null;
 
   async function save(next: Sharing) {
-    setLocal({ base: serverKey, value: next });
+    const startedAt = revision.current;
+    const base = serverKey;
+    setLocal({ base, value: next });
     setBusy(true);
     setError(null);
     try {
       const canonical = await api.bookings.setSharing(booking.id, next);
-      // Whatever the server settled on is the truth (it normalizes flags).
-      setLocal({ base: serverKey, value: canonical ? sharingOf(canonical) : next });
+      // Whatever the server settled on is the truth (it normalizes flags) --
+      // unless the props have been refreshed since, which supersede it.
+      if (revision.current === startedAt) {
+        setLocal({ base, value: canonical ? sharingOf(canonical) : next });
+      }
       onChanged?.();
     } catch (err) {
-      setLocal(null);
-      setError(errorMessage(err));
+      if (revision.current === startedAt) {
+        setLocal(null);
+        setError(errorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
