@@ -31,7 +31,10 @@
 .banner-sub svg { flex: none; }
 .banner-sub .banner-sub-sep { color: var(--color-neutral-600); }
 
-.banner-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.banner-actions {
+  display: flex; align-items: center; gap: 10px; flex: 0 1 auto;
+  flex-wrap: wrap; max-width: 100%; min-width: 0;
+}
 /* On phones the actions drop to their own full-width row at the bottom of
    the banner instead of squeezing beside the title. */
 @media (max-width: 640px) {

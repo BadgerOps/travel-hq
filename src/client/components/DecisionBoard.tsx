@@ -243,6 +243,33 @@ function formatWhen(at: string, tz: string | null): string {
   });
 }
 
+/**
+ * "Dec 15, 10:00 AM → Dec 15, 6:00 PM America/Denver" when both ends share a
+ * zone; each end labelled with its own zone when they differ (a flight from
+ * Denver to Lisbon), and "Until …" for an end-only option. A bare instant
+ * without its zone is a guess for anyone not standing in it.
+ */
+function OptionTimes({ option: o }: { option: DecisionOption }) {
+  const zone = (tz: string | null) => tz && <span className="option-tz"> {tz}</span>;
+  if (!o.starts_at) {
+    return (
+      <>
+        Until {formatWhen(o.ends_at!, o.ends_at_tz)}
+        {zone(o.ends_at_tz)}
+      </>
+    );
+  }
+  const sameZone = !o.ends_at || (o.ends_at_tz ?? null) === (o.starts_at_tz ?? null);
+  return (
+    <>
+      {formatWhen(o.starts_at, o.starts_at_tz)}
+      {!sameZone && zone(o.starts_at_tz)}
+      {o.ends_at && ` → ${formatWhen(o.ends_at, o.ends_at_tz)}`}
+      {sameZone ? zone(o.starts_at_tz) : zone(o.ends_at_tz)}
+    </>
+  );
+}
+
 function OptionCard({
   option: o,
   decided,
@@ -302,16 +329,11 @@ function OptionCard({
               <MapPin size={12} aria-hidden="true" /> {o.location}
             </span>
           )}
-          {o.starts_at && (
-            <span>
+          {(o.starts_at || o.ends_at) && (
+            <span className="option-when">
               <CalendarBlank size={12} aria-hidden="true" />{" "}
-              {formatWhen(o.starts_at, o.starts_at_tz)}
-              {o.ends_at && ` → ${formatWhen(o.ends_at, o.ends_at_tz)}`}
-              {o.starts_at_tz && <span className="option-tz"> {o.starts_at_tz}</span>}
+              <OptionTimes option={o} />
             </span>
-          )}
-          {!o.starts_at && o.ends_at && (
-            <span>Until {formatWhen(o.ends_at, o.ends_at_tz)}</span>
           )}
         </div>
       )}
