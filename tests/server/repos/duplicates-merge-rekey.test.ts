@@ -8,6 +8,7 @@ import { HouseholdKeyStore } from "../../../src/server/repos/household-key.js";
 import { ConflictError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import type { CreateBookingInput } from "../../../src/server/repos/booking.js";
+import { seedMembers } from "../helpers/members.js";
 
 // Issue #95 review finding 1: merging duplicates moves a v2 confirmation
 // number onto the keeper, which requires opening it under the source row's
@@ -71,6 +72,7 @@ beforeEach(async () => {
   const now = new Date().toISOString();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t1", "hh-a", "Tokyo", now).run();
+  await seedMembers(env.DB, [ctx]);
 });
 
 async function seed() {

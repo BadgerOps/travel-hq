@@ -523,30 +523,47 @@ export class CollaborativeTripRepo extends TenantRepo {
 
       const claimId = newId();
       const claimed = " AND EXISTS (SELECT 1 FROM write_claim wc WHERE wc.id = ?)";
-      const exact = replacements
-        .map(() => " AND EXISTS (SELECT 1 FROM booking x WHERE x.id = ? AND x.trip_id = ? AND x.owner_household_id = ? AND x.confirmation_number = ?)")
-        .join("");
-      const exactParams = replacements.flatMap((r) => [r.id, tripId, householdId, r.from]);
+      // The expected (id, old ciphertext, new ciphertext) triples travel as
+      // ONE JSON parameter, read through json_each: every statement binds
+      // the same few parameters however many confirmations are re-sealed
+      // (D1 caps a statement at 100 bound parameters).
+      const swaps = JSON.stringify(replacements.map((r) => [r.id, r.from, r.to]));
       const statements: { sql: string; params: unknown[] }[] = [
         {
+          // The claim: still collaborating, the trip-sealed set is EXACTLY
+          // the set prepared above (same count, every id still holding the
+          // very ciphertext that was opened, ids distinct).
           sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
                 SELECT ?, ?, 'collaborator_revoke', ?, ?
                  WHERE EXISTS (SELECT 1 FROM trip_collaborator_household WHERE trip_id = ? AND household_id = ?)
                    AND (SELECT COUNT(*) FROM booking
                          WHERE trip_id = ? AND owner_household_id = ? AND household_id <> owner_household_id
-                           AND confirmation_number LIKE 't1.%') = ?${exact}`,
+                           AND confirmation_number LIKE 't1.%') = ?
+                   AND (SELECT COUNT(*) FROM json_each(?) e
+                          JOIN booking x ON x.id = json_extract(e.value, '$[0]')
+                         WHERE x.trip_id = ? AND x.owner_household_id = ?
+                           AND x.confirmation_number = json_extract(e.value, '$[1]')) = ?
+                   AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?`,
           params: [
             claimId, householdId, tripId, new Date().toISOString(),
             tripId, householdId,
             tripId, householdId, replacements.length,
-            ...exactParams,
+            swaps, tripId, householdId, replacements.length,
+            swaps, replacements.length,
           ],
         },
-        ...replacements.map((r) => ({
-          sql: `UPDATE booking SET confirmation_number = ?
-                 WHERE id = ? AND trip_id = ? AND owner_household_id = ? AND confirmation_number = ?${claimed}`,
-          params: [r.to, r.id, tripId, householdId, r.from, claimId],
-        })),
+        {
+          // Every swap in one set-based statement, each still checking the
+          // old ciphertext it replaces.
+          sql: `UPDATE booking
+                   SET confirmation_number = (SELECT json_extract(e.value, '$[2]') FROM json_each(?) e
+                                               WHERE json_extract(e.value, '$[0]') = booking.id)
+                 WHERE trip_id = ? AND owner_household_id = ?
+                   AND id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))
+                   AND confirmation_number = (SELECT json_extract(e.value, '$[1]') FROM json_each(?) e
+                                               WHERE json_extract(e.value, '$[0]') = booking.id)${claimed}`,
+          params: [swaps, tripId, householdId, swaps, swaps, claimId],
+        },
         {
           sql: `UPDATE booking SET visibility = 'private', share_cost = 0, share_confirmation = 0
                  WHERE trip_id = ? AND owner_household_id = ? AND household_id <> owner_household_id${claimed}`,

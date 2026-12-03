@@ -100,26 +100,34 @@ export function BookingSharingControl({
   householdName,
   canWrite,
   onChanged,
+  refreshVersion = 0,
 }: {
   booking: Booking;
   api: Pick<typeof defaultApi, "bookings">;
   householdName: string;
   canWrite: boolean;
   onChanged?: () => void;
+  /**
+   * Bumped by the parent every time it receives fresh server data, even when
+   * this booking's sharing values came back unchanged. That is what lets a
+   * same-value refresh still invalidate a stale in-flight response.
+   */
+  refreshVersion?: number;
 }) {
   // The switch shows the SERVER's sharing state, except while this control
   // has a change in flight (or has just applied one) against that same
   // server state (#96 review findings 10 and re-review 4):
   //
-  //  - every refresh of the server props bumps `revision` and DISCARDS any
-  //    optimistic value, so a later refresh can never resurrect it;
+  //  - every refresh of the server data (`refreshVersion`, or changed
+  //    sharing values) bumps `revision` and DISCARDS any optimistic value,
+  //    so a later refresh can never resurrect it;
   //  - a setSharing() response that comes back after such a refresh belongs
   //    to an obsolete revision and is ignored -- the props are the truth.
   //
   // The base check also hides a stale value for the one render before the
   // effect below clears it.
   const server = sharingOf(booking);
-  const serverKey = `${server.visibility}|${server.shareCost}|${server.shareConfirmation}`;
+  const serverKey = `${refreshVersion}|${server.visibility}|${server.shareCost}|${server.shareConfirmation}`;
   const [local, setLocal] = useState<{ base: string; value: Sharing } | null>(null);
   const revision = useRef(0);
   useEffect(() => {

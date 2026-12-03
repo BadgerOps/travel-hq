@@ -638,3 +638,54 @@ describe("re-review 4: optimistic sharing state never resurrects after refreshes
     expect(screen.getByLabelText("Share cost")).toBeChecked();
   });
 });
+
+describe("final review 4: a same-value refresh still invalidates a stale in-flight response", () => {
+  it("Private -> share (delayed) -> moderator unshares -> refresh is Private again -> stale Shared response is ignored", async () => {
+    let resolve!: (b: Booking) => void;
+    const setSharing = vi.fn(() => new Promise<Booking>((r) => { resolve = r; }));
+    const api = { bookings: { setSharing } } as never;
+    const priv = booking({ visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true });
+    const { rerender } = render(
+      <BookingSharingControl booking={priv} api={api} householdName="Alpha" canWrite refreshVersion={1} />,
+    );
+    await userEvent.click(screen.getByRole("switch"));
+    expect(setSharing).toHaveBeenCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+
+    // The share committed, a moderator un-shared it, and the parent's reload
+    // came back with the SAME values the control started from.
+    rerender(
+      <BookingSharingControl
+        booking={booking({ visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true })}
+        api={api}
+        householdName="Alpha"
+        canWrite
+        refreshVersion={2}
+      />,
+    );
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+
+    // The delayed response for the superseded share finally lands.
+    resolve(booking({ visibility: "shared", shareCost: false, shareConfirmation: false, ownedByViewer: true }));
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeDisabled());
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("without a refresh, the canonical response is still applied", async () => {
+    let resolve!: (b: Booking) => void;
+    const setSharing = vi.fn(() => new Promise<Booking>((r) => { resolve = r; }));
+    render(
+      <BookingSharingControl
+        booking={booking({ visibility: "private", ownedByViewer: true })}
+        api={{ bookings: { setSharing } } as never}
+        householdName="Alpha"
+        canWrite
+        refreshVersion={1}
+      />,
+    );
+    await userEvent.click(screen.getByRole("switch"));
+    resolve(booking({ visibility: "shared", shareCost: false, shareConfirmation: false, ownedByViewer: true }));
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeDisabled());
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  });
+});

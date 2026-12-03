@@ -5,6 +5,7 @@ import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
 import type { Booking } from "../../../src/server/repos/booking.js";
+import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
 const owner: Identity = {
@@ -63,6 +64,7 @@ beforeEach(async () => {
       .run();
   }
   app = appAs(owner);
+  await seedMembers(env.DB, [owner]);
 });
 
 describe("PUT /api/bookings/:bookingId", () => {

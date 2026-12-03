@@ -9,6 +9,7 @@ import { ConflictError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import type { CreateDraftBookingInput } from "../../../src/server/repos/draft-booking.js";
 import type { CreateBookingInput } from "../../../src/server/repos/booking.js";
+import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
 const ctx: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
@@ -91,6 +92,7 @@ beforeEach(async () => {
     // Fixed id so draftInput() can reference it without threading it around.
     await env.DB.prepare("UPDATE inbound_email SET id = 'mail-1' WHERE id = ?").bind(email.id).run();
   });
+  await seedMembers(env.DB, [ctx]);
 });
 
 describe("ImportReviewRepo.listPending duplicate flags", () => {

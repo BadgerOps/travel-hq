@@ -4,6 +4,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
+import { seedMembers } from "../helpers/members.js";
 
 /**
  * Issue #19: parent-child integrity on nested trip routes.
@@ -74,6 +75,7 @@ beforeEach(async () => {
   // below also assert on what was (not) logged.
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+  await seedMembers(env.DB, [owner]);
 });
 
 afterEach(() => {

@@ -332,11 +332,10 @@ export abstract class TenantRepo {
    *   collaborator  the caller is still an owner/admin of its OWN household,
    *                 and that household still collaborates on the trip as a
    *                 contributor;
-   *   trip household (only once a trip has collaborators, so single-household
-   *                 trips behave exactly as before): the caller is still an
-   *                 owner/admin of the household -- or, for an individual
-   *                 trip guest, still a household member with an `editor`
-   *                 trip_member row.
+   *   trip household  the caller is still an owner/admin of the household --
+   *                 or, for an individual trip guest, still a household
+   *                 member with an `editor` trip_member row. Always checked,
+   *                 collaborators or not.
    *
    * `first` is the first free numbered parameter; pass "anon" to get
    * anonymous `?` placeholders for unscoped statements. Every OR is inside
@@ -363,20 +362,17 @@ export abstract class TenantRepo {
         ` AND EXISTS (SELECT 1 FROM trip_collaborator_household fence_c WHERE fence_c.trip_id = ${ph(tripId)}` +
         ` AND fence_c.household_id = ${ph(caller)} AND fence_c.role = 'contributor')`;
     } else {
-      // Placeholders are allocated strictly in the order they appear in the
-      // SQL: in "anon" mode the params array IS the binding order, so the
-      // leading NOT EXISTS's trip id must be pushed before the member clause.
-      const anyCollaborator = ph(tripId);
-      const member = this.ctx.tripRole
-        ? `EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
+      // ALWAYS required -- there is deliberately no "trip has no
+      // collaborators" shortcut: that predicate can become true mid-request
+      // (the last collaborator leaves), which would turn a revoked caller's
+      // in-flight write back on.
+      sql = this.ctx.tripRole
+        ? ` AND EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
           ` AND fence_m.user_id = ${ph(user)})` +
           ` AND EXISTS (SELECT 1 FROM trip_member fence_t WHERE fence_t.trip_id = ${ph(tripId)}` +
           ` AND fence_t.user_id = ${ph(user)} AND fence_t.role = 'editor')`
-        : `EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
+        : ` AND EXISTS (SELECT 1 FROM household_member fence_m WHERE fence_m.household_id = ${ph(this.ctx.householdId)}` +
           ` AND fence_m.user_id = ${ph(user)} AND fence_m.role IN ('owner','admin'))`;
-      sql =
-        ` AND (NOT EXISTS (SELECT 1 FROM trip_collaborator_household fence_any WHERE fence_any.trip_id = ${anyCollaborator})` +
-        ` OR (${member}))`;
     }
     return { sql, params, next: n };
   }

@@ -205,6 +205,9 @@ export function TripDetail({
 }) {
   const [trip, setTrip] = useState<Trip | null | undefined>(undefined);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  // Bumped each time bookings arrive from the server -- even unchanged ones --
+  // so a sharing control can drop a response the refresh superseded (#96).
+  const [bookingsVersion, setBookingsVersion] = useState(0);
   const [people, setPeople] = useState<Person[]>([]);
   const [travelers, setTravelers] = useState<Person[]>([]);
   const [rollup, setRollup] = useState<TripRollup | null>(null);
@@ -258,6 +261,7 @@ export function TripDetail({
         setPeople(p);
         setTravelers(t);
         setBookings(b);
+        setBookingsVersion((n) => n + 1);
       } catch {
         // Trip-specific endpoints 404 on an unknown or other-household id —
         // i.e. on any stale link. Without this catch the page sits
@@ -557,6 +561,7 @@ export function TripDetail({
           rollup={rollup}
           onOpenTab={selectTab}
           today={today}
+          refreshVersion={bookingsVersion}
         />
       )}
       {tab === "days" && (
@@ -569,6 +574,7 @@ export function TripDetail({
           collaborative={collaborative}
           householdName={householdName}
           onSharingChanged={() => setReloadKey((n) => n + 1)}
+          reloadKey={reloadKey}
           requestedDate={view.date}
           onDateChange={showDay}
         />

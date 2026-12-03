@@ -221,7 +221,6 @@ export class DuplicateRepo extends BookingAwareRepo {
     patch.confirmationNumber = await this.rebindConfirmation(keeper, merged, patch.confirmationNumber);
     const householdId = this.ctx.householdId;
     const owner = this.callerHouseholdId;
-    const placeholders = targets.map(() => "?").join(", ");
 
     // #96 / atomic merge: statement 0 writes a one-off CLAIM only if every
     // row is still exactly as this merge read it (owner, sharing state,
@@ -238,29 +237,33 @@ export class DuplicateRepo extends BookingAwareRepo {
     // cancellation terms, ...), so a concurrent edit to ANY of them must make
     // the merge refuse (409) rather than overwrite or delete the newer value.
     // Compared as a whole-row fingerprint read in the SAME query as the
-    // snapshot, so each row costs two bound parameters, not one per column
-    // (D1 caps a statement at 100).
+    // snapshot. The expected (id, fingerprint) pairs travel as ONE JSON
+    // parameter checked through json_each, so the statement binds the same
+    // handful of parameters however many bookings are merged (D1 caps a
+    // statement at 100 bound parameters).
     const fingerprintOf = (row: BookingRow) =>
       (row as unknown as { merge_fingerprint?: string }).merge_fingerprint;
-    const rowGuards: string[] = [];
-    const rowParams: unknown[] = [];
-    for (const row of [keeper, ...merged]) {
+    const expected = [keeper, ...merged].map((row) => {
       const fingerprint = fingerprintOf(row);
       if (typeof fingerprint !== "string") throw new Error("Merge snapshot is missing its fingerprint");
-      rowGuards.push(`EXISTS (SELECT 1 FROM booking g WHERE g.id = ? AND ${fingerprintSql("g")} = ?)`);
-      rowParams.push(row.id, fingerprint);
-    }
-    // And the row set itself: still the trip's, the caller household's own.
-    rowGuards.push(
-      `(SELECT COUNT(*) FROM booking g WHERE g.id IN (${[keepId, ...targets].map(() => "?").join(", ")})
-          AND g.household_id = ? AND g.trip_id = ? AND g.owner_household_id = ?) = ?`,
-    );
-    rowParams.push(keepId, ...targets, householdId, tripId, owner, targets.length + 1);
+      return [row.id, fingerprint];
+    });
+    const expectedJson = JSON.stringify(expected);
+    const targetsJson = JSON.stringify(targets);
+    const targetSet = "(SELECT value FROM json_each(?))";
+    // Every expected row must match exactly -- same household, trip and
+    // owner, same fingerprint -- and the ids must be distinct, so the count
+    // proves the whole set.
+    const rowGuard = `(SELECT COUNT(*) FROM json_each(?) e JOIN booking g ON g.id = json_extract(e.value, '$[0]')
+          WHERE g.household_id = ? AND g.trip_id = ? AND g.owner_household_id = ?
+            AND ${fingerprintSql("g")} = json_extract(e.value, '$[1]')) = ?
+      AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?`;
+    const rowParams = [expectedJson, householdId, tripId, owner, expected.length, expectedJson, expected.length];
 
     const statements: { sql: string; params: unknown[] }[] = [
       {
         sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
-              SELECT ?, ?, 'duplicate_merge', ?, ? WHERE ${rowGuards.join(" AND ")}${fence.sql}`,
+              SELECT ?, ?, 'duplicate_merge', ?, ? WHERE ${rowGuard}${fence.sql}`,
         params: [claimId, householdId, keepId, new Date().toISOString(), ...rowParams, ...fence.params],
       },
       {
@@ -307,8 +310,8 @@ export class DuplicateRepo extends BookingAwareRepo {
       {
         sql: `INSERT OR IGNORE INTO booking_person (booking_id, person_id)
               SELECT ?, person_id FROM booking_person
-               WHERE booking_id IN (${placeholders})${claimed}`,
-        params: [keepId, ...targets, claimId],
+               WHERE booking_id IN ${targetSet}${claimed}`,
+        params: [keepId, targetsJson, claimId],
       },
       // draft_booking.booking_id is ON DELETE SET NULL, so without this the
       // accepted draft that created a merged booking would keep its
@@ -317,13 +320,13 @@ export class DuplicateRepo extends BookingAwareRepo {
       {
         sql: `UPDATE draft_booking
                  SET booking_id = ?
-               WHERE household_id = ? AND booking_id IN (${placeholders})${claimed}`,
-        params: [keepId, owner, ...targets, claimId],
+               WHERE household_id = ? AND booking_id IN ${targetSet}${claimed}`,
+        params: [keepId, owner, targetsJson, claimId],
       },
       {
         sql: `DELETE FROM booking
-               WHERE household_id = ? AND trip_id = ? AND owner_household_id = ? AND id IN (${placeholders})${claimed}`,
-        params: [householdId, tripId, owner, ...targets, claimId],
+               WHERE household_id = ? AND trip_id = ? AND owner_household_id = ? AND id IN ${targetSet}${claimed}`,
+        params: [householdId, tripId, owner, targetsJson, claimId],
       },
       {
         sql: "DELETE FROM write_claim WHERE id = ?",

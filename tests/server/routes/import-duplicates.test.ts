@@ -7,6 +7,7 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { DraftBookingRepo } from "../../../src/server/repos/draft-booking.js";
 import { InboundEmailRepo } from "../../../src/server/repos/inbound-email.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { seedMembers } from "../helpers/members.js";
 
 const identity: Identity = {
   userId: "u1",
@@ -78,6 +79,7 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
     .bind("hh-a", "A", new Date().toISOString()).run();
+  await seedMembers(env.DB, [identity]);
 });
 
 describe("GET /api/imports/pending duplicate flags", () => {
