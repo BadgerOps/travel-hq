@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../index.js";
 import { DecisionRepo } from "../repos/decision.js";
 import { isJsonAction, readJsonBody } from "./request.js";
+import { tripScopeOf } from "../trip-authorization.js";
 export const decisions = new Hono<AppEnv>();
 decisions.use("/:tripId/decisions/*", async (c, next) => {
   if (c.req.method !== "GET" && !isJsonAction(c.req.raw))
@@ -11,7 +12,7 @@ decisions.use("/:tripId/decisions/*", async (c, next) => {
 });
 decisions.get("/:tripId/decisions", async (c) =>
   c.json(
-    await new DecisionRepo(c.get("db"), c.get("identity")).list(
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).list(
       c.req.param("tripId"),
     ),
   ),
@@ -24,7 +25,7 @@ decisions.post("/:tripId/decisions", async (c) => {
     .strict()
     .parse(await readJsonBody(c.req.raw));
   return c.json(
-    await new DecisionRepo(c.get("db"), c.get("identity")).createGroup(
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).createGroup(
       c.req.param("tripId"),
       b.title,
     ),
@@ -36,7 +37,7 @@ decisions.put("/:tripId/decisions/:groupId", async (c) => {
     .object({ title: z.string() })
     .strict()
     .parse(await readJsonBody(c.req.raw));
-  await new DecisionRepo(c.get("db"), c.get("identity")).updateGroup(
+  await new DecisionRepo(c.get("db"), tripScopeOf(c)).updateGroup(
     c.req.param("tripId"),
     c.req.param("groupId"),
     b.title,
@@ -44,7 +45,7 @@ decisions.put("/:tripId/decisions/:groupId", async (c) => {
   return c.body(null, 204);
 });
 decisions.delete("/:tripId/decisions/:groupId", async (c) => {
-  await new DecisionRepo(c.get("db"), c.get("identity")).deleteGroup(
+  await new DecisionRepo(c.get("db"), tripScopeOf(c)).deleteGroup(
     c.req.param("tripId"),
     c.req.param("groupId"),
   );
@@ -52,7 +53,7 @@ decisions.delete("/:tripId/decisions/:groupId", async (c) => {
 });
 decisions.post("/:tripId/decisions/:groupId/options", async (c) =>
   c.json(
-    await new DecisionRepo(c.get("db"), c.get("identity")).saveOption(
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).saveOption(
       c.req.param("tripId"),
       c.req.param("groupId"),
       await readJsonBody(c.req.raw),
@@ -62,7 +63,7 @@ decisions.post("/:tripId/decisions/:groupId/options", async (c) =>
 );
 decisions.put("/:tripId/decisions/:groupId/options/:optionId", async (c) =>
   c.json(
-    await new DecisionRepo(c.get("db"), c.get("identity")).saveOption(
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).saveOption(
       c.req.param("tripId"),
       c.req.param("groupId"),
       await readJsonBody(c.req.raw),
@@ -71,7 +72,7 @@ decisions.put("/:tripId/decisions/:groupId/options/:optionId", async (c) =>
   ),
 );
 decisions.delete("/:tripId/decisions/:groupId/options/:optionId", async (c) => {
-  await new DecisionRepo(c.get("db"), c.get("identity")).deleteOption(
+  await new DecisionRepo(c.get("db"), tripScopeOf(c)).deleteOption(
     c.req.param("tripId"),
     c.req.param("groupId"),
     c.req.param("optionId"),
@@ -88,7 +89,7 @@ decisions.put(
       })
       .strict()
       .parse(await readJsonBody(c.req.raw));
-    await new DecisionRepo(c.get("db"), c.get("identity")).vote(
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).vote(
       c.req.param("tripId"),
       c.req.param("groupId"),
       c.req.param("optionId"),
@@ -102,15 +103,27 @@ decisions.post(
   "/:tripId/decisions/:groupId/options/:optionId/choose",
   async (c) =>
     c.json(
-      await new DecisionRepo(c.get("db"), c.get("identity")).chooseOption(
+      await new DecisionRepo(c.get("db"), tripScopeOf(c)).chooseOption(
         c.req.param("tripId"),
         c.req.param("groupId"),
         c.req.param("optionId"),
       ),
     ),
 );
+decisions.put(
+  "/:tripId/decisions/:groupId/options/:optionId/sharing",
+  async (c) => {
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).setOptionSharing(
+      c.req.param("tripId"),
+      c.req.param("groupId"),
+      c.req.param("optionId"),
+      await readJsonBody(c.req.raw),
+    );
+    return c.body(null, 204);
+  },
+);
 decisions.post("/:tripId/decisions/:groupId/reopen", async (c) => {
-  await new DecisionRepo(c.get("db"), c.get("identity")).reopenGroup(
+  await new DecisionRepo(c.get("db"), tripScopeOf(c)).reopenGroup(
     c.req.param("tripId"),
     c.req.param("groupId"),
   );

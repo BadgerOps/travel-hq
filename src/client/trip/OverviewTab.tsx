@@ -29,6 +29,8 @@ import { passportStatus, passportWarningText } from "../lib/passport.js";
 import { PersonChip, PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
+import { BookingSharingControl } from "../components/SharingSlider.js";
+import { useCanWrite } from "../api/identity.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -66,6 +68,8 @@ export function OverviewTab({
   rollup,
   onOpenTab,
   today = new Intl.DateTimeFormat("en-CA").format(new Date()),
+  collaborative = false,
+  householdName = "your household",
 }: {
   trip: Trip;
   bookings: Booking[];
@@ -89,6 +93,9 @@ export function OverviewTab({
    * the day the reader just clicked. */
   onOpenTab?: (tab: RailTab, date?: string) => void;
   today?: string;
+  /** More than one household on the trip (#96): show the sharing slider. */
+  collaborative?: boolean;
+  householdName?: string;
 }) {
   // Cancelled bookings are not part of the trip. Keep this event-focused
   // overview aligned with the itinerary and the separate Costs tab.
@@ -206,8 +213,11 @@ export function OverviewTab({
                     people={people}
                     api={api}
                     busy={busyId === b.id}
-                    onBook={onStatusChanged ? () => void book(b.id) : undefined}
+                    onBook={onStatusChanged && b.ownedByViewer !== false ? () => void book(b.id) : undefined}
                     onBookingClick={onBookingClick}
+                    collaborative={collaborative}
+                    householdName={householdName}
+                    onSharingChanged={onStatusChanged}
                   />
                 ))}
               </div>
@@ -430,6 +440,9 @@ function BookingRow({
   busy,
   onBook,
   onBookingClick,
+  collaborative = false,
+  householdName = "your household",
+  onSharingChanged,
 }: {
   booking: Booking;
   trip: Trip;
@@ -438,7 +451,11 @@ function BookingRow({
   busy: boolean;
   onBook?: () => void;
   onBookingClick?: (booking: Booking) => void;
+  collaborative?: boolean;
+  householdName?: string;
+  onSharingChanged?: () => void;
 }) {
+  const canWrite = useCanWrite();
   const Icon = ICONS[b.kind] ?? Ticket;
   const highlights = bookingHighlights(b);
   // Three distinct states, not two. `planned` is a decision the family has
@@ -494,6 +511,15 @@ function BookingRow({
                 }
               />
             </span>
+          )}
+          {collaborative && (
+            <BookingSharingControl
+              booking={b}
+              api={api}
+              householdName={householdName}
+              canWrite={canWrite}
+              onChanged={onSharingChanged}
+            />
           )}
         </div>
       </div>

@@ -93,6 +93,8 @@ export function radarEntries(
     if (state === "cancelled" || state === "complete" || state === "past") continue;
     for (const booking of bookingsByTrip[trip.id] ?? []) {
       if (booking.status === "cancelled" || !booking.cancelBy || !booking.cancelByTz) continue;
+      // Another household's shared booking (#96) is theirs to cancel, not ours.
+      if (booking.ownedByViewer === false) continue;
       if (bookingElapsed(booking, now, today)) continue;
       const deadline = Date.parse(booking.cancelBy);
       if (!Number.isFinite(deadline) || deadline < start || deadline > horizon) continue;

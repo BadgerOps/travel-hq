@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   AirplaneLanding,
   AirplaneTakeoff,
@@ -28,10 +28,14 @@ export function SharedAgenda({
   bookings,
   people,
   onBookingClick,
+  renderExtra,
 }: {
   bookings: Booking[];
   people: Pick<Person, "id" | "displayName">[];
   onBookingClick?: (booking: Booking) => void;
+  /** Rendered beside (never inside) the card: a card can itself be a button,
+   * and the #96 sharing slider is one too. */
+  renderExtra?: (booking: Booking) => ReactNode;
 }) {
   return (
     <div className="timeline">
@@ -123,6 +127,7 @@ export function SharedAgenda({
               ) : (
                 <div className={rowClass}>{content}</div>
               )}
+              {renderExtra?.(b)}
             </div>
           </Fragment>
         );

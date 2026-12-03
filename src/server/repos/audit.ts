@@ -268,6 +268,43 @@ export class AuditRepo extends TenantRepo {
   }
 
   /**
+   * #96: a confirmation number another household explicitly SHARED on a
+   * trip was revealed by this caller. The reveal is already in the caller's
+   * own household log (recordReveal); this writes the same fact into the
+   * OWNER household's log, so the household whose secret it is can see who,
+   * from which trip, unmasked it. No value, ever -- names and ids only.
+   *
+   * Callers must have performed the reveal through BookingRepo (which proved
+   * the booking is shared with share_confirmation and on `tripId`) and pass
+   * the owner household id BookingRepo returned, never one from a request.
+   */
+  async recordCrossHouseholdReveal(ownerHouseholdId: string, input: { subjectId: string; tripId: string }): Promise<void> {
+    if (ownerHouseholdId === this.ctx.householdId) return;
+    this.requireWrite();
+    if (!input.tripId || !input.subjectId) {
+      throw new ValidationError("A booking audit entry requires its booking and validated trip id");
+    }
+    await this.unscopedRun(
+      "cross-household reveal record: the owner household of a booking shared on a trip the caller was authorized for",
+      `INSERT INTO audit_log
+         (id, household_id, event, actor_user_id, actor_email, subject_type, subject_id, field, trip_id, self_service, detail, at)
+       SELECT ?, ?, 'confirmation_reveal', ?, ?, 'booking', ?, 'confirmation_number', ?, 0, NULL, ?
+        WHERE EXISTS (SELECT 1 FROM booking WHERE id = ? AND trip_id = ? AND owner_household_id = ?
+                         AND visibility = 'shared' AND share_confirmation = 1)`,
+      newId(),
+      ownerHouseholdId,
+      this.ctx.userId,
+      this.actorEmail(),
+      input.subjectId,
+      input.tripId,
+      new Date().toISOString(),
+      input.subjectId,
+      input.tripId,
+      ownerHouseholdId,
+    );
+  }
+
+  /**
    * The owner-only reveal history. Owner and not admin: "who unmasked whose
    * passport number" is household-governance information, and an admin being
    * able to audit the other admins is a different product decision from an

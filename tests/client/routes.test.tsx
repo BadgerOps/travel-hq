@@ -63,4 +63,14 @@ describe("routes", () => {
     renderAt("/nowhere");
     expect(screen.getByText("Not found")).toBeInTheDocument();
   });
+
+  it("routes /trip-invite to the household trip invite landing (#96)", () => {
+    render(
+      <Router hook={memoryLocation({ path: "/trip-invite" }).hook}>
+        <AppRoutes tripInviteToken={null} />
+      </Router>,
+    );
+    expect(screen.getByText("Trip invite link incomplete")).toBeInTheDocument();
+    expect(screen.queryByText("Not found")).toBeNull();
+  });
 });

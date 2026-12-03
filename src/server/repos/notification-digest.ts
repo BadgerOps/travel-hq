@@ -114,6 +114,9 @@ export class NotificationDigestRepo {
                   ON tsub.user_id = ?1 AND tsub.trip_id = b.trip_id
           WHERE b.starts_at IS NOT NULL
             AND b.status != 'cancelled'
+            -- #96: only the trip household's own bookings. Another household's
+            -- row on a shared trip (private or not) is never pushed to anyone.
+            AND b.owner_household_id = b.household_id
             AND b.starts_at >= ?2
             AND b.starts_at < ?3
             AND (CASE

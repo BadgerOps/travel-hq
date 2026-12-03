@@ -5,6 +5,8 @@ import type {
   DecisionOption,
 } from "../../server/repos/decision.js";
 import type { CardWithPerks } from "../../server/repos/card.js";
+import { SharingSlider } from "./SharingSlider.js";
+import type { Sharing } from "../api/types.js";
 const money = (c: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     c / 100,
@@ -14,11 +16,19 @@ export function DecisionBoard({
   api = defaultApi,
   canWrite,
   onChanged,
+  collaborative = false,
+  householdName = "your household",
+  moderator = true,
 }: {
   tripId: string;
   api?: typeof defaultApi;
   canWrite: boolean;
   onChanged: () => void;
+  /** More than one household on the trip (#96): show owners and sliders. */
+  collaborative?: boolean;
+  householdName?: string;
+  /** The trip's own household moderates other households' SHARED options. */
+  moderator?: boolean;
 }) {
   const [groups, setGroups] = useState<DecisionGroup[]>([]),
     [title, setTitle] = useState(""),
@@ -127,10 +137,19 @@ export function DecisionBoard({
                 <p>
                   {o.kind} · {o.status}
                 </p>
-                <p>
-                  {money(o.cost_cents)} + {o.points_used.toLocaleString()}{" "}
-                  {o.points_program ?? "points"}
-                </p>
+                {collaborative && o.ownedByViewer === false && (
+                  <p className="tag tag-neutral shared-owner-tag">
+                    Shared by {o.owner_household_name ?? "another household"}
+                  </p>
+                )}
+                {o.cost_cents === null ? (
+                  <p className="text-muted">Cost not shared</p>
+                ) : (
+                  <p>
+                    {money(o.cost_cents)} + {(o.points_used ?? 0).toLocaleString()}{" "}
+                    {o.points_program ?? "points"}
+                  </p>
+                )}
                 {o.location && <p>{o.location}</p>}
                 {o.starts_at && (
                   <p>
@@ -149,9 +168,30 @@ export function DecisionBoard({
                     ({o.ends_at_tz})
                   </p>
                 )}
-                <p>Net cost: {money(o.netCents)}</p>
+                {o.netCents !== null && <p>Net cost: {money(o.netCents)}</p>}
+                {collaborative && canWrite && o.ownedByViewer !== false && (
+                  <SharingSlider
+                    compact
+                    showConfirmation={false}
+                    householdName={householdName}
+                    disabled={busy}
+                    value={{
+                      visibility: o.visibility ?? "private",
+                      shareCost: o.share_cost ?? false,
+                      shareConfirmation: false,
+                    }}
+                    onChange={(next) =>
+                      void act(`/${g.id}/options/${o.id}/sharing`, "PUT", {
+                        visibility: next.visibility,
+                        share_cost: next.shareCost,
+                      })
+                    }
+                  />
+                )}
                 <p className="badge">
-                  {o.cpp === null
+                  {o.cost_cents === null
+                    ? "CPP hidden — cost not shared"
+                    : o.cpp === null
                     ? "CPP unavailable — enter a comparable cash price"
                     : `${o.cpp.toFixed(2)} CPP`}
                 </p>
@@ -171,7 +211,7 @@ export function DecisionBoard({
                     })
                   }
                 />
-                {canWrite && g.status === "open" && (
+                {canWrite && g.status === "open" && (o.ownedByViewer !== false || moderator) && (
                   <>
                     <button
                       disabled={busy}
@@ -198,6 +238,8 @@ export function DecisionBoard({
             <OptionForm
               cards={cards}
               busy={busy}
+              collaborative={collaborative}
+              householdName={householdName}
               save={(v) => act(`/${g.id}/options`, "POST", v)}
             />
           )}
@@ -243,12 +285,21 @@ function OptionForm({
   cards,
   busy,
   save,
+  collaborative = false,
+  householdName = "your household",
 }: {
   cards: CardWithPerks[];
   busy: boolean;
   save: (v: unknown) => Promise<void>;
+  collaborative?: boolean;
+  householdName?: string;
 }) {
   const [kind, setKind] = useState("other");
+  const [sharing, setSharing] = useState<Sharing>({
+    visibility: "private",
+    shareCost: false,
+    shareConfirmation: false,
+  });
   return (
     <form
       onSubmit={(e) => {
@@ -282,6 +333,9 @@ function OptionForm({
             ? Math.round(Number(f.get("comparable")) * 100)
             : null,
           credit_perk_id: f.get("credit") || null,
+          ...(collaborative
+            ? { visibility: sharing.visibility, share_cost: sharing.shareCost }
+            : {}),
         });
       }}
     >
@@ -372,6 +426,14 @@ function OptionForm({
           )}
         </select>
       </label>
+      {collaborative && (
+        <SharingSlider
+          showConfirmation={false}
+          householdName={householdName}
+          value={sharing}
+          onChange={setSharing}
+        />
+      )}
       <button disabled={busy}>Add option</button>
     </form>
   );
