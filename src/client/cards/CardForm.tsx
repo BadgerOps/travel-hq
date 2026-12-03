@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api as defaultApi } from "../api/client.js";
-import type { Card, CreateCardInput, UpdateCardInput } from "../api/types.js";
+import type { Card, CreateCardInput, RentalCdw, UpdateCardInput } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
 
@@ -32,6 +32,13 @@ export function CardForm({
   const [issuer, setIssuer] = useState(card?.issuer ?? "");
   const [pointsProgram, setPointsProgram] = useState(card?.pointsProgram ?? "");
   const [balance, setBalance] = useState(initialBalance);
+  // Travel protections (#89): what the travel packet prints beside every
+  // booking this card paid for. "" in the CDW select means "not recorded",
+  // which is different from a recorded "none".
+  const [rentalCdw, setRentalCdw] = useState<RentalCdw | "">(card?.rentalCdw ?? "");
+  const [tripDelayTerms, setTripDelayTerms] = useState(card?.tripDelayTerms ?? "");
+  const [baggageTerms, setBaggageTerms] = useState(card?.baggageTerms ?? "");
+  const [benefitsPhone, setBenefitsPhone] = useState(card?.benefitsPhone ?? "");
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,8 +55,13 @@ export function CardForm({
       setError("Points balance must be a whole number.");
       return;
     }
+    if (benefitsPhone.trim() !== "" && !/^[+0-9()\-.\s]{3,40}$/.test(benefitsPhone.trim())) {
+      setError("Benefits phone must be a phone number.");
+      return;
+    }
     setBusy(true);
     setError(null);
+    const blank = (value: string) => (value.trim() === "" ? null : value.trim());
     try {
       const saved = editing
         ? await api.cards.update(card.id, {
@@ -58,12 +70,20 @@ export function CardForm({
             pointsProgram: pointsProgram.trim() === "" ? null : pointsProgram.trim(),
             // Only when changed — see the docstring.
             ...(trimmedBalance === initialBalance ? {} : { pointsBalance: parsedBalance }),
+            rentalCdw: rentalCdw === "" ? null : rentalCdw,
+            tripDelayTerms: blank(tripDelayTerms),
+            baggageTerms: blank(baggageTerms),
+            benefitsPhone: blank(benefitsPhone),
           } satisfies UpdateCardInput)
         : await api.cards.create({
             name: name.trim(),
             ...(issuer.trim() === "" ? {} : { issuer: issuer.trim() }),
             ...(pointsProgram.trim() === "" ? {} : { pointsProgram: pointsProgram.trim() }),
             ...(parsedBalance === null ? {} : { pointsBalance: parsedBalance }),
+            ...(rentalCdw === "" ? {} : { rentalCdw }),
+            ...(blank(tripDelayTerms) === null ? {} : { tripDelayTerms: tripDelayTerms.trim() }),
+            ...(blank(baggageTerms) === null ? {} : { baggageTerms: baggageTerms.trim() }),
+            ...(blank(benefitsPhone) === null ? {} : { benefitsPhone: benefitsPhone.trim() }),
           } satisfies CreateCardInput);
       onSaved(saved);
     } catch (err) {
@@ -130,6 +150,59 @@ export function CardForm({
             />
           </div>
         </div>
+
+        <fieldset className="card" style={{ display: "grid", gap: 12, padding: 12 }}>
+          <legend style={{ padding: "0 6px", fontWeight: 650 }}>Travel protections</legend>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="field">
+              <label htmlFor="cf-cdw">Rental car CDW</label>
+              <select
+                id="cf-cdw"
+                className="input"
+                value={rentalCdw}
+                onChange={(e) => setRentalCdw(e.target.value as RentalCdw | "")}
+              >
+                <option value="">Not recorded</option>
+                <option value="primary">Primary</option>
+                <option value="secondary">Secondary</option>
+                <option value="none">No coverage</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="cf-phone">Benefits hotline</label>
+              <input
+                id="cf-phone"
+                className="input"
+                inputMode="tel"
+                value={benefitsPhone}
+                placeholder="+1 800 555 0100"
+                onChange={(e) => setBenefitsPhone(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="cf-delay">Trip delay coverage</label>
+            <textarea
+              id="cf-delay"
+              className="input"
+              rows={2}
+              value={tripDelayTerms}
+              placeholder="Up to $500 per ticket after a 6-hour delay"
+              onChange={(e) => setTripDelayTerms(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="cf-baggage">Baggage coverage</label>
+            <textarea
+              id="cf-baggage"
+              className="input"
+              rows={2}
+              value={baggageTerms}
+              placeholder="Delayed bags: $100/day for 5 days"
+              onChange={(e) => setBaggageTerms(e.target.value)}
+            />
+          </div>
+        </fieldset>
 
         <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
           Card numbers are never stored — a card is just its name, program, and perks.

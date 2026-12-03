@@ -1,5 +1,5 @@
-import { ConflictError, NotFoundError, ValidationError } from "./base.js";
-import { BookingAwareRepo, toBooking } from "./booking.js";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./base.js";
+import { BookingAwareRepo } from "./booking.js";
 import type { Booking, BookingRow, BookingStatus } from "./booking.js";
 import { confirmationRef, matchableConfirmation, sealConfirmation } from "./confirmation.js";
 import { isV2Envelope } from "../crypto/envelope.js";
@@ -7,6 +7,8 @@ import { findDuplicates, pairKey } from "../dedupe.js";
 import type { DuplicateCandidate, DuplicateGroup } from "../dedupe.js";
 import { log } from "../logging.js";
 import { parseDetails } from "../schemas/booking-kinds.js";
+import { isRefundability } from "../schemas/cancellation.js";
+import { isValidInstant, isValidTimezone } from "../time.js";
 
 /**
  * A duplicate group as the trip page receives it: the matcher's verdict plus
@@ -83,7 +85,7 @@ export class DuplicateRepo extends BookingAwareRepo {
       const settled = await Promise.allSettled(
         group.bookingIds.map((id) => {
           const row = byId.get(id)!;
-          return toBooking(this.cipher(), row, peopleByBooking.get(id) ?? []);
+          return this.bookingFrom(row, peopleByBooking.get(id) ?? []);
         }),
       );
       const failed = settled.find((result) => result.status === "rejected");
@@ -122,6 +124,14 @@ export class DuplicateRepo extends BookingAwareRepo {
    * (having booked one of two duplicate rows means the event is booked), and
    * any import draft that produced a merged booking is re-pointed at the
    * survivor so email provenance is not orphaned.
+   *
+   * The cancellation facts and the paying card (#87/#89) follow the same
+   * fill-the-blanks rule. The deadline and its zone move as one pair, and a
+   * source value is only carried if it is still valid — a malformed legacy
+   * deadline, an unknown refundability word, or a card id that is no longer
+   * one of this household's cards stays behind rather than aborting the whole
+   * merge (the same-household trigger on paid_with_card_id would otherwise
+   * roll the batch back).
    */
   async merge(tripId: string, keepId: string, mergeIds: string[]): Promise<Booking> {
     this.requireWrite();
@@ -148,7 +158,25 @@ export class DuplicateRepo extends BookingAwareRepo {
       return row;
     });
 
-    const patch = mergePatch(keeper, merged);
+    // A merge rewrites the survivor's paid_with_card_id and deletes the other
+    // rows — so it can copy a card link onto a booking, drop one, or pick one
+    // of two conflicting cards. That is a change to household payment
+    // records, which a trip guest may not make directly (BookingRepo answers
+    // 403) and must not be able to make by merging either. Refused before any
+    // write, whenever any booking involved carries a card link.
+    if (
+      !this.canSeeHouseholdCards() &&
+      [keeper, ...merged].some((row) => row.paid_with_card_id !== null && row.paid_with_card_id !== undefined)
+    ) {
+      throw new ForbiddenError(
+        "Only household members may merge bookings that record which card paid for them",
+      );
+    }
+
+    const householdCards = new Set(
+      (await this.all<{ id: string }>("SELECT id FROM card WHERE {scope}")).map((c) => c.id),
+    );
+    const patch = mergePatch(keeper, merged, householdCards);
     patch.confirmationNumber = await this.rebindConfirmation(keeper, merged, patch.confirmationNumber);
     const householdId = this.ctx.householdId;
     const placeholders = targets.map(() => "?").join(", ");
@@ -159,7 +187,9 @@ export class DuplicateRepo extends BookingAwareRepo {
                  SET location = ?, starts_at = ?, starts_at_tz = ?,
                      ends_at = ?, ends_at_tz = ?, confirmation_number = ?,
                      cost_cents = ?, points_used = ?, points_program = ?,
-                     source_inbound_email_id = ?, status = ?, details = ?
+                     source_inbound_email_id = ?, status = ?, details = ?,
+                     cancel_by = ?, cancel_by_tz = ?, refundability = ?,
+                     cancellation_terms = ?, paid_with_card_id = ?
                WHERE id = ? AND household_id = ? AND trip_id = ?`,
         params: [
           patch.location,
@@ -174,6 +204,11 @@ export class DuplicateRepo extends BookingAwareRepo {
           patch.sourceInboundEmailId,
           patch.status,
           patch.details,
+          patch.cancelBy,
+          patch.cancelByTz,
+          patch.refundability,
+          patch.cancellationTerms,
+          patch.paidWithCardId,
           keepId,
           householdId,
           tripId,
@@ -216,7 +251,7 @@ export class DuplicateRepo extends BookingAwareRepo {
       keepId,
     );
     if (!result) throw new Error("Merged booking disappeared immediately after the merge");
-    return toBooking(this.cipher(), result, await this.personIdsFor(keepId));
+    return this.bookingFrom(result, await this.personIdsFor(keepId));
   }
 
   /**
@@ -342,6 +377,11 @@ type MergePatch = {
   sourceInboundEmailId: string | null;
   status: BookingStatus;
   details: string;
+  cancelBy: string | null;
+  cancelByTz: string | null;
+  refundability: string | null;
+  cancellationTerms: string | null;
+  paidWithCardId: string | null;
 };
 
 /**
@@ -349,7 +389,11 @@ type MergePatch = {
  * the first merged row that has one" — see merge()'s doc comment for why
  * fill-the-blanks is the only lossless rule here.
  */
-function mergePatch(keeper: BookingRow, merged: BookingRow[]): MergePatch {
+function mergePatch(
+  keeper: BookingRow,
+  merged: BookingRow[],
+  householdCards: ReadonlySet<string>,
+): MergePatch {
   const ordered = [keeper, ...merged];
   const firstOf = <K extends keyof BookingRow>(column: K): BookingRow[K] | null =>
     ordered.find((row) => row[column] !== null && row[column] !== "")?.[column] ?? null;
@@ -361,6 +405,18 @@ function mergePatch(keeper: BookingRow, merged: BookingRow[]): MergePatch {
   const end = ordered.find((row) => row.ends_at !== null && row.ends_at_tz !== null);
 
   const points = ordered.find((row) => row.points_used !== null);
+
+  // The deadline pair, from the first row whose pair is complete AND valid.
+  const deadline = ordered.find(
+    (row) =>
+      typeof row.cancel_by === "string" &&
+      typeof row.cancel_by_tz === "string" &&
+      isValidInstant(row.cancel_by) &&
+      isValidTimezone(row.cancel_by_tz),
+  );
+  const terms = ordered.find(
+    (row) => typeof row.cancellation_terms === "string" && row.cancellation_terms.trim() !== "",
+  );
 
   return {
     location: firstOf("location"),
@@ -380,6 +436,14 @@ function mergePatch(keeper: BookingRow, merged: BookingRow[]): MergePatch {
       keeper.status,
     ),
     details: JSON.stringify(mergeDetails(keeper, merged)),
+    cancelBy: deadline?.cancel_by ?? null,
+    cancelByTz: deadline?.cancel_by_tz ?? null,
+    refundability: ordered.find((row) => isRefundability(row.refundability))?.refundability ?? null,
+    cancellationTerms: terms?.cancellation_terms ?? null,
+    paidWithCardId:
+      ordered.find(
+        (row) => typeof row.paid_with_card_id === "string" && householdCards.has(row.paid_with_card_id),
+      )?.paid_with_card_id ?? null,
   };
 }
 

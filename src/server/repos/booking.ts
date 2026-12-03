@@ -1,11 +1,29 @@
-import { TenantRepo, NotFoundError, ValidationError } from "./base.js";
+import {
+  TenantRepo,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+  householdRoleOf,
+} from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { Keyring, mask, assertNotMasked } from "../crypto/envelope.js";
 import { openConfirmation, sealConfirmation } from "./confirmation.js";
 import type { HouseholdCipher } from "../crypto/envelope.js";
 import { newId } from "../ids.js";
 import { BOOKING_KINDS, parseDetails } from "../schemas/booking-kinds.js";
-import { assertBookingTiming, assertNonNegativeAmount } from "./validation.js";
+import {
+  assertBookingTiming,
+  assertCancelByPaired,
+  assertCancellationTerms,
+  assertNonNegativeAmount,
+  assertRefundability,
+  isRefundability,
+  REFUNDABILITY_VALUES,
+} from "./validation.js";
+import type { Refundability } from "./validation.js";
+
+export { REFUNDABILITY_VALUES };
+export type { Refundability };
 
 /**
  * Exported as a value, not only a type: the status route's Zod enum and the
@@ -93,6 +111,20 @@ export type Booking = {
   reminderMode?: ReminderMode;
   /** Minutes before `startsAt`; meaningful only when reminderMode is 'custom'. */
   reminderLeadMinutes?: number | null;
+  /**
+   * The free-cancellation deadline (#87): a UTC instant plus the IANA zone it
+   * was stated in, always both or neither. Optional in the TYPE for the same
+   * reason as `reminderMode` — a hand-built fixture has no opinion — and
+   * always present (possibly null) in anything `toBooking` produced.
+   */
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  /** Null = not recorded, which is different from "non_refundable". */
+  refundability?: Refundability | null;
+  /** The policy as written by the property or carrier, free text. */
+  cancellationTerms?: string | null;
+  /** The household card that paid (#89). Never another household's card. */
+  paidWithCardId?: string | null;
   details: unknown;
   personIds: string[];
   /** Present only in itinerary responses when a booking spans several days. */
@@ -116,6 +148,11 @@ export type CreateBookingInput = {
   status?: BookingStatus;
   reminderMode?: ReminderMode;
   reminderLeadMinutes?: number | null;
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  cancellationTerms?: string | null;
+  paidWithCardId?: string | null;
   details: unknown;
 };
 
@@ -155,6 +192,13 @@ export type UpdateBookingInput = {
   reminderMode?: ReminderMode;
   /** Tri-state as usual; null clears the custom lead back to unset. */
   reminderLeadMinutes?: number | null;
+  /** Tri-state; the EFFECTIVE pair must be both-or-neither (assertCancelByPaired). */
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  cancellationTerms?: string | null;
+  /** Tri-state; a value must name a card in THIS household (404 otherwise). */
+  paidWithCardId?: string | null;
   details?: unknown;
 };
 
@@ -181,6 +225,11 @@ const UPDATE_COLUMNS = {
   status: "status",
   reminderMode: "reminder_mode",
   reminderLeadMinutes: "reminder_lead_minutes",
+  cancelBy: "cancel_by",
+  cancelByTz: "cancel_by_tz",
+  refundability: "refundability",
+  cancellationTerms: "cancellation_terms",
+  paidWithCardId: "paid_with_card_id",
 } as const;
 
 /**
@@ -207,6 +256,12 @@ export type BookingRow = {
   status: BookingStatus;
   reminder_mode: ReminderMode;
   reminder_lead_minutes: number | null;
+  /** Optional only so a pre-0024 row shape (a test fixture) still type-checks. */
+  cancel_by?: string | null;
+  cancel_by_tz?: string | null;
+  refundability?: string | null;
+  cancellation_terms?: string | null;
+  paid_with_card_id?: string | null;
   details: string;
 };
 
@@ -251,6 +306,12 @@ export async function toBooking(
       ? row.reminder_mode
       : "inherit",
     reminderLeadMinutes: row.reminder_lead_minutes,
+    cancelBy: row.cancel_by ?? null,
+    cancelByTz: row.cancel_by_tz ?? null,
+    // Same degrade-don't-throw policy as reminderMode above.
+    refundability: isRefundability(row.refundability) ? row.refundability : null,
+    cancellationTerms: row.cancellation_terms ?? null,
+    paidWithCardId: row.paid_with_card_id ?? null,
     details: JSON.parse(row.details),
     personIds,
   };
@@ -275,6 +336,33 @@ export abstract class BookingAwareRepo extends TenantRepo {
   /** The household cipher every subclass seals/opens confirmation numbers with. */
   protected cipher(): HouseholdCipher {
     return this.householdCipher(this.ring);
+  }
+
+  /**
+   * Whether this caller may see which household card paid for a booking.
+   *
+   * Card ids are household-private: `/api/cards` is closed to household
+   * viewers, and a trip guest — a household viewer temporarily elevated to
+   * "admin" for one shared trip — must not learn them either: a leaked id is
+   * exactly what a guest would need to probe or re-link the household's
+   * cards. So the test is the caller's real HOUSEHOLD role (preserved across
+   * the elevation as `householdRole`), plus the effective role for a trip
+   * viewer. A household admin acting on a trip keeps full access.
+   */
+  protected canSeeHouseholdCards(): boolean {
+    return this.ctx.role !== "viewer" && householdRoleOf(this.ctx) !== "viewer";
+  }
+
+  /**
+   * THE way a subclass turns a row into a `Booking` for a response: the
+   * shared `toBooking` mapping, then the card id removed for callers who may
+   * not see it (see `canSeeHouseholdCards`). Every list, itinerary and
+   * duplicate result goes through here, so no read path can forget.
+   */
+  protected async bookingFrom(row: BookingRow, personIds: string[]): Promise<Booking> {
+    const booking = await toBooking(this.cipher(), row, personIds);
+    if (!this.canSeeHouseholdCards()) delete booking.paidWithCardId;
+    return booking;
   }
 
   /**
@@ -328,12 +416,16 @@ export class BookingRepo extends BookingAwareRepo {
     // amount is a 400 rather than an adjustment.
     assertNonNegativeAmount("costCents", input.costCents);
     assertNonNegativeAmount("pointsUsed", input.pointsUsed);
+    assertCancelByPaired(input);
+    assertRefundability(input.refundability);
+    assertCancellationTerms(input.cancellationTerms);
 
     const trip = await this.get<{ id: string }>(
       "SELECT id FROM trip WHERE {scope} AND id = ?2",
       input.tripId,
     );
     if (!trip) throw new NotFoundError("Trip not found in this household");
+    await this.requireHouseholdCard(input.paidWithCardId);
 
     if (input.sourceInboundEmailId !== undefined && input.sourceInboundEmailId !== null) {
       const source = await this.get<{ id: string }>(
@@ -379,6 +471,11 @@ export class BookingRepo extends BookingAwareRepo {
       status: input.status ?? "planned",
       reminder_mode: assertReminderMode(input.reminderMode ?? "inherit"),
       reminder_lead_minutes: assertReminderLeadMinutes(input.reminderLeadMinutes ?? null),
+      cancel_by: input.cancelBy ?? null,
+      cancel_by_tz: input.cancelByTz ?? null,
+      refundability: input.refundability ?? null,
+      cancellation_terms: blankToNull(input.cancellationTerms),
+      paid_with_card_id: input.paidWithCardId ?? null,
       details: JSON.stringify(details),
       created_at: new Date().toISOString(),
     });
@@ -431,6 +528,15 @@ export class BookingRepo extends BookingAwareRepo {
       endsAt: patch.endsAt === undefined ? existing.endsAt : patch.endsAt,
       endsAtTz: patch.endsAtTz === undefined ? existing.endsAtTz : patch.endsAtTz,
     });
+    // The EFFECTIVE deadline pair: clearing only `cancelByTz` under a stored
+    // `cancelBy` is as broken as posting a deadline with no zone.
+    assertCancelByPaired({
+      cancelBy: patch.cancelBy === undefined ? existing.cancelBy : patch.cancelBy,
+      cancelByTz: patch.cancelByTz === undefined ? existing.cancelByTz : patch.cancelByTz,
+    });
+    assertRefundability(patch.refundability);
+    assertCancellationTerms(patch.cancellationTerms);
+    await this.requireHouseholdCard(patch.paidWithCardId);
 
     let details: unknown;
     if (patch.details !== undefined) {
@@ -490,7 +596,7 @@ export class BookingRepo extends BookingAwareRepo {
         assertReminderLeadMinutes(value as number | null);
       }
       sets.push(`${column} = ?${next++}`);
-      params.push(value ?? null);
+      params.push(key === "cancellationTerms" ? blankToNull(value as string | null) : value ?? null);
     }
 
     if (details !== undefined) {
@@ -516,9 +622,39 @@ export class BookingRepo extends BookingAwareRepo {
     return updated;
   }
 
+  /**
+   * A `paidWithCardId` must name a card in THIS household. The foreign key on
+   * `booking.paid_with_card_id` only proves the card exists somewhere, and
+   * card ids are global, so without this a booking could point at a
+   * neighbour's card and the travel packet would print that household's
+   * benefits hotline and protections. NotFoundError (404), not a validation
+   * 400: answering "that card exists but is not yours" would disclose another
+   * household's card id, so it is indistinguishable from a card that does not
+   * exist — the same rule as every other cross-household id.
+   *
+   * `null`/`undefined` pass: clearing the card, or not mentioning it.
+   */
+  private async requireHouseholdCard(cardId: string | null | undefined): Promise<void> {
+    if (cardId === undefined) return;
+    // Including `null`: clearing the card is a change to household payment
+    // records too, and a trip guest cannot see which card is there to clear.
+    if (!this.canSeeHouseholdCards()) {
+      throw new ForbiddenError("Only household members may change which card paid for a booking");
+    }
+    if (cardId === null) return;
+    if (typeof cardId !== "string" || cardId.trim() === "") {
+      throw new ValidationError("paidWithCardId must be a card id");
+    }
+    const card = await this.get<{ id: string }>(
+      "SELECT id FROM card WHERE {scope} AND id = ?2",
+      cardId,
+    );
+    if (!card) throw new NotFoundError("Card not found in this household");
+  }
+
   async findById(id: string): Promise<Booking | undefined> {
     const row = await this.get<BookingRow>("SELECT * FROM booking WHERE {scope} AND id = ?2", id);
-    return row ? toBooking(this.cipher(), row, await this.personIdsFor(row.id)) : undefined;
+    return row ? this.bookingFrom(row, await this.personIdsFor(row.id)) : undefined;
   }
 
   /**
@@ -551,7 +687,7 @@ export class BookingRepo extends BookingAwareRepo {
     const peopleByBooking = await this.personIdsByBooking(rows.map((row) => row.id));
     const converted = await Promise.all(rows.map(async (row): Promise<Booking | null> => {
       try {
-        return await toBooking(this.cipher(), row, peopleByBooking.get(row.id) ?? []);
+        return await this.bookingFrom(row, peopleByBooking.get(row.id) ?? []);
       } catch (err) {
         // A single row that can't be unmasked/formatted (e.g. an envelope
         // encrypted under a key no longer in the keyring) must not take
@@ -724,3 +860,10 @@ export class BookingRepo extends BookingAwareRepo {
 // exactly what BookingRepo.create would accept, or the accept silently drops
 // the value they just typed. Same rules, same messages, one implementation —
 // see that module's doc comment, and ../time.js beneath it.
+
+/** Whitespace-only free text is "no terms recorded", not a policy. */
+function blankToNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}

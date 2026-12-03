@@ -29,6 +29,7 @@ import { BookingDialog } from "../trip/BookingDialog.js";
 import { BookingDetailDialog } from "../components/BookingDetailDialog.js";
 import { CostAnalysisTab } from "../trip/CostAnalysisTab.js";
 import { TripAccessDialog } from "../trip/TripAccessDialog.js";
+import { TravelPacketTab } from "../trip/TravelPacketTab.js";
 
 type Api = typeof defaultApi;
 
@@ -38,6 +39,7 @@ const TABS = [
   { id: "costs", label: "Costs" },
   { id: "travelers", label: "Travelers" },
   { id: "checklist", label: "Checklist" },
+  { id: "packet", label: "Travel packet" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -561,6 +563,16 @@ export function TripDetail({
         />
       )}
       {tab === "checklist" && <ChecklistTab tripId={trip.id} people={people} api={api} />}
+      {tab === "packet" && (
+        <TravelPacketTab
+          trip={trip}
+          bookings={bookings}
+          travelers={travelers}
+          people={people}
+          cards={cards}
+          today={today}
+        />
+      )}
 
       {/*
         The manage footer renders for writers only: every control in it is a
@@ -706,6 +718,7 @@ export function TripDetail({
         <BookingDialog
           trip={trip}
           people={travelers}
+          cards={cards}
           api={api}
           onSaved={() => {
             setAddingBooking(false);
@@ -719,6 +732,7 @@ export function TripDetail({
         <BookingDetailDialog
           booking={selectedBooking}
           people={people}
+          cards={cards}
           api={api}
           onPeopleChanged={() => setReloadKey((n) => n + 1)}
           onSaved={() => {

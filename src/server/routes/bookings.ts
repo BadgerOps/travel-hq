@@ -4,8 +4,10 @@ import {
   BookingRepo,
   BOOKING_STATUSES,
   MAX_REMINDER_LEAD_MINUTES,
+  REFUNDABILITY_VALUES,
   REMINDER_MODES,
 } from "../repos/booking.js";
+import { MAX_CANCELLATION_TERMS_CHARS } from "../repos/validation.js";
 import type { UpdateBookingInput } from "../repos/booking.js";
 import { InboundEmailRepo } from "../repos/inbound-email.js";
 import { ForbiddenError, NotFoundError } from "../repos/base.js";
@@ -98,6 +100,27 @@ const updateBookingSchema = z
       .max(MAX_REMINDER_LEAD_MINUTES)
       .nullable()
       .optional(),
+    /**
+     * The cancellation deadline (#87). Shape-checked here; the both-or-neither
+     * PAIRING is the repo's, for the same reason as startsAt/startsAtTz: only
+     * BookingRepo.update can see the stored half.
+     */
+    cancelBy: z
+      .string()
+      .refine(isValidInstant, {
+        message: "cancelBy must be an ISO-8601 instant with an explicit offset or Z",
+      })
+      .nullable()
+      .optional(),
+    cancelByTz: z
+      .string()
+      .refine(isValidTimezone, { message: "cancelByTz must be a valid IANA timezone" })
+      .nullable()
+      .optional(),
+    refundability: z.enum(REFUNDABILITY_VALUES).nullable().optional(),
+    cancellationTerms: z.string().max(MAX_CANCELLATION_TERMS_CHARS).nullable().optional(),
+    /** Must name a card in this household; the repo answers 404 otherwise. */
+    paidWithCardId: z.string().min(1).nullable().optional(),
   })
   .strict();
 

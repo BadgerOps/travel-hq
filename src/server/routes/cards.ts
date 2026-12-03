@@ -1,6 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { CardRepo, PERK_KINDS, PERK_CADENCES } from "../repos/card.js";
+import {
+  CardRepo,
+  MAX_PROTECTION_TERMS_CHARS,
+  PERK_KINDS,
+  PERK_CADENCES,
+  RENTAL_CDW_LEVELS,
+} from "../repos/card.js";
 import type { UpdateCardInput, UpdatePerkInput } from "../repos/card.js";
 import type { AppEnv } from "../index.js";
 
@@ -9,6 +15,10 @@ const createCardSchema = z.object({
   issuer: z.string().optional(),
   pointsProgram: z.string().optional(),
   pointsBalance: z.number().int().nonnegative().optional(),
+  rentalCdw: z.enum(RENTAL_CDW_LEVELS).optional(),
+  tripDelayTerms: z.string().max(MAX_PROTECTION_TERMS_CHARS).optional(),
+  baggageTerms: z.string().max(MAX_PROTECTION_TERMS_CHARS).optional(),
+  benefitsPhone: z.string().max(40).optional(),
 });
 
 /**
@@ -22,6 +32,10 @@ const updateCardSchema = z
     issuer: z.string().nullable().optional(),
     pointsProgram: z.string().nullable().optional(),
     pointsBalance: z.number().int().nonnegative().nullable().optional(),
+    rentalCdw: z.enum(RENTAL_CDW_LEVELS).nullable().optional(),
+    tripDelayTerms: z.string().max(MAX_PROTECTION_TERMS_CHARS).nullable().optional(),
+    baggageTerms: z.string().max(MAX_PROTECTION_TERMS_CHARS).nullable().optional(),
+    benefitsPhone: z.string().max(40).nullable().optional(),
   })
   .strict();
 

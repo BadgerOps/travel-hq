@@ -20,6 +20,7 @@ export async function authorizeTrip(c: Context<AppEnv>, next: Next, tripId: stri
       ...identity,
       role: access === "editor" ? "admin" : "viewer",
       tripRole: access,
+      householdRole: identity.householdRole ?? identity.role,
     });
   }
   await next();

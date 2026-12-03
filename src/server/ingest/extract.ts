@@ -6,6 +6,7 @@ import type { IcsEvent } from "./ics.js";
 import { ExtractionError, normalizeExtractedBooking } from "./extracted.js";
 import type { ExtractedBooking } from "./extracted.js";
 import { enrichActivityDetails, parseActivityDetails } from "./activity-details.js";
+import { readCancellationFacts } from "./cancellation.js";
 import { WorkersAiProvider } from "./providers.js";
 import type { ExtractionAi, ExtractionProvider } from "./providers.js";
 import { InboundEmailRepo } from "../repos/inbound-email.js";
@@ -91,6 +92,10 @@ export async function extractInboundEmail(ctx: ExtractionContext, email: Inbound
       endsAt: booking.endsAt ?? null,
       endsAtTz: booking.endsAtTz ?? null,
       confirmationNumber: booking.confirmationNumber ?? null,
+      cancelBy: booking.cancelBy ?? null,
+      cancelByTz: booking.cancelBy ? booking.cancelByTz ?? null : null,
+      refundability: booking.refundability ?? null,
+      cancellationTerms: booking.cancellationTerms ?? null,
       source,
       extracted:
         source === "ai"
@@ -140,7 +145,12 @@ function bookingsFromIcs(events: IcsEvent[]): ExtractedBooking[] {
     // event rather than over the whole message, so a calendar with two tours
     // in it cannot attribute one's car park to the other.
     const logistics = parseActivityDetails(event.description);
+    const cancellation = readCancellationFacts(event.description, {
+      startsAt: event.startsAt,
+      zone: event.startsAtTz,
+    });
     return normalizeExtractedBooking({
+      ...cancellation,
       kind: "other",
       title: event.summary?.trim() || "Calendar event",
       location: event.location ?? logistics.pickupLocation ?? null,
@@ -169,10 +179,43 @@ export async function extractBookings(
   extractionInstructions = "",
 ): Promise<ExtractedBooking[]> {
   const bookings = await provider.extract(buildExtractionPrompt(email, extractionInstructions));
-  return withDeterministicFacts(
-    withExcursionLogistics(bookings, email.textBody),
+  return withCancellationFacts(
+    withDeterministicFacts(
+      withExcursionLogistics(bookings, email.textBody),
+      email.textBody,
+    ),
     email.textBody,
   );
+}
+
+/**
+ * Fills cancellation facts the model left blank (#87), from the same text it
+ * was given. Model-first: a deadline, refundability or policy it produced is
+ * never overwritten.
+ *
+ * Applied only when the message describes exactly ONE booking. A flight
+ * confirmation with an outbound and a return leg, or a hotel email listing two
+ * rooms, shares one policy paragraph whose deadline may belong to either — and
+ * attaching a deadline to the wrong booking is worse than attaching none.
+ */
+function withCancellationFacts(
+  bookings: ExtractedBooking[],
+  textBody: string | null,
+): ExtractedBooking[] {
+  if (!textBody || bookings.length !== 1) return bookings;
+  const only = bookings[0]!;
+  const facts = readCancellationFacts(textBody, {
+    startsAt: only.startsAt ?? null,
+    zone: only.startsAtTz ?? null,
+  });
+  const fillDeadline = !only.cancelBy && facts.cancelBy !== null;
+  return [{
+    ...only,
+    cancelBy: fillDeadline ? facts.cancelBy : only.cancelBy ?? null,
+    cancelByTz: fillDeadline ? facts.cancelByTz : only.cancelByTz ?? null,
+    refundability: only.refundability ?? facts.refundability,
+    cancellationTerms: only.cancellationTerms ?? facts.cancellationTerms,
+  }];
 }
 
 /**
@@ -338,6 +381,7 @@ export function buildExtractionPrompt(
     "Infer the IANA timezone from the booking's own location — its airport, city, or address (BOI is America/Boise; OAK and Oakland are America/Los_Angeles). Set a timestamp and its zone to null only when the email states no date or time for it.",
     "Classify hotels, motels, lodges, vacation rentals, campgrounds, campsites, KOAs, and RV parks as lodging.",
     "Copy confirmation numbers exactly and never invent values.",
+    "For each booking, read the cancellation policy: cancelBy is the last local date-time it can be cancelled for a refund or credit (with cancelByTz), refundability is refundable, credit_only, or non_refundable, and cancellationTerms copies the policy sentence. A relative rule such as \"48 hours before check-in\" means cancelBy is 48 hours before the booking's start. Use null for anything the email does not state.",
     "costCents is the total cost in cents. Charge every stated amount to exactly one booking: a round-trip fare stated once goes on the outbound flight only, with the return leg's costCents null, unless the email prices each leg separately.",
     "Extract every reservation in the email as its own booking. A payment summary or trip total line is not an extra reservation: do not add a booking for it or copy its amount onto any booking.",
     "Never omit an explicit reservation date. For lodging, extract check-in and check-out date-times when times are stated; if only dates are stated, copy YYYY-MM-DD values into details.checkInDate and details.checkOutDate.",

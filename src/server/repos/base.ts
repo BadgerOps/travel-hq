@@ -14,7 +14,19 @@ export type HouseholdContext = {
    * into a household-wide admin.
    */
   tripRole?: "viewer" | "editor";
+  /**
+   * The account's HOUSEHOLD role, preserved when a trip-scoped request
+   * rewrites `role` (an invited guest is elevated to "admin" for that one
+   * trip). Absent outside trip-scoped requests, where `role` already is the
+   * household role. Read it through `householdRoleOf`.
+   */
+  householdRole?: Role;
 };
+
+/** The caller's real household role, whatever a trip elevation did to `role`. */
+export function householdRoleOf(ctx: HouseholdContext): Role {
+  return ctx.householdRole ?? ctx.role;
+}
 
 const ROLES: readonly Role[] = ["owner", "admin", "viewer"];
 
