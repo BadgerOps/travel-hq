@@ -19,6 +19,13 @@ one this file records.
 
 ## Unreleased
 
+- **Automatic deploys for `BadgerOps`.** Removed manual reviewer gates from
+  the `testing` and `production` GitHub environments and tightened
+  `.github/workflows/deploy.yml` so same-repo PRs opened/updated by
+  `BadgerOps` deploy automatically to `testing` once tests pass, and merges to
+  `master` by `BadgerOps` deploy automatically to `production`. Fork PRs,
+  Dependabot PRs, and other actors remain excluded from deploy jobs, and
+  `production` remains restricted to `master`.
 - **Plan a trip with another household (#96, closes #85).** A trip's owners
   and admins can now invite a whole other household onto it from **Share
   trip → Collaborating households**, as a *contributor* (adds its own
