@@ -22,9 +22,13 @@ describe("migrated schema", () => {
       "booking",
       "booking_duplicate_dismissal",
       "booking_person",
+      "calendar_feed_token",
       "card",
       "card_perk",
       "checklist_item",
+      "decision_group",
+      "decision_option",
+      "decision_vote",
       "draft_booking",
       "household",
       "household_key",
@@ -73,6 +77,7 @@ describe("migrated schema", () => {
       "self_service",
       "detail",
       "at",
+      "calendar_feed_id",
     ]);
   });
 

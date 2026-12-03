@@ -1,3 +1,5 @@
+import type { DecisionGroup } from "../../server/repos/decision.js";
+import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
 import type {
   AuditEntry,
   HouseholdMember,
@@ -207,6 +209,25 @@ export function createApi(config: ApiConfig = {}) {
   });
 
   return {
+    decisions: {
+      list: (tripId: string) =>
+        request<DecisionGroup[]>(`/api/trips/${seg(tripId)}/decisions`),
+      action: (tripId: string, path: string, method: "POST" | "PUT" | "DELETE", body: unknown = {}) =>
+        request<void>(`/api/trips/${seg(tripId)}/decisions${path}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+    },
+    calendarFeeds: {
+      list: () => request<CalendarFeed[]>("/api/calendar-feeds"),
+      create: (body: { label: string; includeConfirmations: boolean }) =>
+        request<{ id: string; token: string }>("/api/calendar-feeds", jsonBody("POST", body)),
+      revoke: (id: string) => request<void>(`/api/calendar-feeds/${seg(id)}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+      }),
+    },
     me: () => request<Identity>("/api/me"),
     /**
      * Account-level (#90): every household the signed-in user belongs to.
