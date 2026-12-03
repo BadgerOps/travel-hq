@@ -15,7 +15,9 @@ export async function authorizeTrip(c: Context<AppEnv>, next: Next, tripId: stri
     // Do not disclose whether the trip exists but was not shared.
     throw new NotFoundError("Trip not found in this household");
   }
-  if (access === "editor" || access === "viewer") {
+  // Only guests need a trip-scoped capability. Household admins already
+  // have household write access, including the card portfolio.
+  if (identity.role === "viewer" && (access === "editor" || access === "viewer")) {
     c.set("identity", {
       ...identity,
       role: access === "editor" ? "admin" : "viewer",

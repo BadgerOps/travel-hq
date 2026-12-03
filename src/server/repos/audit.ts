@@ -60,6 +60,8 @@ export type AuditEntry = {
   /** Who did it. */
   actorUserId: string;
   actorEmail: string;
+  /** Present for a private calendar export; an opaque id, never a token. */
+  calendarFeedId?: string;
   /** WHICH RECORD was acted on -- never what it contained. */
   subjectType: AuditSubjectType;
   subjectId: string;
@@ -94,6 +96,8 @@ export type AuditEntry = {
  * into by accident, and this table is exactly where that must never land.
  */
 export type RecordInput = {
+  /** Issuing feed id for confirmation exports; validated against this actor. */
+  calendarFeedId?: string;
   event: AuditEvent;
   subjectType: AuditSubjectType;
   subjectId: string;
@@ -139,6 +143,7 @@ type Row = {
   event: AuditEvent;
   actor_user_id: string;
   actor_email: string;
+  calendar_feed_id?: string | null;
   subject_type: AuditSubjectType;
   subject_id: string;
   field: string | null;
@@ -206,6 +211,17 @@ export class AuditRepo extends TenantRepo {
     if (input.subjectType === "booking" && !input.tripId) {
       throw new ValidationError("A booking audit entry requires its validated trip id");
     }
+    if (input.calendarFeedId !== undefined) {
+      if (
+        input.event !== "confirmation_reveal" || input.subjectType !== "booking" ||
+        !(await this.get(
+          "SELECT id FROM calendar_feed_token WHERE {scope} AND id=?2 AND user_id=?3",
+          input.calendarFeedId, this.ctx.userId,
+        ))
+      ) {
+        throw new ValidationError("Invalid calendar feed audit context");
+      }
+    }
     const fields = normalizeFields(input.fields);
 
     const entry: AuditEntry = {
@@ -213,6 +229,7 @@ export class AuditRepo extends TenantRepo {
       event: input.event,
       actorUserId: this.ctx.userId,
       actorEmail: this.actorEmail(),
+      ...(input.calendarFeedId ? { calendarFeedId: input.calendarFeedId } : {}),
       subjectType: input.subjectType,
       subjectId: input.subjectId,
       field: input.field ?? null,
@@ -226,6 +243,7 @@ export class AuditRepo extends TenantRepo {
       event: entry.event,
       actor_user_id: entry.actorUserId,
       actor_email: entry.actorEmail,
+      ...(entry.calendarFeedId ? { calendar_feed_id: entry.calendarFeedId } : {}),
       subject_type: entry.subjectType,
       subject_id: entry.subjectId,
       field: entry.field,
@@ -260,7 +278,7 @@ export class AuditRepo extends TenantRepo {
     this.requireOwner("Only household owners may read the audit log");
     const rows = await this.all<Row>(
       `SELECT id, event, actor_user_id, actor_email, subject_type, subject_id,
-              field, trip_id, self_service, detail, at
+              field, trip_id, self_service, detail, calendar_feed_id, at
          FROM audit_log
         WHERE {scope} AND event IN ('document_reveal','confirmation_reveal')
         ORDER BY at DESC, id DESC
@@ -328,7 +346,7 @@ export class AuditRepo extends TenantRepo {
 
     const rows = await this.all<Row>(
       `SELECT id, event, actor_user_id, actor_email, subject_type, subject_id,
-              field, trip_id, self_service, detail, at
+              field, trip_id, self_service, detail, calendar_feed_id, at
          FROM audit_log
         WHERE {scope}${visibility}${keyset}
         ORDER BY at DESC, id DESC
@@ -442,6 +460,7 @@ function toAuditEntry(r: Row): AuditEntry {
     event: r.event,
     actorUserId: r.actor_user_id,
     actorEmail: r.actor_email,
+    ...(r.calendar_feed_id ? { calendarFeedId: r.calendar_feed_id } : {}),
     subjectType: r.subject_type,
     subjectId: r.subject_id,
     field: r.field,
