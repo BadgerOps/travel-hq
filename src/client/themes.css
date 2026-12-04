@@ -1,0 +1,252 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Travel HQ — Aurora Field Light & Dark Texture Layer & Appearance Picker
+   Applies the subtle 13px LED-matrix graphic texture to focal hero surfaces
+   only, keeping itineraries, forms, and tables crisp in both Light and Dark.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.hero-active,
+.hero-idle,
+.auth-gate {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-active > *,
+.hero-idle > *,
+.auth-gate > * {
+  position: relative;
+  z-index: 2;
+}
+
+.hero-active::before,
+.hero-active::after,
+.hero-idle::before,
+.hero-idle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Subtle organic grain on Aurora Field heroes */
+:root[data-theme-fx="led-matrix"] .hero-active::after,
+:root[data-theme-fx="led-matrix"] .hero-idle::after {
+  opacity: 0.12;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.8'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+:root[data-theme-mode="light"][data-theme-fx="led-matrix"] .hero-active::after,
+:root[data-theme-mode="light"][data-theme-fx="led-matrix"] .hero-idle::after {
+  opacity: 0.08;
+  mix-blend-mode: multiply;
+}
+
+/* 13px LED-matrix pattern (light mode dark stroke, dark mode soft mint stroke) */
+:root[data-theme-mode="light"][data-theme-fx="led-matrix"] .hero-active::before,
+:root[data-theme-mode="light"][data-theme-fx="led-matrix"] .hero-idle::before {
+  background-image: url("data:image/svg+xml,%3Csvg width='13' height='13' viewBox='0 0 13 13' xmlns='http://www.w3.org/2000/svg'%3E%3Crect x='2' y='2' width='9' height='9' rx='2.4' fill='none' stroke='%230b2016' stroke-opacity='0.055' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 13px 13px;
+  -webkit-mask-image: radial-gradient(125% 110% at 85% 20%, #000 30%, rgba(0, 0, 0, 0.35) 100%);
+  mask-image: radial-gradient(125% 110% at 85% 20%, #000 30%, rgba(0, 0, 0, 0.35) 100%);
+}
+:root[data-theme-mode="dark"][data-theme-fx="led-matrix"] .hero-active::before,
+:root[data-theme-mode="dark"][data-theme-fx="led-matrix"] .hero-idle::before {
+  background-image: url("data:image/svg+xml,%3Csvg width='13' height='13' viewBox='0 0 13 13' xmlns='http://www.w3.org/2000/svg'%3E%3Crect x='2' y='2' width='9' height='9' rx='2.4' fill='none' stroke='%239ac69d' stroke-opacity='0.11' stroke-width='1'/%3E%3Ccircle cx='6.5' cy='6.5' r='1' fill='%2389addb' fill-opacity='0.12'/%3E%3C/svg%3E");
+  background-size: 13px 13px;
+  -webkit-mask-image: radial-gradient(125% 110% at 85% 20%, #000 30%, rgba(0, 0, 0, 0.35) 100%);
+  mask-image: radial-gradient(125% 110% at 85% 20%, #000 30%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+/* ── Light-Mode Surface, Button, Dropdown & Photo Polish ───────────────── */
+:root[data-theme-mode="light"] .btn-primary {
+  background: var(--color-accent);
+  color: #f7fbfa;
+  border-color: var(--color-accent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+:root[data-theme-mode="light"] .btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 88%, #000000);
+  border-color: color-mix(in srgb, var(--color-accent) 88%, #000000);
+}
+:root[data-theme-mode="light"] .btn-primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 78%, #000000);
+}
+:root[data-theme-mode="light"] .btn-secondary {
+  background: var(--color-surface);
+  border-color: color-mix(in srgb, var(--color-text) 18%, transparent);
+}
+:root[data-theme-mode="light"] .btn-secondary:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  border-color: color-mix(in srgb, var(--color-text) 28%, transparent);
+}
+:root[data-theme-mode="light"] .hero-active .btn-secondary,
+:root[data-theme-mode="light"] .hero-idle .btn-secondary {
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  border-color: color-mix(in srgb, var(--color-text) 22%, transparent);
+}
+:root[data-theme-mode="light"] .card:not(.trip-linter):not(.metric-featured):not(.trip-warnings),
+:root[data-theme-mode="light"] .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
+  border: 1px solid color-mix(in srgb, var(--color-text) 9%, transparent);
+}
+:root[data-theme-mode="light"] .household-pill-btn {
+  color: var(--color-text);
+  border-color: color-mix(in srgb, var(--color-text) 16%, transparent);
+}
+:root[data-theme-mode="light"] select.input,
+:root[data-theme-mode="light"] .field select,
+:root[data-theme-mode="light"] select.member-role {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2328473c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.25 6 7.75l3.5-3.5'/%3E%3C/svg%3E");
+}
+:root[data-theme-mode="light"] .cover img,
+:root[data-theme-mode="light"] .cover .cover-img,
+:root[data-theme-mode="light"] .detail-banner img,
+:root[data-theme-mode="light"] .detail-banner .cover-img {
+  mix-blend-mode: normal;
+}
+
+/* ── Dark-Mode Button & Card Contrast Polish ───────────────────────────── */
+:root[data-theme-mode="dark"] .btn-primary {
+  background: #235c3d;
+  color: #edf8f2;
+  border-color: color-mix(in srgb, var(--color-accent) 48%, transparent);
+}
+:root[data-theme-mode="dark"] .btn-primary:hover:not(:disabled) {
+  background: #2d724c;
+  border-color: var(--color-accent);
+}
+:root[data-theme-mode="dark"] .btn-secondary {
+  background: var(--color-surface);
+  border-color: var(--color-divider);
+}
+:root[data-theme-mode="dark"] .btn-secondary:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  border-color: color-mix(in srgb, var(--color-text) 28%, transparent);
+}
+:root[data-theme-mode="dark"] .card:not(.trip-linter):not(.metric-featured):not(.trip-warnings),
+:root[data-theme-mode="dark"] .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
+  border: 1px solid color-mix(in srgb, var(--color-text) 10%, transparent);
+}
+
+/* ── Appearance Picker Card (Light / Dark) ─────────────────────────────── */
+.appearance-card {
+  display: grid;
+  gap: 16px;
+}
+.appearance-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.appearance-head h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+}
+.appearance-head p {
+  margin: 0;
+  font-size: 13px;
+}
+.appearance-status {
+  margin: 0;
+  font-size: 12.5px;
+}
+.theme-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 520px) {
+  .theme-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.theme-swatch-card {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.theme-swatch-card:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-divider));
+  background: var(--color-surface);
+}
+.theme-swatch-card:active {
+  transform: scale(0.985);
+}
+.theme-swatch-card[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+  background: var(--color-surface);
+}
+.theme-swatch-bar {
+  position: relative;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+.theme-swatch-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--color-accent);
+  color: var(--color-bg);
+}
+.theme-swatch-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+.theme-swatch-name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.theme-swatch-desc {
+  padding: 0 4px 2px;
+  font-size: 12px;
+  color: var(--color-neutral-400);
+}
+
+/* ── Top-nav Light / Dark toggle ───────────────────────────────────────── */
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-neutral-300);
+  cursor: pointer;
+  flex: none;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.theme-toggle-btn:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+.theme-toggle-btn:active {
+  transform: scale(0.96);
+}

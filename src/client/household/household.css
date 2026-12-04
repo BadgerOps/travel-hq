@@ -30,7 +30,7 @@
 .member-row--onboarded { border-left-color: var(--color-accent); }
 /* THE STATE THIS SECTION EXISTS FOR: provisioned, never turned up. Warm rather
    than red — it is a thing to follow up, not a fault. */
-.member-row--invited { border-left-color: #d9b98a; }
+.member-row--invited { border-left-color: var(--color-warn); }
 /* Tracked but has no account: a child. Nothing to chase. */
 .member-row--unclaimed { border-left-color: var(--color-divider); }
 /* Reached the household through one shared trip. Second accent, because it is
@@ -62,8 +62,10 @@
   flex: none;
 }
 .member-role {
+  width: auto;
+  min-height: 32px;
   font-size: 12.5px;
-  padding: 4px 8px;
+  padding: 4px 28px 4px 10px;
 }
 
 /* What the state means, in one sentence, on its own row under the name. Full
@@ -94,7 +96,7 @@
 
 .member-invite-form {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   align-items: end;
 }
 .member-invite-form .btn {

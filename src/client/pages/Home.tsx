@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
-import { useCanWrite, useIdentity } from "../api/identity.js";
+import { useCanWrite } from "../api/identity.js";
 import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
 import {
   compareTrips,
@@ -20,10 +20,8 @@ import "../home/home.css";
 
 type Api = typeof defaultApi;
 
-function greeting(now: Date, name: string | null): string {
-  const h = now.getHours();
-  const part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  return name ? `${part}, ${name}` : part;
+function todayHeading(): string {
+  return "Today";
 }
 
 /**
@@ -73,7 +71,6 @@ export function Home({
   /** Separate from `today`: the hero compares instants, the grid compares dates. */
   now?: Date;
 }) {
-  const identity = useIdentity();
   const canWrite = useCanWrite();
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
@@ -136,7 +133,6 @@ export function Home({
     };
   }, [api, today]);
 
-  const name = displayNameFor(identity?.email, identity?.displayName);
   const pendingImports = (
     <PendingImportCard
       api={api}
@@ -154,7 +150,7 @@ export function Home({
   if (trips.length === 0) {
     return (
       <>
-        <h3>{greeting(now, name)}</h3>
+        <h3>{todayHeading()}</h3>
         <p className="text-muted">
           No trips yet. Add the family in Settings, then create your first trip.
         </p>
@@ -168,7 +164,7 @@ export function Home({
     // contradict its own state; say what is going on instead.
     return (
       <>
-        <h3>{greeting(now, name)}</h3>
+        <h3>{todayHeading()}</h3>
         <p className="text-muted">
           Every trip is cancelled. Restore one from its trip page, or create a new one
           under Trips.
@@ -192,12 +188,12 @@ export function Home({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>{greeting(now, name)}</h3>
+          <h3>{todayHeading()}</h3>
           <p className="page-subline">
             {formatLongDate(today)}
             {active
               ? ` · travel day — ${active.title}`
-              : ` · Coming up: ${heroTrip.title}`}
+              : ` · no travel scheduled today`}
           </p>
         </div>
         <span className="tag tag-accent">{countdownTagText(heroTrip, today)}</span>

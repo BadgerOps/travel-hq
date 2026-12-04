@@ -6,11 +6,14 @@ import {
   CheckSquare,
   House,
   HouseLine,
+  Moon,
   PaperPlaneTilt,
   SuitcaseRolling,
+  Sun,
   TrayArrowDown,
   UserCircle,
 } from "@phosphor-icons/react";
+import { applyTheme, useTheme } from "../lib/theme.js";
 
 /* `householdWide` marks the destinations that are about EVERYONE's data, and
    an invite-only viewer is filtered out of them below.
@@ -42,11 +45,18 @@ export function Shell({
    * `Identity` satisfies this shape.
    */
   identity?: { email: string; role: string; displayName?: string | null; authMode?: string } | null;
-  /** Test seam for sign-out. */
-  api?: Pick<typeof defaultApi, "auth">;
+  /** Test seam for sign-out and theme sync. */
+  api?: Pick<typeof defaultApi, "auth"> & Partial<Pick<typeof defaultApi, "account">>;
 }) {
   const [location] = useLocation();
   const sharedOnly = identity?.role === "viewer";
+  const themeId = useTheme();
+  const nextTheme = themeId === "dark" ? "light" : "dark";
+
+  function toggleTheme() {
+    applyTheme(nextTheme);
+    void api.account?.update({ theme: nextTheme }).catch(() => undefined);
+  }
 
   return (
     <>
@@ -84,6 +94,16 @@ export function Shell({
             Import
           </Link>
         )}
+
+        <button
+          type="button"
+          className="theme-toggle-btn"
+          aria-label={themeId === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          title={themeId === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          onClick={toggleTheme}
+        >
+          {themeId === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
 
         {identity && (
           <AccountMenu

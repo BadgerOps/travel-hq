@@ -1,5 +1,6 @@
 import { createLocalJWKSet, jwtVerify } from "jose";
 import type { JSONWebKeySet } from "jose";
+import { isThemeId, type ThemeId } from "../shared/themes.js";
 import type { Role } from "./repos/base.js";
 import { SessionStore } from "./repos/session.js";
 import { SESSION_COOKIE, readCookie } from "./oidc/cookies.js";
@@ -28,6 +29,8 @@ export type Identity = {
   tripRole?: "viewer" | "editor";
   /** `user.display_name` (#91); absent for identities built by tests/legacy callers. */
   displayName?: string | null;
+  /** `user.theme`; cross-device UI theme preference (null = default Nocturne). */
+  theme?: ThemeId | null;
   /** See HouseholdContext.householdRole. */
   householdRole?: Role;
 };
@@ -51,6 +54,7 @@ export type Principal = {
   userId: string;
   email: string;
   displayName: string | null;
+  theme?: ThemeId | null;
   /**
    * How this request authenticated. Only `session` rides an ambient cookie,
    * so only `session` requests are subject to the CSRF origin check -- an
@@ -88,7 +92,7 @@ type Membership = {
   role: Role;
 };
 
-type UserRow = { id: string; email: string; display_name: string | null };
+type UserRow = { id: string; email: string; display_name: string | null; theme: string | null };
 
 /**
  * The account for a verified email, matched case-insensitively (#91). A
@@ -101,11 +105,17 @@ async function principalForEmail(
   via: Principal["via"],
 ): Promise<Principal> {
   const user = await db
-    .prepare("SELECT id, email, display_name FROM user WHERE lower(email) = lower(?)")
+    .prepare("SELECT id, email, display_name, theme FROM user WHERE lower(email) = lower(?)")
     .bind(email.trim())
     .first<UserRow>();
   if (!user) throw new AuthError(`No household membership for ${email}`);
-  return { userId: user.id, email: user.email, displayName: user.display_name, via };
+  return {
+    userId: user.id,
+    email: user.email,
+    displayName: user.display_name,
+    theme: isThemeId(user.theme) ? user.theme : null,
+    via,
+  };
 }
 
 // No LIMIT: resolution must confirm membership in the requested household,
@@ -190,6 +200,7 @@ export async function resolveIdentity(db: D1Database, principal: Principal, req:
     householdId: membership.household_id,
     role: membership.role,
     displayName: principal.displayName,
+    theme: principal.theme ?? null,
   };
 }
 
@@ -231,6 +242,7 @@ export async function resolveDevIdentity(
     householdId: membership.household_id,
     role: membership.role,
     displayName: principal.displayName,
+    theme: principal.theme ?? null,
   };
 }
 
@@ -314,6 +326,7 @@ export function createSessionAuthenticator(db: D1Database): (req: Request) => Pr
       userId: session.userId,
       email: session.email,
       displayName: session.displayName,
+      theme: session.theme,
       via: "session",
       sessionId: session.sessionId,
       activeHouseholdId: session.activeHouseholdId,

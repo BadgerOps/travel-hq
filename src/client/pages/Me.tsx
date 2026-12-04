@@ -9,6 +9,7 @@ import {
   usePersonFields,
 } from "../components/PersonFields.js";
 import { NotificationsCard } from "../settings/NotificationsCard.js";
+import { AppearanceCard } from "../components/AppearanceCard.js";
 import "./settings.css";
 import "./me.css";
 
@@ -104,6 +105,7 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
           notifications feature was built for.
         */}
         <NotificationsCard api={api} />
+        <AppearanceCard api={api} />
       </div>
     </>
   );

@@ -6,7 +6,30 @@
          PWA; without it the insets are 0 and the tab bar hugs the home-indicator
          gesture zone. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#161826" />
+    <meta name="theme-color" content="#edf4f5" />
+    <script>
+      try {
+        var b = JSON.parse(localStorage.getItem("travelhq.themeBoot") || "null");
+        var r = document.documentElement;
+        if (b && (b.id === "light" || b.id === "dark") && b.bg && b.text) {
+          r.dataset.theme = b.id;
+          r.dataset.themeMode = b.mode === "dark" ? "dark" : "light";
+          r.dataset.themeFx = "led-matrix";
+          r.style.colorScheme = r.dataset.themeMode;
+          r.style.setProperty("--color-bg", b.bg);
+          r.style.setProperty("--color-text", b.text);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m && b.themeColor) m.content = b.themeColor;
+        } else {
+          r.dataset.theme = "light";
+          r.dataset.themeMode = "light";
+          r.dataset.themeFx = "led-matrix";
+          r.style.colorScheme = "light";
+          r.style.setProperty("--color-bg", "#edf4f5");
+          r.style.setProperty("--color-text", "#0b1e16");
+        }
+      } catch (e) {}
+    </script>
     <title>Travel HQ</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />

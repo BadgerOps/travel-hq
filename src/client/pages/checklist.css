@@ -51,4 +51,4 @@ button.checklist-row:hover {
 }
 /* Overdue keeps the warning amber even though .row-due above is more
    specific than the bare .warning utility in styles.css. */
-.checklist-row .row-due.warning { color: #d9b98a; }
+.checklist-row .row-due.warning { color: var(--color-warn); }
