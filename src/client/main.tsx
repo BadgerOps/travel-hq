@@ -6,6 +6,10 @@ import React from "react";
 // the base sheet last and silently overrides page-level media-query rules
 // (e.g. trip.css's mobile .booking-main drop).
 import "./styles.css";
+import "./themes.css";
+import { initTheme } from "./lib/theme.js";
+
+initTheme();
 import { createRoot } from "react-dom/client";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";

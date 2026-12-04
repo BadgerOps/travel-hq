@@ -1,6 +1,7 @@
 import { newId } from "../ids.js";
 import type { Keyring } from "../crypto/envelope.js";
 import { normalizeEmail } from "../oidc/tokens.js";
+import { isThemeId, type ThemeId } from "../../shared/themes.js";
 import type { Role } from "./base.js";
 import { ValidationError } from "./base.js";
 import { initialHouseholdKeyStatement } from "./household-key.js";
@@ -20,6 +21,7 @@ export type UserRecord = {
   email: string;
   authSubject: string | null;
   displayName: string | null;
+  theme?: ThemeId | null;
 };
 
 export type HouseholdSummary = { id: string; name: string; role: Role };
@@ -27,10 +29,22 @@ export type HouseholdSummary = { id: string; name: string; role: Role };
 export const MAX_HOUSEHOLD_NAME_CHARS = 100;
 export const MAX_DISPLAY_NAME_CHARS = 100;
 
-type UserRow = { id: string; email: string; auth_subject: string | null; display_name: string | null };
+type UserRow = {
+  id: string;
+  email: string;
+  auth_subject: string | null;
+  display_name: string | null;
+  theme: string | null;
+};
 
 function toUser(row: UserRow): UserRecord {
-  return { id: row.id, email: row.email, authSubject: row.auth_subject, displayName: row.display_name };
+  return {
+    id: row.id,
+    email: row.email,
+    authSubject: row.auth_subject,
+    displayName: row.display_name,
+    theme: isThemeId(row.theme) ? row.theme : null,
+  };
 }
 
 export function normalizeHouseholdName(name: string): string {
@@ -62,7 +76,7 @@ export class AccountStore {
 
   async findBySubject(subject: string): Promise<UserRecord | undefined> {
     const row = await this.db
-      .prepare("SELECT id, email, auth_subject, display_name FROM user WHERE auth_subject = ?")
+      .prepare("SELECT id, email, auth_subject, display_name, theme FROM user WHERE auth_subject = ?")
       .bind(subject)
       .first<UserRow>();
     return row ? toUser(row) : undefined;
@@ -70,7 +84,7 @@ export class AccountStore {
 
   async findByEmail(email: string): Promise<UserRecord | undefined> {
     const row = await this.db
-      .prepare("SELECT id, email, auth_subject, display_name FROM user WHERE lower(email) = ?")
+      .prepare("SELECT id, email, auth_subject, display_name, theme FROM user WHERE lower(email) = ?")
       .bind(normalizeEmail(email))
       .first<UserRow>();
     return row ? toUser(row) : undefined;
@@ -78,7 +92,7 @@ export class AccountStore {
 
   async findById(id: string): Promise<UserRecord | undefined> {
     const row = await this.db
-      .prepare("SELECT id, email, auth_subject, display_name FROM user WHERE id = ?")
+      .prepare("SELECT id, email, auth_subject, display_name, theme FROM user WHERE id = ?")
       .bind(id)
       .first<UserRow>();
     return row ? toUser(row) : undefined;
@@ -111,6 +125,10 @@ export class AccountStore {
     await this.db.prepare("UPDATE user SET display_name = ? WHERE id = ?").bind(displayName, userId).run();
   }
 
+  async setTheme(userId: string, theme: ThemeId | null): Promise<void> {
+    await this.db.prepare("UPDATE user SET theme = ? WHERE id = ?").bind(theme, userId).run();
+  }
+
   /** Every household the account is a confirmed member of, with its name. */
   async memberships(userId: string): Promise<HouseholdSummary[]> {
     const { results } = await this.db
@@ -130,7 +148,13 @@ export class AccountStore {
   async createUser(user: NewUser, now: Date = new Date()): Promise<UserRecord> {
     const id = newId();
     await this.insertUserStatement(id, user, now.toISOString()).run();
-    return { id, email: normalizeEmail(user.email), authSubject: user.authSubject, displayName: user.displayName };
+    return {
+      id,
+      email: normalizeEmail(user.email),
+      authSubject: user.authSubject,
+      displayName: user.displayName,
+      theme: null,
+    };
   }
 
   /**

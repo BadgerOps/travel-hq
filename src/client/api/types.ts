@@ -24,12 +24,15 @@ export type { TripDuplicateGroup } from "../../server/repos/duplicates.js";
 export type { DuplicateReason } from "../../server/dedupe.js";
 export type { Role } from "../../server/repos/base.js";
 import type { AuthMode, Identity as ServerIdentity } from "../../server/auth.js";
+import type { ThemeId } from "../../shared/themes.js";
+export type { ThemeId } from "../../shared/themes.js";
 /**
  * What GET /api/me returns: the request's identity plus account-level facts.
  * The extras are optional so a test (or an older server) can omit them.
  */
 export type Identity = ServerIdentity & {
   displayName?: string | null;
+  theme?: ThemeId | null;
   instanceAdmin?: boolean;
   authMode?: AuthMode;
 };
