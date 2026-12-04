@@ -162,8 +162,38 @@ describe("PATCH /api/account", () => {
     await seedMember("hh-a", "u1", "viewer");
     const app = appAs(ava);
     const res = await app.request("/api/account", json("PATCH", { displayName: "  Ava B  " }), bindings);
-    expect(await res.json()).toMatchObject({ displayName: "Ava B" });
+    expect(await res.json()).toMatchObject({ displayName: "Ava B", theme: null });
     const cleared = await app.request("/api/account", json("PATCH", { displayName: "" }), bindings);
-    expect(await cleared.json()).toMatchObject({ displayName: null });
+    expect(await cleared.json()).toMatchObject({ displayName: null, theme: null });
+  });
+
+  it("persists a user's theme preference across sessions without clobbering displayName", async () => {
+    await seedMember("hh-a", "u1", "viewer");
+    const app = appAs(ava);
+    await app.request("/api/account", json("PATCH", { displayName: "Ava" }), bindings);
+
+    const updated = await app.request("/api/account", json("PATCH", { theme: "dark" }), bindings);
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ displayName: "Ava", theme: "dark" });
+
+    // A fresh session (second device) reads the persisted theme straight from D1.
+    const sessions = new SessionStore(env.DB);
+    const { token } = await sessions.create("u1", "hh-a");
+    const lookedUp = await sessions.lookup(token);
+    expect(lookedUp?.theme).toBe("dark");
+
+    // Resetting to null clears the preference without touching displayName.
+    const cleared = await app.request("/api/account", json("PATCH", { theme: null }), bindings);
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toMatchObject({ displayName: "Ava", theme: null });
+  });
+
+  it("rejects unknown theme slugs and empty updates", async () => {
+    await seedMember("hh-a", "u1", "viewer");
+    const app = appAs(ava);
+    const badTheme = await app.request("/api/account", json("PATCH", { theme: "neon-garbage" }), bindings);
+    expect(badTheme.status).toBe(400);
+    const empty = await app.request("/api/account", json("PATCH", {}), bindings);
+    expect(empty.status).toBe(400);
   });
 });

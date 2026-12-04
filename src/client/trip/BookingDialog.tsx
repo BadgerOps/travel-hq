@@ -1065,13 +1065,13 @@ export function BookingDialog({
         <fieldset className="card" style={{ display: "grid", gap: 12, padding: 12 }}>
           <legend style={{ padding: "0 6px", fontWeight: 650 }}>Cancellation</legend>
           <div
-            className="seg"
+            className="seg seg-grid"
             role="radiogroup"
             aria-label="Refundability"
-            style={{ width: "100%", flexWrap: "wrap" }}
+            style={{ width: "100%" }}
           >
             {REFUNDABILITY_CHOICES.map(({ id, label }) => (
-              <label key={id || "unknown"} className="seg-opt" style={{ flex: 1, justifyContent: "center" }}>
+              <label key={id || "unknown"} className="seg-opt">
                 <input
                   type="radio"
                   name="booking-refundability"

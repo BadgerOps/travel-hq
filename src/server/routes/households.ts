@@ -10,6 +10,7 @@ import { InviteStore } from "../repos/invite.js";
 import type { CreatedInvite } from "../repos/invite.js";
 import { SessionStore } from "../repos/session.js";
 import { appOrigin, isInstanceAdmin, signupMode } from "../oidc/config.js";
+import { THEME_IDS } from "../../shared/themes.js";
 
 /**
  * Account-level API (#90, #91, #92): authenticated as a USER, before -- and
@@ -120,9 +121,17 @@ households.put("/active", async (c) => {
 
 export const account = new Hono<AppEnv>();
 
-const accountSchema = z.object({ displayName: z.string().max(MAX_DISPLAY_NAME_CHARS).nullable() }).strict();
+const accountSchema = z
+  .object({
+    displayName: z.string().max(MAX_DISPLAY_NAME_CHARS).nullable().optional(),
+    theme: z.enum(THEME_IDS).nullable().optional(),
+  })
+  .strict()
+  .refine((v) => v.displayName !== undefined || v.theme !== undefined, {
+    message: "Provide at least one account field to update",
+  });
 
-/** The caller's own display name (#91) -- theirs to edit, nobody else's. */
+/** The caller's own display name (#91) and UI theme -- theirs to edit, nobody else's. */
 account.patch("/", async (c) => {
   const principal = c.get("principal");
   const parsed = await readJson(c);
@@ -130,9 +139,19 @@ account.patch("/", async (c) => {
   const input = accountSchema.safeParse(parsed.body);
   if (!input.success) return c.json({ error: "Invalid account update", details: input.error.issues }, 400);
   const store = new AccountStore(c.get("db"));
-  await store.setDisplayName(principal.userId, normalizeDisplayName(input.data.displayName));
+  if (input.data.displayName !== undefined) {
+    await store.setDisplayName(principal.userId, normalizeDisplayName(input.data.displayName));
+  }
+  if (input.data.theme !== undefined) {
+    await store.setTheme(principal.userId, input.data.theme);
+  }
   const user = await store.findById(principal.userId);
-  return c.json({ userId: principal.userId, email: principal.email, displayName: user?.displayName ?? null });
+  return c.json({
+    userId: principal.userId,
+    email: principal.email,
+    displayName: user?.displayName ?? null,
+    theme: user?.theme ?? null,
+  });
 });
 
 // ----------------------------------------------------------------- /api/admin

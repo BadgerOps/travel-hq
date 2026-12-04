@@ -1,4 +1,5 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
+import { AppearanceCard } from "../components/AppearanceCard.js";
 import { useEffect, useState, type ReactNode } from "react";
 import { Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
@@ -278,6 +279,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
           </div>
           {/* A viewer's own, person-scoped feeds still live here. */}
           <CalendarFeeds api={api} canWrite={canWrite} />
+          <AppearanceCard api={api} />
         </div>
         {/* The build identifier remains visible to viewers reporting a bug. */}
         <AboutBuild />
@@ -309,6 +311,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             <HouseholdMembers api={api} />
             {isOwner && <HouseholdAdmin api={api} />}
             <CalendarFeeds api={api} canWrite={canWrite} />
+            <AppearanceCard api={api} />
             <form noValidate onSubmit={save} className="card settings-form">
               <h4>Extraction agent</h4>
               {saveError && <p className="warning" role="alert" style={{ margin: 0 }}>{saveError}</p>}

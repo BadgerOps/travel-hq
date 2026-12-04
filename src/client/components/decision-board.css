@@ -41,13 +41,13 @@
 .option-card:hover { border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-divider)); }
 .option-card.is-winner {
   border-color: var(--color-ok);
-  box-shadow: 0 0 0 1px var(--color-ok), 0 6px 22px rgba(136, 207, 166, 0.12);
+  box-shadow: 0 0 0 1px var(--color-ok);
 }
 .option-card.is-archived { opacity: 0.48; }
 .option-card.is-archived:hover, .option-card.is-archived:focus-within { opacity: 0.8; }
 
 .option-card-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.option-kind { text-transform: uppercase; font-size: 10px; letter-spacing: 0.06em; }
+.option-kind { font-size: 11.5px; letter-spacing: 0.01em; text-transform: capitalize; }
 .option-title { margin: 0; overflow-wrap: anywhere; }
 .option-meta {
   display: flex; flex-direction: column; gap: 3px;
@@ -111,7 +111,7 @@
 .vote-btn:disabled { opacity: .5; cursor: not-allowed; }
 .vote-btn.active {
   border-color: var(--color-accent); color: var(--color-accent-100);
-  background: rgba(145, 132, 217, 0.18);
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
 }
 .vote-count {
   min-width: 16px; padding: 0 4px; border-radius: 999px; text-align: center;
@@ -126,7 +126,7 @@
 }
 
 .option-actions { display: grid; gap: 4px; }
-.option-choose { width: 100%; background: rgba(145, 132, 217, 0.10); }
+.option-choose { width: 100%; background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 .option-delete { justify-self: center; color: var(--color-danger); }
 .option-delete:hover:not(:disabled) { background: var(--color-danger-bg); }
 

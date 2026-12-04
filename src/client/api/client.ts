@@ -248,8 +248,8 @@ export function createApi(config: ApiConfig = {}) {
       create: (name: string) => request<HouseholdEntry>("/api/households", jsonBody("POST", { name })),
     },
     account: {
-      update: (input: { displayName: string | null }) =>
-        request<{ userId: string; email: string; displayName: string | null }>(
+      update: (input: { displayName?: string | null; theme?: Identity["theme"] }) =>
+        request<{ userId: string; email: string; displayName: string | null; theme: Identity["theme"] }>(
           "/api/account",
           jsonBody("PATCH", input),
         ),

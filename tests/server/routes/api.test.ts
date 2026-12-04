@@ -270,6 +270,7 @@ describe("API", () => {
       householdId: "hh-a",
       role: "owner",
       displayName: null,
+      theme: null,
       instanceAdmin: false,
       authMode: "access",
     });

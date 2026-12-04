@@ -110,7 +110,7 @@ export function DuplicatesCard({
         <div
           role="status"
           className="card"
-          style={{ border: "1px solid #8a6d3b", marginBottom: 20 }}
+          style={{ border: "1px solid color-mix(in srgb, var(--color-warn) 60%, transparent)", marginBottom: 20 }}
         >
           <div className="dup-card-row">
             <div className="card-meta warning">

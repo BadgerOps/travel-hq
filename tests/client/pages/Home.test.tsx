@@ -137,9 +137,9 @@ describe("Home", () => {
     expect(await screen.findByText(/No trips yet/i)).toBeInTheDocument();
   });
 
-  it("greets the user", async () => {
+  it("renders the Today page heading", async () => {
     renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09");
-    expect(await screen.findByText(/Good (morning|afternoon|evening)/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
   });
 
   it("writes the date long-form in the subline, never raw ISO", async () => {

@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { ApiError, api as defaultApi, getActiveHousehold, setActiveHousehold } from "./client.js";
 import type { HouseholdEntry } from "./client.js";
 import type { Identity } from "./types.js";
+import { applyTheme } from "../lib/theme.js";
+import { DEFAULT_THEME_ID, isThemeId } from "../../shared/themes.js";
 
 const IdentityContext = createContext<Identity | null>(null);
 
@@ -131,6 +133,9 @@ export function IdentityProvider({
         (me) => {
           if (isCancelled()) return;
           setIdentity(me);
+          if (me.theme !== undefined) {
+            applyTheme(isThemeId(me.theme) ? me.theme : DEFAULT_THEME_ID);
+          }
           setStatus("ready");
         },
         (err: unknown) => {

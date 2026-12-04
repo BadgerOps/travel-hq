@@ -137,7 +137,7 @@ button.import-chip--muted:hover {
 /* The armed dismiss and its escape hatch stay on one line so "Keep" can never
    wrap away from the confirm it cancels. */
 .import-dismiss-confirm { display: inline-flex; align-items: center; gap: 4px; }
-.import-dismiss-confirm .btn-secondary { color: #d9b98a; border-color: #d9b98a; }
+.import-dismiss-confirm .btn-secondary { color: var(--color-warn); border-color: var(--color-warn); }
 
 /* Dashed waiting-queue hint row — 2b's "more emails waiting" shape doubles
    as the caught-up empty state (all pending drafts render at once here, so
