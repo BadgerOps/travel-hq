@@ -1,5 +1,6 @@
 import { newId } from "../ids.js";
 import { randomToken, sha256Hex } from "../oidc/tokens.js";
+import { isThemeId, type ThemeId } from "../../shared/themes.js";
 
 /**
  * D1-backed browser sessions for app-native Google sign-in (#85).
@@ -19,6 +20,7 @@ export type SessionPrincipal = {
   userId: string;
   email: string;
   displayName: string | null;
+  theme: ThemeId | null;
   activeHouseholdId: string | null;
 };
 
@@ -27,6 +29,7 @@ type SessionRow = {
   user_id: string;
   email: string;
   display_name: string | null;
+  theme: string | null;
   active_household_id: string | null;
 };
 
@@ -56,7 +59,7 @@ export class SessionStore {
     if (token === "" || token.length > 256) return undefined;
     const row = await this.db
       .prepare(
-        `SELECT s.id AS session_id, u.id AS user_id, u.email, u.display_name, s.active_household_id
+        `SELECT s.id AS session_id, u.id AS user_id, u.email, u.display_name, u.theme, s.active_household_id
            FROM session s
            JOIN user u ON u.id = s.user_id
           WHERE s.token_hash = ?
@@ -71,6 +74,7 @@ export class SessionStore {
       userId: row.user_id,
       email: row.email,
       displayName: row.display_name,
+      theme: isThemeId(row.theme) ? row.theme : null,
       activeHouseholdId: row.active_household_id,
     };
   }

@@ -423,6 +423,7 @@ export function createApp(overrides: AppOverrides = {}) {
     c.json({
       ...c.get("identity"),
       displayName: c.get("identity").displayName ?? null,
+      theme: c.get("identity").theme ?? null,
       instanceAdmin: isInstanceAdmin(c.env, c.get("identity").email),
       authMode: c.get("authMode"),
     }),

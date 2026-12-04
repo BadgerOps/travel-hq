@@ -46,6 +46,7 @@ describe("worker smoke", () => {
       householdId: "hh-assets",
       role: "owner",
       displayName: null,
+      theme: null,
       instanceAdmin: false,
       authMode: "dev",
     });

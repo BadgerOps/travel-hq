@@ -232,7 +232,7 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: 6px;
-  border: 1px solid rgba(217, 185, 138, 0.35);
+  border: 1px solid color-mix(in srgb, var(--color-warn) 35%, transparent);
   background: var(--color-warn-bg);
 }
 .calendar-feed-new-note {

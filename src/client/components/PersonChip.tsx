@@ -9,7 +9,7 @@ const PALETTE = [
   { bg: "var(--color-accent-700)", fg: "var(--color-accent-100)" },
   { bg: "var(--color-accent-2-800)", fg: "var(--color-accent-2-200)" },
   { bg: "var(--color-neutral-700)", fg: "var(--color-neutral-100)" },
-  { bg: "#4c5397", fg: "var(--color-accent-200)" },
+  { bg: "var(--color-section-ghost)", fg: "var(--color-accent-200)" },
 ];
 
 export function personColor(personId: string): { bg: string; fg: string } {

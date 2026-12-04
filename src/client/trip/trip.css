@@ -139,7 +139,7 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 
 .confirm-strip {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
-  padding: 12px 14px; border: 1px solid #8a6d3b; border-radius: var(--radius-md);
+  padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--color-warn) 55%, transparent); border-radius: var(--radius-md);
 }
 .confirm-strip p { margin: 0; font-size: 12.5px; flex: 1 1 260px; }
 .confirm-strip .confirm-strip-actions {
@@ -156,7 +156,7 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 
 /* The low-confidence amber outline from the design bundle (2b draft card);
    the row text itself uses the .warning amber. */
-.trip-warnings { border: 1px solid #8a6d3b; margin-bottom: 20px; }
+.trip-warnings { border: 1px solid color-mix(in srgb, var(--color-warn) 55%, transparent); margin-bottom: 20px; }
 
 /* ── Duplicate imports ───────────────────────────────────────────────────── */
 
@@ -218,10 +218,10 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
   --lint-error: var(--color-danger);
   --lint-gap: var(--color-warn);
   --lint-tip: var(--color-accent);
-  display: grid; gap: 10px; margin-bottom: 20px;
-  padding: 14px 16px;
-  background: rgba(35, 37, 50, 0.85);
-  border: 1px solid rgba(217, 185, 138, 0.35);
+  display: grid; gap: 12px; margin-bottom: 20px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--color-warn) 7%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--color-warn) 28%, transparent);
 }
 .linter-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .linter-title-group { display: grid; gap: 1px; }
@@ -231,16 +231,16 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 .linter-title:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .linter-summary { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
 .linter-toggle { margin-left: auto; }
-.trip-linter .btn-sm { font-size: 12px; padding: 4px 10px; min-height: 0; gap: 4px; }
-.trip-linter .btn-ghost.btn-sm { padding-inline: 8px; }
+.trip-linter .btn-sm { font-size: 12.5px; padding: 5px 12px; min-height: 30px; gap: 5px; }
+.trip-linter .btn-ghost.btn-sm { padding-inline: 10px; }
 
 .lint-tag-error {
   background: var(--color-danger-bg); color: var(--lint-error);
-  border: 1px solid rgba(229, 138, 138, 0.3);
+  border: 1px solid color-mix(in srgb, var(--lint-error) 32%, transparent);
 }
 .lint-tag-gap {
   background: var(--color-warn-bg); color: var(--lint-gap);
-  border: 1px solid rgba(217, 185, 138, 0.3);
+  border: 1px solid color-mix(in srgb, var(--lint-gap) 32%, transparent);
 }
 .lint-tag-tip { background: var(--color-accent-800); color: var(--color-accent-100); }
 .trip-linter .tag { gap: 4px; }
@@ -248,18 +248,18 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 .linter-group { display: grid; gap: 6px; }
 .linter-group-head { display: flex; align-items: center; gap: 8px; }
 .linter-group-title {
-  margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.06em;
-  text-transform: uppercase; color: var(--color-neutral-400);
+  margin: 0; font-size: 12px; font-weight: 500; letter-spacing: 0.01em;
+  color: var(--color-neutral-400);
 }
 .linter-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .linter-row {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
-  padding: 8px 10px; border-radius: 6px; font-size: 13px;
-  background: rgba(255, 255, 255, 0.03);
+  padding: 9px 12px; border-radius: 6px; font-size: 13px;
+  background: color-mix(in srgb, var(--color-bg) 72%, transparent);
   border-left: 3px solid var(--color-divider);
   transition: background .12s ease;
 }
-.linter-row:hover { background: rgba(255, 255, 255, 0.05); }
+.linter-row:hover { background: color-mix(in srgb, var(--color-text) 5%, var(--color-bg)); }
 .linter-row.sev-error { border-left-color: var(--lint-error); }
 .linter-row.sev-gap { border-left-color: var(--lint-gap); }
 .linter-row.sev-tip { border-left-color: var(--lint-tip); }
@@ -290,11 +290,13 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 }
 .vis-seg.is-private {
   background: var(--color-neutral-800); color: var(--color-neutral-100);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .4);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 16%, transparent);
 }
 .vis-seg.is-shared {
-  background: linear-gradient(135deg, #5469d4 0%, #7d6ce0 100%); color: #fff;
-  box-shadow: 0 1px 8px rgba(125, 108, 224, .45);
+  background: var(--color-shared); color: #ffffff;
+}
+:root[data-theme-mode="dark"] .vis-seg.is-shared {
+  color: #08130e;
 }
 .sharing-label { padding: 0 8px 0 6px; font-size: 12.5px; color: var(--color-neutral-300); white-space: nowrap; }
 .sharing-options { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; }
@@ -309,7 +311,7 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 .booking-row.is-shared { border-left-color: var(--color-shared); }
 .booking-row.is-private {
   border-left-color: var(--color-warn);
-  background: color-mix(in srgb, var(--color-surface) 92%, #11121c);
+  background: color-mix(in srgb, var(--color-warn) 7%, var(--color-surface));
 }
 .booking-row--planned.is-private { background: transparent; }
 .booking-row--collab { flex-wrap: wrap; }
