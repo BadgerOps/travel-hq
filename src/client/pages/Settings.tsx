@@ -334,7 +334,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               <div className="field">
                 <label htmlFor="st-forward">Forward address</label>
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input id="st-forward" className="input" placeholder="amber-otter-swiftly-7k4m9@in.thetravelhq.app"
+                  <input id="st-forward" className="input" placeholder="amber-otter-swiftly-7k4m9@thetravelhq.app"
                     value={forwardAddress} readOnly style={{ flex: 1, minWidth: 0 }} />
                   {forwardAddress && (
                     <button type="button" className="btn btn-secondary" onClick={copyAddress}>

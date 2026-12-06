@@ -203,7 +203,8 @@ binding = "BLOBS"
 bucket_name = "travel-hq-production-blobs"
 
 # Production runs app-native Google OIDC (#85, #108) with SIGNUP_MODE=invite_only
-# and per-household memorable ingest addresses on in.thetravelhq.app (#110).
+# and per-household memorable ingest addresses on thetravelhq.app (#110) via
+# Cloudflare Email Routing catch-all (custom addresses like hello@ run first).
 # Secrets kept out of this public file via `wrangler secret put --env production`:
 #   ENCRYPTION_KEY, VAPID_PRIVATE_KEY, GOOGLE_CLIENT_SECRET, INSTANCE_ADMIN_EMAILS
 #
@@ -213,7 +214,7 @@ bucket_name = "travel-hq-production-blobs"
 GOOGLE_CLIENT_ID = "895060549708-sam4170q4oeiligu9n2sfr5q77ru7slo.apps.googleusercontent.com"
 APP_ORIGIN = "https://app.thetravelhq.app"
 SIGNUP_MODE = "invite_only"
-INGEST_DOMAIN = "in.thetravelhq.app"
+INGEST_DOMAIN = "thetravelhq.app"
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
 VAPID_SUBJECT = "mailto:hello@thetravelhq.app"
 
