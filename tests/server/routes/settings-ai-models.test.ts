@@ -107,6 +107,32 @@ describe("GET /api/settings/ai-models", () => {
     expect(lister.mock.calls.length).toBeGreaterThan(1);
   });
 
+  it("paginates when Cloudflare caps page size at 20 items per page", async () => {
+    const all = Array.from({ length: 25 }, (_, i) =>
+      entry(`@cf/test/model-${String(i).padStart(2, "0")}`),
+    );
+    all.push(
+      entry("@cf/deepseek-ai/deepseek-v4.1-flash-1017"),
+      entry("@cf/qwen/qwen3.8-27b"),
+    );
+    const cappedLister = vi.fn(async (params?: { page?: number }) => {
+      const page = params?.page ?? 1;
+      return all.slice((page - 1) * 20, page * 20);
+    });
+    const app = createApp({
+      verify: async () => identity,
+      ring,
+      modelCatalog: new WorkersAiModelCatalog(),
+    });
+    const res = await request(app, cappedLister);
+    const body = (await res.json()) as { models: { name: string }[] };
+    expect(body.models.map((m) => m.name)).toEqual([
+      "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+      "@cf/qwen/qwen3.8-27b",
+    ]);
+    expect(cappedLister).toHaveBeenCalledTimes(2);
+  });
+
   it("answers an empty list with an error note when the pull fails cold", async () => {
     const lister = vi.fn(async () => {
       throw new Error("upstream down");
