@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { ArrowClockwise } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type {
   DraftBooking,
+  FileImportResult,
   InboundEmailDetail,
   InboundEmailMetadata,
 } from "../api/types.js";
@@ -11,24 +13,33 @@ import { Dialog } from "./Dialog.js";
 import { StructuredDetails } from "./StructuredDetails.js";
 
 /**
- * Click-through from the Recent ingest activity feed: what the extractor
- * parsed out of one stored email, alongside the readable message content.
- * The list row's metadata renders immediately; the parsed detail streams in.
+ * Click-through from the Email extractions view or Settings ingest feed: what
+ * the extractor parsed out of one stored email, alongside the readable message
+ * content and a Retry extraction action while the raw message is still retained.
  */
 export function InboundEmailDetailDialog({
   email,
   api = defaultApi,
   onClose,
+  onReextracted,
 }: {
   email: InboundEmailMetadata;
   api?: typeof defaultApi;
   onClose: () => void;
+  onReextracted?: (result: FileImportResult) => void;
 }) {
   const [detail, setDetail] = useState<InboundEmailDetail | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retryNotice, setRetryNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setDetail(null);
+    setFetchError(null);
+    setRetryError(null);
+    setRetryNotice(null);
     api.inboundEmails.get(email.id).then(
       (result) => {
         if (!cancelled) setDetail(result);
@@ -43,19 +54,68 @@ export function InboundEmailDetailDialog({
   }, [api, email.id]);
 
   const shown = detail ?? email;
+  const canRetry =
+    detail !== null &&
+    detail.rawState === "retained" &&
+    (shown.status === "failed" || shown.status === "received") &&
+    typeof api.imports?.reextract === "function";
+
+  async function retryExtraction() {
+    if (!api.imports?.reextract) return;
+    setRetrying(true);
+    setRetryError(null);
+    setRetryNotice(null);
+    try {
+      const result = await api.imports.reextract(email.id);
+      const refreshed = await api.inboundEmails.get(email.id).catch(() => null);
+      if (refreshed) setDetail(refreshed);
+      if (result.status === "extracted") {
+        const count = result.bookings.length;
+        setRetryNotice(
+          `Extracted ${count} ${count === 1 ? "booking" : "bookings"} — ready to review in Upload & review.`,
+        );
+      } else if (result.error) {
+        setRetryError(result.error);
+      }
+      onReextracted?.(result);
+    } catch (err) {
+      setRetryError(errorMessage(err));
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   return (
     <Dialog title={shown.subject || "(no subject)"} subtitle="Ingest activity" onClose={onClose}>
       <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
           <span className={`tag ${shown.status === "extracted" ? "tag-accent" : "tag-neutral"}`}>
             {shown.status}
           </span>
+          {canRetry && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={retrying}
+              onClick={() => void retryExtraction()}
+            >
+              <ArrowClockwise size={14} aria-hidden="true" />
+              {retrying ? "Retrying…" : "Retry extraction"}
+            </button>
+          )}
         </div>
         <div className="card-meta" style={{ flexWrap: "wrap" }}>
           From {shown.from} · to {shown.to} · {formatWhen(shown.receivedAt)}
         </div>
-        {shown.error && (
+        {retryNotice && (
+          <p className="text-muted" role="status" style={{ margin: 0, color: "var(--color-accent)" }}>
+            {retryNotice}
+          </p>
+        )}
+        {retryError && (
+          <p className="warning" role="alert" style={{ margin: 0 }}>{retryError}</p>
+        )}
+        {shown.error && shown.error !== retryError && (
           <p className="warning" style={{ margin: 0 }}>{shown.error}</p>
         )}
 

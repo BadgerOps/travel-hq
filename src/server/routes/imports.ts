@@ -285,8 +285,12 @@ imports.post("/:inboundEmailId/reextract", async (c) => {
     throw new ForbiddenError("Viewers may not re-run extraction");
   }
   const emails = new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS);
-  const email = await emails.findById(c.req.param("inboundEmailId"));
+  let email = await emails.findById(c.req.param("inboundEmailId"));
   if (!email) throw new NotFoundError("Inbound email not found in this household");
+
+  if (email.status === "rejected") {
+    return c.json({ error: "Rejected emails cannot be extracted." }, 400);
+  }
 
   const unavailable = rawUnavailableReason(email);
   if (unavailable) {
@@ -309,6 +313,10 @@ imports.post("/:inboundEmailId/reextract", async (c) => {
   });
   if (!provider) {
     return c.json({ error: "The configured extraction provider is unavailable" }, 503);
+  }
+
+  if (email.status === "failed") {
+    email = await emails.resetForRetry(email.id);
   }
 
   return c.json(

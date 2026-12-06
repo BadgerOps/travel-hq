@@ -139,6 +139,88 @@ describe("POST /api/imports/:id/reextract", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("retries a failed email while its raw message is still retained and transitions it to extracted", async () => {
+    const { app, bindings, run } = setup();
+    const email = await storeMessage();
+    await new InboundEmailRepo(env.DB, {
+      householdId: "hh-a",
+      userId: "u1",
+      role: "owner",
+    }).markFailed(email.id, "Extraction failed: The model found no bookings in this email");
+
+    const res = await app.request(
+      `/api/imports/${email.id}/reextract`,
+      { method: "POST" },
+      bindings,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      inboundEmailId: email.id,
+      status: "extracted",
+      error: null,
+      bookings: [expect.objectContaining({ title: "Grand Hotel" })],
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+
+    const row = await env.DB.prepare("SELECT status, error FROM inbound_email WHERE id = ?")
+      .bind(email.id)
+      .first<{ status: string; error: string | null }>();
+    expect(row).toEqual({ status: "extracted", error: null });
+  });
+
+  it("updates the error message when retrying a failed email fails again", async () => {
+    const { app, bindings, run } = setup();
+    const email = await storeMessage();
+    await new InboundEmailRepo(env.DB, {
+      householdId: "hh-a",
+      userId: "u1",
+      role: "owner",
+    }).markFailed(email.id, "Old failure message");
+    run.mockRejectedValueOnce(new Error("New model timeout"));
+
+    const res = await app.request(
+      `/api/imports/${email.id}/reextract`,
+      { method: "POST" },
+      bindings,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      inboundEmailId: email.id,
+      status: "failed",
+      error: expect.stringMatching(/New model timeout/),
+      bookings: [],
+    });
+    const row = await env.DB.prepare("SELECT status, error FROM inbound_email WHERE id = ?")
+      .bind(email.id)
+      .first<{ status: string; error: string | null }>();
+    expect(row?.status).toBe("failed");
+    expect(row?.error).toMatch(/New model timeout/);
+  });
+
+  it("refuses to re-extract a rejected email with 400", async () => {
+    const { app, bindings, run } = setup();
+    const rejected = await new InboundEmailRepo(env.DB, {
+      householdId: "hh-a",
+      userId: "u1",
+      role: "owner",
+    }, ring).create({
+      from: "stranger@example.com",
+      to: "trips@example.com",
+      subject: "Spam",
+      raw: "",
+      status: "rejected",
+      error: "sender not allowlisted",
+    });
+
+    const res = await app.request(
+      `/api/imports/${rejected.id}/reextract`,
+      { method: "POST" },
+      bindings,
+    );
+    expect(res.status).toBe(400);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("answers 410 with a plain explanation once the raw has been purged", async () => {
     const { app, bindings, run } = setup();
     const email = await storeMessage();
