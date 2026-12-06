@@ -1,7 +1,7 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
 import { useEffect, useState, type ReactNode } from "react";
-import { Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
+import { Check, Copy, Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type {
   AiProvider,
@@ -67,6 +67,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [forbidden, setForbidden] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testSubject, setTestSubject] = useState("");
   const [testText, setTestText] = useState("");
@@ -86,9 +87,21 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
     catch { setUsageError("AI usage is unavailable"); }
   }
+  async function copyAddress() {
+    if (!forwardAddress) return;
+    try {
+      await navigator.clipboard.writeText(forwardAddress);
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 2000);
+    } catch {
+      /* Clipboard unavailable — input stays selectable */
+    }
+  }
+
   async function regenerateAddress() {
     setBusy(true);
     setSaveError(null);
+    setCopiedAddress(false);
     try {
       const next = await api.settings.regenerateForwardAddress();
       setSettings(next);
@@ -320,13 +333,24 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               <h6 className="section-kicker">Email ingest</h6>
               <div className="field">
                 <label htmlFor="st-forward">Forward address</label>
-                <input id="st-forward" className="input" placeholder="trips@example.com"
-                  value={forwardAddress} readOnly />
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input id="st-forward" className="input" placeholder="amber-otter-swiftly-7k4m9@in.thetravelhq.app"
+                    value={forwardAddress} readOnly style={{ flex: 1, minWidth: 0 }} />
+                  {forwardAddress && (
+                    <button type="button" className="btn btn-secondary" onClick={copyAddress}>
+                      {copiedAddress ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                    </button>
+                  )}
+                </div>
+                <p className="text-muted field-hint">
+                  Forward flight, hotel, or rental confirmations here from any allowlisted email.
+                  In Gmail, you can also add this address under <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
+                </p>
               </div>
               {isOwner && <div>
                 <button type="button" className="btn btn-secondary" disabled={busy}
                   onClick={regenerateAddress}>Regenerate forward address</button>
-                <p className="text-muted">Regenerating stops delivery to the previous address. Update your forwarding rules afterward.</p>
+                <p className="text-muted field-hint">Regenerating permanently retires the previous address (up to 5 rotations per day). Update your forwarding rules afterward.</p>
               </div>}
               <div className="field">
                 <label htmlFor="st-allowlist">Sender allowlist</label>

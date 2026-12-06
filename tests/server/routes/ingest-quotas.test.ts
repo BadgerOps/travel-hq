@@ -3,8 +3,14 @@ import { env } from "cloudflare:test";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
-import { HouseholdSettingsRepo } from "../../../src/server/repos/household-settings.js";
+import { HouseholdSettingsRepo, MAX_FORWARD_ADDRESS_ROTATIONS_PER_DAY } from "../../../src/server/repos/household-settings.js";
+import { AccountStore } from "../../../src/server/repos/account.js";
+import { InviteStore } from "../../../src/server/repos/invite.js";
+import { signInWithGoogle } from "../../../src/server/oidc/sign-in.js";
+import { sha256Hex } from "../../../src/server/oidc/tokens.js";
 import { handleInboundEmail } from "../../../src/server/ingest.js";
+
+const MEMORABLE_ADDR = /^[a-z]+-[a-z]+-[a-z]+-[0-9a-hjkmnpqrstvwxyz]{5}@ingest\.example\.com$/;
 
 const identity = { householdId: "quota-route", userId: "user", email: "owner@example.com", role: "owner" as const };
 const ring = new Keyring("test", { test: crypto.getRandomValues(new Uint8Array(32)) });
@@ -14,12 +20,18 @@ const bindings = { DB: env.DB, AI: { run }, INGEST_DOMAIN: "ingest.example.com",
   AI_DAILY_EXTRACTION_LIMIT: "1", AI_MONTHLY_EXTRACTION_LIMIT: "2" } as unknown as AppBindings;
 const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 beforeEach(async () => {
+  await env.DB.exec("DELETE FROM forward_address_rotation");
   await env.DB.exec("DELETE FROM retired_forward_address");
   await env.DB.exec("DELETE FROM draft_booking");
   await env.DB.exec("DELETE FROM inbound_email");
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM ai_usage");
+  await env.DB.exec("DELETE FROM invite");
+  await env.DB.exec("DELETE FROM household_key");
+  await env.DB.exec("DELETE FROM person");
+  await env.DB.exec("DELETE FROM household_member");
   await env.DB.exec("DELETE FROM household");
+  await env.DB.exec("DELETE FROM user");
   run.mockClear();
   await env.DB.prepare("INSERT INTO household(id,name,created_at) VALUES(?,?,?)")
     .bind(identity.householdId, "Quota", new Date().toISOString()).run();
@@ -28,7 +40,7 @@ it("provisions once under concurrent requests, rotates only for owners, and inva
   const responses = await Promise.all(Array.from({ length: 5 }, () => app.request("/api/settings", {}, bindings)));
   const addresses = await Promise.all(responses.map(async r => (await r.json() as { forwardAddress: string }).forwardAddress));
   expect(new Set(addresses).size).toBe(1);
-  expect(addresses[0]).toMatch(/^h-[a-f0-9]{32}@ingest.example.com$/);
+  expect(addresses[0]).toMatch(MEMORABLE_ADDR);
   for (const role of ["admin", "viewer"] as const) {
     const other = createApp({ verify: async () => ({ ...identity, role }), ring });
     expect((await other.request("/api/settings/forward-address/regenerate", json({}), bindings)).status).toBe(403);
@@ -231,4 +243,84 @@ it("does not forward when rotation happens during recipient resolution", async (
   } finally {
     spy.mockRestore();
   }
+});
+
+it("rate-limits forward address regeneration to 5 per household per UTC day with 429", async () => {
+  const repo = new HouseholdSettingsRepo(env.DB, identity);
+  await repo.provisionForwardAddress(bindings.INGEST_DOMAIN);
+
+  for (let i = 0; i < MAX_FORWARD_ADDRESS_ROTATIONS_PER_DAY; i++) {
+    const res = await app.request("/api/settings/forward-address/regenerate", json({}), bindings);
+    expect(res.status).toBe(200);
+  }
+  const beforeLimit = (await repo.getSettings()).forwardAddress;
+  const blocked = await app.request("/api/settings/forward-address/regenerate", json({}), bindings);
+  expect(blocked.status).toBe(429);
+  expect((await repo.getSettings()).forwardAddress).toBe(beforeLimit);
+
+  // A different household has its own independent daily budget.
+  await env.DB.prepare("INSERT INTO household(id,name,created_at) VALUES(?,?,?)")
+    .bind("other-hh", "Other", new Date().toISOString()).run();
+  const otherApp = createApp({ verify: async () => ({ ...identity, householdId: "other-hh" }), ring });
+  const otherRes = await otherApp.request("/api/settings/forward-address/regenerate", json({}), bindings);
+  expect(otherRes.status).toBe(200);
+});
+
+it("auto-seeds owner email into sender_allowlist and provisions a memorable ingest address on household creation", async () => {
+  // 1. Open signup via Google OIDC
+  const openRes = await signInWithGoogle({
+    db: env.DB,
+    ring,
+    env: { SIGNUP_MODE: "open", INGEST_DOMAIN: "ingest.example.com" },
+    google: { sub: "g-open-1", email: "Alice.Smith@example.com", name: "Alice", emailAuthoritative: true },
+  });
+  expect(openRes.ok).toBe(true);
+  if (!openRes.ok || !openRes.activeHouseholdId) throw new Error("expected household");
+  const openSettings = await new HouseholdSettingsRepo(env.DB, {
+    householdId: openRes.activeHouseholdId,
+    userId: openRes.userId,
+    role: "owner",
+  }).getSettings();
+  expect(openSettings.forwardAddress).toMatch(MEMORABLE_ADDR);
+  expect(openSettings.senderAllowlist).toEqual(["alice.smith@example.com"]);
+
+  // 2. Invite-based create_household redemption
+  const inv = await new InviteStore(env.DB).createHouseholdInvite({
+    email: "Bob.Jones@example.com",
+    householdName: "Jones Family",
+    invitedByUserId: openRes.userId,
+  });
+  const inviteRes = await signInWithGoogle({
+    db: env.DB,
+    ring,
+    env: { SIGNUP_MODE: "invite_only", INGEST_DOMAIN: "ingest.example.com" },
+    google: { sub: "g-inv-1", email: "bob.jones@example.com", name: "Bob", emailAuthoritative: true },
+    inviteTokenHash: await sha256Hex(inv.token),
+  });
+  expect(inviteRes.ok).toBe(true);
+  if (!inviteRes.ok || !inviteRes.activeHouseholdId) throw new Error("expected invited household");
+  const inviteSettings = await new HouseholdSettingsRepo(env.DB, {
+    householdId: inviteRes.activeHouseholdId,
+    userId: inviteRes.userId,
+    role: "owner",
+  }).getSettings();
+  expect(inviteSettings.forwardAddress).toMatch(MEMORABLE_ADDR);
+  expect(inviteSettings.senderAllowlist).toEqual(["bob.jones@example.com"]);
+  expect(inviteSettings.forwardAddress).not.toBe(openSettings.forwardAddress);
+
+  // 3. AccountStore.createHousehold directly (POST /api/households path)
+  const direct = await new AccountStore(env.DB).createHousehold(
+    { existingUserId: openRes.userId },
+    "Second Crew",
+    ring,
+    new Date(),
+    "ingest.example.com",
+  );
+  const directSettings = await new HouseholdSettingsRepo(env.DB, {
+    householdId: direct.householdId,
+    userId: openRes.userId,
+    role: "owner",
+  }).getSettings();
+  expect(directSettings.forwardAddress).toMatch(MEMORABLE_ADDR);
+  expect(directSettings.senderAllowlist).toEqual(["alice.smith@example.com"]);
 });
