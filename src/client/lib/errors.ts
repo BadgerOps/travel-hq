@@ -34,6 +34,10 @@ export function errorMessage(err: unknown): string {
       return err instanceof ApiError && err.details === undefined && err.detail
         ? err.detail
         : "The app sent something the server could not accept. This is a bug.";
+    case 410:
+      return err instanceof ApiError && err.detail
+        ? err.detail
+        : "The stored email copy is no longer retained and cannot be re-extracted.";
     case 409:
       // The one status whose body IS written for this screen: a conflict is
       // the server telling a human something they did not know (see

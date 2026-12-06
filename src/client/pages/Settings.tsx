@@ -1,6 +1,7 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "wouter";
 import { Check, Copy, Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type {
@@ -82,6 +83,18 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     settings?.aiProvider === "anthropic" && (settings?.anthropicKeyConfigured ?? false);
   const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
+  async function refreshActivity() {
+    const listActivity = api.inboundEmails?.list;
+    if (!listActivity) return;
+    try {
+      setActivity(await listActivity());
+      setActivityError(null);
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError && err.status === 403)) {
+        setActivityError(errorMessage(err));
+      }
+    }
+  }
   async function refreshUsage() {
     if (!api.settings.aiUsage) return;
     try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
@@ -523,7 +536,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
           <div className="rail settings-rail">
             <section aria-label="Recent ingest activity">
-              <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+                <Link href="/extractions" style={{ fontSize: 12, textDecoration: "none" }}>
+                  View all →
+                </Link>
+              </div>
               {activityError && <p className="warning" role="alert" style={{ margin: 0 }}>{activityError}</p>}
               {activity.length === 0 && !activityError ? (
                 <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
@@ -567,6 +585,10 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
           email={viewingEmail}
           api={api}
           onClose={() => setViewingEmail(null)}
+          onReextracted={() => {
+            void refreshActivity();
+            void refreshUsage();
+          }}
         />
       )}
     </>

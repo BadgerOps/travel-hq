@@ -103,4 +103,82 @@ describe("Import page", () => {
     expect(screen.queryByLabelText("Itinerary file")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import file" })).not.toBeInTheDocument();
   });
+
+  it("shows a dedicated Email extractions tab with filtering and inline Retry extraction", async () => {
+    const emails = [
+      {
+        id: "ie-1",
+        from: "hiltonhonors@badgerops.net",
+        to: "olive-osprey@thetravelhq.app",
+        subject: "Fwd: Your Mar-14-2027 Confirmation #3133099673",
+        status: "failed" as const,
+        error: "Extraction failed: The model found no bookings in this email",
+        receivedAt: "2026-12-06T20:00:00.000Z",
+      },
+      {
+        id: "ie-2",
+        from: "airline@example.com",
+        to: "olive-osprey@thetravelhq.app",
+        subject: "Delta Flight Receipt",
+        status: "extracted" as const,
+        error: null,
+        receivedAt: "2026-12-05T18:00:00.000Z",
+      },
+    ];
+    let currentEmails = [...emails];
+    const list = vi.fn(async () => currentEmails);
+    const reextract = vi.fn(async () => {
+      currentEmails = [
+        { ...emails[0]!, status: "extracted", error: null },
+        emails[1]!,
+      ];
+      return {
+        inboundEmailId: "ie-1",
+        status: "extracted" as const,
+        error: null,
+        bookings: DELTA_BOOKINGS_90_DAYS.slice(0, 1),
+      };
+    });
+    const api = {
+      imports: {
+        file: vi.fn(),
+        pending: vi.fn(async () => []),
+        accept: vi.fn(),
+        createTrip: vi.fn(),
+        dismiss: vi.fn(),
+        reextract,
+      },
+      inboundEmails: { list, get: vi.fn() },
+      trips: { list: vi.fn(async () => []) },
+    };
+
+    asRole("owner", <Import api={api as never} />);
+
+    // Failed badge appears on the Email extractions tab.
+    expect(await screen.findByLabelText("1 failed")).toBeInTheDocument();
+
+    // Switch to the Email extractions tab.
+    await userEvent.click(screen.getByRole("radio", { name: /email extractions/i }));
+    expect(
+      await screen.findByText("Fwd: Your Mar-14-2027 Confirmation #3133099673"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Delta Flight Receipt")).toBeInTheDocument();
+
+    // Filter to Failed only.
+    await userEvent.click(screen.getByRole("button", { name: /failed/i }));
+    expect(
+      screen.getByText("Fwd: Your Mar-14-2027 Confirmation #3133099673"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Delta Flight Receipt")).not.toBeInTheDocument();
+
+    // Click inline Retry extraction.
+    await userEvent.click(screen.getByRole("button", { name: /retry extraction/i }));
+    expect(reextract).toHaveBeenCalledWith("ie-1");
+
+    // Switch back to All so we see the updated row and its Review drafts shortcut.
+    await userEvent.click(screen.getByRole("button", { name: /all/i }));
+    expect(await screen.findByText(/extracted 1 booking/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /review drafts/i }));
+    expect(screen.getByRole("radio", { name: /upload & review/i })).toBeChecked();
+  });
 });

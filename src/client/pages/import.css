@@ -154,3 +154,137 @@ button.import-chip--muted:hover {
 
 /* Viewer notice — constrained by content, not a page-wide ribbon. */
 .import-viewer-card { align-items: flex-start; gap: 10px; max-width: 560px; }
+
+/* ── Import view switcher (Upload & review | Email extractions) ──────────── */
+.import-tabs { margin-bottom: 20px; }
+.import-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-warn);
+  background: var(--color-warn-bg);
+}
+
+/* ── Email extractions full-page tab ─────────────────────────────────────── */
+.extractions-view { display: grid; gap: 16px; align-content: start; }
+.extractions-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.extractions-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.extractions-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--color-divider);
+  background: transparent;
+  color: var(--color-neutral-300);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.extractions-filter-btn:hover {
+  border-color: var(--color-neutral-600);
+  color: var(--color-text);
+}
+.extractions-filter-btn.is-active {
+  border-color: var(--color-accent-800);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-text);
+}
+.extractions-filter-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.extractions-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.extractions-empty { align-items: flex-start; gap: 8px; max-width: 620px; }
+.extractions-list { display: grid; gap: 12px; }
+.extraction-card {
+  align-items: stretch;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-divider);
+}
+.extraction-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.extraction-card-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.extraction-card-icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-accent);
+}
+.extraction-subject-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.extraction-subject-btn:hover { text-decoration: underline; }
+.extraction-status-pill {
+  flex: none;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.extraction-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12.5px;
+  color: var(--color-neutral-400);
+  overflow-wrap: anywhere;
+}
+.extraction-card-msg { margin: 0; font-size: 13px; }
+.extraction-card-success {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-accent-800);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  font-size: 13px;
+}
+.extraction-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}

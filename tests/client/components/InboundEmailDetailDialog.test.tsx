@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../src/client/api/client.js";
 import { InboundEmailDetailDialog } from "../../../src/client/components/InboundEmailDetailDialog.js";
 import type {
@@ -156,5 +157,104 @@ describe("InboundEmailDetailDialog", () => {
     );
     // errorMessage() deliberately never interpolates server text.
     expect(await screen.findByRole("alert")).toHaveTextContent(/something went wrong/i);
+  });
+
+  it("offers Retry extraction for a retained failed email and refreshes on success", async () => {
+    const failedMeta: InboundEmailMetadata = {
+      ...metadata,
+      id: "ie-failed",
+      status: "failed",
+      error: "Extraction failed: The model found no bookings in this email",
+    };
+    const get = vi
+      .fn<() => Promise<InboundEmailDetail>>()
+      .mockResolvedValueOnce({
+        ...failedMeta,
+        ...RETAINED,
+        textBody: "Hilton confirmation #3133099673",
+        calendars: [],
+        drafts: [],
+      })
+      .mockResolvedValueOnce({
+        ...failedMeta,
+        status: "extracted",
+        error: null,
+        ...RETAINED,
+        textBody: "Hilton confirmation #3133099673",
+        calendars: [],
+        drafts: [{
+          id: "draft-99",
+          inboundEmailId: "ie-failed",
+          ordinal: 0,
+          kind: "lodging",
+          title: "Hilton Garden Inn",
+          location: "Boise, ID",
+          startsAt: "2027-03-14T22:00:00.000Z",
+          startsAtTz: "America/Boise",
+          endsAt: null,
+          endsAtTz: null,
+          confirmationNumber: "3133099673",
+          source: "ai",
+          extracted: { extractionProvider: "workers-ai" },
+          status: "pending",
+          bookingId: null,
+          createdAt: "2026-12-06T20:00:00.000Z",
+          resolvedAt: null,
+        }],
+      });
+    const reextract = vi.fn(async () => ({
+      inboundEmailId: "ie-failed",
+      status: "extracted" as const,
+      error: null,
+      bookings: [{ kind: "lodging" as const, title: "Hilton Garden Inn" }],
+    }));
+    const onReextracted = vi.fn();
+    const api = { inboundEmails: { get }, imports: { reextract } };
+
+    render(
+      <InboundEmailDetailDialog
+        email={failedMeta}
+        api={api as never}
+        onClose={vi.fn()}
+        onReextracted={onReextracted}
+      />,
+    );
+
+    const retryBtn = await screen.findByRole("button", { name: /retry extraction/i });
+    await userEvent.click(retryBtn);
+
+    expect(reextract).toHaveBeenCalledWith("ie-failed");
+    expect(await screen.findByText("Hilton Garden Inn")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/extracted 1 booking/i);
+    expect(onReextracted).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /retry extraction/i })).not.toBeInTheDocument();
+  });
+
+  it("hides Retry extraction once a failed email's raw body has been purged", async () => {
+    const failedMeta: InboundEmailMetadata = {
+      ...metadata,
+      id: "ie-purged",
+      status: "failed",
+      error: "Extraction failed",
+    };
+    const api = {
+      inboundEmails: {
+        get: vi.fn(async () => ({
+          ...failedMeta,
+          textBody: null,
+          calendars: [],
+          drafts: [],
+          rawState: "purged" as const,
+          rawExpiresAt: null,
+          rawUnavailableReason: "The forwarded message is no longer retained.",
+        })),
+      },
+      imports: { reextract: vi.fn() },
+    };
+    render(
+      <InboundEmailDetailDialog email={failedMeta} api={api as never} onClose={vi.fn()} />,
+    );
+    expect(await screen.findByText(/no longer retained/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /retry extraction/i })).not.toBeInTheDocument();
   });
 });
