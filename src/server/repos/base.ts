@@ -95,6 +95,7 @@ export class ValidationError extends RepoError {}
  * treat it as a bug in what it sent. The .message is written for that human.
  */
 export class ConflictError extends RepoError {}
+export class RateLimitError extends RepoError {}
 
 function logScopeBug(reason: string, detail: string): void {
   // ALWAYS logged, production included (issue #8). This used to be silenced

@@ -6,6 +6,7 @@ import type { HouseholdContext, Role } from "./base.js";
 import { INVITABLE_ROLES } from "./household-member.js";
 import type { InvitableRole } from "./household-member.js";
 import { initialHouseholdKeyStatement } from "./household-key.js";
+import { initialHouseholdSettingsStatement } from "./household-settings.js";
 import { normalizeHouseholdName } from "./account.js";
 import type { NewUser, UserRecord } from "./account.js";
 
@@ -294,6 +295,7 @@ export class InviteStore {
     verifiedEmail: string,
     ring: Keyring,
     now: Date = new Date(),
+    ingestDomain?: string,
   ): Promise<{ householdId: string; userId: string }> {
     const email = normalizeEmail(verifiedEmail);
     if (invite.status !== "pending") throw new InviteRedemptionError("invalid");
@@ -357,6 +359,7 @@ export class InviteStore {
           )
           .bind(newId(), householdId, userId, displayName, email, at, ...claim.params),
         await initialHouseholdKeyStatement(this.db, householdId, ring, at, claim),
+        await initialHouseholdSettingsStatement(this.db, householdId, email, ingestDomain, at, claim),
       );
     } else {
       if (!invite.householdId) throw new InviteRedemptionError("invalid");

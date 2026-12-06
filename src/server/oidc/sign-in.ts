@@ -99,6 +99,7 @@ export async function signInWithGoogle(opts: {
         google.email,
         ring,
         now,
+        env.INGEST_DOMAIN,
       );
       if (user) await accounts.fillDisplayName(user.id, displayName);
       return { ok: true, userId: redeemed.userId, activeHouseholdId: redeemed.householdId };
@@ -126,6 +127,7 @@ export async function signInWithGoogle(opts: {
       defaultHouseholdName(displayName, google.email),
       ring,
       now,
+      env.INGEST_DOMAIN,
     );
     return { ok: true, userId: created.userId, activeHouseholdId: created.householdId };
   }

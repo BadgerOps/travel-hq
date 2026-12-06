@@ -1,7 +1,9 @@
-import { TenantRepo, ForbiddenError, ValidationError } from "./base.js";
+import { TenantRepo, ForbiddenError, RateLimitError, ValidationError } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import { assertNotMasked } from "../crypto/envelope.js";
 import type { FieldRef, Keyring } from "../crypto/envelope.js";
+import { generateForwardAddress, normalizeIngestDomain } from "../ingest/address.js";
+import { normalizeEmail } from "../oidc/tokens.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
   DEFAULT_WORKERS_AI_MODEL,
@@ -16,6 +18,67 @@ export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-4-8";
 export const AI_PROVIDERS = ["workers-ai", "anthropic"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 export const MAX_EXTRACTION_INSTRUCTIONS_CHARS = 2_000;
+export const MAX_FORWARD_ADDRESS_ROTATIONS_PER_DAY = 5;
+const MAX_ADDRESS_GENERATION_ATTEMPTS = 5;
+
+/**
+ * Prepares the initial `household_settings` INSERT for a newly founded
+ * household (#110). Seeds the owner's normalized email into `sender_allowlist`
+ * so forwarding works on try #1, and generates a fresh memorable ingest
+ * address whenever `ingestDomain` is configured.
+ *
+ * Accepts an optional `claim` guard so `InviteStore.redeem()` can keep its
+ * whole batch conditional on the winning invite claim.
+ */
+export async function initialHouseholdSettingsStatement(
+  db: D1Database,
+  householdId: string,
+  ownerEmail: string,
+  ingestDomain: string | undefined,
+  at: string,
+  claim?: { sql: string; params: unknown[] },
+): Promise<D1PreparedStatement> {
+  const email = normalizeEmail(ownerEmail);
+  const allowlist = email ? JSON.stringify([email]) : "[]";
+  let forwardAddress: string | null = null;
+  if (ingestDomain) {
+    const normalized = normalizeIngestDomain(ingestDomain);
+    for (let attempt = 0; attempt < MAX_ADDRESS_GENERATION_ATTEMPTS; attempt++) {
+      const candidate = generateForwardAddress(normalized);
+      const clash = await db
+        .prepare(
+          `SELECT 1 AS taken FROM household_settings WHERE forward_address = ?
+           UNION ALL
+           SELECT 1 AS taken FROM retired_forward_address WHERE forward_address = ?
+           LIMIT 1`,
+        )
+        .bind(candidate, candidate)
+        .first();
+      if (!clash) {
+        forwardAddress = candidate;
+        break;
+      }
+    }
+    if (!forwardAddress) {
+      throw new Error("Unable to allocate a unique forward address");
+    }
+  }
+
+  if (claim) {
+    return db
+      .prepare(
+        `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ? WHERE ${claim.sql}`,
+      )
+      .bind(householdId, forwardAddress, allowlist, at, at, ...claim.params);
+  }
+  return db
+    .prepare(
+      `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .bind(householdId, forwardAddress, allowlist, at, at);
+}
 
 /**
  * One wording for one condition. The pre-check in updateSettings and the
@@ -121,34 +184,101 @@ export class HouseholdSettingsRepo extends TenantRepo {
     super(db, ctx);
   }
 
-  async provisionForwardAddress(domain: string | undefined, regenerate = false): Promise<HouseholdSettings> {
+  async provisionForwardAddress(
+    domain: string | undefined,
+    regenerate = false,
+    now: Date = new Date(),
+  ): Promise<HouseholdSettings> {
     this.requireOwnerOrAdmin();
     if (regenerate) this.requireOwner("Only owners may regenerate the forward address");
     if (!domain) {
       if (regenerate) throw new ValidationError("Email ingest domain is not configured");
       return this.getSettings();
     }
-    const normalized = domain.trim().toLowerCase();
-    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(normalized)) {
-      throw new Error("Invalid INGEST_DOMAIN configuration");
+    const normalized = normalizeIngestDomain(domain);
+    const at = now.toISOString();
+    const day = at.slice(0, 10);
+
+    for (let attempt = 0; attempt < MAX_ADDRESS_GENERATION_ATTEMPTS; attempt++) {
+      const address = generateForwardAddress(normalized);
+      const clash = await this.unscoped<{ taken: number }>(
+        "Verify generated address does not collide with active or retired tombstones",
+        `SELECT 1 AS taken FROM household_settings WHERE forward_address = ?
+         UNION ALL
+         SELECT 1 AS taken FROM retired_forward_address WHERE forward_address = ?
+         LIMIT 1`,
+        address,
+        address,
+      );
+      if (clash.length > 0) continue;
+
+      try {
+        if (!regenerate) {
+          // Only populate an absent address. Concurrent first visits preserve
+          // the winning address and never overwrite other settings.
+          await this.unscopedBatchRun(
+            "Initialize this household's settings row and populate forward_address if absent",
+            [
+              {
+                sql: `INSERT INTO household_settings (household_id, created_at, updated_at)
+                      VALUES (?, ?, ?) ON CONFLICT(household_id) DO NOTHING`,
+                params: [this.ctx.householdId, at, at],
+              },
+              {
+                sql: `UPDATE household_settings SET forward_address = ?, updated_at = ?
+                      WHERE household_id = ? AND forward_address IS NULL`,
+                params: [address, at, this.ctx.householdId],
+              },
+            ],
+          );
+          return this.getSettings();
+        }
+
+        // Atomic single-batch rotation (#110): enforce the per-household UTC
+        // daily rotation cap (max 5/day) together with the settings UPDATE so
+        // any trigger failure rolls back both the address and the counter.
+        const results = await this.unscopedBatchRun(
+          "Atomically enforce daily rotation limit and rotate this household's forward address",
+          [
+            {
+              sql: `INSERT INTO household_settings (household_id, created_at, updated_at)
+                    VALUES (?, ?, ?) ON CONFLICT(household_id) DO NOTHING`,
+              params: [this.ctx.householdId, at, at],
+            },
+            {
+              sql: `INSERT INTO forward_address_rotation (household_id, day, rotations, last_address)
+                    SELECT ?1, ?2, 1, ?4
+                     WHERE COALESCE((SELECT rotations FROM forward_address_rotation
+                             WHERE household_id = ?1 AND day = ?2), 0) < ?3
+                    ON CONFLICT(household_id, day) DO UPDATE
+                      SET rotations = rotations + 1, last_address = excluded.last_address`,
+              params: [this.ctx.householdId, day, MAX_FORWARD_ADDRESS_ROTATIONS_PER_DAY, address],
+            },
+            {
+              sql: `UPDATE household_settings SET forward_address = ?2, updated_at = ?3
+                    WHERE household_id = ?1
+                      AND EXISTS (
+                        SELECT 1 FROM forward_address_rotation
+                         WHERE household_id = ?1 AND day = ?4 AND last_address = ?2
+                      )`,
+              params: [this.ctx.householdId, address, at, day],
+            },
+          ],
+        );
+        if ((results[1]?.meta.changes ?? 0) === 0) {
+          throw new RateLimitError(
+            `Forward address can be regenerated at most ${MAX_FORWARD_ADDRESS_ROTATIONS_PER_DAY} times per day. Try again after UTC midnight.`,
+          );
+        }
+        return this.getSettings();
+      } catch (err) {
+        if (isForwardAddressConflict(err) && attempt < MAX_ADDRESS_GENERATION_ATTEMPTS - 1) {
+          continue;
+        }
+        throw err;
+      }
     }
-    const address = `h-${crypto.randomUUID().replace(/-/g, "")}@${normalized}`;
-    const now = new Date().toISOString();
-    // Only populate an absent address. Concurrent first visits preserve the
-    // winning address and never overwrite other settings.
-    await this.unscopedRun(
-      "Initialize only this context's settings row, preserving concurrent writes",
-      `INSERT INTO household_settings (household_id, created_at, updated_at)
-       VALUES (?, ?, ?) ON CONFLICT(household_id) DO NOTHING`,
-      this.ctx.householdId, now, now,
-    );
-    // Migration 0022 retires the previous address in this UPDATE transaction.
-    await this.run(
-      `UPDATE household_settings SET forward_address = ?2, updated_at = ?3
-       WHERE {scope}${regenerate ? "" : " AND forward_address IS NULL"}`,
-      address, now,
-    );
-    return this.getSettings();
+    throw new Error("Unable to allocate a unique forward address");
   }
 
 
