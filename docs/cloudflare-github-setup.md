@@ -123,7 +123,7 @@ with `SIGNUP_MODE = "invite_only"`:
    - `GOOGLE_CLIENT_ID = "<id>.apps.googleusercontent.com"`
    - `APP_ORIGIN = "https://app.thetravelhq.app"`
    - `SIGNUP_MODE = "invite_only"`
-   - `INGEST_DOMAIN = "in.thetravelhq.app"` (binds per-household `<adj>-<animal>-<adverb>-<5-base32>@in.thetravelhq.app` addresses via Cloudflare Email Routing catch-all)
+   - `INGEST_DOMAIN = "thetravelhq.app"` (binds per-household `<adj>-<animal>-<adverb>-<5-base32>@thetravelhq.app` addresses via Cloudflare Email Routing apex catch-all; explicit custom rules like `hello@thetravelhq.app` take precedence before catch-all)
 4. Bind `app.thetravelhq.app` as a Worker Custom Domain (`routes = [{ pattern = "app.thetravelhq.app", custom_domain = true }]`) and ensure no Cloudflare Access application gates `app.thetravelhq.app`.
 
 ### Alternative: Cloudflare Access (when `GOOGLE_CLIENT_ID` is unset)
