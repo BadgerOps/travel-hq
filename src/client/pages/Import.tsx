@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   Check,
   Copy,
@@ -11,12 +11,35 @@ import { api as defaultApi, ApiError } from "../api/client.js";
 import type { FileImportResult } from "../api/types.js";
 import { useCanWrite } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
+import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
 import { errorMessage } from "../lib/errors.js";
 import "./import.css";
 
-export function Import({ api = defaultApi }: { api?: typeof defaultApi }) {
+export type ImportTab = "upload" | "extractions";
+
+function resolveInitialTab(initialTab?: ImportTab): ImportTab {
+  if (initialTab) return initialTab;
+  try {
+    if (new URLSearchParams(window.location.search).get("tab") === "extractions") {
+      return "extractions";
+    }
+  } catch {
+    /* non-browser environment */
+  }
+  return "upload";
+}
+
+export function Import({
+  api = defaultApi,
+  initialTab,
+}: {
+  api?: typeof defaultApi;
+  initialTab?: ImportTab;
+}) {
   const canWrite = useCanWrite();
+  const [location, setLocation] = useLocation();
+  const [tab, setTab] = useState<ImportTab>(() => resolveInitialTab(initialTab));
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -25,6 +48,11 @@ export function Import({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [queueRefresh, setQueueRefresh] = useState(0);
   const [forwardAddress, setForwardAddress] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [failedCount, setFailedCount] = useState(0);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (!canWrite) return;
@@ -40,10 +68,29 @@ export function Import({ api = defaultApi }: { api?: typeof defaultApi }) {
         },
         () => {},
       );
+    api.inboundEmails
+      ?.list()
+      .then(
+        (rows) => {
+          if (!cancelled) {
+            setFailedCount(rows.filter((row) => row.status === "failed").length);
+          }
+        },
+        () => {},
+      );
     return () => {
       cancelled = true;
     };
-  }, [api, canWrite]);
+  }, [api, canWrite, queueRefresh]);
+
+  function selectTab(next: ImportTab) {
+    setTab(next);
+    if (next === "extractions" && location === "/import") {
+      setLocation("/extractions", { replace: true });
+    } else if (next === "upload" && location === "/extractions") {
+      setLocation("/import", { replace: true });
+    }
+  }
 
   function pickFile(next: File | null) {
     setFile(next);
@@ -138,96 +185,138 @@ export function Import({ api = defaultApi }: { api?: typeof defaultApi }) {
           </p>
         </div>
       ) : (
-        <div className="import-grid">
-          <section className="import-pane">
-            <h6 className="section-kicker">Upload a confirmation</h6>
-            <form className="import-upload" onSubmit={upload}>
-              <label
-                className={`import-dropzone${dragging ? " is-dragover" : ""}${
-                  busy ? " is-busy" : ""
-                }`}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  if (!busy) setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDragging(false);
-                  if (busy) return;
-                  const dropped = event.dataTransfer.files?.[0] ?? null;
-                  if (dropped) pickFile(dropped);
-                }}
-              >
-                <input
-                  type="file"
-                  accept=".pdf,.eml,application/pdf,message/rfc822"
-                  aria-label="Itinerary file"
-                  disabled={busy}
-                  onChange={(event) => pickFile(event.currentTarget.files?.[0] ?? null)}
-                />
-                <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
-                {file ? (
-                  <>
-                    <strong className="dz-title dz-file">{file.name}</strong>
-                    <span className="dz-hint">
-                      Ready to import — or choose a different file
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <strong className="dz-title">Drop a confirmation here, or browse</strong>
-                    <span className="dz-hint">PDF up to 10 MiB · EML email up to 1 MB</span>
-                  </>
-                )}
-              </label>
-              <p className="import-note">
-                Travel HQ reads the file with your configured extraction model. Nothing
-                writes silently — every booking waits below as a draft.
-              </p>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                <UploadSimple size={14} />
-                {busy ? "Importing…" : "Import file"}
-              </button>
-              {error && (
-                <p className="warning" role="alert">
-                  {error}
-                </p>
+        <>
+          <div
+            className="seg import-tabs"
+            role="radiogroup"
+            aria-label="Import views"
+          >
+            <label className="seg-opt">
+              <input
+                type="radio"
+                name="import-tab"
+                value="upload"
+                checked={tab === "upload"}
+                onChange={() => selectTab("upload")}
+              />
+              Upload &amp; review
+            </label>
+            <label className="seg-opt">
+              <input
+                type="radio"
+                name="import-tab"
+                value="extractions"
+                checked={tab === "extractions"}
+                onChange={() => selectTab("extractions")}
+              />
+              Email extractions
+              {failedCount > 0 && (
+                <span className="import-tab-badge" aria-label={`${failedCount} failed`}>
+                  {failedCount} failed
+                </span>
               )}
-            </form>
-          </section>
+            </label>
+          </div>
 
-          <section className="import-pane">
-            <h6 className="section-kicker">Parsed drafts · review before saving</h6>
-
-            {result?.status === "extracted" && (
-              <div className="import-fresh">
-                <h4>
-                  {result.bookings.length}{" "}
-                  {result.bookings.length === 1 ? "draft" : "drafts"} ready for review
-                </h4>
-                <p className="text-muted">Check each booking before adding it to a trip.</p>
-                <div className="import-draft-list">
-                  {result.bookings.map((booking, index) => (
-                    <DraftBookingCard
-                      key={`${result.inboundEmailId}-${index}`}
-                      booking={booking}
+          {tab === "extractions" ? (
+            <EmailExtractionsView
+              api={api}
+              onExtracted={() => setQueueRefresh((value) => value + 1)}
+              onReviewDrafts={() => selectTab("upload")}
+            />
+          ) : (
+            <div className="import-grid">
+              <section className="import-pane">
+                <h6 className="section-kicker">Upload a confirmation</h6>
+                <form className="import-upload" onSubmit={upload}>
+                  <label
+                    className={`import-dropzone${dragging ? " is-dragover" : ""}${
+                      busy ? " is-busy" : ""
+                    }`}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      if (!busy) setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      setDragging(false);
+                      if (busy) return;
+                      const dropped = event.dataTransfer.files?.[0] ?? null;
+                      if (dropped) pickFile(dropped);
+                    }}
+                  >
+                    <input
+                      type="file"
+                      accept=".pdf,.eml,application/pdf,message/rfc822"
+                      aria-label="Itinerary file"
+                      disabled={busy}
+                      onChange={(event) => pickFile(event.currentTarget.files?.[0] ?? null)}
                     />
-                  ))}
-                </div>
-              </div>
-            )}
+                    <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
+                    {file ? (
+                      <>
+                        <strong className="dz-title dz-file">{file.name}</strong>
+                        <span className="dz-hint">
+                          Ready to import — or choose a different file
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <strong className="dz-title">Drop a confirmation here, or browse</strong>
+                        <span className="dz-hint">PDF up to 10 MiB · EML email up to 1 MB</span>
+                      </>
+                    )}
+                  </label>
+                  <p className="import-note">
+                    Travel HQ reads the file with your configured extraction model. Nothing
+                    writes silently — every booking waits below as a draft.
+                  </p>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    <UploadSimple size={14} />
+                    {busy ? "Importing…" : "Import file"}
+                  </button>
+                  {error && (
+                    <p className="warning" role="alert">
+                      {error}
+                    </p>
+                  )}
+                </form>
+              </section>
 
-            {result?.status === "received" && (
-              <p className="import-note" role="status">
-                The import was saved and is waiting for extraction. It will appear in
-                recent ingest activity while it is queued.
-              </p>
-            )}
+              <section className="import-pane">
+                <h6 className="section-kicker">Parsed drafts · review before saving</h6>
 
-            <ImportReviewQueue api={api} refreshToken={queueRefresh} />
-          </section>
-        </div>
+                {result?.status === "extracted" && (
+                  <div className="import-fresh">
+                    <h4>
+                      {result.bookings.length}{" "}
+                      {result.bookings.length === 1 ? "draft" : "drafts"} ready for review
+                    </h4>
+                    <p className="text-muted">Check each booking before adding it to a trip.</p>
+                    <div className="import-draft-list">
+                      {result.bookings.map((booking, index) => (
+                        <DraftBookingCard
+                          key={`${result.inboundEmailId}-${index}`}
+                          booking={booking}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {result?.status === "received" && (
+                  <p className="import-note" role="status">
+                    The import was saved and is waiting for extraction. It will appear in
+                    Email extractions while it is queued.
+                  </p>
+                )}
+
+                <ImportReviewQueue api={api} refreshToken={queueRefresh} />
+              </section>
+            </div>
+          )}
+        </>
       )}
     </>
   );

@@ -668,6 +668,11 @@ export function createApi(config: ApiConfig = {}) {
           body: form,
         });
       },
+      reextract: (inboundEmailId: string) =>
+        request<FileImportResult>(
+          `/api/imports/${seg(inboundEmailId)}/reextract`,
+          jsonBody("POST", {}),
+        ),
     },
   };
 }
