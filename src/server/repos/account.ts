@@ -5,6 +5,7 @@ import { isThemeId, type ThemeId } from "../../shared/themes.js";
 import type { Role } from "./base.js";
 import { ValidationError } from "./base.js";
 import { initialHouseholdKeyStatement } from "./household-key.js";
+import { initialHouseholdSettingsStatement } from "./household-settings.js";
 
 /**
  * User accounts and the households they belong to, BEFORE any household is
@@ -168,6 +169,7 @@ export class AccountStore {
     name: string,
     ring: Keyring,
     now: Date = new Date(),
+    ingestDomain?: string,
   ): Promise<{ householdId: string; userId: string }> {
     const householdName = normalizeHouseholdName(name);
     const at = now.toISOString();
@@ -200,6 +202,7 @@ export class AccountStore {
         )
         .bind(newId(), householdId, userId, personName, personEmail, at),
       await initialHouseholdKeyStatement(this.db, householdId, ring, at),
+      await initialHouseholdSettingsStatement(this.db, householdId, personEmail, ingestDomain, at),
     );
     await this.db.batch(statements);
     return { householdId, userId };

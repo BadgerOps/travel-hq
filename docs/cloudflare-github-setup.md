@@ -88,7 +88,7 @@ rather than merging into it), and the private half in the secret store:
 printf '%s' '<the VAPID_PRIVATE_KEY value>' | wrangler secret put VAPID_PRIVATE_KEY --env production
 ```
 
-`VAPID_SUBJECT` is already set to `mailto:trips@badgerops.foo` — a contact the
+`VAPID_SUBJECT` is set to `mailto:hello@thetravelhq.app` — a contact the
 push service operator can reach if our traffic causes them a problem.
 
 **The two halves must stay the same pair forever.** The browser pins the public
@@ -106,11 +106,31 @@ is permanent and claiming-then-failing would mean those reminders never re-arm.
 
 For local development the same two values go in `.dev.vars` (gitignored).
 
-## 2b. Cloudflare Access (human auth) — REQUIRED or `/api` 500s
+## 2b. Human Authentication — Google OIDC (production default) or Cloudflare Access
 
-The Worker validates a Cloudflare Access JWT on every `/api` request. Without
-the two Access values set, `resolveVerifier` throws and the first `/api` request
-returns 500 (fail-closed — never an auth bypass). Set them **per environment**:
+Production (`https://app.thetravelhq.app`) uses **app-native Google OpenID Connect**
+with `SIGNUP_MODE = "invite_only"`:
+
+1. Create an External OAuth 2.0 Web Application client in Google Cloud Console
+   with non-sensitive scopes (`openid`, `email`, `profile`) and Authorized
+   Redirect URI `https://app.thetravelhq.app/auth/google/callback`.
+2. Set the secret values via Wrangler (never commit these to public `wrangler.toml`):
+   ```bash
+   wrangler secret put GOOGLE_CLIENT_SECRET --env production
+   wrangler secret put INSTANCE_ADMIN_EMAILS --env production
+   ```
+3. Set the non-secret vars in `[env.production.vars]` of `wrangler.toml`:
+   - `GOOGLE_CLIENT_ID = "<id>.apps.googleusercontent.com"`
+   - `APP_ORIGIN = "https://app.thetravelhq.app"`
+   - `SIGNUP_MODE = "invite_only"`
+   - `INGEST_DOMAIN = "in.thetravelhq.app"` (binds per-household `<adj>-<animal>-<adverb>-<5-base32>@in.thetravelhq.app` addresses via Cloudflare Email Routing catch-all)
+4. Bind `app.thetravelhq.app` as a Worker Custom Domain (`routes = [{ pattern = "app.thetravelhq.app", custom_domain = true }]`) and ensure no Cloudflare Access application gates `app.thetravelhq.app`.
+
+### Alternative: Cloudflare Access (when `GOOGLE_CLIENT_ID` is unset)
+
+When `GOOGLE_CLIENT_ID` is unset, the Worker falls back to validating a Cloudflare
+Access JWT on every `/api` request (fail-closed — never an auth bypass). Set
+them **per environment**:
 
 1. Put the Worker behind a **Cloudflare Access application** (Zero Trust →
    Access → Applications → Add a self-hosted app) for each environment's

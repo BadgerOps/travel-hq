@@ -80,6 +80,8 @@ households.post("/", async (c) => {
     { existingUserId: principal.userId },
     input.data.name,
     c.get("ring"),
+    new Date(),
+    c.env.INGEST_DOMAIN,
   );
   if (principal.sessionId) {
     await new SessionStore(c.get("db")).setActiveHousehold(principal.sessionId, created.householdId);

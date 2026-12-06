@@ -13,6 +13,8 @@ export type AuthConfigEnv = {
   INSTANCE_ADMIN_EMAILS?: string;
   /** Canonical public origin (https://trips.example.com). Optional; defaults to the request's. */
   APP_ORIGIN?: string;
+  /** Managed email ingest domain (e.g. in.thetravelhq.app) for auto-provisioning new households. */
+  INGEST_DOMAIN?: string;
 };
 
 /**

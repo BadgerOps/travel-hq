@@ -4,6 +4,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  RateLimitError,
   TenantScopeError,
   ValidationError,
 } from "../repos/base.js";
@@ -39,6 +40,7 @@ export type MappedError = {
  */
 export function mapError(err: unknown): MappedError {
   if (err instanceof AiQuotaError) return { status: 429, body: { error: err.message } };
+  if (err instanceof RateLimitError) return { status: 429, body: { error: err.message } };
   // HouseholdAccessError before AuthError: it's a subclass, and the household
   // selection failure it represents is an authorization problem (403), not
   // an authentication one — every *other* AuthError (missing/invalid token,
