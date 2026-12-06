@@ -88,7 +88,7 @@ export function Shell({
           <Link
             href="/import"
             className="btn btn-secondary"
-            aria-current={location === "/import" ? "page" : undefined}
+            aria-current={location === "/import" || location === "/extractions" ? "page" : undefined}
           >
             <TrayArrowDown size={16} />
             Import
@@ -316,7 +316,12 @@ export function BottomTabs({ sharedOnly = false }: { sharedOnly?: boolean }) {
       {TABS.filter(({ href }) => !sharedOnly || href !== "/import").map(({ href, label, Icon }) => {
         /* startsWith, unlike the top nav's exact match, so /trips/:id keeps
            the Trips tab lit. */
-        const active = href === "/" ? location === "/" : location.startsWith(href);
+        const active =
+          href === "/"
+            ? location === "/"
+            : href === "/import"
+              ? location.startsWith("/import") || location.startsWith("/extractions")
+              : location.startsWith(href);
         return (
           <Link key={href} href={href} aria-current={active ? "page" : undefined}>
             <Icon size={20} weight={active ? "fill" : "regular"} />

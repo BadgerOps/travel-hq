@@ -578,6 +578,37 @@ export class InboundEmailRepo extends TenantRepo {
   }
 
   /**
+   * failed → received, exclusively for an explicit user-initiated retry
+   * (`POST /api/imports/:inboundEmailId/reextract`). Clears the previous error
+   * so `markExtracted` / `markFailed` preserve their strict `received → terminal`
+   * compare-and-set contract. No-op when the row is already `received`.
+   */
+  async resetForRetry(id: string): Promise<InboundEmail> {
+    this.requireWrite();
+    const current = await this.findById(id);
+    if (!current) throw new NotFoundError("Inbound email not found in this household");
+    if (current.status === "received") return current;
+    if (current.status !== "failed") {
+      throw new ValidationError(
+        `Only a failed inbound email can be retried; this one is ${current.status}`,
+      );
+    }
+    const changed = await this.runChanges(
+      "UPDATE inbound_email SET status = 'received', error = NULL WHERE {scope} AND id = ?2 AND status = 'failed'",
+      id,
+    );
+    if (changed !== 1) {
+      const persisted = await this.findById(id);
+      throw new ValidationError(
+        `Inbound email ${id} changed concurrently; it is now ${persisted?.status ?? "gone"} and could not be reset for retry`,
+      );
+    }
+    const updated = await this.findById(id);
+    if (!updated) throw new Error("Inbound email disappeared immediately after retry reset");
+    return updated;
+  }
+
+  /**
    * The only legal transitions are received → extracted|failed. Terminal
    * states (extracted, failed, rejected) never move again — a re-run of the
    * extractor over an already-processed row is a bug, not a retry.

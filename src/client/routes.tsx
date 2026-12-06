@@ -58,6 +58,7 @@ export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string
       </Route>
       <Route path="/cards" component={() => <Cards />} />
       <Route path="/import" component={() => <Import />} />
+      <Route path="/extractions" component={() => <Import initialTab="extractions" />} />
       <Route path="/settings" component={() => <Settings />} />
       <Route>
         <h3>Not found</h3>
