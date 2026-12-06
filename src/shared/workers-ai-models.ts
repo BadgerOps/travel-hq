@@ -8,43 +8,43 @@
 export const SUPPORTED_WORKERS_AI_MODELS = [
   {
     name: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    description: "Recommended default for travel extraction.",
+    description: "Default for travel extraction (works on free & paid plans).",
   },
   {
-    name: "@cf/meta/llama-4-scout-17b-16e-instruct",
-    description: "Llama 4 Scout 17B instruction model.",
+    name: "@cf/zai-org/glm-5.3",
+    description: "GLM 5.3 — 1M context, flagship reasoning & structured extraction (paid plan).",
   },
   {
-    name: "@cf/qwen/qwen3-30b-a3b-fp8",
-    description: "Qwen 3 30B mixture-of-experts model.",
+    name: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    description: "DeepSeek V4.1 Flash — 1M context MoE reasoning & JSON output (paid plan).",
   },
   {
-    name: "@cf/openai/gpt-oss-20b",
-    description: "OpenAI GPT-OSS 20B model.",
-  },
-  {
-    name: "@cf/openai/gpt-oss-120b",
-    description: "OpenAI GPT-OSS 120B model.",
+    name: "@cf/qwen/qwen3.8-27b",
+    description: "Qwen 3.8 27B — 256K context, strong structured extraction.",
   },
   {
     name: "@cf/zai-org/glm-4.7-flash",
-    description: "GLM 4.7 Flash model.",
+    description: "GLM 4.7 Flash — 131K context, lowest Neuron cost.",
+  },
+  {
+    name: "@cf/meta/llama-4-scout-17b-16e-instruct",
+    description: "Llama 4 Scout 17B×16E MoE instruction model (131K context).",
+  },
+  {
+    name: "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    description: "Mistral Small 3.1 24B Instruct — 128K context.",
+  },
+  {
+    name: "@cf/openai/gpt-oss-120b",
+    description: "OpenAI GPT-OSS 120B open-weight model.",
+  },
+  {
+    name: "@cf/openai/gpt-oss-20b",
+    description: "OpenAI GPT-OSS 20B open-weight model.",
   },
   {
     name: "@cf/ibm-granite/granite-4.0-h-micro",
     description: "IBM Granite 4.0 H Micro model.",
-  },
-  {
-    name: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
-    description: "DeepSeek R1 Distill Qwen 32B model.",
-  },
-  {
-    name: "@cf/moonshotai/kimi-k2.6",
-    description: "Moonshot AI Kimi K2.6 model.",
-  },
-  {
-    name: "@cf/nvidia/nemotron-3-120b-a12b",
-    description: "NVIDIA Nemotron 3 120B model.",
   },
 ] as const;
 

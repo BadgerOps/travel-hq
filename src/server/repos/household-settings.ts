@@ -67,17 +67,17 @@ export async function initialHouseholdSettingsStatement(
   if (claim) {
     return db
       .prepare(
-        `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ? WHERE ${claim.sql}`,
+        `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, ai_model, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ? WHERE ${claim.sql}`,
       )
-      .bind(householdId, forwardAddress, allowlist, at, at, ...claim.params);
+      .bind(householdId, forwardAddress, allowlist, DEFAULT_WORKERS_AI_MODEL, at, at, ...claim.params);
   }
   return db
     .prepare(
-      `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, ai_model, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    .bind(householdId, forwardAddress, allowlist, at, at);
+    .bind(householdId, forwardAddress, allowlist, DEFAULT_WORKERS_AI_MODEL, at, at);
 }
 
 /**
