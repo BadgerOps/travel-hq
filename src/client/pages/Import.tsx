@@ -13,6 +13,7 @@ import { useCanWrite } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { errorMessage } from "../lib/errors.js";
 import "./import.css";
 
@@ -26,6 +27,8 @@ export function Import({
   initialTab?: ImportTab;
 }) {
   const canWrite = useCanWrite();
+  const billing = useBilling(api);
+  const importLocked = isFeatureLocked(billing, "email_import");
   const [location, setLocation] = useLocation();
   const [tab, setTab] = useState<ImportTab>(initialTab ?? "upload");
   const [file, setFile] = useState<File | null>(null);
@@ -164,6 +167,15 @@ export function Import({
           )}
         </div>
       </header>
+
+      {importLocked && (
+        <div style={{ marginBottom: 16 }}>
+          <UpgradePrompt
+            title="Automatic email & PDF booking imports"
+            description="Forward airline, hotel, and rental confirmations to your household @thetravelhq.app address — or drop in PDFs — with Family Pro."
+          />
+        </div>
+      )}
 
       {!canWrite ? (
         <div className="card import-viewer-card">

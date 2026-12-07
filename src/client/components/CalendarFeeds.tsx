@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
 import { CalendarBlank, Check, Copy, EyeSlash, Plus, Warning } from "@phosphor-icons/react";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 export function CalendarFeeds({
   api = defaultApi,
   canWrite = true,
@@ -37,6 +38,8 @@ export function CalendarFeeds({
   }
   const live = feeds.filter((f) => !f.revoked_at);
   const revoked = feeds.length - live.length;
+  const billing = useBilling(api);
+  const feedsLocked = isFeatureLocked(billing, "calendar_feeds");
   return (
     <section className="card calendar-feeds" aria-labelledby="calendar-feeds-title">
       <div className="calendar-feeds-head">
@@ -58,49 +61,57 @@ export function CalendarFeeds({
           {error}
         </p>
       )}
-      <form
-        className="calendar-feed-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void act(async () => {
-            const f = await api.calendarFeeds.create({
-              label,
-              includeConfirmations: confirmations,
+      {feedsLocked ? (
+        <UpgradePrompt
+          compact
+          title="Private calendar feeds (.ics)"
+          description="Keep Apple and Google Calendar synced automatically with Family Pro."
+        />
+      ) : (
+        <form
+          className="calendar-feed-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(async () => {
+              const f = await api.calendarFeeds.create({
+                label,
+                includeConfirmations: confirmations,
+              });
+              setUrl(`${window.location.origin}/api/calendar/${f.token}.ics`);
+              setCopied(false);
+              setLabel("");
             });
-            setUrl(`${window.location.origin}/api/calendar/${f.token}.ics`);
-            setCopied(false);
-            setLabel("");
-          });
-        }}
-      >
-        <div className="field">
-          <label htmlFor="calendar-feed-label">Feed label</label>
-          <div className="calendar-feed-create">
-            <input
-              id="calendar-feed-label"
-              className="input"
-              required
-              maxLength={100}
-              placeholder="e.g. Ava's phone"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-            <button className="btn btn-primary" disabled={busy}>
-              <Plus size={14} aria-hidden="true" /> Create feed
-            </button>
+          }}
+        >
+          <div className="field">
+            <label htmlFor="calendar-feed-label">Feed label</label>
+            <div className="calendar-feed-create">
+              <input
+                id="calendar-feed-label"
+                className="input"
+                required
+                maxLength={100}
+                placeholder="e.g. Ava's phone"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+              <button className="btn btn-primary" disabled={busy}>
+                <Plus size={14} aria-hidden="true" /> Create feed
+              </button>
+            </div>
           </div>
-        </div>
-        {canWrite && (
-          <label className="calendar-feed-check">
-            <input
-              type="checkbox"
-              checked={confirmations}
-              onChange={(e) => setConfirmations(e.target.checked)}
-            />
-            Include confirmation numbers
-          </label>
-        )}
-      </form>
+          {canWrite && (
+            <label className="calendar-feed-check">
+              <input
+                type="checkbox"
+                checked={confirmations}
+                onChange={(e) => setConfirmations(e.target.checked)}
+              />
+              Include confirmation numbers
+            </label>
+          )}
+        </form>
+      )}
       {url && (
         <div className="calendar-feed-new" role="group" aria-label="New feed link">
           <p className="calendar-feed-new-note">

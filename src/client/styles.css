@@ -559,6 +559,49 @@ select.member-role option {
 
 .warning { color: var(--color-warn); }
 
+/* Inline Family Pro upgrade prompt */
+.upgrade-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-accent-800);
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface));
+}
+.upgrade-prompt--compact {
+  padding: 11px 14px;
+  gap: 10px;
+}
+.upgrade-prompt-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.upgrade-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upgrade-prompt-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.upgrade-prompt-desc {
+  margin: 0;
+  font-size: 12.5px;
+}
+.upgrade-prompt-cta {
+  flex: none;
+}
+.upgrade-prompt-owner-note {
+  font-size: 12px;
+}
+
 /* Top nav. 14px 28px + bottom divider per docs/design/README.md, which wins
    over the token sheet's own `.nav` rule (space-3/space-4, no divider) — see
    the Global Constraints note. `.top-nav` is bespoke rather than `.nav`

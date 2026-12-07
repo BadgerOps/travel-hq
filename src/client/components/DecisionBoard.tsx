@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
 import { useIdentity } from "../api/identity.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
@@ -53,6 +54,8 @@ export function DecisionBoard({
     [busy, setBusy] = useState(false),
     [cards, setCards] = useState<CardWithPerks[]>([]);
   const viewerId = useIdentity()?.userId ?? null;
+  const billing = useBilling(api);
+  const decisionLocked = !collaborative && isFeatureLocked(billing, "decision_board");
   useEffect(() => {
     void api.decisions
       .list(tripId)
@@ -99,31 +102,38 @@ export function DecisionBoard({
           {error}
         </p>
       )}
-      {canWrite && (
-        <form
-          className="decision-new-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act("", "POST", { title });
-            setTitle("");
-          }}
-        >
-          <div className="field">
-            <label htmlFor={`decision-new-${tripId}`}>Decision name</label>
-            <input
-              id={`decision-new-${tripId}`}
-              className="input"
-              required
-              placeholder="e.g. Where do we stay in Lisbon?"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <button className="btn btn-primary" disabled={busy}>
-            <Plus size={14} aria-hidden="true" /> Add decision
-          </button>
-        </form>
-      )}
+      {canWrite &&
+        (decisionLocked ? (
+          <UpgradePrompt
+            compact
+            title="Pre-Booking Decision Boards"
+            description="Compare flight, hotel, and activity options side by side and vote together in Family Pro."
+          />
+        ) : (
+          <form
+            className="decision-new-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act("", "POST", { title });
+              setTitle("");
+            }}
+          >
+            <div className="field">
+              <label htmlFor={`decision-new-${tripId}`}>Decision name</label>
+              <input
+                id={`decision-new-${tripId}`}
+                className="input"
+                required
+                placeholder="e.g. Where do we stay in Lisbon?"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <button className="btn btn-primary" disabled={busy}>
+              <Plus size={14} aria-hidden="true" /> Add decision
+            </button>
+          </form>
+        ))}
       {groups.map((g) => {
         const decided = g.status === "decided";
         const openCount = g.options.filter((o) => o.status === "open").length;
