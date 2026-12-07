@@ -1,6 +1,6 @@
 name = "travel-hq"
 main = "src/server/worker.ts"
-compatibility_date = "2025-06-01"
+compatibility_date = "2026-12-04"
 compatibility_flags = ["nodejs_compat"]
 
 # The Vite build output. not_found_handling = "single-page-application" makes
@@ -108,7 +108,7 @@ crons = ["*/5 * * * *"]
 # <origin>/auth/google/callback.
 [vars]
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
-VAPID_SUBJECT = "mailto:trips@example.foo"
+VAPID_SUBJECT = "mailto:hello@thetravelhq.app"
 
 # --- testing (PR preview target; its own D1) --------------------------------
 [env.testing]
@@ -163,6 +163,9 @@ bucket_name = "travel-hq-testing-blobs"
 
 # --- production (deployed from master; its own D1) --------------------------
 [env.production]
+routes = [
+  { pattern = "app.thetravelhq.app", custom_domain = true }
+]
 
 # Persist every Worker invocation and console log in Cloudflare Workers
 # Observability. Full sampling is intentional while diagnosing email ingest;
@@ -199,25 +202,27 @@ bucket_name = "travel-hq-production-photos"
 binding = "BLOBS"
 bucket_name = "travel-hq-production-blobs"
 
-# Cloudflare Access config for human auth. NOT secrets (the AUD tag is an
-# identifier, not a credential), so they live here rather than in
-# `wrangler secret put`. TEAM DOMAIN MUST INCLUDE THE https:// SCHEME --
-# auth.ts uses it verbatim as both the JWKS fetch base URL and the JWT
-# `issuer` claim, and Access mints tokens with the scheme included.
-# The AUD is the "Application Audience (AUD) Tag" from the Access app
-# (Zero Trust -> Access -> Applications -> travel-hq-production ->
-# Additional settings -> AUD tag) -- 64 hex chars, NOT the application's
-# UUID id from the dashboard URL.
+# Native Cloudflare Email Service binding for transactional invite emails.
+# Requires `thetravelhq.app` to be onboarded in Cloudflare Email Sending.
+[[env.production.send_email]]
+name = "EMAIL"
+
+# Production runs app-native Google OIDC (#85, #108) with SIGNUP_MODE=invite_only
+# and per-household memorable ingest addresses on thetravelhq.app (#110) via
+# Cloudflare Email Routing catch-all (custom addresses like hello@ run first).
+# Secrets kept out of this public file via `wrangler secret put --env production`:
+#   ENCRYPTION_KEY, VAPID_PRIVATE_KEY, GOOGLE_CLIENT_SECRET, INSTANCE_ADMIN_EMAILS
 #
-# The VAPID pair is repeated here for the same reason the AI and D1 bindings
-# are: an environment's `vars` REPLACES the top-level table wholesale rather
-# than merging into it, so omitting these would leave production with the
-# Access vars and no push identity at all.
+# The VAPID pair is repeated here because an environment's `vars` REPLACES the
+# top-level table wholesale rather than merging into it.
 [env.production.vars]
-CF_ACCESS_TEAM_DOMAIN = "https://example.cloudflareaccess.com"
-CF_ACCESS_AUD = "0000000000000000000000000000000000000000000000000000000000000000"
+GOOGLE_CLIENT_ID = "895060549708-sam4170q4oeiligu9n2sfr5q77ru7slo.apps.googleusercontent.com"
+APP_ORIGIN = "https://app.thetravelhq.app"
+SIGNUP_MODE = "invite_only"
+INGEST_DOMAIN = "thetravelhq.app"
+EMAIL_FROM = "invites@thetravelhq.app"
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
-VAPID_SUBJECT = "mailto:trips@example.foo"
+VAPID_SUBJECT = "mailto:hello@thetravelhq.app"
 
 # Repeated per environment for the same reason: [triggers] does not inherit
 # into a named environment. Without this block, `wrangler deploy --env

@@ -1,7 +1,8 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
 import { useEffect, useState, type ReactNode } from "react";
-import { Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
+import { Link } from "wouter";
+import { Check, Copy, Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type {
   AiProvider,
@@ -16,6 +17,7 @@ import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
+import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
@@ -67,6 +69,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [forbidden, setForbidden] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testSubject, setTestSubject] = useState("");
   const [testText, setTestText] = useState("");
@@ -74,21 +77,47 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [testError, setTestError] = useState<string | null>(null);
   const [testBookings, setTestBookings] = useState<ExtractedBooking[]>([]);
   const canWrite = useCanWrite();
-  const isOwner = useIdentity()?.role === "owner";
+  const identity = useIdentity();
+  const isOwner = identity?.role === "owner";
+  const isInstanceAdmin = identity?.instanceAdmin === true && identity?.authMode === "google";
   // The SAVED provider, not the form's unsaved choice: the badge states what
   // extraction is actually billed to right now.
   const byoAnthropic =
     settings?.aiProvider === "anthropic" && (settings?.anthropicKeyConfigured ?? false);
   const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
+  async function refreshActivity() {
+    const listActivity = api.inboundEmails?.list;
+    if (!listActivity) return;
+    try {
+      setActivity(await listActivity());
+      setActivityError(null);
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError && err.status === 403)) {
+        setActivityError(errorMessage(err));
+      }
+    }
+  }
   async function refreshUsage() {
     if (!api.settings.aiUsage) return;
     try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
     catch { setUsageError("AI usage is unavailable"); }
   }
+  async function copyAddress() {
+    if (!forwardAddress) return;
+    try {
+      await navigator.clipboard.writeText(forwardAddress);
+      setCopiedAddress(true);
+      setTimeout(() => setCopiedAddress(false), 2000);
+    } catch {
+      /* Clipboard unavailable — input stays selectable */
+    }
+  }
+
   async function regenerateAddress() {
     setBusy(true);
     setSaveError(null);
+    setCopiedAddress(false);
     try {
       const next = await api.settings.regenerateForwardAddress();
       setSettings(next);
@@ -310,6 +339,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 including whose mail may write into it. */}
             <HouseholdMembers api={api} />
             {isOwner && <HouseholdAdmin api={api} />}
+            {isInstanceAdmin && <InstanceInvitesCard api={api} />}
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />
             <form noValidate onSubmit={save} className="card settings-form">
@@ -320,13 +350,24 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               <h6 className="section-kicker">Email ingest</h6>
               <div className="field">
                 <label htmlFor="st-forward">Forward address</label>
-                <input id="st-forward" className="input" placeholder="trips@example.com"
-                  value={forwardAddress} readOnly />
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input id="st-forward" className="input" placeholder="amber-otter-swiftly-7k4m9@thetravelhq.app"
+                    value={forwardAddress} readOnly style={{ flex: 1, minWidth: 0 }} />
+                  {forwardAddress && (
+                    <button type="button" className="btn btn-secondary" onClick={copyAddress}>
+                      {copiedAddress ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                    </button>
+                  )}
+                </div>
+                <p className="text-muted field-hint">
+                  Forward flight, hotel, or rental confirmations here from any allowlisted email.
+                  In Gmail, you can also add this address under <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
+                </p>
               </div>
               {isOwner && <div>
                 <button type="button" className="btn btn-secondary" disabled={busy}
                   onClick={regenerateAddress}>Regenerate forward address</button>
-                <p className="text-muted">Regenerating stops delivery to the previous address. Update your forwarding rules afterward.</p>
+                <p className="text-muted field-hint">Regenerating permanently retires the previous address (up to 5 rotations per day). Update your forwarding rules afterward.</p>
               </div>}
               <div className="field">
                 <label htmlFor="st-allowlist">Sender allowlist</label>
@@ -499,7 +540,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
           <div className="rail settings-rail">
             <section aria-label="Recent ingest activity">
-              <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+                <Link href="/extractions" style={{ fontSize: 12, textDecoration: "none" }}>
+                  View all →
+                </Link>
+              </div>
               {activityError && <p className="warning" role="alert" style={{ margin: 0 }}>{activityError}</p>}
               {activity.length === 0 && !activityError ? (
                 <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
@@ -543,6 +589,10 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
           email={viewingEmail}
           api={api}
           onClose={() => setViewingEmail(null)}
+          onReextracted={() => {
+            void refreshActivity();
+            void refreshUsage();
+          }}
         />
       )}
     </>

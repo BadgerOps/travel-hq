@@ -66,6 +66,7 @@ export type {
   HouseholdMemberStatus,
   InvitableRole,
 } from "../../server/repos/household-member.js";
+export type { EmailDeliveryResult } from "../../server/email/invites.js";
 export type { InboundEmailDetail } from "../../server/routes/inbound-emails.js";
 export type {
   DraftBooking,
