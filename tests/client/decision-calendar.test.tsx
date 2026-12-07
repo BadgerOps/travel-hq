@@ -36,7 +36,7 @@ const groups = [
   },
 ] satisfies DecisionGroup[];
 describe("decisions and calendar UI", () => {
-  it("shows net cash, points, CPP and sends vote notes and choose actions", async () => {
+  it("hides points, credits, and CPP by default while sending votes and choose actions", async () => {
     const api = createApi();
     api.decisions.list = vi.fn().mockResolvedValue(groups);
     api.decisions.action = vi.fn().mockResolvedValue(undefined);
@@ -44,8 +44,11 @@ describe("decisions and calendar UI", () => {
     render(
       <DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />,
     );
-    expect(await screen.findByText("3.00 CPP")).toBeVisible();
-    expect(screen.getByText("Net $50.00 after credit")).toBeVisible();
+    await screen.findByText("Award");
+    expect(screen.queryByText("3.00 CPP")).toBeNull();
+    expect(screen.queryByText("Net $50.00 after credit")).toBeNull();
+    expect(screen.queryByLabelText("Points")).toBeNull();
+    expect(api.cards.list).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Vote note for Award"), {
       target: { value: "Good time" },
     });
@@ -70,6 +73,17 @@ describe("decisions and calendar UI", () => {
         {},
       ),
     );
+  });
+  it("shows net cash, points, and CPP when cardsEnabled is on", async () => {
+    const api = createApi();
+    api.decisions.list = vi.fn().mockResolvedValue(groups);
+    api.decisions.action = vi.fn().mockResolvedValue(undefined);
+    api.cards.list = vi.fn().mockResolvedValue([]);
+    render(
+      <DecisionBoard tripId="t" api={api} canWrite cardsEnabled onChanged={() => {}} />,
+    );
+    expect(await screen.findByText("3.00 CPP")).toBeVisible();
+    expect(screen.getByText("Net $50.00 after credit")).toBeVisible();
   });
   it("keeps choosing and option creation away from viewers", async () => {
     const api = createApi();
@@ -174,7 +188,7 @@ describe("decisions and calendar UI", () => {
     api.decisions.list = vi.fn().mockResolvedValue(groups);
     api.decisions.action = vi.fn().mockResolvedValue(undefined);
     api.cards.list = vi.fn().mockResolvedValue([]);
-    render(<DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />);
+    render(<DecisionBoard tripId="t" api={api} canWrite cardsEnabled onChanged={() => {}} />);
     await screen.findByText("Award");
     expect(screen.getByText("Choose Award")).toHaveClass("btn", "btn-primary");
     expect(screen.getByRole("button", { name: "Delete decision" })).toHaveClass("btn-danger");

@@ -4,6 +4,7 @@ import type { Booking, CardWithPerks, Person, Trip } from "../api/types.js";
 import { formatBookingWhen, formatDateRange, formatDayLabel, utcToZonedLocal } from "../lib/dates.js";
 import { formatDeadline } from "../lib/cancellation.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import "./packet.css";
 
 /**
@@ -28,6 +29,7 @@ export function TravelPacketTab({
   people,
   cards,
   today,
+  cardsEnabled = CARDS_OPTIMIZER_ENABLED,
 }: {
   trip: Trip;
   bookings: Booking[];
@@ -38,18 +40,21 @@ export function TravelPacketTab({
   /** Undefined when the viewer cannot see the household's cards. */
   cards: CardWithPerks[] | undefined;
   today: string;
+  cardsEnabled?: boolean;
 }) {
   const [showDocumentEndings, setShowDocumentEndings] = useState(false);
   const days = groupByLocalDay(bookings.filter((b) => b.status !== "cancelled"));
-  const cardById = new Map((cards ?? []).map((c) => [c.id, c]));
-  const usedCards = [
-    ...new Map(
-      bookings
-        .map((b) => (b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined))
-        .filter((c): c is CardWithPerks => c !== undefined)
-        .map((c) => [c.id, c]),
-    ).values(),
-  ];
+  const cardById = new Map((cardsEnabled ? (cards ?? []) : []).map((c) => [c.id, c]));
+  const usedCards = cardsEnabled
+    ? [
+        ...new Map(
+          bookings
+            .map((b) => (b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined))
+            .filter((c): c is CardWithPerks => c !== undefined)
+            .map((c) => [c.id, c]),
+        ).values(),
+      ]
+    : [];
   const nameOf = (id: string) => people.find((p) => p.id === id)?.displayName ?? null;
 
   return (
@@ -126,58 +131,60 @@ export function TravelPacketTab({
         ))}
       </section>
 
-      <section className="packet-section" aria-labelledby="packet-coverage">
-        <h4 id="packet-coverage">What is covered?</h4>
-        {cards === undefined ? (
-          <p className="packet-empty">
-            Card protections are visible to household members only.
-          </p>
-        ) : (
-          <table className="packet-table">
-            <thead>
-              <tr>
-                <th scope="col">Booking</th>
-                <th scope="col">Paid with</th>
-                <th scope="col">Rental car</th>
-                <th scope="col">Trip delay</th>
-                <th scope="col">Baggage</th>
-                <th scope="col">Benefits hotline</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bookings
-                .filter((b) => b.status !== "cancelled")
-                .map((b) => {
-                  const card = b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined;
-                  return (
-                    <tr key={b.id} data-testid="coverage-row">
-                      <th scope="row">{b.title}</th>
-                      {card ? (
-                        <>
-                          <td>{card.name}</td>
-                          <td>{card.rentalCdw ? CDW_LABELS[card.rentalCdw] : NOT_RECORDED}</td>
-                          <td>{card.tripDelayTerms ?? NOT_RECORDED}</td>
-                          <td>{card.baggageTerms ?? NOT_RECORDED}</td>
-                          <td>
-                            {card.benefitsPhone ? (
-                              <a href={telHref(card.benefitsPhone)}>{card.benefitsPhone}</a>
-                            ) : (
-                              NOT_RECORDED
-                            )}
+      {cardsEnabled && (
+        <section className="packet-section" aria-labelledby="packet-coverage">
+          <h4 id="packet-coverage">What is covered?</h4>
+          {cards === undefined ? (
+            <p className="packet-empty">
+              Card protections are visible to household members only.
+            </p>
+          ) : (
+            <table className="packet-table">
+              <thead>
+                <tr>
+                  <th scope="col">Booking</th>
+                  <th scope="col">Paid with</th>
+                  <th scope="col">Rental car</th>
+                  <th scope="col">Trip delay</th>
+                  <th scope="col">Baggage</th>
+                  <th scope="col">Benefits hotline</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bookings
+                  .filter((b) => b.status !== "cancelled")
+                  .map((b) => {
+                    const card = b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined;
+                    return (
+                      <tr key={b.id} data-testid="coverage-row">
+                        <th scope="row">{b.title}</th>
+                        {card ? (
+                          <>
+                            <td>{card.name}</td>
+                            <td>{card.rentalCdw ? CDW_LABELS[card.rentalCdw] : NOT_RECORDED}</td>
+                            <td>{card.tripDelayTerms ?? NOT_RECORDED}</td>
+                            <td>{card.baggageTerms ?? NOT_RECORDED}</td>
+                            <td>
+                              {card.benefitsPhone ? (
+                                <a href={telHref(card.benefitsPhone)}>{card.benefitsPhone}</a>
+                              ) : (
+                                NOT_RECORDED
+                              )}
+                            </td>
+                          </>
+                        ) : (
+                          <td colSpan={5} className="packet-muted">
+                            No card recorded — coverage unknown
                           </td>
-                        </>
-                      ) : (
-                        <td colSpan={5} className="packet-muted">
-                          No card recorded — coverage unknown
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-        )}
-      </section>
+                        )}
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
 
       <section className="packet-section" aria-labelledby="packet-contacts">
         <h4 id="packet-contacts">Emergency contacts</h4>

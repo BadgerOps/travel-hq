@@ -97,6 +97,7 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
           people={HOUSEHOLD_PEOPLE as never}
           api={api as never}
           collaborative
+          cardsEnabled
           householdName="Alpha"
         />
       </IdentityProvider>,
@@ -120,7 +121,7 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
     expect(within(theirs as HTMLElement).queryByText(/Paid w\//)).toBeNull();
   });
 
-  function renderAs(householdRole: "owner" | "admin" | "viewer") {
+  function renderAs(householdRole: "owner" | "admin" | "viewer", cardsEnabled = true) {
     const api = {
       trips: { revealConfirmation: vi.fn() },
       bookings: { setSharing: vi.fn() },
@@ -137,6 +138,7 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
             people={HOUSEHOLD_PEOPLE as never}
             api={api as never}
             collaborative
+            cardsEnabled={cardsEnabled}
             householdName="Alpha"
           />
         </TripRoleBoundary>

@@ -15,6 +15,7 @@ import type {
 } from "../api/types.js";
 import { REFUNDABILITY_LABELS } from "../lib/cancellation.js";
 import { recommendCard } from "../lib/card-picker.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { utcToZonedLocal, zonedToUtc } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
@@ -199,6 +200,7 @@ export function BookingDialog({
   onClose,
   collaborative = false,
   householdName = "your household",
+  cardsEnabled = CARDS_OPTIMIZER_ENABLED,
 }: {
   /** Required to CREATE — the trip the new booking is added to. */
   trip?: Trip;
@@ -230,6 +232,7 @@ export function BookingDialog({
    */
   collaborative?: boolean;
   householdName?: string;
+  cardsEnabled?: boolean;
 }) {
   const editing = booking !== undefined;
   const [sharing, setSharing] = useState<Sharing>({
@@ -338,7 +341,7 @@ export function BookingDialog({
   const [paidWithCardId, setPaidWithCardId] = useState(booking?.paidWithCardId ?? "");
   const [loadedCards, setLoadedCards] = useState<CardWithPerks[] | undefined>(cardsProp);
   useEffect(() => {
-    if (cardsProp !== undefined || editingDraft) return;
+    if (!cardsEnabled || cardsProp !== undefined || editingDraft) return;
     let cancelled = false;
     Promise.resolve()
       .then(() => api.cards.list())
@@ -351,8 +354,8 @@ export function BookingDialog({
     return () => {
       cancelled = true;
     };
-  }, [api, cardsProp, editingDraft]);
-  const cards = cardsProp ?? loadedCards ?? [];
+  }, [api, cardsEnabled, cardsProp, editingDraft]);
+  const cards = cardsEnabled ? (cardsProp ?? loadedCards ?? []) : [];
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1145,7 +1148,7 @@ export function BookingDialog({
           </div>
         </fieldset>
 
-        {!editingDraft && (cards.length > 0 || paidWithCardId !== "") && (
+        {cardsEnabled && !editingDraft && (cards.length > 0 || paidWithCardId !== "") && (
           <div className="field">
             <label htmlFor="bd-paid-with">Paid with</label>
             <select

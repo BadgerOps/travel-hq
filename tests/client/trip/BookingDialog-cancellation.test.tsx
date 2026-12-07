@@ -88,10 +88,10 @@ const STAY = {
 };
 
 describe("BookingDialog — cancellation and payment card", () => {
-  it("creates a car booking with a deadline in the booking's zone and the suggested card", async () => {
+  it("creates a car booking with a deadline in the booking's zone and the suggested card when cardsEnabled is on", async () => {
     const api = makeApi();
     render(
-      <BookingDialog trip={TRIP as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog trip={TRIP as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
     );
     await userEvent.click(screen.getByRole("radio", { name: "Car" }));
     await userEvent.type(screen.getByLabelText("Title"), "Glacier rental");
@@ -138,10 +138,22 @@ describe("BookingDialog — cancellation and payment card", () => {
     }
   });
 
-  it("seeds an edit from the stored facts and clears them on request", async () => {
+  it("hides the payment card picker by default while keeping stored cards untouched on edit", async () => {
     const api = makeApi();
     render(
       <BookingDialog booking={STAY as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByLabelText("Paid with")).not.toBeInTheDocument();
+    expect(api.cards.list).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.bookings.update).toHaveBeenCalledTimes(1));
+    expect(api.bookings.update.mock.calls[0]![1]).not.toHaveProperty("paidWithCardId");
+  });
+
+  it("seeds an edit from the stored facts and clears them on request", async () => {
+    const api = makeApi();
+    render(
+      <BookingDialog booking={STAY as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
     );
     expect(screen.getByRole("radio", { name: "Refundable" })).toBeChecked();
     expect(screen.getByLabelText("Free cancellation until")).toHaveValue("2026-10-07");
@@ -161,7 +173,7 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("unlinks the card only when someone chose to", async () => {
     const api = makeApi();
     render(
-      <BookingDialog booking={STAY as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog booking={STAY as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
     );
     const picker = await screen.findByLabelText("Paid with");
     await waitFor(() => expect(screen.getByRole("option", { name: "Plain card" })).toBeInTheDocument());
@@ -177,7 +189,7 @@ describe("BookingDialog — cancellation and payment card", () => {
       throw new Error("403");
     });
     render(
-      <BookingDialog booking={STAY as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog booking={STAY as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
     );
     expect(screen.getByLabelText("Paid with")).toHaveValue("c-plain");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));

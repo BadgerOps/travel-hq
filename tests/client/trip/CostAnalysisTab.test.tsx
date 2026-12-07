@@ -73,6 +73,11 @@ describe("CostAnalysisTab", () => {
     expect(within(categories).getByText("$600.00 · 60%")).toBeInTheDocument();
     expect(within(categories).getByText("Lodging")).toBeInTheDocument();
     expect(screen.getByText(/excludes 1 unreviewed draft/i)).toBeInTheDocument();
+    expect(screen.queryByText("Points used")).not.toBeInTheDocument();
+  });
+
+  it("shows points used when cardsEnabled is on", () => {
+    render(<CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} cardsEnabled />);
     expect(screen.getByText("18,500").closest(".card-meta"))
       .toHaveTextContent("18,500 SkyMiles · 60,000 available");
   });

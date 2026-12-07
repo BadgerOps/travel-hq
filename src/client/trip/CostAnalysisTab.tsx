@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Booking, Trip, TripRollup } from "../api/types.js";
 import { formatMoney } from "../lib/money.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 
 const number = new Intl.NumberFormat("en-US");
 const MAX_CONTIGUOUS_CHART_DAYS = 366;
@@ -23,10 +24,12 @@ export function CostAnalysisTab({
   trip,
   bookings,
   rollup,
+  cardsEnabled = CARDS_OPTIMIZER_ENABLED,
 }: {
   trip: Trip;
   bookings: Booking[];
   rollup: TripRollup;
+  cardsEnabled?: boolean;
 }) {
   const allCosted = useMemo(
     () =>
@@ -177,7 +180,7 @@ export function CostAnalysisTab({
         />
       </div>
 
-      {rollup.points.length > 0 && (
+      {cardsEnabled && rollup.points.length > 0 && (
         <section className="card">
           <h6 className="card-kicker">Points used</h6>
           <div style={{ display: "grid", gap: 7 }}>

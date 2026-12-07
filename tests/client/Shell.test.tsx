@@ -21,9 +21,10 @@ describe("Shell", () => {
     renderAt("/");
     expect(screen.getByText("Travel HQ")).toBeInTheDocument();
     const nav = within(screen.getByRole("navigation", { name: "Primary" }));
-    for (const label of ["Today", "Trips", "Checklist", "You", "Cards", "Settings"]) {
+    for (const label of ["Today", "Trips", "Checklist", "You", "Settings"]) {
       expect(nav.getByRole("link", { name: label })).toBeInTheDocument();
     }
+    expect(nav.getByRole("link", { name: /Cards/ })).toHaveAttribute("href", "/cards");
     // The roster moved into Settings; nothing may still point at /people.
     expect(nav.queryByRole("link", { name: "People" })).not.toBeInTheDocument();
   });
@@ -75,13 +76,12 @@ describe("Shell", () => {
     );
   });
 
-  it("renders Cards as a real nav link (the phase-1 stub is gone)", () => {
+  it("renders Cards with a Coming Soon badge while the optimizer is staged", () => {
     renderAt("/cards");
-    expect(screen.queryByText(/Cards · soon/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Cards" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    const link = screen.getByRole("link", { name: /Cards/ });
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(link).toHaveAttribute("href", "/cards");
+    expect(within(link).getByText("Soon")).toBeInTheDocument();
   });
 
   it("renders its children", () => {
@@ -112,7 +112,9 @@ describe("Shell", () => {
     expect(menu.getByText("badger@example.com")).toBeInTheDocument();
     expect(menu.getByRole("link", { name: "Your profile" })).toHaveAttribute("href", "/me");
     expect(menu.getByRole("link", { name: "Settings" })).toBeInTheDocument();
-    expect(menu.getByRole("link", { name: "Cards" })).toBeInTheDocument();
+    const cardsLink = menu.getByRole("link", { name: /Cards/ });
+    expect(cardsLink).toHaveAttribute("href", "/cards");
+    expect(within(cardsLink).getByText("Soon")).toBeInTheDocument();
     expect(menu.getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/audit");
   });
 

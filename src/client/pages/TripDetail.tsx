@@ -24,6 +24,7 @@ import { OverviewTab } from "../trip/OverviewTab.js";
 import { TravelersTab } from "../trip/TravelersTab.js";
 import { TripWarnings } from "../trip/TripWarnings.js";
 import { DuplicatesCard } from "../trip/DuplicatesCard.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { ChecklistTab } from "../trip/ChecklistTab.js";
 import { DayView } from "../dayview/DayView.js";
 import { BookingDialog } from "../trip/BookingDialog.js";
@@ -264,6 +265,10 @@ export function TripDetail({
   }, [api, id, reloadKey]);
 
   useEffect(() => {
+    if (!CARDS_OPTIMIZER_ENABLED) {
+      setCards(undefined);
+      return;
+    }
     // Separate from the core load and allowed to fail quietly: a perk tip is
     // a nice-to-have, and a cards hiccup must never cost the trip page.
     let cancelled = false;

@@ -11,6 +11,7 @@ import type {
 } from "../api/types.js";
 import { Dialog } from "../components/Dialog.js";
 import { errorMessage } from "../lib/errors.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 
 const COLLABORATOR_LABELS: Record<CollaboratorRole, string> = {
   contributor: "Can add their own",
@@ -260,8 +261,9 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
       <strong style={{ fontSize: 14 }}>Collaborating households</strong>
       <p className="text-muted" style={{ margin: 0 }}>
         Invite another household to plan this trip with you. Each household's bookings stay
-        private to it unless its owners slide them to Shared — and its cards, people and other
-        trips are never visible here.
+        private to it unless its owners slide them to Shared — and its{" "}
+        {CARDS_OPTIMIZER_ENABLED ? "cards, people and other" : "people and other"}
+        {" "}trips are never visible here.
       </p>
 
       <div className="trip-access-form">

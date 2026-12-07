@@ -596,6 +596,16 @@ select.member-role option {
    they opt out of the underline treatment. */
 .top-nav a.nav-brand,
 .top-nav a.btn { border-bottom: none; padding-bottom: 0; }
+.nav-link-with-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.nav-soon-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  line-height: 1.4;
+}
 
 /* User avatar chip in the nav (design README: "· user avatar chip"). Reuses
    the person-chip geometry at nav scale. */

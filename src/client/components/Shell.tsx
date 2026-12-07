@@ -14,6 +14,7 @@ import {
   UserCircle,
 } from "@phosphor-icons/react";
 import { applyTheme, useTheme } from "../lib/theme.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 
 /* `householdWide` marks the destinations that are about EVERYONE's data, and
    an invite-only viewer is filtered out of them below.
@@ -29,7 +30,7 @@ const NAV = [
   { href: "/trips", label: "Trips" },
   { href: "/checklist", label: "Checklist" },
   { href: "/me", label: "You" },
-  { href: "/cards", label: "Cards", householdWide: true },
+  { href: "/cards", label: "Cards", householdWide: true, comingSoon: !CARDS_OPTIMIZER_ENABLED },
   { href: "/settings", label: "Settings", householdWide: true },
 ];
 
@@ -74,15 +75,21 @@ export function Shell({
             styles.css owns them, and an inline `color` would outrank the
             `[aria-current='page']` accent rule, leaving the active page
             announced to screen readers but invisible to everyone else. */}
-        {NAV.filter((item) => !sharedOnly || !item.householdWide).map(({ href, label }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-current={location === href ? "page" : undefined}
-          >
-            {label}
-          </Link>
-        ))}
+        {NAV.filter((item) => !sharedOnly || !item.householdWide).map(
+          ({ href, label, comingSoon }) => (
+            <Link
+              key={href}
+              href={href}
+              className={comingSoon ? "nav-link-with-badge" : undefined}
+              aria-current={location === href ? "page" : undefined}
+            >
+              {label}
+              {comingSoon && (
+                <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>
+              )}
+            </Link>
+          ),
+        )}
 
         {!sharedOnly && (
           <Link
@@ -274,8 +281,15 @@ function AccountMenu({
               <Link href="/settings" aria-current={location === "/settings" ? "page" : undefined}>
                 Settings
               </Link>
-              <Link href="/cards" aria-current={location === "/cards" ? "page" : undefined}>
+              <Link
+                href="/cards"
+                className={!CARDS_OPTIMIZER_ENABLED ? "nav-link-with-badge" : undefined}
+                aria-current={location === "/cards" ? "page" : undefined}
+              >
                 Cards
+                {!CARDS_OPTIMIZER_ENABLED && (
+                  <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>
+                )}
               </Link>
             </>
           )}

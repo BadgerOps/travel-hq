@@ -100,7 +100,7 @@ const RESERVE = {
   unspentCents: 0,
 };
 
-function renderPacket(cards: unknown[] | undefined) {
+function renderPacket(cards: unknown[] | undefined, cardsEnabled = false) {
   render(
     <TravelPacketTab
       trip={TRIP as never}
@@ -108,6 +108,7 @@ function renderPacket(cards: unknown[] | undefined) {
       travelers={[AVA, BEN] as never}
       people={[AVA, BEN] as never}
       cards={cards as never}
+      cardsEnabled={cardsEnabled}
       today="2026-10-01"
     />,
   );
@@ -130,8 +131,17 @@ describe("TravelPacketTab", () => {
     expect(items[2]).toHaveTextContent(/Refundable\s*Free cancellation until/);
   });
 
-  it("ties each booking to the paying card's protections and hotline", () => {
+  it("hides card coverage and benefits hotlines by default while cards optimizer is staged", () => {
     renderPacket([RESERVE]);
+    expect(screen.queryByRole("heading", { name: "What is covered?" })).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId("coverage-row")).toEqual([]);
+    const section = screen.getByRole("heading", { name: "Emergency contacts" }).parentElement!;
+    expect(section).toHaveTextContent("Ava · +1 208 555 0101 · ava@example.com");
+    expect(section).not.toHaveTextContent("Sapphire Reserve benefits");
+  });
+
+  it("ties each booking to the paying card's protections and hotline when cardsEnabled is on", () => {
+    renderPacket([RESERVE], true);
     const rows = screen.getAllByTestId("coverage-row");
     const flight = rows.find((r) => r.textContent?.includes("DL1422"))!;
     expect(flight).toHaveTextContent("Sapphire Reserve");
@@ -146,13 +156,13 @@ describe("TravelPacketTab", () => {
   });
 
   it("says so when the viewer cannot see the household's cards", () => {
-    renderPacket(undefined);
+    renderPacket(undefined, true);
     expect(screen.getByText("Card protections are visible to household members only.")).toBeInTheDocument();
     expect(screen.queryAllByTestId("coverage-row")).toEqual([]);
   });
 
-  it("lists traveler contacts and the benefits hotline as emergency contacts", () => {
-    renderPacket([RESERVE]);
+  it("lists traveler contacts and the benefits hotline as emergency contacts when cardsEnabled is on", () => {
+    renderPacket([RESERVE], true);
     const section = screen.getByRole("heading", { name: "Emergency contacts" }).parentElement!;
     expect(section).toHaveTextContent("Ava · +1 208 555 0101 · ava@example.com");
     expect(section).toHaveTextContent("Ben · no contact details on file");

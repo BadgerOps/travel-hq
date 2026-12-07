@@ -32,6 +32,7 @@ import { MaskedValue } from "../components/MaskedValue.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -72,6 +73,7 @@ export function OverviewTab({
   collaborative = false,
   householdName = "your household",
   refreshVersion = 0,
+  cardsEnabled = CARDS_OPTIMIZER_ENABLED,
 }: {
   trip: Trip;
   bookings: Booking[];
@@ -100,6 +102,7 @@ export function OverviewTab({
   householdName?: string;
   /** Bumped by the caller each time `bookings` arrives fresh from the server. */
   refreshVersion?: number;
+  cardsEnabled?: boolean;
 }) {
   // Cancelled bookings are not part of the trip. Keep this event-focused
   // overview aligned with the itinerary and the separate Costs tab.
@@ -116,7 +119,7 @@ export function OverviewTab({
   // identity (/api/me in flight, or a render with no IdentityProvider) just
   // shows no badge rather than spending a request that may 403.
   const householdRole = useIdentity()?.role;
-  const canReadCards = householdRole === "owner" || householdRole === "admin";
+  const canReadCards = cardsEnabled && (householdRole === "owner" || householdRole === "admin");
   const [cardNames, setCardNames] = useState<Map<string, string>>(() => new Map());
   useEffect(() => {
     if (!canReadCards) {
@@ -202,7 +205,7 @@ export function OverviewTab({
   const showTravelers = travelers !== undefined && travelers.length > 0;
   const showChecklist = checklist !== null && checklist.length > 0;
   const showCost =
-    rollup != null && (rollup.totalCents > 0 || rollup.points.length > 0);
+    rollup != null && (rollup.totalCents > 0 || (cardsEnabled && rollup.points.length > 0));
   const hasRail = showTravelers || showChecklist || showCost;
 
   const main = (
@@ -340,7 +343,7 @@ export function OverviewTab({
             <h6 className="card-kicker">Trip cost</h6>
             <div className="stat-big">
               {formatMoney(rollup.totalCents)}
-              {rollup.points.length > 0 && (
+              {cardsEnabled && rollup.points.length > 0 && (
                 <span className="stat-note">
                   {" "}
                   +{" "}

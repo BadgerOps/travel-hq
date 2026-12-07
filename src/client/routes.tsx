@@ -6,8 +6,10 @@ import { Checklist } from "./pages/Checklist.js";
 import { Me } from "./pages/Me.js";
 import { Audit } from "./pages/Audit.js";
 import { Cards } from "./pages/Cards.js";
+import { CardsComingSoon } from "./pages/CardsComingSoon.js";
 import { Import } from "./pages/Import.js";
 import { Settings } from "./pages/Settings.js";
+import { CARDS_OPTIMIZER_ENABLED } from "./lib/features.js";
 import { TRIP_INVITE_PATH, TripInviteLanding } from "./components/TripInviteLanding.js";
 import { useHouseholds } from "./api/identity.js";
 
@@ -56,7 +58,10 @@ export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string
       <Route path="/people">
         <Redirect to="/settings#members" replace />
       </Route>
-      <Route path="/cards" component={() => <Cards />} />
+      <Route
+        path="/cards"
+        component={() => (CARDS_OPTIMIZER_ENABLED ? <Cards /> : <CardsComingSoon />)}
+      />
       <Route path="/import" component={() => <Import />} />
       <Route path="/extractions" component={() => <Import initialTab="extractions" />} />
       <Route path="/settings" component={() => <Settings />} />

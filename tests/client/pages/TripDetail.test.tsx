@@ -95,7 +95,8 @@ describe("TripDetail", () => {
     expect(
       await screen.findByRole("article", { name: "Travel packet for Mary & Winter Wedding" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "What is covered?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Itinerary" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What is covered?" })).not.toBeInTheDocument();
   });
 
   it("opens on Overview", async () => {
@@ -274,7 +275,7 @@ describe("TripDetail", () => {
       expect(await screen.findByRole("dialog")).toHaveTextContent("Lodge on the Hill");
     });
 
-    it("adds perk tips from the household's cards", async () => {
+    it("skips card perk tips while Cards & Points Optimizer is staged", async () => {
       const api = {
         ...makeApi(),
         cards: {
@@ -290,8 +291,9 @@ describe("TripDetail", () => {
         { ...stay("h1", "Riverside Inn", "2026-10-09", "2026-10-11"), status: "planned" as const },
       ]) as never;
       renderDetail(api);
-      expect(await screen.findByText(/\$100\.00 Hotel credit on Venture/)).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "View cards" })).toHaveAttribute("href", "/cards");
+      expect(await screen.findByText("Mary & Winter Wedding")).toBeInTheDocument();
+      expect(api.cards.list).not.toHaveBeenCalled();
+      expect(screen.queryByText(/\$100\.00 Hotel credit on Venture/)).not.toBeInTheDocument();
     });
 
     it("still renders the trip when the cards fetch fails", async () => {
