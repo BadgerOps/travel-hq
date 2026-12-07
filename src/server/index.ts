@@ -27,6 +27,8 @@ import { notifications, notificationSubjects } from "./routes/notifications.js";
 import { inboundEmails } from "./routes/inbound-emails.js";
 import { imports } from "./routes/imports.js";
 import { audit } from "./routes/audit.js";
+import { billing, handleStripeWebhook } from "./routes/billing.js";
+import type { StripeClient } from "./billing/stripe.js";
 import { mapError } from "./routes/errors.js";
 import { createLogger, log } from "./logging.js";
 import type { Logger } from "./logging.js";
@@ -89,6 +91,12 @@ export type AppBindings = {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  // Stripe Freemium billing (Free Starter + Family Pro). Opt-in: leaving
+  // BILLING_ENFORCED unset keeps every household unlocked (self-hosted / dev).
+  BILLING_ENFORCED?: string;
+  STRIPE_PRICE_ID_PRO_ANNUAL?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
 };
 
 export type AppEnv = {
@@ -110,6 +118,7 @@ export type AppEnv = {
     googleDeps: GoogleDeps;
     anthropicClientFactory: AnthropicClientFactory;
     modelCatalog: WorkersAiModelCatalog;
+    stripe?: StripeClient;
     /** Correlates every log line of one request with its X-Request-Id header. */
     requestId: string;
     /** Request-scoped child logger; already carries `requestId`. */
@@ -136,6 +145,7 @@ export type AppOverrides = {
   ring?: Keyring;
   anthropicClientFactory?: AnthropicClientFactory;
   modelCatalog?: WorkersAiModelCatalog;
+  stripe?: StripeClient;
 };
 
 // Isolate-lifetime cache of the Workers AI model catalog (see model-catalog.ts).
@@ -165,7 +175,7 @@ function isAccountPath(path: string): boolean {
 }
 
 /** Prefixes whose every body-carrying mutation must be application/json. */
-const JSON_ONLY_PREFIXES = [...ACCOUNT_PREFIXES, "/api/household", "/api/trip-invites"];
+const JSON_ONLY_PREFIXES = [...ACCOUNT_PREFIXES, "/api/household", "/api/trip-invites", "/api/billing"];
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 function requiresJsonBody(path: string, req: Request): boolean {
@@ -364,12 +374,17 @@ export function createApp(overrides: AppOverrides = {}) {
     return c.body(calendar(await repo.events(feed)));
   });
 
+  // Stripe webhooks authenticate via HMAC-SHA256 signature (`Stripe-Signature`)
+  // before the browser-session auth middleware.
+  app.post("/api/webhooks/stripe", (c) => handleStripeWebhook(c));
+
   app.use("/api/*", async (c, next) => {
     const env = c.env;
     c.set("db", env.DB);
     c.set("ring", overrides.ring ?? loadKeyring(env.ENCRYPTION_KEY));
     c.set("anthropicClientFactory", overrides.anthropicClientFactory ?? createAnthropicClient);
     c.set("modelCatalog", overrides.modelCatalog ?? defaultModelCatalog);
+    if (overrides.stripe) c.set("stripe", overrides.stripe);
     const req = c.req.raw;
     const accountScoped = isAccountPath(new URL(req.url).pathname);
 
@@ -503,6 +518,7 @@ export function createApp(overrides: AppOverrides = {}) {
   // Owner-only; the gate lives in AuditRepo (requireOwner), not in a
   // middleware, so a non-HTTP caller gets the same answer.
   app.route("/api/audit", audit);
+  app.route("/api/billing", billing);
 
   // App-native Google sign-in and invite links (#85). Not under /api: these
   // are top-level navigations, not JSON calls.

@@ -18,6 +18,7 @@ import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
+import { BillingCard } from "../settings/BillingCard.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
@@ -330,6 +331,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 including whose mail may write into it. */}
             <HouseholdMembers api={api} />
             {isOwner && <HouseholdAdmin api={api} />}
+            <BillingCard api={api} />
             {isInstanceAdmin && <InstanceInvitesCard api={api} />}
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />

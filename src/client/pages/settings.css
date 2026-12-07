@@ -11,6 +11,71 @@
 
 /* The two form cards lay their fields out on a single grid track; the shared
    .card gap is too tight for labelled fields. */
+/* Plan & Billing card */
+.billing-card {
+  gap: 14px;
+}
+.billing-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.billing-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.billing-banner--ok {
+  background: color-mix(in srgb, var(--color-ok) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-ok) 35%, transparent);
+  color: var(--color-text);
+}
+.billing-status-meta {
+  display: grid;
+  gap: 12px;
+}
+.billing-usage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  border: 1px solid var(--color-divider);
+  font-size: 13px;
+}
+.billing-benefits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.billing-benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.billing-benefits svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-accent);
+}
+.billing-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .settings-form {
   display: grid;
   gap: 14px;

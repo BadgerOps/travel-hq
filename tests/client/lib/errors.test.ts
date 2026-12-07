@@ -1,8 +1,22 @@
 import { describe, it, expect } from "vitest";
 import { ApiError } from "../../../src/client/api/client.js";
-import { errorMessage } from "../../../src/client/lib/errors.js";
+import { errorMessage, isUpgradeRequiredError } from "../../../src/client/lib/errors.js";
 
 describe("errorMessage", () => {
+  it("surfaces the server's upgrade message for 402 upgrade_required", () => {
+    const err = new ApiError(
+      "/api/trips failed: Free Starter includes 1 active trip.",
+      402,
+      "Free Starter includes 1 active trip.",
+      undefined,
+      undefined,
+      "upgrade_required",
+      "unlimited_trips",
+    );
+    expect(isUpgradeRequiredError(err)).toBe(true);
+    expect(errorMessage(err)).toBe("Free Starter includes 1 active trip.");
+  });
+
   it("offers quota recovery rather than a connectivity retry for 429", () => {
     const message = errorMessage(new ApiError("internal details", 429));
     expect(message).toMatch(/quota is exhausted/i);

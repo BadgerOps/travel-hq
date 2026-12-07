@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../index.js";
 import { DecisionRepo } from "../repos/decision.js";
+import { BillingRepo } from "../repos/billing.js";
 import { isJsonAction, readJsonBody } from "./request.js";
 import { tripScopeOf } from "../trip-authorization.js";
 export const decisions = new Hono<AppEnv>();
@@ -24,8 +25,12 @@ decisions.post("/:tripId/decisions", async (c) => {
     .object({ title: z.string() })
     .strict()
     .parse(await readJsonBody(c.req.raw));
+  const scope = tripScopeOf(c);
+  if (!scope.collaboration) {
+    await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "decision_board");
+  }
   return c.json(
-    await new DecisionRepo(c.get("db"), tripScopeOf(c)).createGroup(
+    await new DecisionRepo(c.get("db"), scope).createGroup(
       c.req.param("tripId"),
       b.title,
     ),

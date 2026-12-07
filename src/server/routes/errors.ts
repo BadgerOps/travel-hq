@@ -1,4 +1,5 @@
 import { AiQuotaError } from "../repos/ai-usage.js";
+import { UpgradeRequiredError } from "../repos/billing.js";
 import { ZodError } from "zod";
 import {
   ConflictError,
@@ -11,8 +12,8 @@ import {
 import { AuthError, HouseholdAccessError, NoHouseholdError } from "../auth.js";
 
 export type MappedError = {
-  status: 400 | 401 | 403 | 404 | 409 | 429 | 500;
-  body: { error: string; details?: unknown; code?: string };
+  status: 400 | 401 | 402 | 403 | 404 | 409 | 429 | 500;
+  body: { error: string; details?: unknown; code?: string; feature?: string };
 };
 
 /**
@@ -39,6 +40,12 @@ export type MappedError = {
  * tests/server/logging.test.ts.
  */
 export function mapError(err: unknown): MappedError {
+  if (err instanceof UpgradeRequiredError) {
+    return {
+      status: 402,
+      body: { error: err.message, code: "upgrade_required", feature: err.feature },
+    };
+  }
   if (err instanceof AiQuotaError) return { status: 429, body: { error: err.message } };
   if (err instanceof RateLimitError) return { status: 429, body: { error: err.message } };
   // HouseholdAccessError before AuthError: it's a subclass, and the household

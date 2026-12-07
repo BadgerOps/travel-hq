@@ -213,6 +213,13 @@ name = "EMAIL"
 # Secrets kept out of this public file via `wrangler secret put --env production`:
 #   ENCRYPTION_KEY, VAPID_PRIVATE_KEY, GOOGLE_CLIENT_SECRET, INSTANCE_ADMIN_EMAILS
 #
+# Optional Stripe Freemium billing (Free Starter + Family Pro $39/yr):
+#   BILLING_ENFORCED           = "true"          ([env.production.vars])
+#   STRIPE_PRICE_ID_PRO_ANNUAL = "price_..."     ([env.production.vars])
+#   npx wrangler secret put STRIPE_SECRET_KEY --env production
+#   npx wrangler secret put STRIPE_WEBHOOK_SECRET --env production
+# Stripe webhook URL: https://app.thetravelhq.app/api/webhooks/stripe
+#
 # The VAPID pair is repeated here because an environment's `vars` REPLACES the
 # top-level table wholesale rather than merging into it.
 [env.production.vars]

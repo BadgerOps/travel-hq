@@ -1,5 +1,6 @@
 import type { DecisionGroup } from "../../server/repos/decision.js";
 import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
+import type { BillingSummary } from "../../shared/billing.js";
 import type {
   AuditEntry,
   HouseholdMember,
@@ -87,6 +88,10 @@ export class ApiError extends Error {
      * the recovery screen offers the right thing.
      */
     readonly signIn?: "google" | "access",
+    /** Optional machine-readable error code (e.g. "no_household", "upgrade_required"). */
+    readonly code?: string,
+    /** On 402 upgrade_required: which Pro feature gated the request. */
+    readonly feature?: string,
   ) {
     super(message);
   }
@@ -196,18 +201,36 @@ export function createApi(config: ApiConfig = {}) {
       let fromBody: string | undefined;
       let issues: unknown;
       let signIn: "google" | "access" | undefined;
+      let code: string | undefined;
+      let feature: string | undefined;
       try {
-        const body = (await res.json()) as { error?: string; details?: unknown; signIn?: unknown };
+        const body = (await res.json()) as {
+          error?: string;
+          details?: unknown;
+          signIn?: unknown;
+          code?: unknown;
+          feature?: unknown;
+        };
         if (body.error) {
           detail = body.error;
           fromBody = body.error;
         }
         issues = body.details;
         if (body.signIn === "google" || body.signIn === "access") signIn = body.signIn;
+        if (typeof body.code === "string") code = body.code;
+        if (typeof body.feature === "string") feature = body.feature;
       } catch {
         // Non-JSON error body; the status line is all we have.
       }
-      throw new ApiError(`${path} failed: ${detail}`, res.status, fromBody, issues, signIn);
+      throw new ApiError(
+        `${path} failed: ${detail}`,
+        res.status,
+        fromBody,
+        issues,
+        signIn,
+        code,
+        feature,
+      );
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
@@ -695,6 +718,13 @@ export function createApi(config: ApiConfig = {}) {
           `/api/imports/${seg(inboundEmailId)}/reextract`,
           jsonBody("POST", {}),
         ),
+    },
+    billing: {
+      get: () => request<BillingSummary>("/api/billing"),
+      checkout: () =>
+        request<{ url: string }>("/api/billing/checkout", jsonBody("POST", {})),
+      portal: () =>
+        request<{ url: string }>("/api/billing/portal", jsonBody("POST", {})),
     },
   };
 }

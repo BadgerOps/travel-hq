@@ -12,6 +12,7 @@ import type {
   UserTimezone,
 } from "../repos/notification.js";
 import { sendPush } from "../push/index.js";
+import { BillingRepo } from "../repos/billing.js";
 import type { AppEnv } from "../index.js";
 import type { AppBindings } from "../index.js";
 
@@ -249,6 +250,7 @@ notifications.get("/subscriptions", async (c) => {
 });
 
 notifications.post("/subscriptions", async (c) => {
+  await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "push_notifications");
   let body: unknown;
   try {
     body = await c.req.json();

@@ -6,9 +6,17 @@ import { ApiError } from "../api/client.js";
  * and 401/404 say more useful things in this app's own voice than "Unauthorized"
  * ever could. The two exceptions are 409 and the human half of 400 — see below.
  */
+export function isUpgradeRequiredError(err: unknown): err is ApiError {
+  return err instanceof ApiError && (err.status === 402 || err.code === "upgrade_required");
+}
+
 export function errorMessage(err: unknown): string {
   const status = err instanceof ApiError ? err.status : 0;
   switch (status) {
+    case 402:
+      return err instanceof ApiError && err.detail
+        ? err.detail
+        : "This feature requires Family Pro. Upgrade in Settings → Plan & Billing.";
     case 429:
       return "Your household's Workers AI extraction quota is exhausted. Wait for the quota to reset or configure your own Anthropic API key in Settings.";
     case 401:
