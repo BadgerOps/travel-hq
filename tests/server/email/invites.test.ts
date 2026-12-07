@@ -77,10 +77,10 @@ describe("invite email rendering and delivery", () => {
     expect(trip.html).toContain("View trip");
   });
 
-  it("resolves EMAIL_FROM with fallback to hello@INGEST_DOMAIN", () => {
-    expect(resolveFromEmail({ EMAIL_FROM: "invites@thetravelhq.app", INGEST_DOMAIN: "thetravelhq.app" }))
-      .toBe("invites@thetravelhq.app");
-    expect(resolveFromEmail({ INGEST_DOMAIN: "thetravelhq.app" })).toBe("hello@thetravelhq.app");
+  it("resolves EMAIL_FROM with fallback to invites@INGEST_DOMAIN", () => {
+    expect(resolveFromEmail({ EMAIL_FROM: "custom@thetravelhq.app", INGEST_DOMAIN: "thetravelhq.app" }))
+      .toBe("custom@thetravelhq.app");
+    expect(resolveFromEmail({ INGEST_DOMAIN: "thetravelhq.app" })).toBe("invites@thetravelhq.app");
     expect(resolveFromEmail({})).toBeNull();
   });
 
@@ -101,11 +101,11 @@ describe("invite email rendering and delivery", () => {
 
     const send = vi.fn(async () => ({ messageId: "msg-123" }));
     expect(
-      await sendInviteEmail({ EMAIL: { send }, EMAIL_FROM: "hello@thetravelhq.app" }, payload),
+      await sendInviteEmail({ EMAIL: { send }, EMAIL_FROM: "invites@thetravelhq.app" }, payload),
     ).toEqual({ status: "sent", messageId: "msg-123" });
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: { name: "Travel HQ", email: "hello@thetravelhq.app" },
+        from: { name: "Travel HQ", email: "invites@thetravelhq.app" },
         to: "alex@example.com",
         replyTo: { name: "Sid", email: "sid@example.com" },
       }),
@@ -115,7 +115,7 @@ describe("invite email rendering and delivery", () => {
       code: "E_RECIPIENT_PLAN_RESTRICTED",
     });
     const failed = await sendInviteEmail(
-      { EMAIL: { send: vi.fn(async () => { throw restricted; }) }, EMAIL_FROM: "hello@thetravelhq.app" },
+      { EMAIL: { send: vi.fn(async () => { throw restricted; }) }, EMAIL_FROM: "invites@thetravelhq.app" },
       payload,
     );
     expect(failed.status).toBe("failed");
@@ -161,7 +161,7 @@ describe("invite routes send transactional emails when EMAIL binding is present"
     const bindings = {
       DB: env.DB,
       EMAIL: { send },
-      EMAIL_FROM: "hello@thetravelhq.app",
+      EMAIL_FROM: "invites@thetravelhq.app",
       APP_ORIGIN: "https://app.thetravelhq.app",
       INSTANCE_ADMIN_EMAILS: "owner@example.com",
     } as unknown as AppBindings;
