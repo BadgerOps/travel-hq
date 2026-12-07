@@ -76,7 +76,7 @@ export type AppBindings = {
   INGEST_DOMAIN?: string;
   /** Native Cloudflare Email Service binding for transactional invite emails. */
   EMAIL?: SendEmail;
-  /** Sender address for transactional emails (falls back to hello@<INGEST_DOMAIN>). */
+  /** Sender address for transactional emails (falls back to invites@<INGEST_DOMAIN>). */
   EMAIL_FROM?: string;
   AI_DAILY_EXTRACTION_LIMIT?: string;
   AI_MONTHLY_EXTRACTION_LIMIT?: string;
