@@ -74,6 +74,10 @@ export type AppBindings = {
   // Optional forwarding destination for confirmed unclaimed recipients only.
   FALLBACK_FORWARD_TO?: string;
   INGEST_DOMAIN?: string;
+  /** Native Cloudflare Email Service binding for transactional invite emails. */
+  EMAIL?: SendEmail;
+  /** Sender address for transactional emails (falls back to hello@<INGEST_DOMAIN>). */
+  EMAIL_FROM?: string;
   AI_DAILY_EXTRACTION_LIMIT?: string;
   AI_MONTHLY_EXTRACTION_LIMIT?: string;
   // Web Push (issue #61). The public key is handed to the browser as

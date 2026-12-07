@@ -10,6 +10,7 @@ import { InviteStore } from "../repos/invite.js";
 import type { CreatedInvite } from "../repos/invite.js";
 import { SessionStore } from "../repos/session.js";
 import { appOrigin, isInstanceAdmin, signupMode } from "../oidc/config.js";
+import { sendInviteEmail } from "../email/invites.js";
 import { THEME_IDS } from "../../shared/themes.js";
 
 /**
@@ -185,12 +186,24 @@ admin.post("/invites", async (c) => {
   if (!parsed.ok) return parsed.res;
   const input = adminInviteSchema.safeParse(parsed.body);
   if (!input.success) return c.json({ error: "Invalid invitation", details: input.error.issues }, 400);
+  const principal = c.get("principal");
   const invite = await new InviteStore(c.get("db")).createHouseholdInvite({
     email: input.data.email,
     householdName: input.data.householdName ?? null,
-    invitedByUserId: c.get("principal").userId,
+    invitedByUserId: principal.userId,
   });
-  return c.json(inviteLink(c, invite), 201);
+  const linked = inviteLink(c, invite);
+  const inviter = await new AccountStore(c.get("db")).findById(principal.userId).catch(() => null);
+  const emailDelivery = await sendInviteEmail(c.env, {
+    kind: "create_household",
+    to: invite.email,
+    householdName: invite.householdName,
+    inviterName: inviter?.displayName ?? null,
+    inviterEmail: principal.email,
+    inviteUrl: linked.url,
+    expiresAt: invite.expiresAt,
+  });
+  return c.json({ ...linked, emailDelivery }, 201);
 });
 
 admin.delete("/invites/:id", async (c) =>
