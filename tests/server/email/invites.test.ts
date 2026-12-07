@@ -253,4 +253,54 @@ describe("invite routes send transactional emails when EMAIL binding is present"
     );
     expect(send).toHaveBeenCalledTimes(4);
   });
+
+  it("still creates the invite (201) when the email provider throws, and keeps the recipient out of logs", async () => {
+    await seedHousehold();
+    const identity: Identity = {
+      userId: "u-owner",
+      email: "owner@example.com",
+      householdId: "hh-mail",
+      role: "owner",
+    };
+    const send = vi.fn(async () => {
+      throw new Error("provider exploded");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const app = createApp({ verify: async () => identity, ring });
+      const bindings = {
+        DB: env.DB,
+        EMAIL: { send },
+        EMAIL_FROM: "hello@thetravelhq.app",
+        APP_ORIGIN: "https://app.thetravelhq.app",
+      } as unknown as AppBindings;
+
+      const res = await app.request(
+        "/api/household/invites",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: "unlucky@example.com", role: "viewer" }),
+        },
+        bindings,
+      );
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as { url: string; emailDelivery: { status: string; reason: string } };
+      expect(body.url).toMatch(/^https:\/\/app\.thetravelhq\.app\//);
+      expect(body.emailDelivery).toEqual({ status: "failed", reason: "provider exploded" });
+
+      // The invite row exists and is redeemable even though mail failed.
+      const row = await env.DB.prepare(
+        "SELECT kind, accepted_at FROM invite WHERE email = ? AND household_id = ?",
+      )
+        .bind("unlucky@example.com", "hh-mail")
+        .first<{ kind: string; accepted_at: string | null }>();
+      expect(row).toEqual({ kind: "join_household", accepted_at: null });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("unlucky@example.com");
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
