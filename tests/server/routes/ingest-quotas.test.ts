@@ -272,7 +272,7 @@ it("auto-seeds owner email into sender_allowlist and provisions a memorable inge
     db: env.DB,
     ring,
     env: { SIGNUP_MODE: "open", INGEST_DOMAIN: "ingest.example.com" },
-    google: { sub: "g-open-1", email: "Alice.Smith@gmail.com", name: "Alice", emailAuthoritative: true },
+    google: { sub: "g-open-1", email: "Alice.Smith@example.com", name: "Alice", emailAuthoritative: true },
   });
   expect(openRes.ok).toBe(true);
   if (!openRes.ok || !openRes.activeHouseholdId) throw new Error("expected household");
@@ -282,11 +282,11 @@ it("auto-seeds owner email into sender_allowlist and provisions a memorable inge
     role: "owner",
   }).getSettings();
   expect(openSettings.forwardAddress).toMatch(MEMORABLE_ADDR);
-  expect(openSettings.senderAllowlist).toEqual(["alice.smith@gmail.com"]);
+  expect(openSettings.senderAllowlist).toEqual(["alice.smith@example.com"]);
 
   // 2. Invite-based create_household redemption
   const inv = await new InviteStore(env.DB).createHouseholdInvite({
-    email: "Bob.Jones@gmail.com",
+    email: "Bob.Jones@example.com",
     householdName: "Jones Family",
     invitedByUserId: openRes.userId,
   });
@@ -294,7 +294,7 @@ it("auto-seeds owner email into sender_allowlist and provisions a memorable inge
     db: env.DB,
     ring,
     env: { SIGNUP_MODE: "invite_only", INGEST_DOMAIN: "ingest.example.com" },
-    google: { sub: "g-inv-1", email: "bob.jones@gmail.com", name: "Bob", emailAuthoritative: true },
+    google: { sub: "g-inv-1", email: "bob.jones@example.com", name: "Bob", emailAuthoritative: true },
     inviteTokenHash: await sha256Hex(inv.token),
   });
   expect(inviteRes.ok).toBe(true);
@@ -305,7 +305,7 @@ it("auto-seeds owner email into sender_allowlist and provisions a memorable inge
     role: "owner",
   }).getSettings();
   expect(inviteSettings.forwardAddress).toMatch(MEMORABLE_ADDR);
-  expect(inviteSettings.senderAllowlist).toEqual(["bob.jones@gmail.com"]);
+  expect(inviteSettings.senderAllowlist).toEqual(["bob.jones@example.com"]);
   expect(inviteSettings.forwardAddress).not.toBe(openSettings.forwardAddress);
 
   // 3. AccountStore.createHousehold directly (POST /api/households path)
@@ -322,5 +322,5 @@ it("auto-seeds owner email into sender_allowlist and provisions a memorable inge
     role: "owner",
   }).getSettings();
   expect(directSettings.forwardAddress).toMatch(MEMORABLE_ADDR);
-  expect(directSettings.senderAllowlist).toEqual(["alice.smith@gmail.com"]);
+  expect(directSettings.senderAllowlist).toEqual(["alice.smith@example.com"]);
 });

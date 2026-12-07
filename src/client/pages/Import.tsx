@@ -18,18 +18,6 @@ import "./import.css";
 
 export type ImportTab = "upload" | "extractions";
 
-function resolveInitialTab(initialTab?: ImportTab): ImportTab {
-  if (initialTab) return initialTab;
-  try {
-    if (new URLSearchParams(window.location.search).get("tab") === "extractions") {
-      return "extractions";
-    }
-  } catch {
-    /* non-browser environment */
-  }
-  return "upload";
-}
-
 export function Import({
   api = defaultApi,
   initialTab,
@@ -39,7 +27,7 @@ export function Import({
 }) {
   const canWrite = useCanWrite();
   const [location, setLocation] = useLocation();
-  const [tab, setTab] = useState<ImportTab>(() => resolveInitialTab(initialTab));
+  const [tab, setTab] = useState<ImportTab>(initialTab ?? "upload");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);

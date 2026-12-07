@@ -108,9 +108,9 @@ describe("Import page", () => {
     const emails = [
       {
         id: "ie-1",
-        from: "hiltonhonors@badgerops.net",
+        from: "reservations@hotel.example.com",
         to: "olive-osprey@thetravelhq.app",
-        subject: "Fwd: Your Mar-14-2027 Confirmation #3133099673",
+        subject: "Fwd: Your Mar-14-2027 Confirmation #TEST000123",
         status: "failed" as const,
         error: "Extraction failed: The model found no bookings in this email",
         receivedAt: "2026-12-06T20:00:00.000Z",
@@ -160,14 +160,14 @@ describe("Import page", () => {
     // Switch to the Email extractions tab.
     await userEvent.click(screen.getByRole("radio", { name: /email extractions/i }));
     expect(
-      await screen.findByText("Fwd: Your Mar-14-2027 Confirmation #3133099673"),
+      await screen.findByText("Fwd: Your Mar-14-2027 Confirmation #TEST000123"),
     ).toBeInTheDocument();
     expect(screen.getByText("Delta Flight Receipt")).toBeInTheDocument();
 
     // Filter to Failed only.
     await userEvent.click(screen.getByRole("button", { name: /failed/i }));
     expect(
-      screen.getByText("Fwd: Your Mar-14-2027 Confirmation #3133099673"),
+      screen.getByText("Fwd: Your Mar-14-2027 Confirmation #TEST000123"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Delta Flight Receipt")).not.toBeInTheDocument();
 

@@ -171,7 +171,7 @@ describe("InboundEmailDetailDialog", () => {
       .mockResolvedValueOnce({
         ...failedMeta,
         ...RETAINED,
-        textBody: "Hilton confirmation #3133099673",
+        textBody: "Hotel confirmation #TEST000123",
         calendars: [],
         drafts: [],
       })
@@ -180,20 +180,20 @@ describe("InboundEmailDetailDialog", () => {
         status: "extracted",
         error: null,
         ...RETAINED,
-        textBody: "Hilton confirmation #3133099673",
+        textBody: "Hotel confirmation #TEST000123",
         calendars: [],
         drafts: [{
           id: "draft-99",
           inboundEmailId: "ie-failed",
           ordinal: 0,
           kind: "lodging",
-          title: "Hilton Garden Inn",
+          title: "Example Garden Inn",
           location: "Boise, ID",
           startsAt: "2027-03-14T22:00:00.000Z",
           startsAtTz: "America/Boise",
           endsAt: null,
           endsAtTz: null,
-          confirmationNumber: "3133099673",
+          confirmationNumber: "TEST000123",
           source: "ai",
           extracted: { extractionProvider: "workers-ai" },
           status: "pending",
@@ -206,7 +206,7 @@ describe("InboundEmailDetailDialog", () => {
       inboundEmailId: "ie-failed",
       status: "extracted" as const,
       error: null,
-      bookings: [{ kind: "lodging" as const, title: "Hilton Garden Inn" }],
+      bookings: [{ kind: "lodging" as const, title: "Example Garden Inn" }],
     }));
     const onReextracted = vi.fn();
     const api = { inboundEmails: { get }, imports: { reextract } };
@@ -224,7 +224,7 @@ describe("InboundEmailDetailDialog", () => {
     await userEvent.click(retryBtn);
 
     expect(reextract).toHaveBeenCalledWith("ie-failed");
-    expect(await screen.findByText("Hilton Garden Inn")).toBeInTheDocument();
+    expect(await screen.findByText("Example Garden Inn")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/extracted 1 booking/i);
     expect(onReextracted).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /retry extraction/i })).not.toBeInTheDocument();
