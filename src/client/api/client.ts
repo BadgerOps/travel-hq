@@ -16,6 +16,7 @@ import type {
   CreateTripInput,
   DocumentField,
   DraftBooking,
+  EmailDeliveryResult,
   UpdateDraftBookingInput,
   HouseholdSettings,
   Identity,
@@ -153,7 +154,18 @@ export type HouseholdInvite = {
 };
 
 /** Returned only at creation: the one time the copy-link exists in plaintext. */
-export type CreatedHouseholdInvite = HouseholdInvite & { url: string };
+export type CreatedHouseholdInvite = HouseholdInvite & {
+  url: string;
+  emailDelivery?: EmailDeliveryResult;
+};
+
+export type InvitedHouseholdMember = HouseholdMember & {
+  emailDelivery?: EmailDeliveryResult;
+};
+
+export type InvitedTripMember = TripMember & {
+  emailDelivery?: EmailDeliveryResult;
+};
 
 export function createApi(config: ApiConfig = {}) {
   const doFetch = config.fetch ?? globalThis.fetch;
@@ -349,7 +361,7 @@ export function createApi(config: ApiConfig = {}) {
       members: (tripId: string) =>
         request<TripMember[]>(`/api/trips/${seg(tripId)}/members`),
       invite: (tripId: string, email: string, role: TripMemberRole) =>
-        request<TripMember>(
+        request<InvitedTripMember>(
           `/api/trips/${seg(tripId)}/members`,
           jsonBody("POST", { email, role }),
         ),
@@ -595,7 +607,7 @@ export function createApi(config: ApiConfig = {}) {
        * wall rather than the app — the UI has to say so or this looks broken.
        */
       invite: (input: { email: string; role: "admin" | "viewer"; displayName?: string }) =>
-        request<HouseholdMember>("/api/household/members", jsonBody("POST", input)),
+        request<InvitedHouseholdMember>("/api/household/members", jsonBody("POST", input)),
       /** Owner-only. Takes the ACCOUNT id, not the person id. */
       setRole: (userId: string, role: "admin" | "viewer") =>
         request<HouseholdMember>(
@@ -622,6 +634,16 @@ export function createApi(config: ApiConfig = {}) {
           request<CreatedHouseholdInvite>("/api/household/invites", jsonBody("POST", input)),
         revoke: (inviteId: string) =>
           request<HouseholdInvite>(`/api/household/invites/${seg(inviteId)}`, { method: "DELETE" }),
+      },
+    },
+    /** Instance Admin invites for founding new households (#92). */
+    admin: {
+      invites: {
+        list: () => request<HouseholdInvite[]>("/api/admin/invites"),
+        create: (input: { email: string; householdName?: string }) =>
+          request<CreatedHouseholdInvite>("/api/admin/invites", jsonBody("POST", input)),
+        revoke: (inviteId: string) =>
+          request<HouseholdInvite>(`/api/admin/invites/${seg(inviteId)}`, { method: "DELETE" }),
       },
     },
     imports: {

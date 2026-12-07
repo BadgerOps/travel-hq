@@ -323,12 +323,12 @@ function InviteForm({
   const [role, setRole] = useState<InvitableRole>("viewer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [invited, setInvited] = useState<string | null>(null);
+  const [invitedMessage, setInvitedMessage] = useState<string | null>(null);
 
   async function submit() {
     setBusy(true);
     setError(null);
-    setInvited(null);
+    setInvitedMessage(null);
     try {
       const member = await api.household.invite({
         email: email.trim(),
@@ -336,7 +336,18 @@ function InviteForm({
         ...(displayName.trim() ? { displayName: displayName.trim() } : {}),
       });
       onInvited(member);
-      setInvited(member.email ?? email.trim());
+      const addr = member.email ?? email.trim();
+      if (!googleSignIn) {
+        setInvitedMessage(`${addr} is in the household. Add them to Cloudflare Access so they can sign in.`);
+      } else if (member.emailDelivery?.status === "sent") {
+        setInvitedMessage(`${addr} is in the household — an invite email has been sent.`);
+      } else if (member.emailDelivery?.status === "failed") {
+        setInvitedMessage(
+          `${addr} is in the household (email could not be sent: ${member.emailDelivery.reason}). They can sign in with Google.`,
+        );
+      } else {
+        setInvitedMessage(`${addr} is in the household. They can sign in with Google.`);
+      }
       setEmail("");
       setDisplayName("");
     } catch (err) {
@@ -357,17 +368,14 @@ function InviteForm({
       </h5>
 
       {/* THE SENTENCE THIS FORM CANNOT DO WITHOUT.
-          Inviting writes database rows and sends nothing. Cloudflare Access is
-          a separate system that decides who may authenticate at all, and an
-          address Access does not admit reaches a login wall rather than Travel
-          HQ. Without saying so, the owner invites their partner, nothing
-          arrives, the partner cannot get in, and the feature looks broken when
-          it worked exactly as designed. Adding the address to Access is a
-          manual step for whoever runs this. */}
+          Under Cloudflare Access, inviting writes database rows and sends
+          nothing: an address Access does not admit reaches a login wall rather
+          than Travel HQ. Under Google sign-in, adding sends a welcome email
+          when outbound mail is configured. */}
       {googleSignIn ? (
         <p className="member-invite-note" role="note">
-          This does not send anything. It adds them to the household now; they can sign in with
-          Google using this address whenever they like.
+          Adds them to the household immediately and emails them a sign-in link. They can sign in
+          with Google using this address whenever they like.
         </p>
       ) : (
         <p className="member-invite-note" role="note">
@@ -416,11 +424,9 @@ function InviteForm({
           {error}
         </p>
       )}
-      {invited && (
+      {invitedMessage && (
         <p className="text-muted field-hint" style={{ margin: 0 }} role="status">
-          {googleSignIn
-            ? `${invited} is in the household. They can sign in with Google.`
-            : `${invited} is in the household. Add them to Cloudflare Access so they can sign in.`}
+          {invitedMessage}
         </p>
       )}
     </>
@@ -501,11 +507,11 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
     <>
       <div className="hr" />
       <h5 className="section-kicker" style={{ margin: 0 }}>
-        Invite links
+        Invite by email &amp; link
       </h5>
       <p className="member-invite-note" role="note">
-        Make a link and send it however you like. It works once, for 14 days, and only for someone
-        signing in with Google as that address.
+        Sends a formatted invite email and generates a one-time link valid for 14 days (only for
+        someone signing in with Google as that address).
       </p>
       <div className="member-invite-form">
         <label className="field">
@@ -535,17 +541,26 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
           disabled={busy || email.trim() === ""}
           onClick={() => void create()}
         >
-          <LinkSimple size={14} /> Create link
+          <LinkSimple size={14} /> Send invite
         </button>
       </div>
 
       {created && (
-        <p className="member-invite-link" role="status">
-          <input readOnly value={created.url} aria-label={`Invite link for ${created.email}`} />{" "}
-          <button type="button" className="btn btn-secondary" onClick={() => void copy(created.url)}>
-            <Copy size={14} /> {copied ? "Copied" : "Copy link"}
-          </button>
-        </p>
+        <div role="status" style={{ display: "grid", gap: 6 }}>
+          <p className="text-muted field-hint" style={{ margin: 0 }}>
+            {created.emailDelivery?.status === "sent"
+              ? `Invite email sent to ${created.email}. You can also copy the one-time link below:`
+              : created.emailDelivery?.status === "failed"
+                ? `Invite created, but the email could not be sent (${created.emailDelivery.reason}). Copy and share the link below:`
+                : `Invite link created for ${created.email}. Copy and share it below:`}
+          </p>
+          <p className="member-invite-link" style={{ margin: 0 }}>
+            <input readOnly value={created.url} aria-label={`Invite link for ${created.email}`} />{" "}
+            <button type="button" className="btn btn-secondary" onClick={() => void copy(created.url)}>
+              <Copy size={14} /> {copied ? "Copied" : "Copy link"}
+            </button>
+          </p>
+        </div>
       )}
 
       {error && (

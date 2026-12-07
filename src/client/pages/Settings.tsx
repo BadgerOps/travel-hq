@@ -17,6 +17,7 @@ import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
+import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
@@ -76,7 +77,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [testError, setTestError] = useState<string | null>(null);
   const [testBookings, setTestBookings] = useState<ExtractedBooking[]>([]);
   const canWrite = useCanWrite();
-  const isOwner = useIdentity()?.role === "owner";
+  const identity = useIdentity();
+  const isOwner = identity?.role === "owner";
+  const isInstanceAdmin = identity?.instanceAdmin === true && identity?.authMode === "google";
   // The SAVED provider, not the form's unsaved choice: the badge states what
   // extraction is actually billed to right now.
   const byoAnthropic =
@@ -336,6 +339,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 including whose mail may write into it. */}
             <HouseholdMembers api={api} />
             {isOwner && <HouseholdAdmin api={api} />}
+            {isInstanceAdmin && <InstanceInvitesCard api={api} />}
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />
             <form noValidate onSubmit={save} className="card settings-form">

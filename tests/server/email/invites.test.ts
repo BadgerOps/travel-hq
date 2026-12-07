@@ -1,0 +1,256 @@
+import { describe, expect, it, vi } from "vitest";
+import { env } from "cloudflare:test";
+import { createApp } from "../../../src/server/index.js";
+import type { AppBindings } from "../../../src/server/index.js";
+import type { Identity } from "../../../src/server/auth.js";
+import { Keyring } from "../../../src/server/crypto/envelope.js";
+import {
+  renderInviteEmail,
+  resolveFromEmail,
+  sendInviteEmail,
+} from "../../../src/server/email/invites.js";
+
+const ring = new Keyring("test", { test: crypto.getRandomValues(new Uint8Array(32)) });
+
+describe("invite email rendering and delivery", () => {
+  it("renders escaped HTML and plain text for a join_household invite", () => {
+    const email = renderInviteEmail({
+      kind: "join_household",
+      to: "guest@example.com",
+      householdName: "The <Examples> & Co",
+      role: "admin",
+      inviterName: 'Pat "Ace"',
+      inviterEmail: "pat@example.com",
+      inviteUrl: "https://app.thetravelhq.app/invite#tok123",
+      expiresAt: "2026-12-20T00:00:00.000Z",
+    });
+    expect(email.subject).toBe("You're invited to join The <Examples> & Co on Travel HQ");
+    expect(email.html).toContain("The &lt;Examples&gt; &amp; Co");
+    expect(email.html).toContain("Pat &quot;Ace&quot; (pat@example.com)");
+    expect(email.html).toContain('href="https://app.thetravelhq.app/invite#tok123"');
+    expect(email.html).toContain("Accept invitation");
+    expect(email.html).toContain("December 20, 2026");
+    expect(email.html).not.toContain("<Examples>");
+    expect(email.text).toContain("Accept invitation: https://app.thetravelhq.app/invite#tok123");
+    expect(email.text).toContain("Admin");
+  });
+
+  it("renders direct_member, create_household, and trip_member templates", () => {
+    const direct = renderInviteEmail({
+      kind: "direct_member",
+      to: "alex@example.com",
+      householdName: "The Example Family",
+      role: "viewer",
+      inviterName: null,
+      inviterEmail: "pat@example.com",
+      appUrl: "https://app.thetravelhq.app",
+    });
+    expect(direct.subject).toBe("You've been added to The Example Family on Travel HQ");
+    expect(direct.html).toContain("Open Travel HQ");
+
+    const found = renderInviteEmail({
+      kind: "create_household",
+      to: "friend@example.com",
+      householdName: "The Smiths",
+      inviterName: "Pat",
+      inviterEmail: "pat@example.com",
+      inviteUrl: "https://app.thetravelhq.app/invite#newfam",
+      expiresAt: "2026-12-20T00:00:00.000Z",
+    });
+    expect(found.subject).toBe("You're invited to set up The Smiths on Travel HQ");
+    expect(found.html).toContain("Set up The Smiths on Travel HQ");
+
+    const trip = renderInviteEmail({
+      kind: "trip_member",
+      to: "cousin@example.com",
+      tripTitle: "Japan Spring",
+      tripDestination: "Tokyo & Kyoto",
+      tripDates: "2027-04-01 to 2027-04-12",
+      role: "editor",
+      inviterName: "Pat",
+      inviterEmail: "pat@example.com",
+      tripUrl: "https://app.thetravelhq.app/trips/t-1",
+    });
+    expect(trip.subject).toBe('You\'re invited to "Japan Spring" on Travel HQ');
+    expect(trip.html).toContain("Tokyo &amp; Kyoto");
+    expect(trip.html).toContain("2027-04-01 to 2027-04-12");
+    expect(trip.html).toContain("View trip");
+  });
+
+  it("resolves EMAIL_FROM with fallback to hello@INGEST_DOMAIN", () => {
+    expect(resolveFromEmail({ EMAIL_FROM: "invites@thetravelhq.app", INGEST_DOMAIN: "thetravelhq.app" }))
+      .toBe("invites@thetravelhq.app");
+    expect(resolveFromEmail({ INGEST_DOMAIN: "thetravelhq.app" })).toBe("hello@thetravelhq.app");
+    expect(resolveFromEmail({})).toBeNull();
+  });
+
+  it("skips cleanly when EMAIL binding is absent and maps Cloudflare errors without throwing", async () => {
+    const payload = {
+      kind: "direct_member" as const,
+      to: "alex@example.com",
+      householdName: "Home",
+      role: "viewer" as const,
+      inviterName: "Pat",
+      inviterEmail: "pat@example.com",
+      appUrl: "https://app.thetravelhq.app",
+    };
+
+    expect(await sendInviteEmail({ INGEST_DOMAIN: "thetravelhq.app" }, payload)).toMatchObject({
+      status: "skipped",
+    });
+
+    const send = vi.fn(async () => ({ messageId: "msg-123" }));
+    expect(
+      await sendInviteEmail({ EMAIL: { send }, EMAIL_FROM: "hello@thetravelhq.app" }, payload),
+    ).toEqual({ status: "sent", messageId: "msg-123" });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: { name: "Travel HQ", email: "hello@thetravelhq.app" },
+        to: "alex@example.com",
+        replyTo: { name: "Pat", email: "pat@example.com" },
+      }),
+    );
+
+    const restricted = Object.assign(new Error("recipient restricted"), {
+      code: "E_RECIPIENT_PLAN_RESTRICTED",
+    });
+    const failed = await sendInviteEmail(
+      { EMAIL: { send: vi.fn(async () => { throw restricted; }) }, EMAIL_FROM: "hello@thetravelhq.app" },
+      payload,
+    );
+    expect(failed.status).toBe("failed");
+    if (failed.status === "failed") {
+      expect(failed.reason).toMatch(/verified destination addresses/i);
+    }
+  });
+});
+
+describe("invite routes send transactional emails when EMAIL binding is present", () => {
+  async function seedHousehold() {
+    const at = "2026-12-06T00:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO household (id, name, created_at) VALUES (?, ?, ?)")
+        .bind("hh-mail", "The Example Family", at),
+      env.DB.prepare("INSERT OR IGNORE INTO user (id, email, display_name, created_at) VALUES (?, ?, ?, ?)")
+        .bind("u-owner", "owner@example.com", "Pat Example", at),
+      env.DB.prepare("INSERT OR IGNORE INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)")
+        .bind("hh-mail", "u-owner", "owner"),
+    ]);
+  }
+
+  it("emails on household invite link, direct add, admin household invite, and trip invite", async () => {
+    await seedHousehold();
+    const identity: Identity = {
+      userId: "u-owner",
+      email: "owner@example.com",
+      householdId: "hh-mail",
+      role: "owner",
+    };
+    const send = vi.fn(async () => ({ messageId: "cf-msg-1" }));
+    const app = createApp({
+      verify: async () => identity,
+      authenticate: async () => ({
+        userId: "u-owner",
+        email: "owner@example.com",
+        displayName: "Pat Example",
+        activeHouseholdId: "hh-mail",
+        via: "session",
+      }),
+      ring,
+    });
+    const bindings = {
+      DB: env.DB,
+      EMAIL: { send },
+      EMAIL_FROM: "hello@thetravelhq.app",
+      APP_ORIGIN: "https://app.thetravelhq.app",
+      INSTANCE_ADMIN_EMAILS: "owner@example.com",
+    } as unknown as AppBindings;
+
+    const jsonPost = (body: unknown): RequestInit => ({
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    // 1. Household invite link
+    const invRes = await app.request(
+      "/api/household/invites",
+      jsonPost({ email: "partner@example.com", role: "admin" }),
+      bindings,
+    );
+    expect(invRes.status).toBe(201);
+    const invBody = (await invRes.json()) as { url: string; emailDelivery: { status: string } };
+    expect(invBody.emailDelivery).toEqual({ status: "sent", messageId: "cf-msg-1" });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "partner@example.com",
+        subject: "You're invited to join The Example Family on Travel HQ",
+        html: expect.stringContaining(invBody.url),
+      }),
+    );
+
+    // 2. Direct household member add
+    const memRes = await app.request(
+      "/api/household/members",
+      jsonPost({ email: "teen@example.com", role: "viewer", displayName: "Alex" }),
+      bindings,
+    );
+    expect(memRes.status).toBe(201);
+    const memBody = (await memRes.json()) as { emailDelivery: { status: string } };
+    expect(memBody.emailDelivery).toEqual({ status: "sent", messageId: "cf-msg-1" });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "teen@example.com",
+        subject: "You've been added to The Example Family on Travel HQ",
+      }),
+    );
+
+    // 3. Instance admin create_household invite
+    const adminRes = await app.request(
+      "/api/admin/invites",
+      jsonPost({ email: "friend@example.com", householdName: "The Smiths" }),
+      bindings,
+    );
+    expect(adminRes.status).toBe(201);
+    const adminBody = (await adminRes.json()) as { url: string; emailDelivery: { status: string } };
+    expect(adminBody.emailDelivery).toEqual({ status: "sent", messageId: "cf-msg-1" });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "friend@example.com",
+        subject: "You're invited to set up The Smiths on Travel HQ",
+        html: expect.stringContaining(adminBody.url),
+      }),
+    );
+
+    // 4. Trip member invite
+    const createdTripRes = await app.request(
+      "/api/trips",
+      jsonPost({
+        title: "Summer Trip 2030",
+        destination: "Example City, ID",
+        startsOn: "2030-06-01",
+        endsOn: "2030-06-08",
+      }),
+      bindings,
+    );
+    expect(createdTripRes.status).toBe(201);
+    const createdTrip = (await createdTripRes.json()) as { id: string };
+
+    const tripRes = await app.request(
+      `/api/trips/${createdTrip.id}/members`,
+      jsonPost({ email: "cousin@example.com", role: "viewer" }),
+      bindings,
+    );
+    expect(tripRes.status).toBe(201);
+    const tripBody = (await tripRes.json()) as { emailDelivery: { status: string } };
+    expect(tripBody.emailDelivery).toEqual({ status: "sent", messageId: "cf-msg-1" });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "cousin@example.com",
+        subject: 'You\'re invited to "Summer Trip 2030" on Travel HQ',
+        html: expect.stringContaining(`https://app.thetravelhq.app/trips/${createdTrip.id}`),
+      }),
+    );
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+});

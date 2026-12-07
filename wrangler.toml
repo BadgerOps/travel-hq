@@ -1,6 +1,6 @@
 name = "travel-hq"
 main = "src/server/worker.ts"
-compatibility_date = "2025-06-01"
+compatibility_date = "2026-12-04"
 compatibility_flags = ["nodejs_compat"]
 
 # The Vite build output. not_found_handling = "single-page-application" makes
@@ -202,6 +202,11 @@ bucket_name = "travel-hq-production-photos"
 binding = "BLOBS"
 bucket_name = "travel-hq-production-blobs"
 
+# Native Cloudflare Email Service binding for transactional invite emails.
+# Requires `thetravelhq.app` to be onboarded in Cloudflare Email Sending.
+[[env.production.send_email]]
+name = "EMAIL"
+
 # Production runs app-native Google OIDC (#85, #108) with SIGNUP_MODE=invite_only
 # and per-household memorable ingest addresses on thetravelhq.app (#110) via
 # Cloudflare Email Routing catch-all (custom addresses like hello@ run first).
@@ -215,6 +220,7 @@ GOOGLE_CLIENT_ID = "895060549708-sam4170q4oeiligu9n2sfr5q77ru7slo.apps.googleuse
 APP_ORIGIN = "https://app.thetravelhq.app"
 SIGNUP_MODE = "invite_only"
 INGEST_DOMAIN = "thetravelhq.app"
+EMAIL_FROM = "hello@thetravelhq.app"
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
 VAPID_SUBJECT = "mailto:hello@thetravelhq.app"
 
