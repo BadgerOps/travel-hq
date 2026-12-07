@@ -1,9 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { AccountStore } from "../repos/account.js";
 import { HouseholdMemberRepo } from "../repos/household-member.js";
 import type { InvitableRole } from "../repos/household-member.js";
 import { HouseholdRepo } from "../repos/household.js";
 import { HouseholdInviteRepo } from "../repos/invite.js";
+import { appOrigin } from "../oidc/config.js";
+import { sendInviteEmail } from "../email/invites.js";
 import type { AppEnv } from "../index.js";
 import { inviteLink } from "./households.js";
 
@@ -59,14 +62,29 @@ household.post("/members", async (c) => {
   }
   // Owner-only, enforced in the repository rather than here, so a non-HTTP
   // caller gets the same answer -- the same arrangement as /api/audit.
-  return c.json(
-    await new HouseholdMemberRepo(c.get("db"), c.get("identity")).invite({
-      email: parsed.data.email,
-      role: parsed.data.role as InvitableRole,
-      displayName: parsed.data.displayName,
-    }),
-    201,
-  );
+  const identity = c.get("identity");
+  const member = await new HouseholdMemberRepo(c.get("db"), identity).invite({
+    email: parsed.data.email,
+    role: parsed.data.role as InvitableRole,
+    displayName: parsed.data.displayName,
+  });
+  let emailDelivery = undefined;
+  if (member.status === "invited" && member.email) {
+    const [currentHousehold, inviter] = await Promise.all([
+      new HouseholdRepo(c.get("db"), identity).current().catch(() => null),
+      new AccountStore(c.get("db")).findById(identity.userId).catch(() => null),
+    ]);
+    emailDelivery = await sendInviteEmail(c.env, {
+      kind: "direct_member",
+      to: member.email,
+      householdName: currentHousehold?.name ?? "your household",
+      role: member.role ?? (parsed.data.role as InvitableRole),
+      inviterName: inviter?.displayName ?? null,
+      inviterEmail: identity.email,
+      appUrl: appOrigin(c.env, c.req.raw),
+    });
+  }
+  return c.json(emailDelivery ? { ...member, emailDelivery } : member, 201);
 });
 
 /**
@@ -168,11 +186,27 @@ household.post("/invites", async (c) => {
   }
   const parsed = createInviteSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: "Invalid invitation", details: parsed.error.issues }, 400);
-  const invite = await new HouseholdInviteRepo(c.get("db"), c.get("identity")).create({
+  const identity = c.get("identity");
+  const invite = await new HouseholdInviteRepo(c.get("db"), identity).create({
     email: parsed.data.email,
     role: parsed.data.role as InvitableRole,
   });
-  return c.json(inviteLink(c, invite), 201);
+  const linked = inviteLink(c, invite);
+  const [currentHousehold, inviter] = await Promise.all([
+    new HouseholdRepo(c.get("db"), identity).current().catch(() => null),
+    new AccountStore(c.get("db")).findById(identity.userId).catch(() => null),
+  ]);
+  const emailDelivery = await sendInviteEmail(c.env, {
+    kind: "join_household",
+    to: invite.email,
+    householdName: currentHousehold?.name ?? "your household",
+    role: invite.role,
+    inviterName: inviter?.displayName ?? null,
+    inviterEmail: identity.email,
+    inviteUrl: linked.url,
+    expiresAt: invite.expiresAt,
+  });
+  return c.json({ ...linked, emailDelivery }, 201);
 });
 
 household.delete("/invites/:inviteId", async (c) =>
