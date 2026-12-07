@@ -77,12 +77,12 @@ export type RenderedEmail = {
 
 const FROM_NAME = "Travel HQ";
 
-/** Resolve the sender address from EMAIL_FROM or hello@<INGEST_DOMAIN>. */
+/** Resolve the sender address from EMAIL_FROM or invites@<INGEST_DOMAIN>. */
 export function resolveFromEmail(env: Pick<InviteEmailEnv, "EMAIL_FROM" | "INGEST_DOMAIN">): string | null {
   const explicit = env.EMAIL_FROM?.trim();
   if (explicit) return explicit;
   const domain = env.INGEST_DOMAIN?.trim().replace(/^@+/, "");
-  if (domain) return `hello@${domain}`;
+  if (domain) return `invites@${domain}`;
   return null;
 }
 

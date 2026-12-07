@@ -220,7 +220,7 @@ GOOGLE_CLIENT_ID = "895060549708-sam4170q4oeiligu9n2sfr5q77ru7slo.apps.googleuse
 APP_ORIGIN = "https://app.thetravelhq.app"
 SIGNUP_MODE = "invite_only"
 INGEST_DOMAIN = "thetravelhq.app"
-EMAIL_FROM = "hello@thetravelhq.app"
+EMAIL_FROM = "invites@thetravelhq.app"
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
 VAPID_SUBJECT = "mailto:hello@thetravelhq.app"
 
