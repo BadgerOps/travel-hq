@@ -100,13 +100,15 @@ describe("HouseholdMembers owner controls", () => {
     expect(api.household.invites.list).not.toHaveBeenCalled();
   });
 
-  it("under Google sign-in, an owner creates a copy-link invite and sees it once", async () => {
+  it("under Google sign-in, an owner sends an invite and sees the copy-link once", async () => {
     const api = membersApi();
     asIdentity("owner", "google", <HouseholdMembers api={api as never} />);
     await userEvent.type(await screen.findByLabelText("Invite link email"), "new@example.com");
-    await userEvent.click(screen.getByRole("button", { name: /Create link/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Send invite/ }));
     expect(api.household.invites.create).toHaveBeenCalledWith({ email: "new@example.com", role: "viewer" });
     expect(await screen.findByLabelText("Invite link for new@example.com")).toHaveValue("https://trips.example/invite#abc");
+    // No emailDelivery in the response (mail not configured): falls back to share-the-link copy.
+    expect(screen.getByText(/Invite link created for new@example.com/)).toBeInTheDocument();
     // The Access-era wording is gone under Google sign-in.
     expect(screen.queryByText(/Cloudflare Access/)).not.toBeInTheDocument();
   });
