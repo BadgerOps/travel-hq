@@ -20,6 +20,9 @@ import {
   type TripMemberRole,
 } from "../repos/trip-access.js";
 import { CollaborativeTripRepo } from "../repos/collaborative-trip.js";
+import { AccountStore } from "../repos/account.js";
+import { appOrigin } from "../oidc/config.js";
+import { sendInviteEmail } from "../email/invites.js";
 import { VISIBILITIES } from "../repos/booking.js";
 import { tripScopeOf } from "../trip-authorization.js";
 
@@ -357,14 +360,33 @@ trips.post("/:tripId/members", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid trip invitation", details: parsed.error.issues }, 400);
   }
-  return c.json(
-    await new TripAccessRepo(c.get("db"), c.get("identity")).invite(
-      c.req.param("tripId"),
-      parsed.data.email,
-      parsed.data.role satisfies TripMemberRole,
-    ),
-    201,
+  const identity = c.get("identity");
+  const tripId = c.req.param("tripId");
+  const member = await new TripAccessRepo(c.get("db"), identity).invite(
+    tripId,
+    parsed.data.email,
+    parsed.data.role satisfies TripMemberRole,
   );
+  const [trip, inviter] = await Promise.all([
+    new TripRepo(c.get("db"), identity).findById(tripId).catch(() => null),
+    new AccountStore(c.get("db")).findById(identity.userId).catch(() => null),
+  ]);
+  const tripDates =
+    trip?.startsOn && trip?.endsOn
+      ? `${trip.startsOn} to ${trip.endsOn}`
+      : trip?.startsOn ?? trip?.endsOn ?? null;
+  const emailDelivery = await sendInviteEmail(c.env, {
+    kind: "trip_member",
+    to: member.email,
+    tripTitle: trip?.title ?? "a shared trip",
+    tripDestination: trip?.destination ?? null,
+    tripDates,
+    role: member.role,
+    inviterName: inviter?.displayName ?? null,
+    inviterEmail: identity.email,
+    tripUrl: `${appOrigin(c.env, c.req.raw)}/trips/${encodeURIComponent(tripId)}`,
+  });
+  return c.json({ ...member, emailDelivery }, 201);
 });
 
 trips.delete("/:tripId/members/:userId", async (c) => {
