@@ -179,3 +179,53 @@
 @media (max-width: 420px) {
   .card-protection-row { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* Cards & Points Optimizer — Coming Soon teaser */
+.cards-coming-soon {
+  display: grid;
+  gap: 20px;
+}
+.cards-coming-soon-hero {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.cards-coming-soon-title {
+  margin: 0;
+}
+.cards-coming-soon-lead {
+  margin: 0;
+  max-width: 62ch;
+}
+.cards-coming-soon-actions {
+  margin-top: 4px;
+}
+.cards-coming-soon-grid {
+  gap: 14px;
+}
+.cards-coming-soon-item {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.cards-coming-soon-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cards-coming-soon-item-head .card-title {
+  margin: 0;
+  font-size: 15px;
+}
+.cards-coming-soon-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
+}
+

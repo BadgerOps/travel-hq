@@ -1,4 +1,5 @@
 import { AiUsageRepo } from "./repos/ai-usage.js";
+import { BillingRepo } from "./repos/billing.js";
 import { HouseholdSettingsRepo } from "./repos/household-settings.js";
 import { DuplicateInboundEmailError, InboundEmailRepo } from "./repos/inbound-email.js";
 import type { InboundEmail } from "./repos/inbound-email.js";
@@ -41,6 +42,7 @@ export type EmailIngestEnv = {
   INGEST_DOMAIN?: string;
   AI_DAILY_EXTRACTION_LIMIT?: string;
   AI_MONTHLY_EXTRACTION_LIMIT?: string;
+  BILLING_ENFORCED?: string;
 };
 
 /**
@@ -250,6 +252,18 @@ export async function handleInboundEmail(
   // Extraction owns its own fail-soft status transitions. Keep it outside the
   // ingest catch so an unexpected extractor bug cannot create a second row for
   // a message that was already stored successfully.
+  if (!(await BillingRepo.isProForHousehold(env.DB, match.householdId, env))) {
+    try {
+      await repo.markFailed(
+        stored.id,
+        "Family Pro is required for automatic email import.",
+      );
+    } catch (err) {
+      console.error("[email-ingest] failed to mark billing-gated email as failed", err);
+    }
+    return;
+  }
+
   const provider = await resolveExtractionProvider({
     settings: match.settings,
     ai: env.AI,

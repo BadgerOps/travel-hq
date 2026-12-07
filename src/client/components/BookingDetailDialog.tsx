@@ -9,6 +9,7 @@ import type {
   Person,
 } from "../api/types.js";
 import { formatDeadline } from "../lib/cancellation.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { RefundabilityBadge } from "./RefundabilityBadge.js";
 import { useCanWrite } from "../api/identity.js";
 import { formatBookingWhen } from "../lib/dates.js";
@@ -50,6 +51,7 @@ export function BookingDetailDialog({
   onSaved,
   onDeleted,
   onClose,
+  cardsEnabled = CARDS_OPTIMIZER_ENABLED,
 }: {
   booking: Booking;
   people?: Person[];
@@ -66,6 +68,7 @@ export function BookingDetailDialog({
   /** Called after the booking is deleted; the parent closes and reloads. */
   onDeleted?: () => void;
   onClose: () => void;
+  cardsEnabled?: boolean;
 }) {
   const [artifact, setArtifact] = useState<BookingSourceArtifact | null | undefined>(
     undefined,
@@ -311,7 +314,7 @@ export function BookingDetailDialog({
             {booking.cancellationTerms}
           </div>
         )}
-        {booking.paidWithCardId && (
+        {cardsEnabled && booking.paidWithCardId && (
           <div className="card-meta">
             Paid with{" "}
             {cards?.find((c) => c.id === booking.paidWithCardId)?.name ?? "a household card"}

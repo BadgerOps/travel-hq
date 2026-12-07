@@ -11,6 +11,8 @@ import type {
 } from "../api/types.js";
 import { Dialog } from "../components/Dialog.js";
 import { errorMessage } from "../lib/errors.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 
 const COLLABORATOR_LABELS: Record<CollaboratorRole, string> = {
   contributor: "Can add their own",
@@ -198,6 +200,8 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
   const [role, setRole] = useState<CollaboratorRole>("contributor");
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const billing = useBilling(api);
+  const hostingLocked = isFeatureLocked(billing, "trip_collaboration_host");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -260,26 +264,35 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
       <strong style={{ fontSize: 14 }}>Collaborating households</strong>
       <p className="text-muted" style={{ margin: 0 }}>
         Invite another household to plan this trip with you. Each household's bookings stay
-        private to it unless its owners slide them to Shared — and its cards, people and other
-        trips are never visible here.
+        private to it unless its owners slide them to Shared — and its{" "}
+        {CARDS_OPTIMIZER_ENABLED ? "cards, people and other" : "people and other"}
+        {" "}trips are never visible here.
       </p>
 
-      <div className="trip-access-form">
-        <label className="field">
-          <span>Household access</span>
-          <select
-            aria-label="Household access"
-            value={role}
-            onChange={(event) => setRole(event.target.value as CollaboratorRole)}
-          >
-            <option value="contributor">{COLLABORATOR_LABELS.contributor}</option>
-            <option value="viewer">{COLLABORATOR_LABELS.viewer}</option>
-          </select>
-        </label>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void createLink()}>
-          <LinkSimple size={14} /> Create invite link
-        </button>
-      </div>
+      {hostingLocked ? (
+        <UpgradePrompt
+          compact
+          title="Host multi-household trips"
+          description="Upgrade to Family Pro to invite another household onto trips you host. Joining trips shared by others is always free."
+        />
+      ) : (
+        <div className="trip-access-form">
+          <label className="field">
+            <span>Household access</span>
+            <select
+              aria-label="Household access"
+              value={role}
+              onChange={(event) => setRole(event.target.value as CollaboratorRole)}
+            >
+              <option value="contributor">{COLLABORATOR_LABELS.contributor}</option>
+              <option value="viewer">{COLLABORATOR_LABELS.viewer}</option>
+            </select>
+          </label>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void createLink()}>
+            <LinkSimple size={14} /> Create invite link
+          </button>
+        </div>
+      )}
 
       {link && (
         <label className="field">

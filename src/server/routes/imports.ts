@@ -1,4 +1,5 @@
 import { AiUsageRepo } from "../repos/ai-usage.js";
+import { BillingRepo } from "../repos/billing.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -145,6 +146,7 @@ imports.post("/create-trip", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid imported trip", details: parsed.error.issues }, 400);
   }
+  await new BillingRepo(c.get("db"), c.get("identity")).requireTripSlot(c.env);
   const created = await new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring"))
     .createTripFromDrafts(parsed.data satisfies CreateTripFromDraftsInput);
   await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
@@ -198,6 +200,7 @@ imports.patch("/drafts/:draftId", async (c) => {
 });
 
 imports.post("/file", async (c) => {
+  await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "email_import");
   let body: FormData;
   try {
     body = await c.req.formData();
@@ -284,6 +287,7 @@ imports.post("/:inboundEmailId/reextract", async (c) => {
   if (identity.role === "viewer") {
     throw new ForbiddenError("Viewers may not re-run extraction");
   }
+  await new BillingRepo(c.get("db"), identity).requireFeature(c.env, "email_import");
   const emails = new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS);
   let email = await emails.findById(c.req.param("inboundEmailId"));
   if (!email) throw new NotFoundError("Inbound email not found in this household");

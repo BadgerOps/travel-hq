@@ -9,6 +9,7 @@ import type {
 import { currentEndpoint, disablePush, enablePush, pushAvailability } from "../lib/push.js";
 import type { PushAvailability } from "../lib/push.js";
 import { errorMessage } from "../lib/errors.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import "../pages/settings.css";
 
 /*
@@ -57,6 +58,8 @@ export const NotificationsCard = memo(function NotificationsCard({
   const [testResults, setTestResults] = useState<TestNotificationResult[] | null>(null);
 
   const group = api.notifications;
+  const billing = useBilling(api);
+  const pushLocked = isFeatureLocked(billing, "push_notifications");
 
   function adopt(next: NotificationSettingsResponse) {
     setState(next);
@@ -289,6 +292,12 @@ export const NotificationsCard = memo(function NotificationsCard({
               Turn off on this device
             </button>
           </div>
+        ) : pushLocked ? (
+          <UpgradePrompt
+            compact
+            title="Daily digests & flight reminders"
+            description="Enable Web Push alerts on your phone and tablet with Family Pro."
+          />
         ) : (
           <div>
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void enable()}>

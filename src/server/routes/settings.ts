@@ -1,5 +1,6 @@
 import { isJsonAction } from "./request.js";
 import { AiUsageRepo, AiQuotaError } from "../repos/ai-usage.js";
+import { BillingRepo } from "../repos/billing.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -70,6 +71,7 @@ settings.post("/forward-address/regenerate", async (c) => {
   if (!isJsonAction(c.req.raw)) {
     return c.json({ error: "Address regeneration requires application/json" }, 415);
   }
+  await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "email_import");
   return c.json(await new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring"))
     .provisionForwardAddress(c.env.INGEST_DOMAIN, true));
 });
@@ -116,6 +118,7 @@ settings.get("/ai-models", async (c) => {
 });
 
 settings.post("/extraction-test", async (c) => {
+  await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "email_import");
   let body: unknown;
   try {
     body = await c.req.json();

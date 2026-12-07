@@ -19,6 +19,8 @@ import {
 } from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
 import { useIdentity } from "../api/identity.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
 const money = (c: number) =>
@@ -33,6 +35,7 @@ export function DecisionBoard({
   collaborative = false,
   householdName = "your household",
   moderator = true,
+  cardsEnabled = CARDS_OPTIMIZER_ENABLED,
 }: {
   tripId: string;
   api?: typeof defaultApi;
@@ -43,6 +46,7 @@ export function DecisionBoard({
   householdName?: string;
   /** The trip's own household moderates other households' SHARED options. */
   moderator?: boolean;
+  cardsEnabled?: boolean;
 }) {
   const [groups, setGroups] = useState<DecisionGroup[]>([]),
     [title, setTitle] = useState(""),
@@ -50,17 +54,19 @@ export function DecisionBoard({
     [busy, setBusy] = useState(false),
     [cards, setCards] = useState<CardWithPerks[]>([]);
   const viewerId = useIdentity()?.userId ?? null;
+  const billing = useBilling(api);
+  const decisionLocked = !collaborative && isFeatureLocked(billing, "decision_board");
   useEffect(() => {
     void api.decisions
       .list(tripId)
       .then(setGroups)
       .catch((e) => setError(String(e)));
-    if (canWrite)
+    if (canWrite && cardsEnabled)
       void api.cards
         .list()
         .then(setCards)
         .catch(() => {});
-  }, [api, tripId, canWrite]);
+  }, [api, tripId, canWrite, cardsEnabled]);
   async function act(
     path: string,
     method: "POST" | "PUT" | "DELETE",
@@ -86,9 +92,9 @@ export function DecisionBoard({
           Decisions
         </h3>
         <p className="text-muted decision-board-desc">
-          Compare alternatives before adding a winner to your itinerary. Credit
-          estimates use the selected unused statement credit; they do not reserve
-          or spend it.
+          {cardsEnabled
+            ? "Compare alternatives before adding a winner to your itinerary. Credit estimates use the selected unused statement credit; they do not reserve or spend it."
+            : "Compare alternatives side by side and vote before adding a winner to your itinerary."}
         </p>
       </header>
       {error && (
@@ -96,31 +102,38 @@ export function DecisionBoard({
           {error}
         </p>
       )}
-      {canWrite && (
-        <form
-          className="decision-new-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act("", "POST", { title });
-            setTitle("");
-          }}
-        >
-          <div className="field">
-            <label htmlFor={`decision-new-${tripId}`}>Decision name</label>
-            <input
-              id={`decision-new-${tripId}`}
-              className="input"
-              required
-              placeholder="e.g. Where do we stay in Lisbon?"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <button className="btn btn-primary" disabled={busy}>
-            <Plus size={14} aria-hidden="true" /> Add decision
-          </button>
-        </form>
-      )}
+      {canWrite &&
+        (decisionLocked ? (
+          <UpgradePrompt
+            compact
+            title="Pre-Booking Decision Boards"
+            description="Compare flight, hotel, and activity options side by side and vote together in Family Pro."
+          />
+        ) : (
+          <form
+            className="decision-new-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act("", "POST", { title });
+              setTitle("");
+            }}
+          >
+            <div className="field">
+              <label htmlFor={`decision-new-${tripId}`}>Decision name</label>
+              <input
+                id={`decision-new-${tripId}`}
+                className="input"
+                required
+                placeholder="e.g. Where do we stay in Lisbon?"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <button className="btn btn-primary" disabled={busy}>
+              <Plus size={14} aria-hidden="true" /> Add decision
+            </button>
+          </form>
+        ))}
       {groups.map((g) => {
         const decided = g.status === "decided";
         const openCount = g.options.filter((o) => o.status === "open").length;
@@ -180,6 +193,7 @@ export function DecisionBoard({
                     busy={busy}
                     collaborative={collaborative}
                     householdName={householdName}
+                    cardsEnabled={cardsEnabled}
                     canWrite={canWrite}
                     canManage={
                       canWrite && g.status === "open" && (o.ownedByViewer !== false || moderator)
@@ -205,6 +219,7 @@ export function DecisionBoard({
             {canWrite && g.status === "open" && (
               <OptionForm
                 cards={cards}
+                cardsEnabled={cardsEnabled}
                 busy={busy}
                 collaborative={collaborative}
                 householdName={householdName}
@@ -277,6 +292,7 @@ function OptionCard({
   busy,
   collaborative,
   householdName,
+  cardsEnabled,
   canWrite,
   canManage,
   onSharing,
@@ -290,6 +306,7 @@ function OptionCard({
   busy: boolean;
   collaborative: boolean;
   householdName: string;
+  cardsEnabled: boolean;
   canWrite: boolean;
   canManage: boolean;
   onSharing: (next: Sharing) => void;
@@ -344,7 +361,7 @@ function OptionCard({
         ) : (
           <div className="option-price">
             {money(o.cost_cents)}
-            {(o.points_used ?? 0) > 0 && (
+            {cardsEnabled && (o.points_used ?? 0) > 0 && (
               <span className="option-points">
                 {" "}
                 + {(o.points_used ?? 0).toLocaleString()} {o.points_program ?? "points"}
@@ -352,20 +369,22 @@ function OptionCard({
             )}
           </div>
         )}
-        {credited && (
+        {cardsEnabled && credited && (
           <div className="option-net">
             <Sparkle size={12} aria-hidden="true" /> Net {money(o.netCents!)} after credit
           </div>
         )}
-        <span
-          className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}
-        >
-          {o.cost_cents === null
-            ? "CPP hidden — cost not shared"
-            : o.cpp === null
-              ? "CPP unavailable — enter a comparable cash price"
-              : `${o.cpp.toFixed(2)} CPP`}
-        </span>
+        {cardsEnabled && (
+          <span
+            className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}
+          >
+            {o.cost_cents === null
+              ? "CPP hidden — cost not shared"
+              : o.cpp === null
+                ? "CPP unavailable — enter a comparable cash price"
+                : `${o.cpp.toFixed(2)} CPP`}
+          </span>
+        )}
       </div>
 
       {collaborative && canWrite && o.ownedByViewer !== false && (
@@ -474,12 +493,14 @@ function Vote({
 }
 function OptionForm({
   cards,
+  cardsEnabled,
   busy,
   save,
   collaborative = false,
   householdName = "your household",
 }: {
   cards: CardWithPerks[];
+  cardsEnabled: boolean;
   busy: boolean;
   save: (v: unknown) => Promise<void>;
   collaborative?: boolean;
@@ -521,12 +542,13 @@ function OptionForm({
           ends_at_tz: f.get("end") ? String(f.get("timezone")) : null,
           kind: String(f.get("kind")),
           cost_cents: Math.round(Number(f.get("cash")) * 100),
-          points_used: Number(f.get("points")),
-          points_program: String(f.get("program")) || null,
-          cash_comparable_cents: f.get("comparable")
-            ? Math.round(Number(f.get("comparable")) * 100)
-            : null,
-          credit_perk_id: f.get("credit") || null,
+          points_used: cardsEnabled ? Number(f.get("points")) : 0,
+          points_program: cardsEnabled ? String(f.get("program")) || null : null,
+          cash_comparable_cents:
+            cardsEnabled && f.get("comparable")
+              ? Math.round(Number(f.get("comparable")) * 100)
+              : null,
+          credit_perk_id: cardsEnabled ? f.get("credit") || null : null,
           ...(collaborative
             ? { visibility: sharing.visibility, share_cost: sharing.shareCost }
             : {}),
@@ -535,7 +557,11 @@ function OptionForm({
     >
       <div className="decision-form-head">
         <span className="card-kicker">Add an option</span>
-        <span className="text-muted">Cash, points and a comparable price give you a CPP.</span>
+        <span className="text-muted">
+          {cardsEnabled
+            ? "Cash, points and a comparable price give you a CPP."
+            : "Add details and price to compare options."}
+        </span>
       </div>
       <div className="decision-form-grid">
         <F id={id} name="title" label="Option title" wide>
@@ -623,44 +649,48 @@ function OptionForm({
             required
           />
         </F>
-        <F id={id} name="points" label="Points">
-          <input
-            id={`${id}-points`}
-            className="input"
-            name="points"
-            type="number"
-            min="0"
-            step="1"
-            defaultValue="0"
-          />
-        </F>
-        <F id={id} name="program" label="Points program">
-          <input id={`${id}-program`} className="input" name="program" />
-        </F>
-        <F id={id} name="comparable" label="Comparable cash price ($)">
-          <input
-            id={`${id}-comparable`}
-            className="input"
-            name="comparable"
-            type="number"
-            min="0"
-            step="0.01"
-          />
-        </F>
-        <F id={id} name="credit" label="Applicable household credit" wide>
-          <select id={`${id}-credit`} className="input" name="credit">
-            <option value="">None</option>
-            {cards.flatMap((c) =>
-              c.perks
-                .filter((p) => !p.usedThisPeriod && p.kind === "statement_credit")
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {c.name}: {p.name} ({money(p.valueCents ?? 0)})
-                  </option>
-                )),
-            )}
-          </select>
-        </F>
+        {cardsEnabled && (
+          <>
+            <F id={id} name="points" label="Points">
+              <input
+                id={`${id}-points`}
+                className="input"
+                name="points"
+                type="number"
+                min="0"
+                step="1"
+                defaultValue="0"
+              />
+            </F>
+            <F id={id} name="program" label="Points program">
+              <input id={`${id}-program`} className="input" name="program" />
+            </F>
+            <F id={id} name="comparable" label="Comparable cash price ($)">
+              <input
+                id={`${id}-comparable`}
+                className="input"
+                name="comparable"
+                type="number"
+                min="0"
+                step="0.01"
+              />
+            </F>
+            <F id={id} name="credit" label="Applicable household credit" wide>
+              <select id={`${id}-credit`} className="input" name="credit">
+                <option value="">None</option>
+                {cards.flatMap((c) =>
+                  c.perks
+                    .filter((p) => !p.usedThisPeriod && p.kind === "statement_credit")
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {c.name}: {p.name} ({money(p.valueCents ?? 0)})
+                      </option>
+                    )),
+                )}
+              </select>
+            </F>
+          </>
+        )}
       </div>
       {collaborative && (
         <SharingSlider

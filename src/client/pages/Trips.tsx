@@ -7,6 +7,7 @@ import { errorMessage } from "../lib/errors.js";
 import { TripCard } from "../home/TripCard.js";
 import { TripForm } from "../components/TripForm.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
+import { UpgradePrompt, useBilling } from "../components/UpgradePrompt.js";
 import { useCanWrite } from "../api/identity.js";
 import "../home/home.css";
 
@@ -24,6 +25,12 @@ export function Trips({
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const canWrite = useCanWrite();
+  const billing = useBilling(api);
+  const atFreeTripCap = Boolean(
+    billing?.billingEnforced &&
+      billing.activeTripLimit !== null &&
+      billing.activeTripCount >= billing.activeTripLimit,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -92,6 +99,15 @@ export function Trips({
         <p className="warning" role="alert">
           {notice}
         </p>
+      )}
+
+      {atFreeTripCap && (
+        <div style={{ marginBottom: 14 }}>
+          <UpgradePrompt
+            title={`You've reached your ${billing!.activeTripLimit} active trip limit on Free Starter`}
+            description="Complete or cancel your current trip to start another, or upgrade to Family Pro for unlimited household trips."
+          />
+        </div>
       )}
 
       <PendingImportCard

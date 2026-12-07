@@ -25,6 +25,7 @@ import { appOrigin } from "../oidc/config.js";
 import { sendInviteEmail } from "../email/invites.js";
 import { VISIBILITIES } from "../repos/booking.js";
 import { tripScopeOf } from "../trip-authorization.js";
+import { BillingRepo } from "../repos/billing.js";
 
 // A cover photo URL is rendered straight into an <img src> on the trip card,
 // so only web-fetchable http(s) URLs or the app's own authenticated upload
@@ -408,6 +409,7 @@ trips.post("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid trip", details: parsed.error.issues }, 400);
   }
+  await new BillingRepo(c.get("db"), c.get("identity")).requireTripSlot(c.env);
   // A viewer role reaching requireWrite() throws ForbiddenError, which
   // createApp's app.onError maps via mapError() -- no local try/catch needed.
   return c.json(await new TripRepo(c.get("db"), c.get("identity")).create(parsed.data), 201);
@@ -424,11 +426,18 @@ trips.put("/:tripId", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid trip", details: parsed.error.issues }, 400);
   }
+  const tripRepo = new TripRepo(c.get("db"), c.get("identity"));
+  if (parsed.data.status === "planning" || parsed.data.status === "active") {
+    const existing = await tripRepo.findById(c.req.param("tripId"));
+    if (existing && (existing.status === "complete" || existing.status === "cancelled")) {
+      await new BillingRepo(c.get("db"), c.get("identity")).requireTripSlot(c.env);
+    }
+  }
   // NotFoundError (404), ForbiddenError (403), and the date-ordering
   // ValidationError (400) all reach app.onError, which is the single place
   // that decides status. No local try/catch.
   return c.json(
-    await new TripRepo(c.get("db"), c.get("identity")).update(
+    await tripRepo.update(
       c.req.param("tripId"),
       parsed.data satisfies UpdateTripInput,
     ),

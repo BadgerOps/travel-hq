@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../index.js";
 import { COLLABORATOR_ROLES, CollaborativeTripRepo } from "../repos/collaborative-trip.js";
+import { BillingRepo } from "../repos/billing.js";
 import { appOrigin } from "../oidc/config.js";
 import { isJsonAction } from "./request.js";
 
@@ -54,6 +55,10 @@ tripCollaborators.post("/:tripId/collaborator-invites", async (c) => {
   if (!parsed.ok) return parsed.res;
   const input = inviteSchema.safeParse(parsed.body);
   if (!input.success) return c.json({ error: "Invalid invite", details: input.error.issues }, 400);
+  await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(
+    c.env,
+    "trip_collaboration_host",
+  );
   const { invite, token } = await repo(c).createInvite(c.req.param("tripId"), input.data.role);
   // The ONE time the token exists outside a hash. A #fragment is never sent
   // to a server, so the link a household owner pastes into a chat cannot

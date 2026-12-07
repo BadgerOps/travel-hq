@@ -34,7 +34,7 @@ const api = {
 };
 
 describe("refundability on the booking detail dialog", () => {
-  it("shows the badge, the deadline in its own zone, the terms and the paying card", async () => {
+  it("shows the badge, the deadline in its own zone, and the terms (hiding card by default)", async () => {
     render(
       <BookingDetailDialog
         booking={booking}
@@ -46,7 +46,20 @@ describe("refundability on the booking detail dialog", () => {
     expect(await screen.findByText("Credit only")).toHaveAttribute("data-refundability", "credit_only");
     expect(screen.getByText(/Free cancellation until Wed, Oct 7, 6:00\s?PM MDT/)).toBeInTheDocument();
     expect(screen.getByText("Cancellations receive a future credit.")).toBeInTheDocument();
-    expect(screen.getByText("Paid with Sapphire Reserve")).toBeInTheDocument();
+    expect(screen.queryByText("Paid with Sapphire Reserve")).not.toBeInTheDocument();
+  });
+
+  it("shows the paying card when cardsEnabled is turned on", async () => {
+    render(
+      <BookingDetailDialog
+        booking={booking}
+        cards={[{ id: "c1", name: "Sapphire Reserve" }] as never}
+        cardsEnabled
+        api={api as never}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("Paid with Sapphire Reserve")).toBeInTheDocument();
   });
 
   it("shows no badge for a booking whose refundability was never recorded", async () => {

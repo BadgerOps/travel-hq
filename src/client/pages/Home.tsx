@@ -15,6 +15,7 @@ import { IdleTripHero } from "../home/IdleTripHero.js";
 import { TripCard } from "../home/TripCard.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { CancellationRadar } from "../home/CancellationRadar.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { radarEntries } from "../lib/cancellation.js";
 import "../home/home.css";
 
@@ -72,6 +73,8 @@ export function Home({
   now?: Date;
 }) {
   const canWrite = useCanWrite();
+  const billing = useBilling(api);
+  const radarLocked = isFeatureLocked(billing, "cancellation_radar");
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, Booking[]>>({});
@@ -204,12 +207,22 @@ export function Home({
       {/* Free-cancellation radar (#87): built from the per-trip booking lists
           already loaded above, so it costs no extra request and sees exactly
           the trips (and the access) this dashboard does. */}
-      <CancellationRadar
-        entries={radarEntries(visible, bookingsByTrip, now, today)}
-        api={api}
-        today={today}
-        canWrite={canWrite}
-      />
+      {radarLocked ? (
+        <div style={{ marginBottom: 18 }}>
+          <UpgradePrompt
+            compact
+            title="Free-Cancellation Radar"
+            description="Track every refundable hotel and car deadline with 14-day countdowns and one-click 48h reminders in Family Pro."
+          />
+        </div>
+      ) : (
+        <CancellationRadar
+          entries={radarEntries(visible, bookingsByTrip, now, today)}
+          api={api}
+          today={today}
+          canWrite={canWrite}
+        />
+      )}
 
       <div className="hero-row">
         {active ? (

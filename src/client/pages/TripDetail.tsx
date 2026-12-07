@@ -24,6 +24,8 @@ import { OverviewTab } from "../trip/OverviewTab.js";
 import { TravelersTab } from "../trip/TravelersTab.js";
 import { TripWarnings } from "../trip/TripWarnings.js";
 import { DuplicatesCard } from "../trip/DuplicatesCard.js";
+import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { ChecklistTab } from "../trip/ChecklistTab.js";
 import { DayView } from "../dayview/DayView.js";
 import { BookingDialog } from "../trip/BookingDialog.js";
@@ -220,6 +222,8 @@ export function TripDetail({
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const householdCanWrite = useCanWrite();
+  const billing = useBilling(api);
+  const linterLocked = isFeatureLocked(billing, "trip_linter");
   const [, navigate] = useLocation();
   // Bumped after any write, to re-run the core trip load. The Costs tab owns
   // its rollup request separately so opening Overview does not pay for cost
@@ -264,6 +268,10 @@ export function TripDetail({
   }, [api, id, reloadKey]);
 
   useEffect(() => {
+    if (!CARDS_OPTIMIZER_ENABLED) {
+      setCards(undefined);
+      return;
+    }
     // Separate from the core load and allowed to fail quietly: a perk tip is
     // a nice-to-have, and a cards hiccup must never cost the trip page.
     let cancelled = false;
@@ -503,19 +511,29 @@ export function TripDetail({
         </div>
       </header>
 
-      <TripWarnings
-        trip={trip}
-        travelers={travelers}
-        bookings={bookings}
-        people={people}
-        cards={cards}
-        today={today}
-        onFocusBooking={(bookingId) => {
-          const target = bookings.find((b) => b.id === bookingId);
-          if (target) setSelectedBooking(target);
-        }}
-        onOpenTab={(next) => selectTab(next)}
-      />
+      {linterLocked ? (
+        <div style={{ marginBottom: 14 }}>
+          <UpgradePrompt
+            compact
+            title="Trip Check warnings"
+            description="Automatically spot uncovered hotel nights, double-booked travelers, and tight airport connections with Family Pro."
+          />
+        </div>
+      ) : (
+        <TripWarnings
+          trip={trip}
+          travelers={travelers}
+          bookings={bookings}
+          people={people}
+          cards={cards}
+          today={today}
+          onFocusBooking={(bookingId) => {
+            const target = bookings.find((b) => b.id === bookingId);
+            if (target) setSelectedBooking(target);
+          }}
+          onOpenTab={(next) => selectTab(next)}
+        />
+      )}
 
       {/* Duplicate imports are trip-level news for the same reason an expiring
           passport is: a doubled flight is wrong in the day view, the cost
