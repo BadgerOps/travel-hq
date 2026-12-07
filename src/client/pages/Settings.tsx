@@ -86,14 +86,17 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     settings?.aiProvider === "anthropic" && (settings?.anthropicKeyConfigured ?? false);
   const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
-  async function refreshActivity() {
+  /** Loads the ingest feed; `isStale` lets the mount effect drop late results after unmount. */
+  async function refreshActivity(isStale: () => boolean = () => false) {
     const listActivity = api.inboundEmails?.list;
     if (!listActivity) return;
     try {
-      setActivity(await listActivity());
+      const rows = await listActivity();
+      if (isStale()) return;
+      setActivity(rows);
       setActivityError(null);
     } catch (err: unknown) {
-      if (!(err instanceof ApiError && err.status === 403)) {
+      if (!isStale() && !(err instanceof ApiError && err.status === 403)) {
         setActivityError(errorMessage(err));
       }
     }
@@ -151,19 +154,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       },
     );
 
-    const listActivity = api.inboundEmails?.list;
-    if (listActivity) {
-      listActivity().then(
-        (rows) => {
-          if (!cancelled) setActivity(rows);
-        },
-        (err: unknown) => {
-          if (!cancelled && !(err instanceof ApiError && err.status === 403)) {
-            setActivityError(errorMessage(err));
-          }
-        },
-      );
-    }
+    void refreshActivity(() => cancelled);
 
     const listReveals = api.audit?.reveals;
     if (listReveals) {

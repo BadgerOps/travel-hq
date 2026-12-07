@@ -225,7 +225,10 @@ export async function sendInviteEmail(
     return messageId ? { status: "sent", messageId } : { status: "sent" };
   } catch (err) {
     const reason = friendlyDeliveryError(err);
-    console.warn(`[email] failed to send ${payload.kind} invite to ${payload.to}: ${reason}`, err);
+    // Recipient deliberately omitted: production logs are fully sampled and
+    // an invitee's address is personal data. The kind + reason is enough to
+    // diagnose provider/setup failures.
+    console.warn(`[email] failed to send ${payload.kind} invite: ${reason}`);
     return { status: "failed", reason };
   }
 }
