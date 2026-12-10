@@ -1,8 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { AppRoutes } from "../../src/client/routes.js";
+import { Shell } from "../../src/client/components/Shell.js";
+import { ChunkErrorBoundary } from "../../src/client/components/ChunkErrorBoundary.js";
+import { api } from "../../src/client/api/client.js";
 
 // Every page under AppRoutes fetches on mount. Nothing here asserts on what
 // they render — only on which one is chosen — so the network is stubbed once,
@@ -13,6 +17,14 @@ beforeEach(() => {
     vi.fn(async () => new Response("[]", { headers: { "content-type": "application/json" } })),
   );
 });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function Boom(): never {
+  throw new Error("Failed to fetch dynamically imported module");
+}
 
 function renderAt(path: string) {
   const { hook, history } = memoryLocation({ path, record: true });
@@ -42,7 +54,7 @@ describe("routes", () => {
     // would be asserting the test double's behaviour, not the app's.
   });
 
-  it("routes /me and /audit rather than falling through to Not found", () => {
+  it("routes /me and /audit rather than falling through to Not found", async () => {
     const { unmount } = render(
       <Router hook={memoryLocation({ path: "/me" }).hook}>
         <AppRoutes />
@@ -56,7 +68,9 @@ describe("routes", () => {
         <AppRoutes />
       </Router>,
     );
-    expect(screen.getByRole("heading", { name: "Activity" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Activity" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("still answers an unknown path with Not found", () => {
@@ -64,13 +78,126 @@ describe("routes", () => {
     expect(screen.getByText("Not found")).toBeInTheDocument();
   });
 
-  it("routes /trip-invite to the household trip invite landing (#96)", () => {
+  it("routes /trip-invite to the household trip invite landing (#96)", async () => {
     render(
       <Router hook={memoryLocation({ path: "/trip-invite" }).hook}>
         <AppRoutes tripInviteToken={null} />
       </Router>,
     );
-    expect(screen.getByText("Trip invite link incomplete")).toBeInTheDocument();
+    expect(await screen.findByText("Trip invite link incomplete")).toBeInTheDocument();
     expect(screen.queryByText("Not found")).toBeNull();
+  });
+
+  it("updates document.title and renders an h1 across all static routes", async () => {
+    vi.spyOn(api.trips, "list").mockResolvedValue([]);
+    vi.spyOn(api.trips, "summaries").mockResolvedValue({ trips: [], bookingsByTrip: {} });
+    vi.spyOn(api.people, "list").mockResolvedValue([]);
+    vi.spyOn(api.checklist, "list").mockResolvedValue([]);
+
+    const cases: Array<[string, string]> = [
+      ["/", "Today · Travel HQ"],
+      ["/trips", "Trips · Travel HQ"],
+      ["/checklist", "Checklist · Travel HQ"],
+      ["/me", "You · Travel HQ"],
+      ["/audit", "Activity · Travel HQ"],
+      ["/cards", "Cards · Travel HQ"],
+      ["/import", "Import · Travel HQ"],
+      ["/extractions", "Email extractions · Travel HQ"],
+      ["/settings", "Settings · Travel HQ"],
+      ["/trip-invite", "Trip invite · Travel HQ"],
+      ["/nowhere", "Not found · Travel HQ"],
+    ];
+
+    for (const [path, expectedTitle] of cases) {
+      const { unmount } = render(
+        <Router hook={memoryLocation({ path }).hook}>
+          <AppRoutes tripInviteToken={null} />
+        </Router>,
+      );
+      await waitFor(
+        () => {
+          expect(document.title).toBe(expectedTitle);
+        },
+        { timeout: 5000 },
+      );
+      await waitFor(
+        () => {
+          expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+        },
+        { timeout: 5000 },
+      );
+      unmount();
+    }
+  }, 20000);
+
+  it("updates document.title to the trip title on /trips/:id once loaded", async () => {
+    vi.spyOn(api.trips, "get").mockResolvedValue({
+      id: "tokyo-1",
+      title: "Tokyo",
+      destination: "Tokyo, Japan",
+      startsOn: "2026-10-01",
+      endsOn: "2026-10-10",
+      status: "planning",
+      photoUrl: null,
+      notes: null,
+    });
+    vi.spyOn(api.people, "list").mockResolvedValue([]);
+    vi.spyOn(api.trips, "travelers").mockResolvedValue([]);
+    vi.spyOn(api.trips, "bookings").mockResolvedValue([]);
+
+    renderAt("/trips/tokyo-1");
+    await waitFor(
+      () => {
+        expect(document.title).toBe("Tokyo · Travel HQ");
+      },
+      { timeout: 5000 },
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Tokyo" })).toBeInTheDocument();
+  });
+
+  it("renders a single main landmark with no nested main on /trip-invite inside Shell", async () => {
+    render(
+      <Router hook={memoryLocation({ path: "/trip-invite" }).hook}>
+        <Shell>
+          <AppRoutes tripInviteToken={null} />
+        </Shell>
+      </Router>,
+    );
+    const mains = screen.getAllByRole("main");
+    expect(mains).toHaveLength(1);
+    expect(mains[0]).toHaveAttribute("id", "main-content");
+    expect(
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Trip invite link incomplete" },
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a reload prompt when a lazy chunk fails to load and resets on route change", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onReload = vi.fn();
+
+    try {
+      const { rerender } = render(
+        <ChunkErrorBoundary resetKey="/broken" onReload={onReload}>
+          <Boom />
+        </ChunkErrorBoundary>,
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load/i);
+      await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+      expect(onReload).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <ChunkErrorBoundary resetKey="/recovered" onReload={onReload}>
+          <p>Recovered view</p>
+        </ChunkErrorBoundary>,
+      );
+      expect(screen.getByText("Recovered view")).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

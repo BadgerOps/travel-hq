@@ -11,7 +11,8 @@ import type {
 import { formatDeadline } from "../lib/cancellation.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { RefundabilityBadge } from "./RefundabilityBadge.js";
-import { useCanWrite } from "../api/identity.js";
+import { useCanWrite, useIdentity } from "../api/identity.js";
+import { useIsOffline } from "../lib/connectivity.js";
 import { formatBookingWhen } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { formatMoney } from "../lib/money.js";
@@ -83,6 +84,9 @@ export function BookingDetailDialog({
   const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const canWrite = useCanWrite();
+  const identity = useIdentity();
+  const isHouseholdViewer = identity?.role === "viewer";
+  const offline = useIsOffline();
 
   /**
    * Permanent server-side delete; the dialog's snapshot then describes a row
@@ -101,7 +105,19 @@ export function BookingDetailDialog({
   }
 
   useEffect(() => {
+    if (isHouseholdViewer) {
+      setArtifact(undefined);
+      setError(null);
+      return;
+    }
+    if (!booking.sourceInboundEmailId) {
+      setArtifact(null);
+      setError(null);
+      return;
+    }
     let cancelled = false;
+    setArtifact(undefined);
+    setError(null);
     api.bookings.artifact(booking.id).then(
       (result) => {
         if (!cancelled) setArtifact(result.artifact);
@@ -113,7 +129,7 @@ export function BookingDetailDialog({
     return () => {
       cancelled = true;
     };
-  }, [api, booking.id]);
+  }, [api, booking.id, booking.sourceInboundEmailId, isHouseholdViewer]);
 
   useEffect(() => {
     const forBooking = api.notifications?.forBooking;
@@ -245,6 +261,8 @@ export function BookingDetailDialog({
               className="btn btn-secondary"
               style={{ marginLeft: "auto" }}
               aria-label={`Edit ${booking.title}`}
+              disabled={offline}
+              title={offline ? "Unavailable while offline" : undefined}
               onClick={() => setEditing(true)}
             >
               <PencilSimple size={14} /> Edit
@@ -255,6 +273,8 @@ export function BookingDetailDialog({
               type="button"
               className="btn btn-ghost"
               aria-label={`Delete ${booking.title}`}
+              disabled={offline}
+              title={offline ? "Unavailable while offline" : undefined}
               onClick={() => setConfirmingDelete(true)}
             >
               <Trash size={14} /> Delete
@@ -322,7 +342,9 @@ export function BookingDetailDialog({
         )}
         {hasDetails(booking.details, LOGISTICS_KEYS) && (
           <>
-            <h5 style={{ margin: "4px 0 0" }}>Booking details</h5>
+            <h3 className="heading-subsection" style={{ margin: "4px 0 0" }}>
+              Booking details
+            </h3>
             {/* The logistics are already rendered above, in their own block. */}
             <StructuredDetails value={booking.details} omit={[...LOGISTICS_KEYS]} />
           </>
@@ -331,7 +353,9 @@ export function BookingDetailDialog({
         {(people.length > 0 || canWrite) && (
           <>
             <hr className="hr" style={{ margin: "4px 0" }} />
-            <h5 style={{ margin: 0 }}>Travelers</h5>
+            <h3 className="heading-subsection" style={{ margin: 0 }}>
+              Travelers
+            </h3>
             <p className="text-muted" style={{ margin: 0 }}>
               Profile emails are linked automatically when the reservation identifies them. You can
               adjust this event manually.
@@ -373,7 +397,9 @@ export function BookingDetailDialog({
         {subscription && (
           <>
             <hr className="hr" style={{ margin: "4px 0" }} />
-            <h5 style={{ margin: 0 }}>Notifications</h5>
+            <h3 className="heading-subsection" style={{ margin: 0 }}>
+              Notifications
+            </h3>
             <p className="text-muted" style={{ margin: 0 }}>
               {explainSubscription(subscription)}
             </p>
@@ -416,46 +442,52 @@ export function BookingDetailDialog({
           </>
         )}
 
-        <hr className="hr" style={{ margin: "4px 0" }} />
-        <h5 style={{ margin: 0 }}>Source artifact</h5>
-        {error && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>
-            {error}
-          </p>
-        )}
-        {artifact === undefined && !error && (
-          <p className="text-muted" role="status" style={{ margin: 0 }}>
-            Loading parsed email…
-          </p>
-        )}
-        {artifact === null && (
-          <p className="text-muted" style={{ margin: 0 }}>
-            This booking was entered manually and has no source email.
-          </p>
-        )}
-        {artifact && (
-          <div style={{ display: "grid", gap: 8 }}>
-            <strong>{artifact.subject || "Untitled email"}</strong>
-            <div className="card-meta">
-              From {artifact.from} · {formatReceivedAt(artifact.receivedAt)}
-            </div>
-            {artifact.textBody ? (
-              <pre style={artifactTextStyle}>{artifact.textBody}</pre>
-            ) : (
-              <p className="text-muted" style={{ margin: 0 }}>
-                No readable message body was found.
+        {!isHouseholdViewer && (
+          <>
+            <hr className="hr" style={{ margin: "4px 0" }} />
+            <h3 className="heading-subsection" style={{ margin: 0 }}>
+              Source artifact
+            </h3>
+            {error && (
+              <p className="warning" role="alert" style={{ margin: 0 }}>
+                {error}
               </p>
             )}
-            {artifact.calendars.map((calendar, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
-              <details key={index}>
-                <summary>
-                  Calendar artifact {artifact.calendars.length > 1 ? index + 1 : ""}
-                </summary>
-                <pre style={artifactTextStyle}>{calendar}</pre>
-              </details>
-            ))}
-          </div>
+            {artifact === undefined && !error && (
+              <p className="text-muted" role="status" style={{ margin: 0 }}>
+                Loading parsed email…
+              </p>
+            )}
+            {artifact === null && (
+              <p className="text-muted" style={{ margin: 0 }}>
+                This booking was entered manually and has no source email.
+              </p>
+            )}
+            {artifact && (
+              <div style={{ display: "grid", gap: 8 }}>
+                <strong>{artifact.subject || "Untitled email"}</strong>
+                <div className="card-meta">
+                  From {artifact.from} · {formatReceivedAt(artifact.receivedAt)}
+                </div>
+                {artifact.textBody ? (
+                  <pre style={artifactTextStyle}>{artifact.textBody}</pre>
+                ) : (
+                  <p className="text-muted" style={{ margin: 0 }}>
+                    No readable message body was found.
+                  </p>
+                )}
+                {artifact.calendars.map((calendar, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
+                  <details key={index}>
+                    <summary>
+                      Calendar artifact {artifact.calendars.length > 1 ? index + 1 : ""}
+                    </summary>
+                    <pre style={artifactTextStyle}>{calendar}</pre>
+                  </details>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </Dialog>

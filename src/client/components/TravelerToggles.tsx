@@ -40,7 +40,7 @@ export function TravelerToggles({
               gap: 6,
               padding: "5px 11px",
               cursor: "pointer",
-              border: on ? undefined : "1px solid var(--color-divider)",
+              border: on ? undefined : "1px solid var(--color-control-border)",
               color: on ? undefined : "var(--color-neutral-400)",
               background: "none",
             }}

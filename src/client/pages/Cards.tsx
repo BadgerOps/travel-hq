@@ -8,6 +8,7 @@ import { useCanWrite } from "../api/identity.js";
 import { CardForm } from "../cards/CardForm.js";
 import { PerkForm } from "../cards/PerkForm.js";
 import { Dialog } from "../components/Dialog.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "./cards.css";
 
 const number = new Intl.NumberFormat("en-US");
@@ -236,7 +237,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Cards</h3>
+          <h1 className="heading-page">Cards</h1>
           <p className="page-subline">
             The household card portfolio: points balances and the credits each card carries, so
             nothing expires unused. Card numbers are never stored.
@@ -262,7 +263,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
         </p>
       )}
 
-      {!error && cards === null && <p className="text-muted">Loading…</p>}
+      {!error && cards === null && <LoadingState />}
 
       {!error && cards !== null && cards.length === 0 && (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
@@ -283,7 +284,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
         <>
           {totalUnspent > 0 && (
             <section className="card cards-summary">
-              <h6 className="card-kicker">Unspent credits</h6>
+              <h2 className="card-kicker">Unspent credits</h2>
               <div className="stat-big">
                 {formatMoney(totalUnspent)}{" "}
                 <span className="stat-note">still on the table this period, across every card</span>

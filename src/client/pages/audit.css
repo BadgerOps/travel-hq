@@ -33,11 +33,11 @@
    this is what the ones left behind look like. */
 .activity-item--self {
   border-left-color: var(--color-divider);
-  opacity: 0.72;
+  color: var(--color-text-secondary);
 }
 
 .activity-what {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -48,7 +48,7 @@
 .activity-ref {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  opacity: 0.6;
+  color: var(--color-text-muted);
 }
 
 .activity-meta {
@@ -67,7 +67,7 @@
 }
 .activity-foot p {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 @media (max-width: 560px) {

@@ -33,9 +33,11 @@ export {
 export type { SubscriptionKeys, EncryptPushPayloadOptions } from "./encrypt.js";
 
 export {
+  ALLOWED_PUSH_HOST_SUFFIXES,
   createVapidAuthorization,
   generateVapidKeys,
   importVapidPrivateKey,
+  validatePushEndpoint,
   vapidAudience,
   verifyVapidKeys,
   MAX_VAPID_EXPIRY_SECONDS,

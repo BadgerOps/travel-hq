@@ -31,6 +31,8 @@ import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
 import { BillingCard } from "../settings/BillingCard.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
+import { LoadingState, StatusMessage } from "../components/StatusMessage.js";
+import { SrOnly } from "../components/SrOnly.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
   MAX_WORKERS_AI_MAX_TOKENS,
@@ -361,7 +363,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   return (
     <>
       <SettingsHeader />
-      {settings === null && <p className="text-muted">Loading…</p>}
+      {settings === null && <LoadingState />}
       {settings !== null && (
         <div className="split-main-rail">
           <div className="settings-main">
@@ -375,7 +377,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />
             <form ref={formRef} noValidate onSubmit={save} className="card settings-form">
-              <h4>Extraction agent</h4>
+              <h2 className="heading-section">Extraction agent</h2>
               {saveError && (
                 <p className="warning" role="alert" style={{ margin: 0 }}>
                   {saveError}
@@ -387,7 +389,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 </p>
               )}
 
-              <h6 className="section-kicker">Email ingest</h6>
+              <h3 className="section-kicker">Email ingest</h3>
               <FormField
                 id="st-forward"
                 label="Forward address"
@@ -466,9 +468,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   day counts come from the same constants the purge enforces,
                   so this paragraph cannot drift away from the behaviour. */}
               <div className="settings-retention">
-                <h6 className="section-kicker" style={{ margin: 0 }}>
+                <h3 className="section-kicker" style={{ margin: 0 }}>
                   What is kept, and for how long
-                </h6>
+                </h3>
                 <p className="text-muted" style={{ margin: 0 }}>
                   Forwarded mail is stored encrypted, with the same key ring that protects passport
                   and confirmation numbers. The full message is kept for{" "}
@@ -485,9 +487,13 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               </div>
 
               <hr className="hr" />
-              <h6 className="section-kicker">Extraction model</h6>
+              <h3 className="section-kicker">Extraction model</h3>
               {(usage || byoAnthropic) && <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />}
-              {usageError && <p className="text-muted">{usageError}</p>}
+              {usageError && (
+                <StatusMessage variant="alert" className="text-muted">
+                  {usageError}
+                </StatusMessage>
+              )}
               <FormField id="st-provider" label="AI provider">
                 {(props) => (
                   <select
@@ -610,7 +616,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                     </div>
                   ) : (
                     <div>
-                      <span className="warning">Key will be removed when settings are saved.</span>
+                      <StatusMessage as="span" variant="status" className="warning">
+                        Key will be removed when settings are saved.
+                      </StatusMessage>
                       <button
                         type="button"
                         className="btn btn-ghost"
@@ -676,7 +684,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               )}
 
               <hr className="hr" />
-              <h6 className="section-kicker">Household guidance</h6>
+              <h3 className="section-kicker">Household guidance</h3>
               <FormField
                 id="st-instructions"
                 label="Household extraction instructions"
@@ -705,9 +713,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             </form>
 
             <form onSubmit={runTest} className="card settings-form">
-              <h4>
+              <h2 className="heading-section">
                 <Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction
-              </h4>
+              </h2>
               <p className="text-muted" style={{ margin: 0 }}>
                 Paste a confirmation to preview extraction. No bookings are saved. Workers AI tests
                 count toward your household limits.
@@ -762,9 +770,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   gap: 8,
                 }}
               >
-                <h4 className="section-kicker" style={{ margin: 0 }}>
+                <h2 className="section-kicker" style={{ margin: 0 }}>
                   Recent ingest activity
-                </h4>
+                </h2>
                 <Link href="/extractions" style={{ fontSize: 12, textDecoration: "none" }}>
                   View all →
                 </Link>
@@ -792,18 +800,22 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                       <button
                         type="button"
                         className="ingest-row"
-                        aria-label={`View parsed data for ${email.subject || "(no subject)"}`}
                         onClick={() => setViewingEmail(email)}
                       >
                         <span className="ingest-row-top">
-                          <span className="ingest-subject">{email.subject || "(no subject)"}</span>
+                          <span className="ingest-subject">{email.subject || "(no subject)"}</span>{" "}
                           <StatusChip status={email.status} />
-                        </span>
-                        <span className="ingest-from">From {email.from}</span>
-                        {email.error && <span className="warning">{email.error}</span>}
+                        </span>{" "}
+                        <span className="ingest-from">From {email.from}</span>{" "}
+                        {email.error && (
+                          <>
+                            <span className="warning">{email.error}</span>{" "}
+                          </>
+                        )}
                         <time className="card-meta" dateTime={email.receivedAt}>
                           {new Date(email.receivedAt).toLocaleString()}
                         </time>
+                        <SrOnly>, view parsed data</SrOnly>
                       </button>
                     </article>
                   ))}
@@ -867,9 +879,9 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
   const revealNoteId = useId();
   return (
     <section aria-label="Reveal activity">
-      <h4 className="section-kicker" style={{ margin: 0 }}>
+      <h2 className="section-kicker" style={{ margin: 0 }}>
         Reveal activity
-      </h4>
+      </h2>
       {entries.length === 0 ? (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
           <span className="card-title">
@@ -925,9 +937,9 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
 function AboutBuild() {
   return (
     <section aria-label="About this build">
-      <h4 className="section-kicker" style={{ margin: 0 }}>
+      <h2 className="section-kicker" style={{ margin: 0 }}>
         About this build
-      </h4>
+      </h2>
       <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
         <span className="card-title">
           <Info size={16} style={{ marginRight: 6 }} />
@@ -956,7 +968,7 @@ function SettingsHeader() {
   return (
     <header className="page-header">
       <div className="page-title-group">
-        <h3>Settings</h3>
+        <h1 className="heading-page">Settings</h1>
         <p className="page-subline">How the email ingest agent works for this household.</p>
       </div>
     </header>

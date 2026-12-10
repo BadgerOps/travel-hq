@@ -15,6 +15,7 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
+import { useAnnounce } from "./LiveAnnouncer.js";
 import { useIdentity } from "../api/identity.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -50,6 +51,7 @@ export function DecisionBoard({
     [cards, setCards] = useState<CardWithPerks[]>([]);
   const busyScopesRef = useRef<Set<string>>(new Set());
   const viewerId = useIdentity()?.userId ?? null;
+  const announce = useAnnounce();
   const billing = useBilling(api);
   const decisionLocked = !collaborative && isFeatureLocked(billing, "decision_board");
   useEffect(() => {
@@ -71,6 +73,7 @@ export function DecisionBoard({
     path: string,
     method: "POST" | "PUT" | "DELETE",
     body: unknown = {},
+    announcement?: string,
   ) {
     if (busyScopesRef.current.has(scope)) return;
     busyScopesRef.current.add(scope);
@@ -80,6 +83,7 @@ export function DecisionBoard({
       await api.decisions.action(tripId, path, method, body);
       setGroups(await api.decisions.list(tripId));
       onChanged();
+      if (announcement) announce(announcement);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -92,9 +96,9 @@ export function DecisionBoard({
     <section className="decision-board" aria-labelledby="decision-board-title">
       <header className="decision-board-head">
         <span className="card-kicker">Pre-Booking Decision Board</span>
-        <h3 id="decision-board-title" className="decision-board-title">
+        <h2 id="decision-board-title" className="decision-board-title">
           Decisions
-        </h3>
+        </h2>
         <p className="text-muted decision-board-desc">
           {cardsEnabled
             ? "Compare alternatives before adding a winner to your itinerary. Credit estimates use the selected unused statement credit; they do not reserve or spend it."
@@ -110,6 +114,7 @@ export function DecisionBoard({
         (decisionLocked ? (
           <UpgradePrompt
             compact
+            feature="decision_board"
             title="Pre-Booking Decision Boards"
             description="Compare flight, hotel, and activity options side by side and vote together in Family Pro."
           />
@@ -158,7 +163,7 @@ export function DecisionBoard({
           <section className="card decision-group" key={g.id} aria-label={g.title}>
             <div className="decision-group-head">
               <div className="decision-group-title">
-                <h4>{g.title}</h4>
+                <h3>{g.title}</h3>
                 {decided ? (
                   <span className="tag tag-ok">Decided</span>
                 ) : (
@@ -195,7 +200,13 @@ export function DecisionBoard({
                     aria-busy={groupBusy || undefined}
                     onClick={() => {
                       if (groupBusy) return;
-                      void act(groupScope, `/${g.id}`, "DELETE");
+                      void act(
+                        groupScope,
+                        `/${g.id}`,
+                        "DELETE",
+                        {},
+                        `Deleted decision ${g.title}.`,
+                      );
                     }}
                   >
                     <Trash size={13} aria-hidden="true" /> Delete decision
@@ -234,15 +245,35 @@ export function DecisionBoard({
                         })
                       }
                       onVote={(vote, note) =>
-                        void act(optionScope, `/${g.id}/options/${o.id}/vote`, "PUT", {
-                          vote,
-                          note,
-                        })
+                        void act(
+                          optionScope,
+                          `/${g.id}/options/${o.id}/vote`,
+                          "PUT",
+                          {
+                            vote,
+                            note,
+                          },
+                          vote ? `Vote saved for ${o.title}.` : `Vote removed for ${o.title}.`,
+                        )
                       }
                       onChoose={() =>
-                        void act(optionScope, `/${g.id}/options/${o.id}/choose`, "POST")
+                        void act(
+                          optionScope,
+                          `/${g.id}/options/${o.id}/choose`,
+                          "POST",
+                          {},
+                          `${o.title} chosen and added to itinerary.`,
+                        )
                       }
-                      onDelete={() => void act(optionScope, `/${g.id}/options/${o.id}`, "DELETE")}
+                      onDelete={() =>
+                        void act(
+                          optionScope,
+                          `/${g.id}/options/${o.id}`,
+                          "DELETE",
+                          {},
+                          `Deleted option ${o.title}.`,
+                        )
+                      }
                     />
                   );
                 })}
@@ -370,7 +401,7 @@ function OptionCard({
           </span>
         )}
       </div>
-      <h5 className="card-title option-title">{o.title}</h5>
+      <h4 className="card-title option-title">{o.title}</h4>
       {(o.location || o.starts_at || o.ends_at) && (
         <div className="option-meta">
           {o.location && (

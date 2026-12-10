@@ -8,11 +8,20 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { ApiError, api as defaultApi, getActiveHousehold, setActiveHousehold } from "./client.js";
+import {
+  ApiError,
+  api as defaultApi,
+  getActiveHousehold,
+  setActiveHousehold,
+  setOfflineUserRole,
+} from "./client.js";
 import type { HouseholdEntry } from "./client.js";
 import type { Identity } from "./types.js";
 import { applyTheme } from "../lib/theme.js";
 import { DEFAULT_THEME_ID, isThemeId } from "../../shared/themes.js";
+import { clearOfflineCache, offlineCache } from "../lib/offlineCache.js";
+import { setLastSyncedAt } from "../lib/connectivity.js";
+import { prefetchUpcomingTrips, resetPrefetchState } from "../lib/offlinePrefetch.js";
 
 const IdentityContext = createContext<Identity | null>(null);
 
@@ -113,7 +122,8 @@ export function TripRoleBoundary({
   return <TripRoleContext.Provider value={role}>{children}</TripRoleContext.Provider>;
 }
 
-type ProviderApi = Pick<typeof defaultApi, "me"> & Partial<Pick<typeof defaultApi, "households">>;
+type ProviderApi = Pick<typeof defaultApi, "me"> &
+  Partial<Pick<typeof defaultApi, "households" | "trips" | "people">>;
 
 export function IdentityProvider({
   api = defaultApi,
@@ -130,6 +140,10 @@ export function IdentityProvider({
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [signIn, setSignIn] = useState<"google" | "access" | null>(null);
   const signedOut = useCallback((err: ApiError) => {
+    setOfflineUserRole(null);
+    setLastSyncedAt(null);
+    resetPrefetchState();
+    void clearOfflineCache();
     setSignIn(err.signIn ?? null);
     setStatus("signedOut");
   }, []);
@@ -148,6 +162,7 @@ export function IdentityProvider({
         (me) => {
           if (isCancelled()) return;
           setIdentity(me);
+          setOfflineUserRole(me.role);
           if (me.theme !== undefined) {
             applyTheme(isThemeId(me.theme) ? me.theme : DEFAULT_THEME_ID);
           }
@@ -198,12 +213,37 @@ export function IdentityProvider({
     };
   }, [api, loadIdentity, signedOut]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const partition = activeHouseholdId ?? "__default__";
+    void offlineCache.getLatestSyncedAt(partition).then((syncedAt) => {
+      if (!cancelled) setLastSyncedAt(syncedAt);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeHouseholdId]);
+
+  useEffect(() => {
+    if (status !== "ready" || !api.trips || !api.people) return;
+    const prefetchApi = { trips: api.trips, people: api.people };
+    void prefetchUpcomingTrips(prefetchApi, { householdId: activeHouseholdId });
+    const onOnline = () => {
+      void prefetchUpcomingTrips(prefetchApi, { householdId: activeHouseholdId, force: true });
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+    };
+  }, [status, api, activeHouseholdId]);
+
   const switchHousehold = useCallback(
     async (id: string) => {
       if (!households.some((h) => h.id === id)) return;
       setActiveHousehold(id);
       setActiveId(id);
       setIdentity(null);
+      setOfflineUserRole(null);
       // Persist on the session too, so a new tab opens here. Best-effort:
       // the header already scopes every request from this tab.
       await api.households?.select(id).catch(() => undefined);

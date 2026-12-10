@@ -63,13 +63,21 @@ function renderHome(
   now = new Date(`${today}T12:00:00Z`),
   overrides: Record<string, unknown> = {},
 ) {
+  const flatBookings = days.flatMap((d) => (d as { bookings: unknown[] }).bookings);
+  const bookingsByTrip = Object.fromEntries(
+    (trips as { id: string }[]).map((trip) => [
+      trip.id,
+      flatBookings.filter((b) => (b as { tripId?: string }).tripId === trip.id),
+    ]),
+  );
   const api = {
     me: vi.fn(async () => {
       throw new Error("not used");
     }),
     trips: {
       list: vi.fn(async () => trips),
-      bookings: vi.fn(async () => days.flatMap((d) => (d as { bookings: unknown[] }).bookings)),
+      summaries: vi.fn(async () => ({ trips, bookingsByTrip })),
+      bookings: vi.fn(async () => flatBookings),
       itinerary: vi.fn(async () => days),
       revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
     },
@@ -137,7 +145,9 @@ describe("Home", () => {
     const { api } = renderHome([TRIP_FUTURE], [], "2026-07-20");
     expect(await screen.findByText(/Next trip/i)).toBeInTheDocument();
     expect(screen.queryByText(/NEXT UP/i)).not.toBeInTheDocument();
-    expect(api.trips.list).toHaveBeenCalledTimes(1);
+    expect(api.trips.summaries).toHaveBeenCalledTimes(1);
+    expect(api.trips.bookings).not.toHaveBeenCalled();
+    expect(api.trips.itinerary).not.toHaveBeenCalled();
   });
 
   it("masks the confirmation number in the hero", async () => {
@@ -212,21 +222,36 @@ describe("Home", () => {
     expect(await screen.findByText("then 1 more today")).toBeInTheDocument();
   });
 
-  it("fetches bookings for every visible trip so each card can tease its days", async () => {
+  it("loads trip summaries in one batch without per-trip booking requests", async () => {
+    const secondTrip = { ...TRIP_FUTURE, id: "t2", title: "Spring Break — Kauai" };
+    const secondBooking = booking({ id: "b2", tripId: "t2", title: "Kauai Flight" });
     const { api } = renderHome(
-      [TRIP_ACTIVE, { ...TRIP_FUTURE, id: "t2", title: "Spring Break — Kauai" }],
+      [TRIP_ACTIVE, secondTrip],
       [{ date: "2026-10-09", bookings: [BOOKING] }],
       "2026-10-09",
       new Date("2026-10-09T14:20:00Z"),
+      {
+        trips: {
+          list: vi.fn(),
+          summaries: vi.fn(async () => ({
+            trips: [TRIP_ACTIVE, secondTrip],
+            bookingsByTrip: { t1: [BOOKING], t2: [secondBooking] },
+          })),
+          bookings: vi.fn(),
+          itinerary: vi.fn(async () => [{ date: "2026-10-09", bookings: [BOOKING] }]),
+          revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
+        },
+      },
     );
     await screen.findByText(/NEXT UP/i);
-    await vi.waitFor(() => {
-      expect(api.trips.bookings).toHaveBeenCalledWith("t1");
-      expect(api.trips.bookings).toHaveBeenCalledWith("t2");
-    });
+    expect(screen.getByText("Kauai Flight")).toBeInTheDocument();
+    expect(api.trips.summaries).toHaveBeenCalledTimes(1);
+    expect(api.trips.bookings).not.toHaveBeenCalled();
+    expect(api.trips.itinerary).toHaveBeenCalledTimes(1);
+    expect(api.trips.itinerary).toHaveBeenCalledWith("t1");
   });
 
-  it("still renders trip cards when a per-trip bookings fetch fails", async () => {
+  it("still renders trip cards when a trip has no summary bookings entry", async () => {
     renderHome(
       [TRIP_ACTIVE],
       [{ date: "2026-10-09", bookings: [BOOKING] }],
@@ -235,9 +260,8 @@ describe("Home", () => {
       {
         trips: {
           list: vi.fn(async () => [TRIP_ACTIVE]),
-          bookings: vi.fn(async () => {
-            throw new Error("500");
-          }),
+          summaries: vi.fn(async () => ({ trips: [TRIP_ACTIVE], bookingsByTrip: {} })),
+          bookings: vi.fn(),
           itinerary: vi.fn(async () => [{ date: "2026-10-09", bookings: [BOOKING] }]),
           revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
         },
@@ -286,8 +310,9 @@ describe("Home", () => {
   it("reports an expired session rather than a raw error string", async () => {
     renderHome([], [], "2026-07-20", undefined, {
       trips: {
-        list: vi.fn(async () => {
-          throw new ApiError("/api/trips failed: Unauthorized", 401);
+        list: vi.fn(),
+        summaries: vi.fn(async () => {
+          throw new ApiError("/api/trip-summaries failed: Unauthorized", 401);
         }),
         bookings: vi.fn(),
         itinerary: vi.fn(),

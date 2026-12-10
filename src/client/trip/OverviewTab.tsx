@@ -11,6 +11,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
+import { SrOnly } from "../components/SrOnly.js";
 import type {
   Booking,
   ChecklistItem,
@@ -29,6 +30,7 @@ import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { useIsOffline } from "../lib/connectivity.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -214,7 +216,7 @@ export function OverviewTab({
 
       {stripDays.length > 0 && (
         <section className="card trip-days" aria-label="Day by day summary">
-          <h6 className="section-kicker">Day by day</h6>
+          <h2 className="section-kicker">Day by day</h2>
           <div>
             {stripDays.map(({ date, bookings: dayBookings }) => (
               <DayRow
@@ -238,7 +240,7 @@ export function OverviewTab({
           if (group.length === 0) return null;
           return (
             <section key={heading}>
-              <h6 className="section-kicker">{heading}</h6>
+              <h2 className="section-kicker">{heading}</h2>
               <div className="booking-group">
                 {group.map((b) => (
                   <BookingRow
@@ -281,7 +283,7 @@ export function OverviewTab({
       <div className="rail">
         {showTravelers && (
           <section className="card" aria-label="Travelers">
-            <h6 className="card-kicker">Travelers</h6>
+            <h2 className="card-kicker">Travelers</h2>
             <div>
               {travelers.map((p) => (
                 <RailPerson key={p.id} person={p} arrivalOn={trip.startsOn} today={today} />
@@ -301,9 +303,9 @@ export function OverviewTab({
 
         {showChecklist && (
           <section className="card" aria-label="Checklist">
-            <h6 className="card-kicker">
+            <h2 className="card-kicker">
               {doneCount} of {checklist.length} done
-            </h6>
+            </h2>
             <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
               {checklist.slice(0, 4).map((item) => {
                 const done = item.doneAt !== null;
@@ -334,7 +336,7 @@ export function OverviewTab({
 
         {showCost && (
           <section className="card" aria-label="Trip cost">
-            <h6 className="card-kicker">Trip cost</h6>
+            <h2 className="card-kicker">Trip cost</h2>
             <div className="stat-big">
               {formatMoney(rollup.totalCents)}
               {cardsEnabled && rollup.points.length > 0 && (
@@ -509,6 +511,7 @@ function BookingRow({
   const isDraft = b.status === "draft";
   const needsBooking = b.status === "planned";
   const provisional = isDraft || needsBooking;
+  const offline = useIsOffline();
 
   const rowClass = [
     "booking-row",
@@ -581,7 +584,8 @@ function BookingRow({
             type="button"
             className="btn btn-ghost"
             aria-label={`Book ${b.title}`}
-            disabled={busy}
+            disabled={busy || offline}
+            title={offline ? "Unavailable while offline" : undefined}
             onClick={(event) => {
               event.stopPropagation();
               onBook();
@@ -619,17 +623,18 @@ function DayRow({
 }) {
   const content = (
     <>
-      <span className="trip-day-label">{formatDayLabel(date)}</span>
+      <span className="trip-day-label">{formatDayLabel(date)}</span>{" "}
       <span className="trip-day-items">
         {bookings.length === 0 ? (
           <span className="trip-day-empty">nothing planned</span>
         ) : (
-          bookings.map((b) => {
+          bookings.map((b, index) => {
             const Icon = ICONS[b.kind] ?? Ticket;
             const amber = b.status !== "booked";
             return (
               <span key={b.id} className={amber ? "trip-day-item warning" : "trip-day-item"}>
-                <Icon size={12} />
+                {index > 0 ? " " : null}
+                <Icon size={12} aria-hidden="true" />
                 {b.title}
               </span>
             );
@@ -641,13 +646,9 @@ function DayRow({
 
   if (!onOpen) return <div className="trip-day-row">{content}</div>;
   return (
-    <button
-      type="button"
-      className="trip-day-row"
-      aria-label={`Open ${formatLongDate(date)} in the day-by-day view`}
-      onClick={onOpen}
-    >
+    <button type="button" className="trip-day-row" onClick={onOpen}>
       {content}
+      <SrOnly>, {formatLongDate(date)}, open in day-by-day view</SrOnly>
     </button>
   );
 }

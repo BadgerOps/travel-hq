@@ -620,6 +620,84 @@ describe("email() ingest", () => {
     expect((await storedRows()).map((r) => r.status)).toEqual(["received"]);
   });
 
+  it("rejects planted Authentication-Results dmarc=pass paired with ARC spf=fail without calling AI", async () => {
+    const ai = {
+      run: vi.fn(async () => ({ response: { bookings: [] } })),
+    };
+    await worker.email(
+      fakeMessage({
+        from: "badger@example.com",
+        to: "trips@example.foo",
+        headers: {
+          "ARC-Authentication-Results": "i=1; mx.cloudflare.net; spf=fail",
+          "Authentication-Results": "mx.cloudflare.net; dmarc=pass",
+        },
+        rawText: "Subject: Inert\r\n\r\nINERT_UNAUTH_BOOKING",
+      }),
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, AI: ai },
+      {} as ExecutionContext,
+    );
+    const rows = await storedRows();
+    expect(rows.map((r) => [r.status, r.error, r.raw])).toEqual([
+      ["rejected", "sender did not pass DMARC/SPF authentication", ""],
+    ]);
+    expect(ai.run).not.toHaveBeenCalled();
+  });
+
+  it("rejects multi-hop ARC-Authentication-Results where a lower hop claims dmarc=pass and the highest hop fails SPF without calling AI", async () => {
+    const ai = {
+      run: vi.fn(async () => ({ response: { bookings: [] } })),
+    };
+    await worker.email(
+      fakeMessage({
+        from: "noreply@bounce.airline.com",
+        to: "trips@example.foo",
+        headers: {
+          "ARC-Authentication-Results":
+            "i=1; mx.cloudflare.net; dmarc=pass, i=2; mx.cloudflare.net; spf=fail",
+        },
+        rawText: "Subject: Inert\r\n\r\nINERT_ARC_BYPASS",
+      }),
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, AI: ai },
+      {} as ExecutionContext,
+    );
+    const rows = await storedRows();
+    expect(rows.map((r) => [r.status, r.error, r.raw])).toEqual([
+      ["rejected", "sender did not pass DMARC/SPF authentication", ""],
+    ]);
+    expect(ai.run).not.toHaveBeenCalled();
+  });
+
+  it("falls back to aligned DKIM when ARC indices are malformed even if Authentication-Results claims dmarc=pass", async () => {
+    const validRaw = await signedMessage();
+    await worker.email(
+      fakeMessage({
+        headers: {
+          "ARC-Authentication-Results":
+            "i=1; mx.cloudflare.net; dmarc=pass, i=1; mx.cloudflare.net; spf=fail",
+          "Authentication-Results": "mx.cloudflare.net; dmarc=pass",
+        },
+        rawText: validRaw,
+      }),
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
+      {} as ExecutionContext,
+    );
+    await worker.email(
+      fakeMessage({
+        headers: {
+          "ARC-Authentication-Results":
+            "i=1; mx.cloudflare.net; dmarc=pass, i=1; mx.cloudflare.net; spf=fail",
+          "Authentication-Results": "mx.cloudflare.net; dmarc=pass",
+        },
+        rawText: "Subject: Unsigned\r\n\r\nSpoofed body",
+      }),
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
+      {} as ExecutionContext,
+    );
+    const rows = await storedRows();
+    expect(rows.map((r) => r.status)).toEqual(["received", "rejected"]);
+  });
+
   it("rejects an authenticated sender that is not on the allowlist", async () => {
     await worker.email(
       fakeMessage({ from: "mallory@evil.com", headers: { "Authentication-Results": AUTH_PASS } }),
@@ -814,6 +892,107 @@ describe("senderAuthenticated (trusted authentication-result parsing)", () => {
     expect(senderAuthenticated(h("forger.example; dmarc=pass, mx.cloudflare.net; spf=fail"))).toBe(
       false,
     );
+  });
+
+  it("does not let a DMARC pass in one mx.cloudflare.net record hide an SPF failure in another", () => {
+    expect(
+      cloudflareAuthentication(h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; spf=fail")),
+    ).toBe("fail");
+    expect(
+      cloudflareAuthentication(h("mx.cloudflare.net; spf=fail, mx.cloudflare.net; dmarc=pass")),
+    ).toBe("fail");
+  });
+
+  it("preserves acceptance when a single authoritative record has dmarc=pass alongside spf=fail or spf=softfail", () => {
+    expect(cloudflareAuthentication(h("mx.cloudflare.net; spf=softfail; dmarc=pass"))).toBe("pass");
+    expect(cloudflareAuthentication(h("mx.cloudflare.net; spf=fail; dmarc=pass"))).toBe("pass");
+    expect(
+      cloudflareAuthentication(
+        h("i=1; mx.cloudflare.net; spf=softfail; dmarc=pass", "ARC-Authentication-Results"),
+      ),
+    ).toBe("pass");
+  });
+
+  it("inspects only the highest-index ARC record and ignores Authentication-Results when ARC is present", () => {
+    expect(
+      cloudflareAuthentication(
+        new Headers({
+          "ARC-Authentication-Results": "i=1; mx.cloudflare.net; spf=fail",
+          "Authentication-Results": "mx.cloudflare.net; dmarc=pass",
+        }),
+      ),
+    ).toBe("fail");
+    expect(
+      cloudflareAuthentication(
+        h(
+          "i=1; mx.cloudflare.net; dmarc=pass, i=2; mx.cloudflare.net; spf=fail",
+          "ARC-Authentication-Results",
+        ),
+      ),
+    ).toBe("fail");
+    expect(
+      cloudflareAuthentication(
+        h(
+          "i=2; mx.cloudflare.net; spf=fail, i=1; mx.cloudflare.net; dmarc=pass",
+          "ARC-Authentication-Results",
+        ),
+      ),
+    ).toBe("fail");
+    expect(
+      cloudflareAuthentication(
+        h(
+          "i=1; mx.google.com; spf=fail, i=2; mx.cloudflare.net; dmarc=pass",
+          "ARC-Authentication-Results",
+        ),
+      ),
+    ).toBe("pass");
+    expect(
+      cloudflareAuthentication(
+        new Headers({
+          "ARC-Authentication-Results":
+            "i=1; mx.cloudflare.net; dmarc=pass, i=2; mx.google.com; dmarc=pass",
+          "Authentication-Results": "mx.cloudflare.net; dmarc=pass",
+        }),
+      ),
+    ).toBe("unavailable");
+  });
+
+  it("treats duplicate or malformed ARC instance indices as unavailable", () => {
+    expect(
+      cloudflareAuthentication(
+        h(
+          "i=1; mx.cloudflare.net; dmarc=pass, i=1; mx.cloudflare.net; spf=fail",
+          "ARC-Authentication-Results",
+        ),
+      ),
+    ).toBe("unavailable");
+    expect(
+      cloudflareAuthentication(
+        h("i=0; mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results"),
+      ),
+    ).toBe("unavailable");
+    expect(
+      cloudflareAuthentication(
+        h("i=abc; mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results"),
+      ),
+    ).toBe("unavailable");
+    expect(
+      cloudflareAuthentication(h("mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results")),
+    ).toBe("unavailable");
+    expect(
+      cloudflareAuthentication(
+        h(
+          "i=1; mx.cloudflare.net; dmarc=pass, i=bad; mx.cloudflare.net; spf=pass",
+          "ARC-Authentication-Results",
+        ),
+      ),
+    ).toBe("unavailable");
+  });
+
+  it("fails safe to unavailable on mixed pass and unavailable Authentication-Results records", () => {
+    expect(
+      cloudflareAuthentication(h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; dkim=pass")),
+    ).toBe("unavailable");
   });
 });
 

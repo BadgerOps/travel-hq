@@ -3,6 +3,7 @@ import type { api as defaultApi } from "../api/client.js";
 import type { Booking, Sharing } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { Lock, UsersThree } from "@phosphor-icons/react";
+import { useAnnounce } from "./LiveAnnouncer.js";
 
 /**
  * The Private <-> Shared slider (#96).
@@ -195,6 +196,7 @@ export function BookingSharingControl({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const announce = useAnnounce();
 
   if (booking.ownedByViewer === false) {
     return (
@@ -221,7 +223,13 @@ export function BookingSharingControl({
       // Whatever the server settled on is the truth (it normalizes flags) --
       // unless the props have been refreshed since, which supersede it.
       if (revision.current === startedAt) {
-        setLocal({ base, value: canonical ? sharingOf(canonical) : next });
+        const resolved = canonical ? sharingOf(canonical) : next;
+        setLocal({ base, value: resolved });
+        announce(
+          resolved.visibility === "shared"
+            ? "Booking sharing saved: shared."
+            : "Booking sharing saved: private.",
+        );
       }
       onChanged?.();
     } catch (err) {

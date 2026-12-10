@@ -57,7 +57,7 @@ describe("TripDetail — add booking", () => {
   it("opens the booking dialog", async () => {
     renderDetail();
     await userEvent.click(await screen.findByRole("button", { name: /add booking/i }));
-    expect(screen.getByRole("dialog")).toHaveAccessibleName("Add booking");
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName("Add booking");
   });
 
   it("offers trip management from the header menu", async () => {
@@ -73,7 +73,7 @@ describe("TripDetail — add booking", () => {
   it("reloads bookings and refreshes the rail cost rollup after a save", async () => {
     const api = renderDetail();
     await userEvent.click(await screen.findByRole("button", { name: /add booking/i }));
-    await userEvent.click(screen.getByRole("radio", { name: "Activity" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Activity" }));
     await userEvent.type(screen.getByLabelText("Title"), "Rehearsal dinner");
     await userEvent.click(screen.getByRole("button", { name: /save booking/i }));
     // Bookings: once on mount, once after the save. Rollup: same — Overview's

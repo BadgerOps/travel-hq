@@ -3,6 +3,8 @@ import { api as defaultApi } from "../api/client.js";
 import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
 import { CalendarBlank, Check, Copy, EyeSlash, Plus, Warning } from "@phosphor-icons/react";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
+import { useAnnounce } from "./LiveAnnouncer.js";
+import { SrOnly } from "./SrOnly.js";
 export function CalendarFeeds({
   api = defaultApi,
   canWrite = true,
@@ -17,6 +19,7 @@ export function CalendarFeeds({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [copied, setCopied] = useState(false);
+  const announce = useAnnounce();
   useEffect(() => {
     if (api.calendarFeeds)
       void api.calendarFeeds
@@ -48,9 +51,9 @@ export function CalendarFeeds({
           {live.length} active{revoked > 0 ? ` · ${revoked} revoked` : ""}
         </span>
       </div>
-      <h4 id="calendar-feeds-title" className="calendar-feeds-title">
+      <h2 id="calendar-feeds-title" className="calendar-feeds-title heading-section">
         <CalendarBlank size={16} aria-hidden="true" /> Calendar feeds (.ics)
-      </h4>
+      </h2>
       <p className="card-body calendar-feeds-body">
         Subscribe once in Apple or Google Calendar and your trips stay in sync. Anyone with a feed
         link can read its calendar. Revoking stops future updates; your calendar app may retain
@@ -64,6 +67,7 @@ export function CalendarFeeds({
       {feedsLocked ? (
         <UpgradePrompt
           compact
+          feature="calendar_feeds"
           title="Private calendar feeds (.ics)"
           description="Keep Apple and Google Calendar synced automatically with Family Pro."
         />
@@ -72,6 +76,7 @@ export function CalendarFeeds({
           className="calendar-feed-form"
           onSubmit={(e) => {
             e.preventDefault();
+            const createdLabel = label.trim();
             void act(async () => {
               const f = await api.calendarFeeds.create({
                 label,
@@ -80,6 +85,9 @@ export function CalendarFeeds({
               setUrl(`${window.location.origin}/api/calendar/${f.token}.ics`);
               setCopied(false);
               setLabel("");
+              announce(
+                createdLabel ? `Calendar feed ${createdLabel} created.` : "Calendar feed created.",
+              );
             });
           }}
         >
@@ -133,7 +141,10 @@ export function CalendarFeeds({
               onClick={() => {
                 void navigator.clipboard
                   .writeText(url)
-                  .then(() => setCopied(true))
+                  .then(() => {
+                    setCopied(true);
+                    announce("Calendar feed URL copied.");
+                  })
                   .catch(() => setError("Copy failed. Select and copy the URL."));
               }}
             >
@@ -142,7 +153,14 @@ export function CalendarFeeds({
               ) : (
                 <Copy size={13} aria-hidden="true" />
               )}
-              {copied ? "Copied" : "Copy URL"}
+              {copied ? (
+                <>
+                  <span aria-hidden="true">Copied</span>
+                  <SrOnly>Copy URL</SrOnly>
+                </>
+              ) : (
+                "Copy URL"
+              )}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUrl("")}>
               <EyeSlash size={13} aria-hidden="true" /> Hide URL

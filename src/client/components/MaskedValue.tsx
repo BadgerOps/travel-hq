@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useCanReveal } from "../api/identity.js";
+import { StatusMessage } from "./StatusMessage.js";
+import { SrOnly } from "./SrOnly.js";
+import { isOfflineError } from "../lib/errors.js";
+import { isOfflineNow } from "../lib/connectivity.js";
 
 export function MaskedValue({
   masked,
@@ -28,12 +32,12 @@ export function MaskedValue({
 }) {
   const canReveal = useCanReveal();
   const [revealed, setRevealed] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"denied" | "offline" | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const revealButtonRef = useRef<HTMLButtonElement>(null);
   const hideButtonRef = useRef<HTMLButtonElement>(null);
-  const errorRef = useRef<HTMLSpanElement>(null);
+  const errorRef = useRef<HTMLElement>(null);
   const focusTargetRef = useRef<"hide" | "reveal" | "error" | null>(null);
 
   useEffect(() => {
@@ -70,19 +74,17 @@ export function MaskedValue({
       // empty string, which would read as "your passport number is blank".
       if (value === null) {
         focusTargetRef.current = "error";
-        setFailed(true);
+        setFailed("denied");
       } else {
         focusTargetRef.current = "hide";
         setRevealed(value);
       }
-    } catch {
-      // The reveal endpoints return a deliberately generic body (403
-      // "Forbidden", 500 "Internal error"), so there is no detail worth
-      // surfacing -- only the fact that it did not happen. Swallowing
-      // this without setting state is what left a viewer with a button
-      // that visibly did nothing.
+    } catch (err) {
+      // Distinguish offline failures (uncached reveal with no network) from
+      // server permission refusals so travelers don't get told "not allowed to
+      // see this" in airplane mode.
       focusTargetRef.current = "error";
-      setFailed(true);
+      setFailed(isOfflineError(err) || isOfflineNow() ? "offline" : "denied");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -98,13 +100,12 @@ export function MaskedValue({
             ref={hideButtonRef}
             type="button"
             className="masked-hide"
-            aria-label={label ? `Hide ${label}` : "Hide value"}
             onClick={() => {
               focusTargetRef.current = "reveal";
               setRevealed(null);
             }}
           >
-            Hide
+            Hide <SrOnly>{label ?? "value"}</SrOnly>
           </button>
         </span>
       ) : !failed ? (
@@ -124,30 +125,42 @@ export function MaskedValue({
       <span aria-live="polite">
         {revealed !== null ? (
           <span className="sr-only">{label ? `${label} revealed` : "Value revealed"}</span>
-        ) : failed ? (
-          // The two failures are not the same failure, so they do not say the same
-          // thing. On somebody else's row a refusal is the expected outcome and
-          // "not allowed" is the honest word. On your own row the server does not
-          // refuse — you are permitted at any role — so a failure here means the
-          // reveal did not happen for some other reason (the row changed under you,
-          // the request did not land), and claiming a permission problem would send
-          // you asking an owner to fix something that is not broken.
-          own ? (
-            <span ref={errorRef} tabIndex={-1} className="warning">
-              {masked} · could not be revealed
-            </span>
-          ) : (
-            <span
-              ref={errorRef}
-              tabIndex={-1}
-              className="warning"
-              title="The server refused this reveal"
-            >
-              {masked} · not allowed to see this
-            </span>
-          )
         ) : null}
       </span>
+      {failed === "offline" ? (
+        <StatusMessage
+          as="span"
+          variant="alert"
+          ref={errorRef}
+          tabIndex={-1}
+          title="Connect to the internet to reveal this number"
+        >
+          {masked} · unavailable offline
+        </StatusMessage>
+      ) : failed === "denied" ? (
+        // The two failures are not the same failure, so they do not say the same
+        // thing. On somebody else's row a refusal is the expected outcome and
+        // "not allowed" is the honest word. On your own row the server does not
+        // refuse — you are permitted at any role — so a failure here means the
+        // reveal did not happen for some other reason (the row changed under you,
+        // the request did not land), and claiming a permission problem would send
+        // you asking an owner to fix something that is not broken.
+        own ? (
+          <StatusMessage as="span" variant="alert" ref={errorRef} tabIndex={-1}>
+            {masked} · could not be revealed
+          </StatusMessage>
+        ) : (
+          <StatusMessage
+            as="span"
+            variant="alert"
+            ref={errorRef}
+            tabIndex={-1}
+            title="The server refused this reveal"
+          >
+            {masked} · not allowed to see this
+          </StatusMessage>
+        )
+      ) : null}
     </span>
   );
 }

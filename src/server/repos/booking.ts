@@ -179,6 +179,33 @@ export type Booking = {
   itineraryPosition?: "start" | "ongoing" | "end";
 };
 
+export type BookingSummaryDetails = {
+  checkInDate?: string;
+  checkOutDate?: string;
+};
+
+/**
+ * Lightweight booking shape for the dashboard and Trips list (`GET /api/trip-summaries`).
+ * Carries only the fields read by TripCard, IdleTripHero, radarEntries, and
+ * CancellationRadar — never confirmation numbers, costs, points, cards, or
+ * inbound email references.
+ */
+export type BookingSummary = {
+  id: string;
+  tripId: string;
+  title: string;
+  status: BookingStatus;
+  startsAt: string | null;
+  startsAtTz: string | null;
+  endsAt: string | null;
+  cancelBy?: string | null;
+  cancelByTz?: string | null;
+  refundability?: Refundability | null;
+  ownedByViewer?: boolean;
+  details: BookingSummaryDetails;
+  personIds: string[];
+};
+
 export type CreateBookingInput = {
   tripId: string;
   sourceInboundEmailId?: string | null;
@@ -380,6 +407,56 @@ export function toBooking(
   };
 }
 
+export type BookingSummaryRow = {
+  id: string;
+  trip_id: string;
+  title: string;
+  status: BookingStatus;
+  starts_at: string | null;
+  starts_at_tz: string | null;
+  ends_at: string | null;
+  cancel_by?: string | null;
+  cancel_by_tz?: string | null;
+  refundability?: string | null;
+  household_id?: string;
+  owner_household_id?: string | null;
+  check_in_date: string | null;
+  check_out_date: string | null;
+};
+
+/**
+ * Maps a lightweight summary query row to `BookingSummary` without touching
+ * encrypted confirmation numbers or sensitive financial/source columns.
+ */
+export function toBookingSummary(
+  row: BookingSummaryRow,
+  ownedByViewer: boolean,
+  personIds: string[],
+): BookingSummary {
+  const details: BookingSummaryDetails = {};
+  if (typeof row.check_in_date === "string" && row.check_in_date.length > 0) {
+    details.checkInDate = row.check_in_date;
+  }
+  if (typeof row.check_out_date === "string" && row.check_out_date.length > 0) {
+    details.checkOutDate = row.check_out_date;
+  }
+  return {
+    id: row.id,
+    tripId: row.trip_id,
+    title: row.title,
+    status: row.status,
+    startsAt: row.starts_at,
+    startsAtTz: row.starts_at_tz,
+    endsAt: row.ends_at,
+    cancelBy: row.cancel_by ?? null,
+    cancelByTz: row.cancel_by_tz ?? null,
+    refundability: isRefundability(row.refundability) ? row.refundability : null,
+    ownedByViewer,
+    details,
+    personIds: ownedByViewer ? personIds : [],
+  };
+}
+
 /**
  * Shared base for repositories that read `booking` rows and need the
  * `booking_person` join table alongside them (BookingRepo itself, and
@@ -530,8 +607,9 @@ export abstract class BookingAwareRepo extends TenantRepo {
    * removed. Every list, itinerary and duplicate result goes through here, so
    * no read path can forget:
    *
-   *   - card id: only on the caller's own rows, and only for household
-   *     writers (canSeeHouseholdCards). Cards never cross households.
+   *   - card id and source email id: only on the caller's own rows, and only
+   *     for household writers (canSeeHouseholdCards). Cards and inbound emails
+   *     never cross households or leak to trip guests.
    *   - another household's row (#96): people, source email and card always
    *     stripped; cost/points unless that household shared its cost; the
    *     confirmation mask unless it shared its confirmation number.
@@ -542,9 +620,11 @@ export abstract class BookingAwareRepo extends TenantRepo {
     booking.ownerHouseholdId = this.ownerOf(row);
     booking.ownerHouseholdName = row.owner_household_name ?? null;
     booking.ownedByViewer = owned;
-    if (!owned || !this.canSeeHouseholdCards()) delete booking.paidWithCardId;
-    if (!owned) {
+    if (!owned || !this.canSeeHouseholdCards()) {
+      delete booking.paidWithCardId;
       booking.sourceInboundEmailId = null;
+    }
+    if (!owned) {
       if (!booking.shareCost) {
         booking.costCents = null;
         booking.pointsUsed = null;
@@ -1026,6 +1106,68 @@ export class BookingRepo extends BookingAwareRepo {
       }),
     );
     return converted.filter((booking): booking is Booking => booking !== null);
+  }
+
+  /**
+   * Batch lightweight booking summaries for a set of household trip ids.
+   * Queries in chunks of 90 trip ids to stay below D1's bind-variable ceiling,
+   * skips confirmation_number and WebCrypto decryption, and batches
+   * booking_person lookups across all owned rows.
+   */
+  async listSummariesByTrips(tripIds: string[]): Promise<Record<string, BookingSummary[]>> {
+    const uniqueTripIds = [...new Set(tripIds)];
+    const byTrip: Record<string, BookingSummary[]> = {};
+    for (const id of uniqueTripIds) byTrip[id] = [];
+    if (uniqueTripIds.length === 0) return byTrip;
+
+    const v = this.visibleSql("b", 2);
+    const rows: BookingSummaryRow[] = [];
+    const batchSize = 90;
+    for (let offset = 0; offset < uniqueTripIds.length; offset += batchSize) {
+      const batch = uniqueTripIds.slice(offset, offset + batchSize);
+      const placeholders = batch.map((_, idx) => `?${v.next + idx}`).join(", ");
+      const chunkRows = await this.all<BookingSummaryRow>(
+        `SELECT b.id,
+                b.trip_id,
+                b.title,
+                b.status,
+                b.starts_at,
+                b.starts_at_tz,
+                b.ends_at,
+                b.cancel_by,
+                b.cancel_by_tz,
+                b.refundability,
+                b.household_id,
+                b.owner_household_id,
+                json_extract(b.details, '$.checkInDate') AS check_in_date,
+                json_extract(b.details, '$.checkOutDate') AS check_out_date
+           FROM booking b
+          WHERE b.{scope}
+            AND b.status != 'cancelled'${v.sql}
+            AND b.trip_id IN (${placeholders})
+          ORDER BY b.starts_at IS NULL, b.starts_at`,
+        ...v.params,
+        ...batch,
+      );
+      rows.push(...chunkRows);
+    }
+
+    const ownedBookingIds = rows.filter((row) => this.ownsRow(row)).map((row) => row.id);
+    const peopleByBooking = await this.personIdsByBooking(ownedBookingIds);
+
+    for (const row of rows) {
+      const owned = this.ownsRow(row);
+      const summary = toBookingSummary(
+        row,
+        owned,
+        owned ? (peopleByBooking.get(row.id) ?? []) : [],
+      );
+      const list = byTrip[row.trip_id];
+      if (list) list.push(summary);
+      else byTrip[row.trip_id] = [summary];
+    }
+
+    return byTrip;
   }
 
   /**

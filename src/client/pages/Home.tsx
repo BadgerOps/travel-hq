@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import { useCanWrite } from "../api/identity.js";
-import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
+import type { BookingSummary, ItineraryDay, Person, Trip } from "../api/types.js";
 import {
   compareTrips,
   daysUntil,
@@ -16,6 +16,7 @@ import { TripCard } from "../home/TripCard.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { CancellationRadar } from "../home/CancellationRadar.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { LoadingState, StatusMessage } from "../components/StatusMessage.js";
 import { radarEntries } from "../lib/cancellation.js";
 import "../home/home.css";
 
@@ -80,7 +81,7 @@ export function Home({
   const radarLocked = isFeatureLocked(billing, "cancellation_radar");
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
-  const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, Booking[]>>({});
+  const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, BookingSummary[]>>({});
   const [days, setDays] = useState<ItineraryDay[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,38 +99,27 @@ export function Home({
     let cancelled = false;
     (async () => {
       try {
-        const [t, p] = await Promise.all([api.trips.list(), api.people.list()]);
+        const [{ trips: t, bookingsByTrip: b }, p] = await Promise.all([
+          api.trips.summaries(),
+          api.people.list(),
+        ]);
         if (cancelled) return;
         setTrips(t);
         setPeople(p);
+        setBookingsByTrip(b);
 
         const dashboard = t.filter((trip) => resolveTripState(trip, today) !== "cancelled");
         const current = dashboard.find((trip) => resolveTripState(trip, today) === "active");
 
-        // Every visible trip's flat bookings list in parallel (small N):
-        // it feeds each card's day-by-day teaser and "n booked · m to go"
-        // count, and the idle hero's chips. A failed fetch degrades that one
-        // trip to a card without a teaser instead of erroring the page.
-        const perTrip = Promise.all(
-          dashboard.map(async (trip) => {
-            try {
-              return [trip.id, await api.trips.bookings(trip.id)] as const;
-            } catch {
-              return [trip.id, [] as Booking[]] as const;
-            }
-          }),
-        );
         // The itinerary is a separate call for a separate purpose: it is
         // day-grouped in each booking's own timezone and drives the active
-        // hero's "next up" — the flat list above must not be scoped to today.
-        const itinerary = current
-          ? api.trips.itinerary(current.id).catch(() => [] as ItineraryDay[])
-          : Promise.resolve([] as ItineraryDay[]);
-
-        const [pairs, d] = await Promise.all([perTrip, itinerary]);
-        if (cancelled) return;
-        setBookingsByTrip(Object.fromEntries(pairs));
-        setDays(d);
+        // hero's "next up" — fetched only when a trip is active today.
+        if (current) {
+          const d = await api.trips.itinerary(current.id).catch(() => [] as ItineraryDay[]);
+          if (!cancelled) setDays(d);
+        } else {
+          setDays([]);
+        }
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       }
@@ -148,13 +138,13 @@ export function Home({
     />
   );
 
-  if (error) return <p className="warning">{error}</p>;
-  if (trips === null) return <p className="text-muted">Loading…</p>;
+  if (error) return <StatusMessage variant="alert">{error}</StatusMessage>;
+  if (trips === null) return <LoadingState />;
 
   if (trips.length === 0) {
     return (
       <>
-        <h3>{todayHeading()}</h3>
+        <h1 className="heading-page">{todayHeading()}</h1>
         <p className="text-muted">
           No trips yet. Add the family in Settings, then create your first trip.
         </p>
@@ -168,7 +158,7 @@ export function Home({
     // contradict its own state; say what is going on instead.
     return (
       <>
-        <h3>{todayHeading()}</h3>
+        <h1 className="heading-page">{todayHeading()}</h1>
         <p className="text-muted">
           Every trip is cancelled. Restore one from its trip page, or create a new one under Trips.
         </p>
@@ -191,7 +181,7 @@ export function Home({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>{todayHeading()}</h3>
+          <h1 className="heading-page">{todayHeading()}</h1>
           <p className="page-subline">
             {formatLongDate(today)}
             {active ? ` · travel day — ${active.title}` : ` · no travel scheduled today`}
@@ -209,6 +199,7 @@ export function Home({
         <div style={{ marginBottom: 18 }}>
           <UpgradePrompt
             compact
+            feature="cancellation_radar"
             title="Free-Cancellation Radar"
             description="Track every refundable hotel and car deadline with 14-day countdowns and one-click 48h reminders in Family Pro."
           />

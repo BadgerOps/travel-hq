@@ -110,4 +110,14 @@ describe("BillingCard", () => {
       await screen.findByText(/You're on Family Pro! Everything is unlocked/),
     ).toBeInTheDocument();
   });
+
+  it("scrolls #billing into view once BillingCard mounts when location.hash is #billing", async () => {
+    window.history.replaceState(null, "", "/settings#billing");
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    renderCard(makeSummary({ plan: "free" }));
+    expect(await screen.findByText("Plan & Billing")).toBeInTheDocument();
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+  });
 });

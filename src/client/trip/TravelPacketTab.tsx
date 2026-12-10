@@ -66,7 +66,7 @@ export function TravelPacketTab({
     <article className="travel-packet" aria-label={`Travel packet for ${trip.title}`}>
       <header className="packet-header">
         <div>
-          <h3 className="packet-title">{trip.title} — Travel packet</h3>
+          <h2 className="packet-title heading-page">{trip.title} — Travel packet</h2>
           <p className="packet-sub">
             {trip.startsOn && formatDateRange(trip.startsOn, trip.endsOn, today)}
             {trip.startsOn && trip.destination && " · "}
@@ -94,13 +94,13 @@ export function TravelPacketTab({
       </p>
 
       <section className="packet-section" aria-labelledby="packet-itinerary">
-        <h4 id="packet-itinerary">Itinerary</h4>
+        <h3 id="packet-itinerary">Itinerary</h3>
         {days.length === 0 && <p className="packet-empty">No bookings yet.</p>}
         {days.map((day) => (
           <div key={day.date ?? "unscheduled"} className="packet-day">
-            <h5 className="packet-day-label">
+            <h4 className="packet-day-label">
               {day.date ? formatDayLabel(day.date) : "Not yet scheduled"}
-            </h5>
+            </h4>
             <ol className="packet-items">
               {day.bookings.map((b) => {
                 const address = addressOf(b);
@@ -141,60 +141,63 @@ export function TravelPacketTab({
 
       {cardsEnabled && (
         <section className="packet-section" aria-labelledby="packet-coverage">
-          <h4 id="packet-coverage">What is covered?</h4>
+          <h3 id="packet-coverage">What is covered?</h3>
           {cards === undefined ? (
             <p className="packet-empty">Card protections are visible to household members only.</p>
           ) : (
-            <table className="packet-table">
-              <caption className="sr-only">What is covered?</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Booking</th>
-                  <th scope="col">Paid with</th>
-                  <th scope="col">Rental car</th>
-                  <th scope="col">Trip delay</th>
-                  <th scope="col">Baggage</th>
-                  <th scope="col">Benefits hotline</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bookings
-                  .filter((b) => b.status !== "cancelled")
-                  .map((b) => {
-                    const card = b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined;
-                    return (
-                      <tr key={b.id} data-testid="coverage-row">
-                        <th scope="row">{b.title}</th>
-                        {card ? (
-                          <>
-                            <td>{card.name}</td>
-                            <td>{card.rentalCdw ? CDW_LABELS[card.rentalCdw] : NOT_RECORDED}</td>
-                            <td>{card.tripDelayTerms ?? NOT_RECORDED}</td>
-                            <td>{card.baggageTerms ?? NOT_RECORDED}</td>
-                            <td>
-                              {card.benefitsPhone ? (
-                                <a href={telHref(card.benefitsPhone)}>{card.benefitsPhone}</a>
-                              ) : (
-                                NOT_RECORDED
-                              )}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable (WCAG 2.1.1)
+            <section className="table-scroll" tabIndex={0} aria-label="Booking card coverage table">
+              <table className="packet-table">
+                <caption className="sr-only">What is covered?</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Booking</th>
+                    <th scope="col">Paid with</th>
+                    <th scope="col">Rental car</th>
+                    <th scope="col">Trip delay</th>
+                    <th scope="col">Baggage</th>
+                    <th scope="col">Benefits hotline</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bookings
+                    .filter((b) => b.status !== "cancelled")
+                    .map((b) => {
+                      const card = b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined;
+                      return (
+                        <tr key={b.id} data-testid="coverage-row">
+                          <th scope="row">{b.title}</th>
+                          {card ? (
+                            <>
+                              <td>{card.name}</td>
+                              <td>{card.rentalCdw ? CDW_LABELS[card.rentalCdw] : NOT_RECORDED}</td>
+                              <td>{card.tripDelayTerms ?? NOT_RECORDED}</td>
+                              <td>{card.baggageTerms ?? NOT_RECORDED}</td>
+                              <td>
+                                {card.benefitsPhone ? (
+                                  <a href={telHref(card.benefitsPhone)}>{card.benefitsPhone}</a>
+                                ) : (
+                                  NOT_RECORDED
+                                )}
+                              </td>
+                            </>
+                          ) : (
+                            <td colSpan={5} className="packet-muted">
+                              No card recorded — coverage unknown
                             </td>
-                          </>
-                        ) : (
-                          <td colSpan={5} className="packet-muted">
-                            No card recorded — coverage unknown
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
+                          )}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </section>
           )}
         </section>
       )}
 
       <section className="packet-section" aria-labelledby="packet-contacts">
-        <h4 id="packet-contacts">Emergency contacts</h4>
+        <h3 id="packet-contacts">Emergency contacts</h3>
         <ul className="packet-contacts">
           {travelers.map((p) => (
             <li key={p.id}>
@@ -226,48 +229,51 @@ export function TravelPacketTab({
       </section>
 
       <section className="packet-section" aria-labelledby="packet-documents">
-        <h4 id="packet-documents">Travel documents</h4>
-        <table className="packet-table">
-          <caption className="sr-only">Travel documents</caption>
-          <thead>
-            <tr>
-              <th scope="col">Traveler</th>
-              <th scope="col">Passport</th>
-              <th scope="col">Known Traveler Number</th>
-            </tr>
-          </thead>
-          <tbody>
-            {travelers.map((p) => (
-              <tr key={p.id} data-testid="document-row">
-                <th scope="row">{p.displayName}</th>
-                <td>
-                  {p.passportNumberMasked || p.passportExpiry ? (
-                    <>
-                      On file
-                      {showDocumentEndings &&
-                        p.passportNumberMasked &&
-                        ` (${p.passportNumberMasked})`}
-                      {p.passportCountry && ` · ${p.passportCountry}`}
-                      {p.passportExpiry && ` · expires ${p.passportExpiry}`}
-                    </>
-                  ) : (
-                    <span className="packet-muted">Not on file</span>
-                  )}
-                </td>
-                <td>
-                  {p.knownTravelerNumberMasked ? (
-                    <>
-                      On file
-                      {showDocumentEndings && ` (${p.knownTravelerNumberMasked})`}
-                    </>
-                  ) : (
-                    <span className="packet-muted">Not on file</span>
-                  )}
-                </td>
+        <h3 id="packet-documents">Travel documents</h3>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable (WCAG 2.1.1) */}
+        <section className="table-scroll" tabIndex={0} aria-label="Travel documents table">
+          <table className="packet-table">
+            <caption className="sr-only">Travel documents</caption>
+            <thead>
+              <tr>
+                <th scope="col">Traveler</th>
+                <th scope="col">Passport</th>
+                <th scope="col">Known Traveler Number</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {travelers.map((p) => (
+                <tr key={p.id} data-testid="document-row">
+                  <th scope="row">{p.displayName}</th>
+                  <td>
+                    {p.passportNumberMasked || p.passportExpiry ? (
+                      <>
+                        On file
+                        {showDocumentEndings &&
+                          p.passportNumberMasked &&
+                          ` (${p.passportNumberMasked})`}
+                        {p.passportCountry && ` · ${p.passportCountry}`}
+                        {p.passportExpiry && ` · expires ${p.passportExpiry}`}
+                      </>
+                    ) : (
+                      <span className="packet-muted">Not on file</span>
+                    )}
+                  </td>
+                  <td>
+                    {p.knownTravelerNumberMasked ? (
+                      <>
+                        On file
+                        {showDocumentEndings && ` (${p.knownTravelerNumberMasked})`}
+                      </>
+                    ) : (
+                      <span className="packet-muted">Not on file</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       </section>
     </article>
   );

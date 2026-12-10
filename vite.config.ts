@@ -68,10 +68,129 @@ function localOcrAssets(): Plugin {
   };
 }
 
+const ALLOWED_PHOSPHOR_WEIGHTS = new Set(["regular", "bold", "fill"]);
+const PHOSPHOR_DEF_RE = /\/@phosphor-icons\/react\/dist\/defs\/[^/]+\.es\.js$/;
+const CLIENT_SOURCE_RE = /\/src\/client\/.*\.(?:ts|tsx|js|jsx)$/;
+const UNSUPPORTED_WEIGHT_PROP_RE =
+  /\bweight\s*=\s*(?:["'](duotone|light|thin)["']|\{[^}]*["'](duotone|light|thin)["'][^}]*\})|\bweight\s*:\s*["'](duotone|light|thin)["']/;
+
+interface EstreeNode {
+  type: string;
+  start?: number;
+  end?: number;
+  body?: EstreeNode[];
+  declarations?: EstreeNode[];
+  init?: EstreeNode | null;
+  callee?: EstreeNode;
+  name?: string;
+  arguments?: EstreeNode[];
+  elements?: Array<EstreeNode | null>;
+  value?: unknown;
+}
+
+/**
+ * Each `@phosphor-icons/react` icon def ships all 6 weights (`bold`, `duotone`,
+ * `fill`, `light`, `regular`, `thin`) in a `new Map([...])`. The client only
+ * uses `regular`, `bold`, and `fill`, so the other 3 weights are dead SVG bytes.
+ *
+ * Prune unused weights at build time while keeping the standard
+ * `@phosphor-icons/react` import API intact, and fail loudly if a pruned weight
+ * is ever referenced in `src/client/`.
+ */
+function prunePhosphorWeights(): Plugin {
+  return {
+    name: "prune-phosphor-weights",
+    transform(code, id) {
+      const normalizedId = id.split("?", 1)[0].replace(/\\/g, "/");
+
+      if (CLIENT_SOURCE_RE.test(normalizedId) && code.includes("@phosphor-icons/react")) {
+        const match = UNSUPPORTED_WEIGHT_PROP_RE.exec(code);
+        if (match) {
+          const weight = match[1] ?? match[2] ?? match[3];
+          this.error(
+            `Unsupported Phosphor icon weight "${weight}" in ${normalizedId}. ` +
+              `Only ${[...ALLOWED_PHOSPHOR_WEIGHTS].join(", ")} are retained by prunePhosphorWeights() in vite.config.ts. ` +
+              `Add "${weight}" to ALLOWED_PHOSPHOR_WEIGHTS if this weight is intentionally needed.`,
+          );
+        }
+        return null;
+      }
+
+      if (!PHOSPHOR_DEF_RE.test(normalizedId)) return null;
+
+      const ast = this.parse(code) as unknown as EstreeNode;
+      for (const stmt of ast.body ?? []) {
+        if (stmt.type !== "VariableDeclaration") continue;
+        for (const decl of stmt.declarations ?? []) {
+          const init = decl.init;
+          if (
+            init?.type !== "NewExpression" ||
+            init.callee?.type !== "Identifier" ||
+            init.callee.name !== "Map"
+          ) {
+            continue;
+          }
+          const entries = init.arguments?.[0];
+          if (
+            entries?.type !== "ArrayExpression" ||
+            typeof entries.start !== "number" ||
+            typeof entries.end !== "number"
+          ) {
+            continue;
+          }
+
+          const kept: string[] = [];
+          for (const entry of entries.elements ?? []) {
+            if (
+              entry?.type !== "ArrayExpression" ||
+              typeof entry.start !== "number" ||
+              typeof entry.end !== "number"
+            ) {
+              continue;
+            }
+            const key = entry.elements?.[0];
+            if (
+              key?.type === "Literal" &&
+              typeof key.value === "string" &&
+              ALLOWED_PHOSPHOR_WEIGHTS.has(key.value)
+            ) {
+              kept.push(code.slice(entry.start, entry.end));
+            }
+          }
+
+          const pruned =
+            code.slice(0, entries.start) +
+            "[\n  " +
+            kept.join(",\n  ") +
+            "\n]" +
+            code.slice(entries.end);
+          return { code: pruned, map: null };
+        }
+      }
+
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), localOcrAssets()],
+  plugins: [react(), localOcrAssets(), prunePhosphorWeights()],
   define: {
     __APP_VERSION__: JSON.stringify(version),
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /\/node_modules\/(react|react-dom|scheduler|wouter)\//,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     proxy: {

@@ -90,29 +90,91 @@ const DEFAULT_EXPIRY_SECONDS = 12 * 60 * 60;
 export const MAX_VAPID_EXPIRY_SECONDS = 24 * 60 * 60;
 
 /**
- * The `aud` claim: the ORIGIN of the endpoint — scheme + host (+ port) and
- * nothing else. Not the path.
- *
- * This is the single most commonly botched part of VAPID. The endpoint
- * `https://fcm.googleapis.com/fcm/send/dK9x...` has audience
- * `https://fcm.googleapis.com`; including the path, or the trailing slash
- * that `new URL(...).origin` thankfully omits, produces a 401 from some
- * services and — worse — silent acceptance-then-drop from others. Deriving it
- * from `URL.origin` rather than string surgery also means an endpoint on a
- * non-default port keeps its port, which is what a self-hosted push service
- * in a test harness needs.
+ * Trusted Web Push service host suffixes (Chrome/FCM, Firefox/Autopush,
+ * Safari/Apple Push, Edge/WNS). Endpoints are restricted to HTTPS on these
+ * hosts to prevent SSRF via user-supplied push subscription URLs.
  */
-export function vapidAudience(endpoint: string): string {
+export const ALLOWED_PUSH_HOST_SUFFIXES = [
+  "fcm.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "push.services.mozilla.com",
+  "web.push.apple.com",
+  "notify.windows.com",
+] as const;
+
+const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+function isIpOrLocalHost(hostname: string): boolean {
+  if (!hostname || hostname.endsWith(".")) return true;
+  if (hostname.startsWith("[") || hostname.includes(":")) return true;
+  if (IPV4_LITERAL_RE.test(hostname)) return true;
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".local") ||
+    hostname.endsWith(".internal") ||
+    !hostname.includes(".")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isAllowedPushHost(hostname: string): boolean {
+  return ALLOWED_PUSH_HOST_SUFFIXES.some(
+    (suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`),
+  );
+}
+
+/**
+ * Validate that a Web Push subscription endpoint is an HTTPS URL on a trusted
+ * push service host, with no embedded credentials and no non-default port.
+ */
+export function validatePushEndpoint(endpoint: string): URL {
   let url: URL;
   try {
     url = new URL(endpoint);
   } catch {
     throw new PushError("invalid_subscription", "subscription endpoint is not a valid URL");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new PushError("invalid_subscription", "subscription endpoint must be an http(s) URL");
+  if (url.protocol !== "https:") {
+    throw new PushError("invalid_subscription", "subscription endpoint must use https:");
   }
-  return url.origin;
+  if (url.username !== "" || url.password !== "") {
+    throw new PushError(
+      "invalid_subscription",
+      "subscription endpoint must not contain credentials",
+    );
+  }
+  // WHATWG URL normalizes an explicit :443 on https: URLs to "".
+  if (url.port !== "") {
+    throw new PushError(
+      "invalid_subscription",
+      "subscription endpoint must use the default HTTPS port",
+    );
+  }
+  const hostname = url.hostname.toLowerCase();
+  if (isIpOrLocalHost(hostname) || !isAllowedPushHost(hostname)) {
+    throw new PushError(
+      "invalid_subscription",
+      "subscription endpoint host is not an allowed push service",
+    );
+  }
+  return url;
+}
+
+/**
+ * The `aud` claim: the ORIGIN of the endpoint — scheme + host and nothing
+ * else. Not the path.
+ *
+ * This is the single most commonly botched part of VAPID. The endpoint
+ * `https://fcm.googleapis.com/fcm/send/dK9x...` has audience
+ * `https://fcm.googleapis.com`; including the path, or the trailing slash
+ * that `new URL(...).origin` thankfully omits, produces a 401 from some
+ * services and — worse — silent acceptance-then-drop from others.
+ */
+export function vapidAudience(endpoint: string): string {
+  return validatePushEndpoint(endpoint).origin;
 }
 
 function assertSubject(subject: string): void {

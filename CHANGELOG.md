@@ -19,6 +19,100 @@ one this file records.
 
 ## Unreleased
 
+- **Restrict booking source email artifacts to household writers.**
+  `GET /api/bookings/:bookingId/artifact` now checks the caller's real
+  household role (`householdRoleOf`) and rejects household viewers and
+  invited trip guests (including trip editors) with `403`. `BookingRepo`
+  redacts `sourceInboundEmailId` for non-household-writers, `InboundEmailRepo.findById`
+  enforces the same household-writer gate in depth, and `BookingDetailDialog`
+  hides the source artifact section and skips fetching for household viewers
+  and manual bookings.
+- **Interactive control borders, focus outlines, and mobile focus scrolling now meet WCAG 2.2 AA.** Added a dedicated `--color-control-border` semantic token with at least 3.0:1 contrast against `--color-bg`, `--color-surface`, and `--color-surface-2` in both Light and Dark modes (keeping `--color-divider` subtle for decorative rules), applied it to secondary buttons, form fields, radio buttons, segmented controls, filter/traveler chips, header controls, the Private/Shared switch, and card perk checkboxes; restored native `2px solid var(--color-accent)` focus outlines on form controls for keyboard and Windows Forced Colors Mode visibility; and added mobile `scroll-padding-bottom` so keyboard focus clears `.bottom-tabs`.
+- **Relative `rem` typography and 320px/200%-zoom reflow across client views.**
+  Defined a semantic `rem` typography token scale (`--text-2xs` through
+  `--text-5xl`) in `src/client/styles.css` and replaced all 188 fixed `px`
+  `font-size` declarations across all 14 client stylesheets so text scales with
+  browser font preferences (WCAG 1.4.4). Replaced fixed-pixel avatar chips and
+  time/day gutters with relative `rem` sizing, allowed `.btn`, `.sharing-label`,
+  and `.seg` / `.seg-opt` segmented tabs to wrap cleanly on narrow viewports
+  instead of scrolling horizontally, removed ellipsis truncation from overview
+  checklist rows and trip card day teasers, and wrapped both Travel Packet
+  tables in keyboard-focusable (`.table-scroll`, `tabIndex={0}`) scroll regions
+  that remain `overflow: visible` in `@media print` (WCAG 1.4.10).
+- **Screen-reader status announcements across loading states, errors, and
+  transient actions.** Added a persistent `LiveAnnouncerProvider` and
+  `useAnnounce` hook mounted in `Shell` alongside shared `StatusMessage` and
+  `LoadingState` primitives (`WCAG 2.2 SC 4.1.3`). Page and dialog loading
+  states now expose `role="status"`, inline load and unmask errors expose
+  `role="alert"`, `DuplicatesCard` scopes `role="status"` to its summary text
+  without wrapping the *Review duplicates* button, and copy, reminder,
+  decision-board, sharing, calendar-feed, and test-notification actions announce
+  concise polite confirmations without moving keyboard focus.
+- **Voice-control and screen-reader accessibility (WCAG 2.2 SC 2.5.3 Label in
+  Name)**: Replaced mismatched `aria-label` overrides on ten interactive
+  controls across navigation, trip overview, day-by-day date pager, cost
+  analysis, file import, email extractions, import review queue, household
+  invites, and settings with native `<label>` associations, `aria-labelledby` /
+  `aria-describedby`, and a shared `<SrOnly>` helper. Every affected control's
+  accessible name now begins with its visible label text so speech commands
+  match directly, backed by runtime `computeAccessibleName` tests and a
+  TypeScript AST guardrail in CI.
+- **Batch `GET /api/trip-summaries` endpoint for `Home` and `Trips`.** Loading
+  the dashboard and Trips list previously waited for `GET /api/trips` and then
+  fired one `GET /api/trips/:id/bookings` request per non-cancelled trip,
+  running three D1 queries and decrypting every confirmation number per trip.
+  Both pages now fetch `GET /api/trip-summaries` alongside `GET /api/people` in
+  one round trip, returning lightweight `BookingSummary` rows via chunked D1
+  queries with zero confirmation decryptions while preserving household
+  tenancy, `trip_member` viewer scoping, and cross-household sharing rules.
+- **Contrast-verified semantic text tokens and zero opacity stacking (WCAG 2.2 AA).**
+  `buildThemeVars` in `src/client/lib/theme.ts` now derives opaque
+  `--color-text-secondary` and `--color-text-muted` custom properties using a
+  WCAG 2.2 relative luminance contrast solver so every secondary/muted text
+  token and text-bearing neutral step (`--color-neutral-100` through
+  `--color-neutral-600`) meets at least 4.5:1 contrast against `--color-bg`,
+  `--color-surface`, and `--color-surface-2` in both Light and Dark themes.
+  Recalibrated Dark accent ramp steps (`--color-accent-700` / `--color-accent-100`)
+  so all 4 `PersonChip` avatar combinations pass >= 4.5:1, and replaced
+  `color-mix(..., transparent)` muted text utilities and text-dimming `opacity`
+  rules across `styles.css`, `trip.css`, `audit.css`, `settings.css`, and
+  component styles with semantic text tokens.
+- **Web Push endpoints are now validated against trusted push service hosts and
+  redirects are blocked.** `POST /api/notifications/subscriptions`,
+  `NotificationRepo.registerPushSubscription`, `vapidAudience`, and `sendPush`
+  now require `https:` endpoints on the default port with no embedded
+  credentials and an allowlisted Web Push host (`fcm.googleapis.com`,
+  `updates.push.services.mozilla.com`, `push.services.mozilla.com`,
+  `web.push.apple.com`, `notify.windows.com`). `sendPush` passes
+  `redirect: "error"` to `fetch`, and `POST /api/notifications/test` returns
+  safe status-derived diagnostic messages instead of raw upstream response
+  bodies.
+- **Accessibility: shell landmarks, skip link, per-route page titles, and semantic heading hierarchy.**
+  Added a keyboard-focusable "Skip to main content" link at the top of `Shell`, wrapped the top bar in a `<header>` banner landmark with only primary navigation links inside `<nav aria-label="Primary">`, added `id="main-content"` and `tabIndex={-1}` to `<main>`, and removed nested `<main>` landmarks on `/trip-invite`. Added a `usePageTitle` hook so every route updates `document.title` (including dynamic trip titles on `/trips/:id` and `/trip-invite`). Decoupled heading font sizes from HTML tag levels via `.heading-*` classes, promoted each view's primary heading to `<h1>`, and leveled child headings sequentially across all routes without changing visual styling.
+- **Offline itinerary cache & offline banner**: Read-only trip, booking,
+  itinerary, traveler, and cost rollup requests now use a network-first
+  IndexedDB cache (`travel-hq-offline`) partitioned by active household ID,
+  with background prefetching for active and upcoming trips. Previously
+  revealed booking confirmation numbers are cached with a TTL capped at 7 days
+  or the trip's end date (never cached for viewer roles, and identity documents
+  such as passports and KTNs are never cached). A compact offline banner in the
+  shell displays the last sync time, mutating controls are disabled while
+  offline, uncached offline requests show an offline-specific message, and
+  signing out or receiving HTTP 401 wipes all IndexedDB stores.
+- **In-context Family Pro upgrade modal, direct checkout return routing, and automatic activation polling.**
+  Clicking any `UpgradePrompt` CTA across all eight paywalled surfaces now opens
+  an in-context `UpgradeModal` over the current route instead of navigating away
+  to `/settings#billing`. `New trip` at the Free Starter cap and the `Import`
+  dropzone / `Import file` button when locked open `UpgradeModal` immediately
+  before any HTTP 402 fires, and both `TripForm` and `Import` catch HTTP 402 via
+  `isUpgradeRequiredError` to open the modal instead of showing plain-text
+  alerts. `POST /api/billing/checkout` accepts a validated same-origin relative
+  `returnTo` path for Stripe `successUrl` and `cancelUrl`, and a shared
+  `BillingProvider` caches `/api/billing`, polls automatically on
+  `?billing=success` for up to 15 seconds (with a manual refresh fallback), and
+  auto-opens the modal for signed-in owners arriving at `/settings?upgrade=1#billing`.
+  `BillingCard` also scrolls smoothly into view when `/settings#billing` finishes
+  loading.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and
@@ -45,7 +139,6 @@ one this file records.
   data table, and added visually hidden `<caption>` elements to both
   `TravelPacketTab` tables.
 - **Revoked trip guests and household viewers no longer receive notifications for unshared trips.** Scheduled reminder and morning digest queries now restrict household-wide reachability to `owner` and `admin` roles (matching `TripAccessRepo.roleForTrip`), so household `viewer` accounts only receive notifications for trips where they hold an active `trip_member` row. Removing a guest via `DELETE /api/trips/:tripId/members/:userId` also atomically deletes their `notification_subscription` rows for that trip and its bookings.
-
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

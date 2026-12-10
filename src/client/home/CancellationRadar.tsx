@@ -13,6 +13,7 @@ import {
 } from "../lib/cancellation.js";
 import type { RadarEntry } from "../lib/cancellation.js";
 import { errorMessage } from "../lib/errors.js";
+import { useAnnounce } from "../components/LiveAnnouncer.js";
 
 type Api = typeof defaultApi;
 
@@ -46,6 +47,7 @@ export function CancellationRadar({
   const [added, setAdded] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const announce = useAnnounce();
 
   const entryKey = entries.map((e) => `${e.booking.id}@${e.booking.cancelBy}`).join(",");
 
@@ -97,6 +99,7 @@ export function CancellationRadar({
         expectedCancelBy: booking.cancelBy,
       });
       setAdded((prev) => new Set([...prev, booking.id]));
+      announce(`48-hour checklist reminder added for ${booking.title}.`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -109,9 +112,9 @@ export function CancellationRadar({
     <section className="radar-strip cancel-radar" aria-labelledby="cancel-radar-title">
       <div className="cancel-radar-head">
         <div className="cancel-radar-heading">
-          <h6 id="cancel-radar-title" className="card-kicker cancel-radar-kicker">
+          <h2 id="cancel-radar-title" className="card-kicker cancel-radar-kicker">
             <Timer size={13} aria-hidden="true" /> Free-cancellation radar
-          </h6>
+          </h2>
           <span className="cancel-radar-note">Deadlines in the next 14 days</span>
         </div>
         <span className="tag tag-warn cancel-radar-count">

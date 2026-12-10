@@ -5,7 +5,8 @@ import { Link } from "wouter";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import { useCanWrite } from "../api/identity.js";
 import type { ImportReviewResult, PendingImportDraft, Trip } from "../api/types.js";
-import { errorMessage } from "../lib/errors.js";
+import { errorMessage, isOfflineError } from "../lib/errors.js";
+import { useIsOffline } from "../lib/connectivity.js";
 import { CreateImportedTripDialog } from "./CreateImportedTripDialog.js";
 import { DuplicateNotice } from "./DuplicateNotice.js";
 
@@ -26,6 +27,7 @@ export function PendingImportCard({
   style?: CSSProperties;
 }) {
   const canWrite = useCanWrite();
+  const offline = useIsOffline();
   const [drafts, setDrafts] = useState<PendingImportDraft[] | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -58,7 +60,10 @@ export function PendingImportCard({
           }
         }
       } catch (err) {
-        if (!signal?.aborted) setError(errorMessage(err));
+        if (!signal?.aborted) {
+          if (isOfflineError(err)) setError(null);
+          else setError(errorMessage(err));
+        }
       }
     },
     [api, hasExternalTrips],
@@ -71,7 +76,7 @@ export function PendingImportCard({
     return () => controller.abort();
   }, [canWrite, load]);
 
-  if (!canWrite) return null;
+  if (!canWrite || offline) return null;
   if (drafts === null) {
     return error ? (
       <article className="card" style={{ alignItems: "flex-start" }}>

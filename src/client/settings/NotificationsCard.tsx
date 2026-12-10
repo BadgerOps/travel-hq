@@ -11,6 +11,8 @@ import type { PushAvailability } from "../lib/push.js";
 import { errorMessage } from "../lib/errors.js";
 import { FormField } from "../components/FormField.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { useAnnounce } from "../components/LiveAnnouncer.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "../pages/settings.css";
 
 /*
@@ -74,6 +76,7 @@ export const NotificationsCard = memo(function NotificationsCard({
   const group = api.notifications;
   const billing = useBilling(api);
   const pushLocked = isFeatureLocked(billing, "push_notifications");
+  const announce = useAnnounce();
 
   const adopt = useCallback((next: NotificationSettingsResponse) => {
     setState(next);
@@ -227,6 +230,17 @@ export const NotificationsCard = memo(function NotificationsCard({
       const result = await group!.test();
       if (result.error) setError(result.error);
       setTestResults(result.results);
+      if (result.results.length > 0) {
+        const total = result.results.length;
+        const delivered = result.results.filter((r) => r.outcome === "sent").length;
+        announce(
+          delivered === total
+            ? `Test notification delivered to ${delivered} ${delivered === 1 ? "device" : "devices"}.`
+            : `Test notification finished: ${delivered} of ${total} ${total === 1 ? "device" : "devices"} delivered.`,
+        );
+      } else if (!result.error) {
+        announce("No test notifications were sent.");
+      }
       // A pruned endpoint means the push service told us this device is gone;
       // the list on screen must stop claiming otherwise.
       if (result.results.some((r) => r.pruned)) await refreshDevices();
@@ -240,9 +254,9 @@ export const NotificationsCard = memo(function NotificationsCard({
 
   return (
     <section className="card settings-form" aria-label="Notifications">
-      <h4>
+      <h2 className="heading-section">
         <BellRinging size={18} style={{ verticalAlign: "-2px" }} /> Notifications
-      </h4>
+      </h2>
       <p className="text-muted" style={{ margin: 0 }}>
         These settings are yours alone — your devices, your times — and are not shared with the rest
         of the household.
@@ -258,7 +272,7 @@ export const NotificationsCard = memo(function NotificationsCard({
         </p>
       )}
 
-      <h6 className="section-kicker">This device</h6>
+      <h3 className="section-kicker">This device</h3>
       {/* "Checking", not "Loading": this is probing what THIS browser can do --
          standalone mode, permission state, whether push exists at all -- and it
          renders even when something else on the page failed to load, since
@@ -266,9 +280,7 @@ export const NotificationsCard = memo(function NotificationsCard({
          around them. Saying "Loading" here made a page that had already
          reported an error still look like it was mid-load. */}
       {availability === null && (
-        <p className="text-muted" style={{ margin: 0 }}>
-          Checking this device…
-        </p>
+        <LoadingState label="Checking this device…" style={{ margin: 0 }} />
       )}
 
       {availability === "needs-install" && (
@@ -329,6 +341,7 @@ export const NotificationsCard = memo(function NotificationsCard({
         ) : pushLocked ? (
           <UpgradePrompt
             compact
+            feature="push_notifications"
             title="Daily digests & flight reminders"
             description="Enable Web Push alerts on your phone and tablet with Family Pro."
           />
@@ -375,7 +388,7 @@ export const NotificationsCard = memo(function NotificationsCard({
       )}
 
       <hr className="hr" />
-      <h6 className="section-kicker">Registered devices</h6>
+      <h3 className="section-kicker">Registered devices</h3>
       {devices.length === 0 ? (
         <p className="text-muted" style={{ margin: 0 }}>
           No devices registered yet.
@@ -412,7 +425,7 @@ export const NotificationsCard = memo(function NotificationsCard({
 
       <hr className="hr" />
       <form noValidate onSubmit={savePreferences} style={{ display: "grid", gap: 14 }}>
-        <h6 className="section-kicker">Reminders and digest</h6>
+        <h3 className="section-kicker">Reminders and digest</h3>
         <div className="field">
           <label htmlFor="nt-reminders">
             <input
@@ -482,7 +495,7 @@ export const NotificationsCard = memo(function NotificationsCard({
       </form>
 
       <hr className="hr" />
-      <h6 className="section-kicker">Timezone</h6>
+      <h3 className="section-kicker">Timezone</h3>
       <p className="text-muted" style={{ margin: 0 }}>
         {state?.timezone.timezone
           ? `Currently ${state.timezone.timezone} (${

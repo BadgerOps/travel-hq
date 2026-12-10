@@ -40,6 +40,8 @@
   --color-bg: #161826;
   --color-surface: #232532;
   --color-text: #e9e9ed;
+  --color-text-secondary: #c4c7d6;
+  --color-text-muted: #9fa3b5;
   --color-accent: #9184d9; /* review round 7 (Barron): the accent moves to
      the product's blurple — OKLCH hue 289.2, the hue of the app's own Pro
      accent (#9a8fe0, --om-accent-pro) — at the same lightness the steel
@@ -50,6 +52,7 @@
   --color-accent-2: #a7a1db; /* the machine-derived stand-in follows: same
      hue, same L 0.734, chroma at the same 2:3 proportion it held */
   --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
+  --color-control-border: #9397ab;
 
   /* Tonal ramps — generated in OKLCH on one shared lightness scale, so the
      same step of any role matches the others in visual value. */
@@ -110,6 +113,20 @@
   --font-heading-weight: 500;
   --font-body: "Inter", system-ui, sans-serif;
 
+  /* Typography scale — relative rem units so browser font-size settings
+     scale all text predictably (WCAG 1.4.4 / Technique G142). */
+  --text-2xs: 0.6875rem; /* 11px — micro badges, timezone suffixes */
+  --text-xs: 0.75rem; /* 12px — captions, metadata, kickers, table headers */
+  --text-sm: 0.8125rem; /* 13px — secondary copy, segmented controls, compact buttons */
+  --text-md: 0.875rem; /* 14px — buttons, inputs, nav links, table cells */
+  --text-base: 0.9375rem; /* 15px — body copy */
+  --text-lg: 1.0625rem; /* 17px — h5, card titles, section subheadings */
+  --text-xl: 1.125rem; /* 18px — nav brand, hero/group headings */
+  --text-2xl: 1.25rem; /* 20px — h4, dialog titles, stat prices */
+  --text-3xl: 1.5rem; /* 24px — h3, big stats */
+  --text-4xl: 2rem; /* 32px — h2 */
+  --text-5xl: 2.625rem; /* 42px — h1 */
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -160,7 +177,7 @@ h4 {
 }
 body {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 1.55;
   font-weight: 400;
 }
@@ -177,22 +194,22 @@ h6 {
   margin: 0 0 var(--space-2);
 }
 h1 {
-  font-size: 42px;
+  font-size: var(--text-5xl);
 }
 h2 {
-  font-size: 32px;
+  font-size: var(--text-4xl);
 }
 h3 {
-  font-size: 25px;
+  font-size: var(--text-3xl);
 }
 h4 {
-  font-size: 20px;
+  font-size: var(--text-2xl);
 }
 h5 {
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 h6 {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-neutral-400);
@@ -211,13 +228,33 @@ img {
 figure {
   margin: 0;
 }
+/* Decoupled typography utilities so semantic heading levels (h1–h6) do not
+   dictate visual font size (WCAG 2.2 G140). */
+.heading-page {
+  font-size: var(--text-3xl);
+}
+.heading-banner {
+  font-size: var(--text-4xl);
+}
+.heading-section {
+  font-size: var(--text-2xl);
+}
+.heading-subsection {
+  font-size: var(--text-lg);
+}
+.heading-kicker {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--color-neutral-400);
+}
 figcaption {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   margin-top: var(--space-1);
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 .text-muted {
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 /* Read by screen readers, invisible on screen. */
 .sr-only {
@@ -240,6 +277,40 @@ figcaption {
 }
 ::selection {
   background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+/* Skip-to-main-content link (WCAG 2.2 SC 2.4.1): hidden until keyboard focus. */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 200;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 8px 14px;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 2px solid var(--color-accent);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
 }
 
 /* — rules — */
@@ -266,15 +337,18 @@ figcaption {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 2.25rem;
+  max-width: 100%;
   cursor: pointer;
   text-decoration: none;
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.25;
-  white-space: nowrap;
-  color: var(--color-text); /* matches the .input's 14px —
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
+  color: var(--color-text); /* matches the .input's --text-md —
      the pair sits side by side in sign-up rows */
   background: transparent;
   border: 1px solid transparent;
@@ -309,7 +383,7 @@ figcaption {
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 .btn-secondary {
-  border-color: var(--color-divider);
+  border-color: var(--color-control-border);
 }
 .btn-secondary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
@@ -338,16 +412,16 @@ figcaption {
   background: color-mix(in srgb, var(--color-danger) 22%, transparent);
 }
 .btn-sm {
-  min-height: 30px;
-  font-size: 12.5px;
+  min-height: 1.875rem;
+  font-size: var(--text-sm);
   padding: 5px 12px;
   gap: 5px;
   line-height: 1.2;
 }
 .btn-icon {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
   padding: 0;
 }
 .btn-block {
@@ -367,9 +441,9 @@ label.field {
 .field-group > legend,
 label.field > span {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
-  color: color-mix(in srgb, var(--color-text) 72%, transparent);
+  color: var(--color-text-secondary);
 }
 .field > label,
 .field > .field-label {
@@ -387,14 +461,14 @@ label.field > span {
 }
 .field-hint {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .field-hint--end {
   text-align: right;
 }
 .field-error {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-danger);
 }
 .input[aria-invalid="true"],
@@ -411,26 +485,24 @@ select.member-role {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  min-height: 38px;
+  min-height: 2.375rem;
   padding: 7px 11px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.3;
   color: var(--color-text);
   caret-color: var(--color-accent);
   background: var(--color-surface);
-  border: 1px solid var(--color-divider);
+  border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
-  transition:
-    border-color 0.14s ease,
-    box-shadow 0.14s ease;
+  transition: border-color 0.14s ease;
 }
 .input:hover,
 .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
 .field select:hover,
 .field textarea:hover,
 select.member-role:hover {
-  border-color: color-mix(in srgb, var(--color-text) 42%, transparent);
+  border-color: var(--color-neutral-400);
 }
 .input:focus-visible,
 .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus-visible,
@@ -438,8 +510,8 @@ select.member-role:hover {
 .field textarea:focus-visible,
 select.member-role:focus-visible {
   border-color: var(--color-accent);
-  outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 textarea.input,
 .field textarea {
@@ -486,17 +558,17 @@ select.member-role option {
   flex-wrap: wrap;
 }
 .document-reader-fallback {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .document-reader-message {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .radio {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .radio input,
 .seg-opt input {
@@ -511,7 +583,7 @@ select.member-role option {
   height: 16px;
   flex: none;
   border-radius: 50%;
-  border: 1.5px solid var(--color-divider);
+  border: 1.5px solid var(--color-control-border);
 }
 .radio:hover .dot {
   border-color: var(--color-accent);
@@ -527,33 +599,35 @@ select.member-role option {
 }
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1px;
   overflow: hidden;
   background: var(--color-surface);
-  border: 1px solid var(--color-divider);
+  border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
-  /* five trip-detail tabs overflow a 375px viewport; scroll inside the
-     control instead of pushing the page wide */
   max-width: 100%;
-  overflow-x: auto;
 }
 .seg-opt {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 7px 13px;
-  font-size: 13px;
-  cursor: pointer;
-  background: transparent;
+  flex: 1 1 auto;
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.8125rem;
+  font-size: var(--text-sm);
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
+  background: var(--color-surface);
   border: 0;
   color: inherit;
   font-family: inherit;
-  /* Labels never wrap ("Day by day" was folding to three lines at 390px);
-     the .seg container scrolls horizontally instead. */
-  white-space: nowrap;
+  cursor: pointer;
 }
 .seg-opt + .seg-opt {
-  border-left: 1px solid var(--color-divider);
+  border-left: 1px solid var(--color-control-border);
 }
 .seg.seg-grid {
   display: grid;
@@ -565,20 +639,20 @@ select.member-role option {
   border-left: none;
 }
 .seg.seg-grid .seg-opt:nth-child(even) {
-  border-left: 1px solid var(--color-divider);
+  border-left: 1px solid var(--color-control-border);
 }
 .seg.seg-grid .seg-opt:nth-child(n + 3) {
-  border-top: 1px solid var(--color-divider);
+  border-top: 1px solid var(--color-control-border);
 }
 .seg-opt:has(input:checked),
 .seg-opt[role="tab"][aria-selected="true"] {
   color: var(--color-accent);
   font-weight: 500;
-  background: color-mix(in srgb, var(--color-accent) 11%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 11%, var(--color-surface));
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 .seg-opt:not(:has(input:checked)):not([role="tab"][aria-selected="true"]):hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  background: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
 }
 .seg-opt:has(input:focus-visible),
 .seg-opt[role="tab"]:focus-visible {
@@ -597,9 +671,10 @@ select.member-role option {
   padding: var(--space-6);
   border-radius: var(--radius-md);
   background: var(--color-surface);
+  min-width: 0;
 }
 .card-kicker {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-accent);
@@ -607,21 +682,25 @@ select.member-role option {
 .card-title {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 17px;
+  font-size: var(--text-lg);
   line-height: 1.2;
 }
 .card-body {
   margin: 0;
-  font-size: 13px;
-  opacity: 0.8;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
   flex: 1;
+}
+.card-body.text-muted {
+  color: var(--color-text-muted);
 }
 .card-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  font-size: 11px;
-  color: color-mix(in srgb, var(--color-text) 50%, transparent);
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
 }
 .elev-sm {
   box-shadow: var(--shadow-sm);
@@ -637,7 +716,7 @@ select.member-role option {
 .tag {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   padding: 3px 10px;
   border-radius: calc(var(--radius-md) * 0.75);
@@ -660,7 +739,9 @@ select.member-role option {
 }
 .tag {
   gap: 4px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  max-width: 100%;
 }
 .tag-warn {
   background: var(--color-warn-bg);
@@ -689,7 +770,7 @@ select.member-role option {
 }
 .tag-sm {
   padding: 1px 6px;
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 
 /* — meters — progress bar for quotas (Settings' Workers AI usage). */
@@ -717,7 +798,7 @@ select.member-role option {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* — navigation — */
@@ -731,13 +812,13 @@ select.member-role option {
 .nav-brand {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 18px;
+  font-size: var(--text-xl);
   margin-right: auto;
 }
 .nav a {
   color: inherit;
   text-decoration: none;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .nav a:hover,
 .nav a[aria-current="page"] {
@@ -745,17 +826,28 @@ select.member-role option {
 }
 
 /* — tables — */
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.table-scroll:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .table th {
   text-align: left;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  color: var(--color-text-muted);
   padding: var(--space-2);
   border-bottom: 1px solid transparent; /* keeps layout; the row paints the fading rule */
 }
@@ -862,11 +954,14 @@ select.member-role option {
 .dialog-title {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 20px;
+  font-size: var(--text-2xl);
 }
 .dialog-body {
-  font-size: 14px;
-  opacity: 0.85;
+  font-size: var(--text-md);
+  color: var(--color-text-secondary);
+}
+.dialog-body.text-muted {
+  color: var(--color-text-muted);
 }
 .dialog-actions {
   display: flex;
@@ -885,7 +980,7 @@ select.member-role option {
   border-radius: var(--radius-md);
   border-left: 2px solid var(--color-accent-2);
   background: color-mix(in srgb, var(--color-accent-2) 9%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .booking-logistics-row {
   display: flex;
@@ -899,8 +994,8 @@ select.member-role option {
 }
 .booking-logistics-row--note {
   padding-left: 21px;
-  font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
 }
 
 /* ── App-specific, built on the Nocturne tokens ─────────────────────────── */
@@ -922,16 +1017,16 @@ select.member-role option {
   padding: clamp(16px, 3.5vw, 22px) clamp(16px, 3.5vw, 24px);
 }
 
-/* Person avatar chip — 22px circle, 10px/600 initial. */
+/* Person avatar chip — relative rem circle so initial scales with text (WCAG C28). */
 .person-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  min-width: 1.5rem;
+  height: 1.5rem;
   flex: none;
   border-radius: 50%;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
   user-select: none;
@@ -940,6 +1035,7 @@ select.member-role option {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
 }
 
 /* Masked value with tap-to-reveal. Dotted underline signals the affordance. */
@@ -975,7 +1071,7 @@ select.member-role option {
   border-radius: var(--radius-sm);
   padding: 1px 6px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
   cursor: pointer;
 }
@@ -990,12 +1086,12 @@ select.member-role option {
 
 /* Time gutter used by the hero's "rest of today" list. */
 .time-gutter {
-  width: 60px;
+  min-width: 3.75rem;
   flex: none;
   text-align: right;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 
 .warning {
@@ -1031,18 +1127,210 @@ select.member-role option {
   flex-wrap: wrap;
 }
 .upgrade-prompt-title {
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .upgrade-prompt-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .upgrade-prompt-cta {
   flex: none;
 }
 .upgrade-prompt-owner-note {
-  font-size: 12px;
+  font-size: var(--text-xs);
+}
+
+/* In-context Family Pro upgrade modal */
+.upgrade-modal-backdrop {
+  background: color-mix(in srgb, #0b0e14 75%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 120;
+}
+.upgrade-modal {
+  width: min(540px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-top: 2px solid var(--color-accent);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+.upgrade-modal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.upgrade-modal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.upgrade-modal-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+.upgrade-modal-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-3xl);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+.upgrade-modal-subtitle {
+  margin: 8px 0 0;
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-pricing {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  border: 1px solid var(--color-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.upgrade-modal-price {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--color-text);
+}
+.upgrade-modal-price strong {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.upgrade-modal-price span {
+  font-size: var(--text-md);
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-price-meta {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-benefits {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  font-size: var(--text-md);
+  line-height: 1.45;
+  color: var(--color-text);
+}
+.upgrade-modal-benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.upgrade-modal-benefits svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-accent);
+}
+.upgrade-modal-error {
+  margin: 14px 0 0;
+  font-size: var(--text-sm);
+}
+.upgrade-modal-actions {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.upgrade-modal-checkout {
+  flex: 1 1 220px;
+  justify-content: center;
+}
+.upgrade-modal-owner-note {
+  margin: 0;
+  flex: 1 1 220px;
+  font-size: var(--text-sm);
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-return-note {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-neutral-400);
+}
+@media (max-width: 520px) {
+  .upgrade-modal {
+    padding: 20px;
+  }
+  .upgrade-modal-title {
+    font-size: var(--text-2xl);
+  }
+}
+
+/* Global post-checkout return & polling status banner */
+.billing-return-banner {
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+.billing-return-banner--activated {
+  background: color-mix(in srgb, var(--color-ok) 14%, var(--color-surface));
+  border-bottom-color: color-mix(in srgb, var(--color-ok) 35%, transparent);
+  color: var(--color-ok);
+}
+.billing-return-banner--polling,
+.billing-return-banner--timeout {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  border-bottom-color: var(--color-accent-800);
+  color: var(--color-text);
+}
+.billing-return-banner--canceled {
+  color: var(--color-neutral-400);
+}
+.billing-return-banner-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 10px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.billing-return-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.billing-return-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Top nav. 14px 28px + bottom divider per docs/design/README.md, which wins
@@ -1052,7 +1340,7 @@ select.member-role option {
    below has to be restated here: the token sheet scopes its
    `[aria-current='page']` rule to `.nav a`, so a `.top-nav` link would carry
    the attribute for screen readers and look identical to every other link. */
-.top-nav {
+.top-bar {
   display: flex;
   align-items: center;
   gap: clamp(14px, 2.2vw, 28px); /* design nav breathes at 28px; the token
@@ -1064,10 +1352,23 @@ select.member-role option {
   border-bottom: 1px solid var(--color-divider);
   flex-wrap: wrap;
 }
+.top-bar .nav-brand {
+  color: inherit;
+  text-decoration: none;
+}
+.top-bar .nav-brand:hover {
+  color: var(--color-accent);
+}
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2.2vw, 28px);
+  flex-wrap: wrap;
+}
 .top-nav a {
   color: inherit;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   padding-bottom: 2px;
   /* Transparent by default so gaining the accent underline does not shift
      the row by 2px. */
@@ -1080,9 +1381,8 @@ select.member-role option {
   color: var(--color-accent);
   border-bottom-color: var(--color-accent);
 }
-/* The brand and the Import button are links too, but neither is a nav item;
-   they opt out of the underline treatment. */
-.top-nav a.nav-brand,
+/* The Import button is a link too, but not an underlined nav item;
+   it opts out of the underline treatment. */
 .top-nav a.btn {
   border-bottom: none;
   padding-bottom: 0;
@@ -1093,9 +1393,32 @@ select.member-role option {
   gap: 6px;
 }
 .nav-soon-badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 1px 6px;
   line-height: 1.4;
+}
+
+/* Compact offline status banner right beneath the top nav. */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 28px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.3;
+  background: var(--color-warn-bg);
+  color: var(--color-warn);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-warn) 28%, transparent);
+}
+.offline-banner svg {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .offline-banner {
+    padding: 8px 16px;
+  }
 }
 
 /* User avatar chip in the nav (design README: "· user avatar chip"). Reuses
@@ -1104,11 +1427,11 @@ select.member-role option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  min-width: 1.75rem;
+  height: 1.75rem;
   flex: none;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   line-height: 1;
   user-select: none;
@@ -1129,20 +1452,21 @@ select.member-role option {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
 }
 /* Active-household pill beside the avatar (multi-tenant mockup). */
 .household-pill-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 220px;
+  max-width: min(14rem, 100%);
   padding: 4px 9px 4px 9px;
   border-radius: 999px;
   background: var(--color-surface);
-  border: 1px solid var(--color-divider);
+  border: 1px solid var(--color-control-border);
   color: var(--color-neutral-200);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
   transition: border-color 0.12s ease;
 }
@@ -1166,7 +1490,7 @@ select.member-role option {
 }
 @media (max-width: 760px) {
   .household-pill-btn {
-    max-width: 150px;
+    max-width: min(9.5rem, 42vw);
     padding: 5px 9px;
   }
   .household-pill-role {
@@ -1179,6 +1503,7 @@ select.member-role option {
   right: 0;
   z-index: 50;
   min-width: 248px;
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1197,15 +1522,15 @@ select.member-role option {
 .nav-menu-section {
   display: block;
   padding: 8px 12px 3px;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-neutral-500);
 }
 .nav-user-email {
   padding: 2px 12px 4px;
-  font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1219,7 +1544,7 @@ select.member-role option {
   border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   border-bottom: none;
 }
 .nav-user-menu a:hover {
@@ -1227,7 +1552,7 @@ select.member-role option {
 }
 .nav-user-name {
   padding: 6px 12px 0;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1256,7 +1581,7 @@ select.member-role option {
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   text-align: left;
   cursor: pointer;
 }
@@ -1303,7 +1628,7 @@ select.member-role option {
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   text-align: left;
   cursor: pointer;
 }
@@ -1359,7 +1684,7 @@ select.member-role option {
   min-height: 40px;
   padding: 0 10px;
   color: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
 }
 .menu-pop > .btn:hover {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
@@ -1391,24 +1716,28 @@ select.member-role option {
   margin-right: auto;
   min-width: 0;
 }
-.page-header h3 {
+.page-header h1,
+.page-header h3,
+.page-header .heading-page {
   margin-bottom: 4px;
 }
 .page-header .page-subline {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-400);
 }
 .page-header .page-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 /* Section label above a group of rows. */
 .section-kicker {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   letter-spacing: 0.01em;
   font-weight: 500;
   color: var(--color-neutral-400);
@@ -1478,29 +1807,28 @@ select.member-role option {
   display: block;
 }
 
-/* Day-by-day teaser rows on trip cards (44px day gutter). */
+/* Day-by-day teaser rows on trip cards (relative day gutter, full wrapping labels). */
 .day-teaser {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
   margin-top: 2px;
 }
 .day-teaser-row {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: flex-start;
   min-width: 0;
 }
 .day-teaser-row > .day {
-  width: 44px;
+  min-width: 3.25rem;
   flex: none;
   color: var(--color-neutral-600);
 }
 .day-teaser-row > .what {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 /* Booking / itinerary rows — surface rows with icon, dual-tz detail, right meta. */
@@ -1521,19 +1849,22 @@ select.member-role option {
   flex: 1;
 }
 .booking-row .booking-title {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
+  overflow-wrap: break-word;
 }
 .booking-row .booking-sub {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
 }
 .booking-row .booking-meta {
   margin-left: auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   flex: none;
+  max-width: 100%;
 }
 .booking-row--planned {
   background: transparent;
@@ -1606,7 +1937,7 @@ select.member-role option {
 /* Day-view timeline (1c): time gutter, accent spine, dots. */
 .timeline {
   display: grid;
-  grid-template-columns: 150px 1fr;
+  grid-template-columns: 9.5rem 1fr;
   position: relative;
 }
 .timeline-time {
@@ -1615,21 +1946,22 @@ select.member-role option {
   text-align: right;
 }
 .timeline-time .t {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 .timeline-time .t .tz {
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
   font-weight: 400;
 }
 .timeline-time .t2 {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
 }
 .timeline-lane {
   grid-column: 2;
   position: relative;
+  min-width: 0;
   border-left: 1px solid var(--color-accent-800);
   padding: 10px 0 10px 22px;
 }
@@ -1675,16 +2007,16 @@ select.member-role option {
   }
   .timeline-inline-time {
     display: block;
-    width: 52px;
+    min-width: 3.5rem;
     flex: none;
     text-align: right;
   }
   .timeline-inline-time .t {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
   }
   .timeline-inline-time .tz {
-    font-size: 9.5px;
+    font-size: var(--text-2xs);
     color: var(--color-neutral-500);
   }
 }
@@ -1700,13 +2032,14 @@ select.member-role option {
   align-items: center;
   gap: 6px;
   padding: 5px 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
   border-radius: calc(var(--radius-md) * 0.75);
-  border: 1px solid var(--color-divider);
+  border: 1px solid var(--color-control-border);
   color: var(--color-neutral-400);
   background: transparent;
   font-family: inherit;
+  max-width: 100%;
 }
 .chip-toggle[aria-pressed="true"],
 .chip-toggle.is-on {
@@ -1741,13 +2074,13 @@ select.member-role option {
 
 /* Big stat (cost rollups). */
 .stat-big {
-  font-size: 24px;
+  font-size: var(--text-3xl);
   font-weight: 500;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .stat-big .stat-note {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-500);
   font-weight: 400;
 }
@@ -1757,6 +2090,7 @@ select.member-role option {
   display: grid;
   gap: 14px;
   align-content: start;
+  min-width: 0;
 }
 .split-main-rail {
   display: grid;
@@ -1777,20 +2111,23 @@ select.member-role option {
 }
 
 @media (max-width: 760px) {
-  /* header collapses to brand + avatar — direct children only, so the
-     account-menu links (nested in .nav-user-wrap) stay visible */
-  .top-nav > a:not(.nav-brand),
-  .top-nav > .btn {
+  html {
+    scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* header collapses to brand + utility controls on mobile — primary links
+     live in the bottom tab bar and account menu */
+  .top-bar > .top-nav {
     display: none;
   }
-  .top-nav {
+  .top-bar {
     padding: 10px 16px;
     padding-top: calc(10px + env(safe-area-inset-top, 0px));
   }
   .nav-user {
-    width: 32px;
-    height: 32px;
-    font-size: 13px;
+    min-width: 2rem;
+    height: 2rem;
+    font-size: var(--text-sm);
   }
   .nav-user-menu a {
     min-height: 44px;
@@ -1820,6 +2157,7 @@ select.member-role option {
   }
   .bottom-tabs a {
     flex: 1;
+    min-width: 0;
     min-height: 48px;
     display: flex;
     flex-direction: column;
@@ -1828,9 +2166,10 @@ select.member-role option {
     gap: 2px;
     border-radius: var(--radius-sm);
     color: var(--color-neutral-400);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     letter-spacing: 0.02em;
     text-decoration: none;
+    text-align: center;
   }
   .bottom-tabs a[aria-current="page"] {
     color: var(--color-accent);

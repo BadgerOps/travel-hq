@@ -69,6 +69,36 @@ describe("MaskedValue", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button"));
-    expect(await screen.findByText(/not allowed to see this/i)).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/not allowed to see this/i);
+  });
+
+  it("reports a failed reveal of your own document with role='alert'", async () => {
+    render(<MaskedValue masked="••••X4T2" own onReveal={async () => null} />);
+    await userEvent.click(screen.getByRole("button"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not be revealed/i);
+  });
+
+  it("shows an offline-specific message when an uncached reveal fails offline", async () => {
+    const { ApiError } = await import("../../../src/client/api/client.js");
+    render(
+      <MaskedValue
+        masked="••••X4T2"
+        onReveal={async () => {
+          throw new ApiError(
+            "/reveal failed: Offline",
+            0,
+            "You are offline.",
+            undefined,
+            undefined,
+            "offline",
+          );
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button"));
+    expect(await screen.findByText(/unavailable offline/i)).toBeInTheDocument();
+    expect(screen.queryByText(/not allowed to see this/i)).not.toBeInTheDocument();
   });
 });

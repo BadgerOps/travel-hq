@@ -21,7 +21,7 @@
   min-width: 0;
   padding: 8px 2px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: inherit;
   text-align: left;
   background: none;
@@ -54,7 +54,7 @@ button.checklist-row:hover {
   flex: none;
 }
 .checklist-row .row-due {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
 }
 /* Overdue keeps the warning amber even though .row-due above is more

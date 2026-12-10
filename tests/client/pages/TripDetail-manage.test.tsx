@@ -73,7 +73,7 @@ describe("TripDetail management", () => {
   it("opens the edit form from the header pencil, seeded from the trip", async () => {
     renderDetail();
     await userEvent.click((await openTripMenu()).getByRole("button", { name: "Edit trip" }));
-    const dialog = screen.getByRole("dialog");
+    const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Title")).toHaveValue(TRIP.title);
     expect(within(dialog).getByRole("radio", { name: "Auto (planning)" })).toBeChecked();
   });
@@ -84,7 +84,7 @@ describe("TripDetail management", () => {
     renderDetail(api);
     await userEvent.click((await openTripMenu()).getByRole("button", { name: "Edit trip" }));
     const getCalls = api.trips.get.mock.calls.length;
-    await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /save changes/i }));
     expect(api.trips.update).toHaveBeenCalledWith(
       "t1",
       expect.objectContaining({ title: TRIP.title }),
@@ -100,7 +100,7 @@ describe("TripDetail management", () => {
     await userEvent.click((await openTripMenu()).getByRole("button", { name: "Edit trip" }));
     expect(screen.queryByTestId("trip-menu")).not.toBeInTheDocument();
     await userEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }),
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }),
     );
 
     const trigger = screen.getByRole("button", { name: `Trip menu for ${TRIP.title}` });
@@ -267,7 +267,7 @@ describe("TripDetail management", () => {
     expect(share).toHaveClass("btn", "btn-secondary");
     expect(screen.queryByTestId("trip-menu")).not.toBeInTheDocument();
     await userEvent.click(share);
-    const dialog = screen.getByRole("dialog", { name: `Share ${TRIP.title}` });
+    const dialog = await screen.findByRole("dialog", { name: `Share ${TRIP.title}` });
     expect(within(dialog).getByLabelText("Trip link")).toHaveValue(
       `${window.location.origin}/trips/t1`,
     );

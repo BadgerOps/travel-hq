@@ -458,7 +458,10 @@ export abstract class TenantRepo {
     return this.cipherMemo.cipher;
   }
 
-  private readonly tripCipherMemo = new Map<string, { ring: Keyring; cipher: TripCipher }>();
+  private readonly tripCipherMemo = new Map<
+    string,
+    { ring: Keyring; promise: Promise<TripCipher> }
+  >();
 
   /**
    * The per-TRIP cipher (#96) for confirmation numbers an owner household has
@@ -469,15 +472,23 @@ export abstract class TenantRepo {
   protected async tripCipher(ring: Keyring, tripId: string): Promise<TripCipher> {
     this.assertCollaborationTrip(tripId);
     const memo = this.tripCipherMemo.get(tripId);
-    if (memo?.ring === ring) return memo.cipher;
-    const trip = await this.get<{ id: string }>(
-      "SELECT id FROM trip WHERE {scope} AND id = ?2",
-      tripId,
-    );
-    if (!trip) throw new NotFoundError("Trip not found");
-    const cipher = tripCipher(this.db, tripId, ring);
-    this.tripCipherMemo.set(tripId, { ring, cipher });
-    return cipher;
+    if (memo?.ring === ring) return await memo.promise;
+    const entry: { ring: Keyring; promise: Promise<TripCipher> } = {
+      ring,
+      promise: this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId)
+        .then((trip) => {
+          if (!trip) throw new NotFoundError("Trip not found");
+          return tripCipher(this.db, tripId, ring);
+        })
+        .catch((err: unknown) => {
+          if (this.tripCipherMemo.get(tripId) === entry) {
+            this.tripCipherMemo.delete(tripId);
+          }
+          throw err;
+        }),
+    };
+    this.tripCipherMemo.set(tripId, entry);
+    return await entry.promise;
   }
 
   /**

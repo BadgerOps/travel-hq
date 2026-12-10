@@ -4,6 +4,7 @@
 .travel-packet {
   display: grid;
   gap: 22px;
+  min-width: 0;
 }
 .packet-header {
   display: flex;
@@ -16,7 +17,7 @@
 }
 .packet-sub {
   margin: 2px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-400);
 }
 .packet-actions {
@@ -30,22 +31,26 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .packet-note {
   margin: -12px 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-500);
 }
+.packet-section {
+  min-width: 0;
+}
+.packet-section h3,
 .packet-section h4 {
-  font-size: 16px;
+  font-size: var(--text-lg);
   margin-bottom: 10px;
 }
 .packet-day {
   margin-bottom: 12px;
 }
 .packet-day-label {
-  font-size: 13px;
+  font-size: var(--text-sm);
   margin: 0 0 6px;
   color: var(--color-neutral-300);
 }
@@ -63,7 +68,7 @@
   break-inside: avoid;
 }
 .packet-when {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-300);
 }
@@ -72,14 +77,14 @@
 }
 .packet-kind {
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-500);
 }
 .packet-address {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .packet-detail {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
   display: flex;
   gap: 6px;
@@ -89,7 +94,7 @@
 .packet-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .packet-table th,
 .packet-table td {
@@ -106,7 +111,7 @@
   padding-left: 18px;
   display: grid;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .packet-muted,
 .packet-empty {
@@ -163,6 +168,9 @@
   .packet-table th,
   .packet-table td {
     border-bottom: 1px solid #999;
+  }
+  .table-scroll {
+    overflow: visible;
   }
   .travel-packet .tag {
     border: 1px solid #000;

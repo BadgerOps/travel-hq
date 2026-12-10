@@ -30,9 +30,9 @@ export function CardsComingSoon() {
     <section className="cards-coming-soon" aria-labelledby="cards-coming-soon-title">
       <div className="hero-idle cards-coming-soon-hero">
         <span className="tag tag-accent">Coming soon</span>
-        <h2 id="cards-coming-soon-title" className="cards-coming-soon-title">
+        <h1 id="cards-coming-soon-title" className="cards-coming-soon-title heading-banner">
           Cards &amp; Points Optimizer
-        </h2>
+        </h1>
         <p className="text-muted cards-coming-soon-lead">
           Travel HQ is focused first on effortless family trip planning — shared itineraries, email
           imports, cancellation alerts, and printable travel packets. Our Cards &amp; Points
@@ -53,7 +53,7 @@ export function CardsComingSoon() {
               <span className="cards-coming-soon-icon" aria-hidden="true">
                 <Icon size={18} />
               </span>
-              <h3 className="card-title">{title}</h3>
+              <h2 className="card-title">{title}</h2>
             </div>
             <p className="card-body">{body}</p>
           </article>

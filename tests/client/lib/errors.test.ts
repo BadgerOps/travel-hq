@@ -1,6 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { ApiError } from "../../../src/client/api/client.js";
-import { errorMessage, isUpgradeRequiredError } from "../../../src/client/lib/errors.js";
+import {
+  errorMessage,
+  isOfflineError,
+  isUpgradeRequiredError,
+} from "../../../src/client/lib/errors.js";
+import { markOffline, resetConnectivityForTests } from "../../../src/client/lib/connectivity.js";
+
+afterEach(() => resetConnectivityForTests(true, null));
 
 describe("errorMessage", () => {
   it("surfaces the server's upgrade message for 402 upgrade_required", () => {
@@ -73,5 +80,22 @@ describe("errorMessage", () => {
         ),
       ),
     ).toMatch(/This is a bug/);
+  });
+
+  it("returns an offline-specific message for offline ApiError and offline network failures", () => {
+    const offlineErr = new ApiError(
+      "/api/trips failed: Offline",
+      0,
+      "You are offline.",
+      undefined,
+      undefined,
+      "offline",
+    );
+    expect(isOfflineError(offlineErr)).toBe(true);
+    expect(errorMessage(offlineErr)).toMatch(/offline/i);
+    expect(errorMessage(offlineErr)).not.toMatch(/Something went wrong reaching Travel HQ/i);
+
+    markOffline();
+    expect(errorMessage(new TypeError("Failed to fetch"))).toMatch(/offline/i);
   });
 });

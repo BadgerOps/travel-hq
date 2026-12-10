@@ -64,7 +64,7 @@ export function ChecklistItemRow({
       alignItems: "center" as const,
       gap: 10,
       textAlign: "left" as const,
-      opacity: done ? 0.45 : 1,
+      color: done ? "var(--color-text-muted)" : undefined,
       textDecoration: done ? "line-through" : "none",
     };
 

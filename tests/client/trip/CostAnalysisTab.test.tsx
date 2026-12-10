@@ -116,7 +116,7 @@ describe("CostAnalysisTab", () => {
       "0",
     );
 
-    await userEvent.selectOptions(screen.getByLabelText("Cost day"), "2026-10-10");
+    await userEvent.selectOptions(screen.getByLabelText("Filter booking breakdown"), "2026-10-10");
     expect(screen.getByRole("status")).toHaveTextContent("Sat, Oct 10 total: $400.00");
     const dayBookings = screen.getByRole("region", {
       name: "Bookings on Sat, Oct 10",

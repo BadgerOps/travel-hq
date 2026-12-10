@@ -4,6 +4,7 @@ import {
   createVapidAuthorization,
   generateVapidKeys,
   importVapidPrivateKey,
+  validatePushEndpoint,
   vapidAudience,
   verifyVapidKeys,
   MAX_VAPID_EXPIRY_SECONDS,
@@ -47,17 +48,68 @@ describe("vapidAudience", () => {
   });
 
   it("has no trailing slash", () => {
-    expect(vapidAudience("https://example.com/")).toBe("https://example.com");
-    expect(vapidAudience("https://example.com/").endsWith("/")).toBe(false);
+    expect(vapidAudience("https://fcm.googleapis.com/")).toBe("https://fcm.googleapis.com");
+    expect(vapidAudience("https://fcm.googleapis.com/").endsWith("/")).toBe(false);
   });
 
-  it("keeps a non-default port", () => {
-    expect(vapidAudience("https://localhost:8788/push/abc")).toBe("https://localhost:8788");
+  it("accepts trusted push service subdomains and explicit port 443", () => {
+    expect(vapidAudience("https://wns2-bn3p.notify.windows.com/w/?token=abc")).toBe(
+      "https://wns2-bn3p.notify.windows.com",
+    );
+    expect(vapidAudience("https://fcm.googleapis.com:443/fcm/send/abc")).toBe(
+      "https://fcm.googleapis.com",
+    );
   });
 
-  it("rejects a non-URL and a non-http scheme", () => {
+  it("rejects non-URLs, non-https schemes, credentials, non-443 ports, IPs, localhost, and untrusted hosts", () => {
     expect(() => vapidAudience("not-a-url")).toThrow(/not a valid URL/);
-    expect(() => vapidAudience("ftp://example.com/x")).toThrow(/http\(s\)/);
+    expect(() => vapidAudience("ftp://fcm.googleapis.com/x")).toThrow(/https:/);
+    expect(() => vapidAudience("http://fcm.googleapis.com/fcm/send/abc")).toThrow(/https:/);
+    expect(() => vapidAudience("https://user:pass@fcm.googleapis.com/fcm/send/abc")).toThrow(
+      /credentials/,
+    );
+    expect(() => vapidAudience("https://fcm.googleapis.com:8443/fcm/send/abc")).toThrow(
+      /default HTTPS port/,
+    );
+    expect(() => vapidAudience("https://localhost:8788/push/abc")).toThrow(/default HTTPS port/);
+    expect(() => vapidAudience("https://localhost/push/abc")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://127.0.0.1/push/abc")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://[::1]/push/abc")).toThrow(/not an allowed push service/);
+    expect(() => vapidAudience("https://169.254.169.254/latest/meta-data")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://example.com/push/abc")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://evilfcm.googleapis.com/fcm/send/abc")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://fcm.googleapis.com.evil.com/fcm/send/abc")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://fcm.googleapis.com./fcm/send/abc")).toThrow(
+      /not an allowed push service/,
+    );
+  });
+});
+
+describe("validatePushEndpoint", () => {
+  it("returns the parsed URL for allowlisted browser push endpoints", () => {
+    const valid = [
+      "https://fcm.googleapis.com/fcm/send/token-1",
+      "https://updates.push.services.mozilla.com/wpush/v2/token-2",
+      "https://push.services.mozilla.com/wpush/v2/token-3",
+      "https://web.push.apple.com/QF12345",
+      "https://wns2-bl2p.notify.windows.com/w/?token=xyz",
+    ];
+    for (const endpoint of valid) {
+      const parsed = validatePushEndpoint(endpoint);
+      expect(parsed.protocol).toBe("https:");
+    }
   });
 });
 
@@ -188,7 +240,7 @@ describe("createVapidAuthorization", () => {
     const cfg = await config();
     const nowMs = Date.UTC(2026, 0, 2, 3, 4, 5);
     const { t } = splitHeader(
-      await createVapidAuthorization("https://example.com/p/1", cfg, { nowMs }),
+      await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, { nowMs }),
     );
     const claims = decodeJwt(t);
     const exp = claims.exp!;
@@ -201,7 +253,7 @@ describe("createVapidAuthorization", () => {
     const cfg = await config();
     const nowMs = Date.UTC(2026, 0, 2);
     const { t } = splitHeader(
-      await createVapidAuthorization("https://example.com/p/1", cfg, {
+      await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, {
         nowMs,
         expiresInSeconds: 30 * 24 * 60 * 60,
       }),
@@ -213,7 +265,7 @@ describe("createVapidAuthorization", () => {
     const cfg = await config();
     const nowMs = Date.UTC(2026, 0, 2);
     const { t } = splitHeader(
-      await createVapidAuthorization("https://example.com/p/1", cfg, {
+      await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, {
         nowMs,
         expiresInSeconds: 60,
       }),
@@ -224,13 +276,15 @@ describe("createVapidAuthorization", () => {
   it("rejects a non-positive lifetime rather than minting an expired token", async () => {
     const cfg = await config();
     await expect(
-      createVapidAuthorization("https://example.com/p/1", cfg, { expiresInSeconds: 0 }),
+      createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, {
+        expiresInSeconds: 0,
+      }),
     ).rejects.toThrow(/lifetime must be positive/);
   });
 
   it("accepts an https: subject as well as mailto:", async () => {
     const keys = await generateVapidKeys();
-    const header = await createVapidAuthorization("https://example.com/p/1", {
+    const header = await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", {
       ...keys,
       subject: "https://travel-hq.example/contact",
     });
@@ -241,15 +295,22 @@ describe("createVapidAuthorization", () => {
   it("rejects a subject that is not a mailto: or https: URI", async () => {
     const keys = await generateVapidKeys();
     await expect(
-      createVapidAuthorization("https://example.com/p/1", { ...keys, subject: "ops@example.com" }),
+      createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", {
+        ...keys,
+        subject: "ops@example.com",
+      }),
     ).rejects.toMatchObject({ code: "invalid_vapid_key" });
   });
 
-  it("rejects a malformed endpoint before signing anything", async () => {
+  it("rejects a malformed or disallowed endpoint before signing anything", async () => {
     const cfg = await config();
     await expect(createVapidAuthorization("nope", cfg)).rejects.toThrow(/not a valid URL/);
-    await expect(createVapidAuthorization("ftp://push.example/x", cfg)).rejects.toThrow(
-      /http\(s\)/,
+    await expect(createVapidAuthorization("ftp://fcm.googleapis.com/x", cfg)).rejects.toThrow(
+      /https:/,
+    );
+    await expect(createVapidAuthorization("http://127.0.0.1/x", cfg)).rejects.toThrow(/https:/);
+    await expect(createVapidAuthorization("https://example.com/x", cfg)).rejects.toThrow(
+      /not an allowed push service/,
     );
   });
 });

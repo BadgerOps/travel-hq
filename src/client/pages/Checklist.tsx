@@ -6,6 +6,7 @@ import { errorMessage } from "../lib/errors.js";
 import { useCanWrite } from "../api/identity.js";
 import { ChecklistItemRow } from "../components/ChecklistItemRow.js";
 import { Dialog } from "../components/Dialog.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "./checklist.css";
 
 /**
@@ -97,7 +98,7 @@ export function Checklist({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Checklist</h3>
+          <h1 className="heading-page">Checklist</h1>
           <p className="page-subline">Everything left to do, across every trip.</p>
         </div>
         {canWrite && trips !== null && trips.length > 0 && (
@@ -123,7 +124,7 @@ export function Checklist({
         </div>
       )}
 
-      {loading && <p className="text-muted">Loading…</p>}
+      {loading && <LoadingState />}
 
       {!loading && trips!.length === 0 && (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
@@ -250,12 +251,12 @@ function TripGroup({
 
   return (
     <section className="card">
-      <h5 className="card-title" style={{ margin: 0 }}>
+      <h2 className="card-title" style={{ margin: 0 }}>
         {trip.title}
-      </h5>
-      <h6 className="card-kicker" style={{ margin: 0 }}>
+      </h2>
+      <h3 className="card-kicker" style={{ margin: 0 }}>
         {doneCount} of {items.length} done
-      </h6>
+      </h3>
       <div className="checklist-rows">
         {ordered.map((item, index) => {
           const assignee = people.find((p) => p.id === item.personId);

@@ -5,6 +5,7 @@ import { useHouseholds } from "../api/identity.js";
 import {
   Check,
   CheckSquare,
+  CloudSlash,
   House,
   HouseLine,
   Moon,
@@ -16,6 +17,12 @@ import {
 } from "@phosphor-icons/react";
 import { applyTheme, useTheme } from "../lib/theme.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { LiveAnnouncerProvider } from "./LiveAnnouncer.js";
+import { SrOnly } from "./SrOnly.js";
+import { formatSyncedAgo, setLastSyncedAt, useConnectivity } from "../lib/connectivity.js";
+import { clearOfflineCache } from "../lib/offlineCache.js";
+import { resetPrefetchState } from "../lib/offlinePrefetch.js";
+import { setOfflineUserRole } from "../api/client.js";
 
 /* `householdWide` marks the destinations that are about EVERYONE's data, and
    an invite-only viewer is filtered out of them below.
@@ -54,6 +61,9 @@ export function Shell({
   const sharedOnly = identity?.role === "viewer";
   const themeId = useTheme();
   const nextTheme = themeId === "dark" ? "light" : "dark";
+  const mainRef = useRef<HTMLElement>(null);
+  const { online, lastSyncedAt } = useConnectivity();
+  const syncedAgo = formatSyncedAgo(lastSyncedAt);
 
   function toggleTheme() {
     applyTheme(nextTheme);
@@ -61,8 +71,20 @@ export function Shell({
   }
 
   return (
-    <>
-      <nav className="top-nav" aria-label="Primary">
+    <LiveAnnouncerProvider>
+      {/* biome-ignore lint/a11y/useValidAnchor: skip link targets #main-content and focuses it programmatically without mutating route hashes */}
+      <a
+        href="#main-content"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
+
+      <header className="top-bar">
         <Link
           href="/"
           className="nav-brand"
@@ -72,36 +94,38 @@ export function Shell({
           <span style={{ fontSize: 16, fontWeight: 500 }}>Travel HQ</span>
         </Link>
 
-        {/* No inline color/textDecoration/fontSize here: `.top-nav a` in
-            styles.css owns them, and an inline `color` would outrank the
-            `[aria-current='page']` accent rule, leaving the active page
-            announced to screen readers but invisible to everyone else. */}
-        {NAV.filter((item) => !sharedOnly || !item.householdWide).map(
-          ({ href, label, comingSoon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={comingSoon ? "nav-link-with-badge" : undefined}
-              aria-current={location === href ? "page" : undefined}
-            >
-              {label}
-              {comingSoon && <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>}
-            </Link>
-          ),
-        )}
+        <nav className="top-nav" aria-label="Primary">
+          {/* No inline color/textDecoration/fontSize here: `.top-nav a` in
+              styles.css owns them, and an inline `color` would outrank the
+              `[aria-current='page']` accent rule, leaving the active page
+              announced to screen readers but invisible to everyone else. */}
+          {NAV.filter((item) => !sharedOnly || !item.householdWide).map(
+            ({ href, label, comingSoon }) => (
+              <Link
+                key={href}
+                href={href}
+                className={comingSoon ? "nav-link-with-badge" : undefined}
+                aria-current={location === href ? "page" : undefined}
+              >
+                {label}
+                {comingSoon && <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>}
+              </Link>
+            ),
+          )}
 
-        {!sharedOnly && (
-          <Link
-            href="/import"
-            className="btn btn-secondary"
-            aria-current={
-              location === "/import" || location === "/extractions" ? "page" : undefined
-            }
-          >
-            <TrayArrowDown size={16} />
-            Import
-          </Link>
-        )}
+          {!sharedOnly && (
+            <Link
+              href="/import"
+              className="btn btn-secondary"
+              aria-current={
+                location === "/import" || location === "/extractions" ? "page" : undefined
+              }
+            >
+              <TrayArrowDown size={16} />
+              Import
+            </Link>
+          )}
+        </nav>
 
         <button
           type="button"
@@ -122,11 +146,23 @@ export function Shell({
             api={api}
           />
         )}
-      </nav>
+      </header>
 
-      <main className="page">{children}</main>
+      {!online && (
+        <div className="offline-banner" role="status" data-testid="offline-banner">
+          <CloudSlash size={16} weight="bold" aria-hidden="true" />
+          <span>
+            You are offline · Showing saved trips
+            {syncedAgo ? ` (synced ${syncedAgo})` : ""}
+          </span>
+        </div>
+      )}
+
+      <main id="main-content" tabIndex={-1} ref={mainRef} className="page">
+        {children}
+      </main>
       <BottomTabs sharedOnly={sharedOnly} />
-    </>
+    </LiveAnnouncerProvider>
   );
 }
 
@@ -171,6 +207,10 @@ function AccountMenu({
   }
 
   async function signOut() {
+    setOfflineUserRole(null);
+    setLastSyncedAt(null);
+    resetPrefetchState();
+    await clearOfflineCache().catch(() => undefined);
     await api.auth.logout().catch(() => undefined);
     window.location.assign("/");
   }
@@ -211,15 +251,15 @@ function AccountMenu({
         <button
           type="button"
           className="household-pill-btn"
-          aria-label={`Active household: ${active.name} (${active.role})`}
           title="Switch household"
           aria-expanded={open}
           aria-controls="nav-user-menu"
           onClick={() => setOpen((o) => !o)}
         >
           <HouseLine size={14} aria-hidden="true" />
-          <span className="household-pill-name">{active.name}</span>
+          <span className="household-pill-name">{active.name}</span>{" "}
           <span className="tag tag-neutral tag-sm household-pill-role">{active.role}</span>
+          <SrOnly>, active household</SrOnly>
         </button>
       )}
       <button

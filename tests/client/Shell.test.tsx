@@ -1,9 +1,21 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { Shell } from "../../src/client/components/Shell.js";
+import {
+  markOffline,
+  markOnline,
+  recordSyncedAt,
+  resetConnectivityForTests,
+} from "../../src/client/lib/connectivity.js";
+import { offlineCache } from "../../src/client/lib/offlineCache.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetConnectivityForTests(true, null);
+});
 
 function renderAt(path: string, identity?: { email: string; role: string }) {
   const { hook } = memoryLocation({ path });
@@ -163,5 +175,95 @@ describe("Shell", () => {
       within(screen.getByTestId("nav-user-menu")).getByRole("link", { name: "Settings" }),
     );
     expect(screen.queryByTestId("nav-user-menu")).not.toBeInTheDocument();
+  });
+
+  it("mounts persistent visually hidden polite and assertive live regions", () => {
+    renderAt("/");
+    const status = screen.getByRole("status");
+    expect(status).toHaveClass("sr-only");
+    expect(status).toHaveAttribute("aria-live", "polite");
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveClass("sr-only");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+  });
+
+  it("exposes a skip link as the first focusable element that moves focus to #main-content", async () => {
+    const user = userEvent.setup();
+    renderAt("/", { email: "badger@example.com", role: "owner" });
+
+    await user.tab();
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(skipLink).toHaveFocus();
+
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).toHaveAttribute("tabindex", "-1");
+
+    await user.click(skipLink);
+    expect(main).toHaveFocus();
+  });
+
+  it("wraps the top bar in a banner landmark and keeps utility controls outside Primary nav", () => {
+    renderAt("/", { email: "badger@example.com", role: "owner" });
+
+    const banner = screen.getByRole("banner");
+    const nav = within(banner).getByRole("navigation", { name: "Primary" });
+
+    expect(within(banner).getByRole("link", { name: "Travel HQ" })).toBeInTheDocument();
+    expect(
+      within(banner).getByRole("button", { name: /Switch to (light|dark) mode/ }),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Account menu" })).toBeInTheDocument();
+
+    expect(within(nav).queryByRole("link", { name: "Travel HQ" })).not.toBeInTheDocument();
+    expect(
+      within(nav).queryByRole("button", { name: /Switch to (light|dark) mode/ }),
+    ).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
+  });
+
+  it("shows the offline banner with last-synced time when offline and hides it online", () => {
+    renderAt("/");
+    expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();
+
+    act(() => {
+      recordSyncedAt(Date.now() - 12 * 60_000);
+      markOffline();
+    });
+
+    const banner = screen.getByTestId("offline-banner");
+    expect(banner).toHaveAttribute("role", "status");
+    expect(banner).toHaveTextContent(/You are offline · Showing saved trips \(synced 12m ago\)/i);
+
+    act(() => {
+      markOnline();
+    });
+    expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();
+  });
+
+  it("purges IndexedDB offline cache when signing out", async () => {
+    const user = userEvent.setup();
+    const clearSpy = vi.spyOn(offlineCache, "clearAll").mockResolvedValue(undefined);
+    const logout = vi.fn().mockResolvedValue(undefined);
+    const { hook } = memoryLocation({ path: "/" });
+
+    render(
+      <Router hook={hook}>
+        <Shell
+          identity={{ email: "badger@example.com", role: "owner", authMode: "google" }}
+          api={{ auth: { logout, startInvite: vi.fn() } }}
+        >
+          <p>page content</p>
+        </Shell>
+      </Router>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Account menu" }));
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(logout).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,5 @@
 import { ApiError } from "../api/client.js";
+import { isOfflineNow } from "./connectivity.js";
 
 /**
  * Status → a sentence a family member can act on. Mostly written here rather
@@ -10,8 +11,18 @@ export function isUpgradeRequiredError(err: unknown): err is ApiError {
   return err instanceof ApiError && (err.status === 402 || err.code === "upgrade_required");
 }
 
+export function isOfflineError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 0 && err.code === "offline";
+}
+
 export function errorMessage(err: unknown): string {
+  if (isOfflineError(err)) {
+    return "You are offline and this data isn't saved on this device. Reconnect and try again.";
+  }
   const status = err instanceof ApiError ? err.status : 0;
+  if (status === 0 && isOfflineNow()) {
+    return "You are offline and this data isn't saved on this device. Reconnect and try again.";
+  }
   switch (status) {
     case 402:
       return err instanceof ApiError && err.detail
