@@ -8,6 +8,7 @@ import type { Card } from "../../../src/server/repos/card.js";
 import { cancelReminderDueOn } from "../../../src/server/repos/checklist.js";
 import type { ChecklistItem } from "../../../src/server/repos/checklist.js";
 import type { Trip } from "../../../src/server/repos/trip.js";
+import type { TripRollup } from "../../../src/server/repos/rollup.js";
 import type { TripMember } from "../../../src/server/repos/trip-access.js";
 
 /**
@@ -382,6 +383,104 @@ describe("duplicate merge by a trip editor (#2 follow-up: card links)", () => {
     const res = await merge(owner, bare.id, [booking.id]);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ id: bare.id, paidWithCardId: card.id });
+  });
+});
+
+describe("rollup points balance visibility", () => {
+  beforeEach(async () => {
+    await ok<Card>(
+      await send(owner, "/api/cards", "POST", {
+        name: "Inert Primary",
+        pointsProgram: "INERT_PROGRAM",
+        pointsBalance: 10_000,
+      }),
+      201,
+    );
+    await ok<Card>(
+      await send(owner, "/api/cards", "POST", {
+        name: "Inert Secondary",
+        pointsProgram: "INERT_PROGRAM",
+        pointsBalance: 2_345,
+      }),
+      201,
+    );
+    await ok<Card>(
+      await send(owner, "/api/cards", "POST", {
+        name: "Probe Card",
+        pointsProgram: "PROBE_PROGRAM",
+        pointsBalance: 67_890,
+      }),
+      201,
+    );
+    await ok<Booking>(
+      await send(owner, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "other",
+        title: "Points Booking",
+        status: "booked",
+        pointsProgram: "INERT_PROGRAM",
+        pointsUsed: 500,
+        details: {},
+      }),
+      201,
+    );
+  });
+
+  it("returns summed points balances to household owners and admins", async () => {
+    for (const who of [owner, admin]) {
+      const rollup = await ok<TripRollup>(await send(who, `/api/trips/${trip.id}/rollup`));
+      expect(rollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: 12_345 }]);
+    }
+  });
+
+  it("returns balance: null to a household viewer", async () => {
+    await ok<TripMember>(
+      await send(owner, `/api/trips/${trip.id}/members`, "POST", {
+        email: householdViewer.email,
+        role: "viewer",
+      }),
+      201,
+    );
+    const rollup = await ok<TripRollup>(await send(householdViewer, `/api/trips/${trip.id}/rollup`));
+    expect(rollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: null }]);
+  });
+
+  it("returns balance: null to trip viewers and trip editors, including when probing another program", async () => {
+    const tripViewer = await guest("viewer", "v@example.com");
+    const tripEditor = await guest("editor", "e@example.com");
+
+    const viewerRollup = await ok<TripRollup>(await send(tripViewer, `/api/trips/${trip.id}/rollup`));
+    expect(viewerRollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: null }]);
+
+    await ok<Booking>(
+      await send(tripEditor, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "other",
+        title: "Probe Booking",
+        status: "planned",
+        pointsProgram: "PROBE_PROGRAM",
+        pointsUsed: 1,
+        details: {},
+      }),
+      201,
+    );
+
+    const editorRollup = await ok<TripRollup>(await send(tripEditor, `/api/trips/${trip.id}/rollup`));
+    expect(editorRollup.points).toEqual([
+      { program: "INERT_PROGRAM", used: 500, balance: null },
+      { program: "PROBE_PROGRAM", used: 1, balance: null },
+    ]);
+
+    const viewerRollupAfter = await ok<TripRollup>(await send(tripViewer, `/api/trips/${trip.id}/rollup`));
+    expect(viewerRollupAfter.points).toEqual([
+      { program: "INERT_PROGRAM", used: 500, balance: null },
+      { program: "PROBE_PROGRAM", used: 1, balance: null },
+    ]);
+
+    // Household writers still see both balances.
+    const ownerRollup = await ok<TripRollup>(await send(owner, `/api/trips/${trip.id}/rollup`));
+    expect(ownerRollup.points).toEqual([
+      { program: "INERT_PROGRAM", used: 500, balance: 12_345 },
+      { program: "PROBE_PROGRAM", used: 1, balance: 67_890 },
+    ]);
   });
 });
 
