@@ -10,12 +10,19 @@ on:
     branches: [master]
   workflow_call:
 
+# Cancel superseded PR runs while queueing pushes to master without
+# cancellation. Ignored when invoked via workflow_call from deploy.yml.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

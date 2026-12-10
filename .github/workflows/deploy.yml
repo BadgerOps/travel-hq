@@ -45,6 +45,7 @@ jobs:
       github.event.pull_request.user.login == 'BadgerOps' &&
       github.actor == 'BadgerOps'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: testing
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -79,6 +80,7 @@ jobs:
       github.ref == 'refs/heads/master' &&
       github.actor == 'BadgerOps'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
