@@ -31,10 +31,72 @@ billing.get("/", async (c) => {
   return c.json(await repo.summary(c.env));
 });
 
+const DEFAULT_CHECKOUT_RETURN_TO = "/settings#billing";
+const MAX_RETURN_TO_LENGTH = 512;
+
+function parseCheckoutReturnTo(raw: unknown, origin: string): string {
+  if (raw === undefined || raw === null || raw === "") {
+    return DEFAULT_CHECKOUT_RETURN_TO;
+  }
+  if (typeof raw !== "string") {
+    throw new ValidationError("returnTo must be a relative path starting with /");
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") return DEFAULT_CHECKOUT_RETURN_TO;
+  if (
+    trimmed.length > MAX_RETURN_TO_LENGTH ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(trimmed)
+  ) {
+    throw new ValidationError("returnTo must be a same-origin relative path starting with /");
+  }
+
+  let parsed: URL;
+  let expectedOrigin: string;
+  try {
+    expectedOrigin = new URL(origin).origin;
+    parsed = new URL(trimmed, expectedOrigin);
+  } catch {
+    throw new ValidationError("returnTo must be a valid relative path");
+  }
+  if (parsed.origin !== expectedOrigin || !parsed.pathname.startsWith("/")) {
+    throw new ValidationError("returnTo must stay on the same origin");
+  }
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+function buildCheckoutReturnUrl(origin: string, returnTo: string, result: "success" | "canceled"): string {
+  const target = new URL(returnTo, origin);
+  target.searchParams.delete("upgrade");
+  target.searchParams.set("billing", result);
+  return target.toString();
+}
+
 /** Owner-only: starts a Stripe Checkout session for Family Pro (annual). */
 billing.post("/checkout", async (c) => {
   const repo = new BillingRepo(c.get("db"), c.get("identity"));
   const ctx = await repo.ownerBillingContext();
+
+  let returnToInput: unknown;
+  const rawBody = await c.req.text();
+  if (rawBody.trim() !== "") {
+    let parsedBody: unknown;
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      throw new ValidationError("Invalid JSON request body");
+    }
+    if (parsedBody !== null && typeof parsedBody === "object" && !Array.isArray(parsedBody)) {
+      returnToInput = (parsedBody as { returnTo?: unknown }).returnTo;
+    } else {
+      throw new ValidationError("Checkout request body must be a JSON object");
+    }
+  }
+
+  const origin = appOrigin(c.env, c.req.raw);
+  const returnTo = parseCheckoutReturnTo(returnToInput, origin);
 
   const stripe = resolveStripe(c);
   const priceId = c.env.STRIPE_PRICE_ID_PRO_ANNUAL?.trim();
@@ -53,13 +115,12 @@ billing.post("/checkout", async (c) => {
     await repo.saveStripeCustomerId(customerId);
   }
 
-  const origin = appOrigin(c.env, c.req.raw);
   const session = await stripe.createCheckoutSession({
     customerId,
     priceId,
     householdId: ctx.householdId,
-    successUrl: `${origin}/settings?billing=success#billing`,
-    cancelUrl: `${origin}/settings?billing=canceled#billing`,
+    successUrl: buildCheckoutReturnUrl(origin, returnTo, "success"),
+    cancelUrl: buildCheckoutReturnUrl(origin, returnTo, "canceled"),
   });
 
   return c.json({ url: session.url });

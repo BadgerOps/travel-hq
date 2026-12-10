@@ -721,8 +721,11 @@ export function createApi(config: ApiConfig = {}) {
     },
     billing: {
       get: () => request<BillingSummary>("/api/billing"),
-      checkout: () =>
-        request<{ url: string }>("/api/billing/checkout", jsonBody("POST", {})),
+      checkout: (opts?: { returnTo?: string }) =>
+        request<{ url: string }>(
+          "/api/billing/checkout",
+          jsonBody("POST", opts?.returnTo ? { returnTo: opts.returnTo } : {}),
+        ),
       portal: () =>
         request<{ url: string }>("/api/billing/portal", jsonBody("POST", {})),
     },

@@ -211,6 +211,7 @@ export function Home({
         <div style={{ marginBottom: 18 }}>
           <UpgradePrompt
             compact
+            feature="cancellation_radar"
             title="Free-Cancellation Radar"
             description="Track every refundable hotel and car deadline with 14-day countdowns and one-click 48h reminders in Family Pro."
           />

@@ -8,6 +8,7 @@ import { TripCard } from "../home/TripCard.js";
 import { TripForm } from "../components/TripForm.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { UpgradePrompt, useBilling } from "../components/UpgradePrompt.js";
+import { useOpenUpgradeModal, useOptionalBillingContext } from "../api/billing.js";
 import { useCanWrite } from "../api/identity.js";
 import "../home/home.css";
 
@@ -26,11 +27,21 @@ export function Trips({
   const [creating, setCreating] = useState(false);
   const canWrite = useCanWrite();
   const billing = useBilling(api);
+  const billingCtx = useOptionalBillingContext();
+  const openUpgradeModal = useOpenUpgradeModal();
   const atFreeTripCap = Boolean(
     billing?.billingEnforced &&
       billing.activeTripLimit !== null &&
       billing.activeTripCount >= billing.activeTripLimit,
   );
+
+  function handleNewTrip() {
+    if (atFreeTripCap) {
+      openUpgradeModal("unlimited_trips");
+      return;
+    }
+    setCreating(true);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +94,7 @@ export function Trips({
         </div>
         <div className="page-actions">
           {canWrite && (
-            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+            <button type="button" className="btn btn-primary" onClick={handleNewTrip}>
               <Plus size={14} /> New trip
             </button>
           )}
@@ -104,6 +115,7 @@ export function Trips({
       {atFreeTripCap && (
         <div style={{ marginBottom: 14 }}>
           <UpgradePrompt
+            feature="unlimited_trips"
             title={`You've reached your ${billing!.activeTripLimit} active trip limit on Free Starter`}
             description="Complete or cancel your current trip to start another, or upgrade to Family Pro for unlimited household trips."
           />
@@ -129,7 +141,7 @@ export function Trips({
             Settings first if you have not — a trip with no travellers has no day view.
           </p>
           {canWrite && (
-            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+            <button type="button" className="btn btn-primary" onClick={handleNewTrip}>
               <Plus size={14} /> New trip
             </button>
           )}
@@ -157,6 +169,7 @@ export function Trips({
           onSaved={(trip) => {
             setTrips((prev) => [...(prev ?? []), trip]);
             setCreating(false);
+            void billingCtx?.refresh();
           }}
           onRosterError={setNotice}
           onClose={() => setCreating(false)}

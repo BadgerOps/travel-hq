@@ -1,9 +1,17 @@
 import { useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type { Person, Trip, TripStatus, UpdateTripInput } from "../api/types.js";
-import { errorMessage } from "../lib/errors.js";
+import { errorMessage, isUpgradeRequiredError } from "../lib/errors.js";
+import { useOpenUpgradeModal } from "../api/billing.js";
+import { PRO_FEATURES, type ProFeature } from "../../shared/billing.js";
 import { Dialog } from "./Dialog.js";
 import { TravelerToggles } from "./TravelerToggles.js";
+
+function toProFeature(value: string | undefined, fallback: ProFeature): ProFeature {
+  return value && (PRO_FEATURES as readonly string[]).includes(value)
+    ? (value as ProFeature)
+    : fallback;
+}
 
 /**
  * The status choices the form offers. `cancelled` is deliberately absent:
@@ -55,6 +63,7 @@ export function TripForm({
   onClose: () => void;
 }) {
   const editing = trip !== undefined;
+  const openUpgradeModal = useOpenUpgradeModal();
 
   const [title, setTitle] = useState(trip?.title ?? "");
   const [destination, setDestination] = useState(trip?.destination ?? "");
@@ -107,6 +116,11 @@ export function TripForm({
         } satisfies UpdateTripInput);
         onSaved(updated);
       } catch (err) {
+        if (isUpgradeRequiredError(err)) {
+          openUpgradeModal(toProFeature(err.feature, "unlimited_trips"));
+          onClose();
+          return;
+        }
         // Never close on failure: a 403 (viewer racing a role change) or a
         // 400 must leave the typed values on screen, not discard them behind
         // a dialog that vanished as if it had worked.
@@ -128,6 +142,12 @@ export function TripForm({
         ...(!photoFile && photoUrl !== "" ? { photoUrl } : {}),
       });
     } catch (err) {
+      if (isUpgradeRequiredError(err)) {
+        setBusy(false);
+        openUpgradeModal(toProFeature(err.feature, "unlimited_trips"));
+        onClose();
+        return;
+      }
       setError(errorMessage(err));
       setBusy(false);
       return;

@@ -106,6 +106,7 @@ export function DecisionBoard({
         (decisionLocked ? (
           <UpgradePrompt
             compact
+            feature="decision_board"
             title="Pre-Booking Decision Boards"
             description="Compare flight, hotel, and activity options side by side and vote together in Family Pro."
           />

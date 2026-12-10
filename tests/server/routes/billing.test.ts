@@ -287,6 +287,42 @@ describe("billing and freemium tier gating", () => {
     expect(await portal.json()).toEqual({ url: "https://billing.stripe.com/p/session/bps_test_123" });
   });
 
+  it("supports validated same-origin returnTo paths on checkout and rejects open redirects", async () => {
+    const stripe = makeFakeStripe();
+    const e = billingEnv();
+    const ownerApp = createApp({ verify: async () => ownerA, ring, stripe });
+
+    // Valid relative path with query and hash preserves them and strips ?upgrade=1.
+    const okRes = await ownerApp.request(
+      "/api/billing/checkout",
+      jsonReq("/api/billing/checkout", "POST", { returnTo: "/trips?view=all&upgrade=1#active" }),
+      e,
+    );
+    expect(okRes.status).toBe(200);
+    expect(stripe.createCheckoutSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        successUrl: "https://app.thetravelhq.app/trips?view=all&billing=success#active",
+        cancelUrl: "https://app.thetravelhq.app/trips?view=all&billing=canceled#active",
+      }),
+    );
+
+    // Reject external, protocol-relative, backslash, and non-slash URLs.
+    for (const badReturnTo of [
+      "https://evil.example/phish",
+      "//evil.example/phish",
+      "/\\evil.example/phish",
+      "javascript:alert(1)",
+      "/trips\r\nSet-Cookie: a=1",
+    ]) {
+      const badRes = await ownerApp.request(
+        "/api/billing/checkout",
+        jsonReq("/api/billing/checkout", "POST", { returnTo: badReturnTo }),
+        e,
+      );
+      expect(badRes.status).toBe(400);
+    }
+  });
+
   it("verifies Stripe webhook signatures, activates Pro idempotently, and downgrades on deletion", async () => {
     const app = createApp({ verify: async () => ownerA, ring });
     const e = billingEnv();

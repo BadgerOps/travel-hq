@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowSquareOut, CheckCircle, Sparkle } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
+import { useOptionalBillingContext } from "../api/billing.js";
 import { errorMessage } from "../lib/errors.js";
 import {
   FAMILY_PRO_PRICE_LABEL,
@@ -48,21 +49,25 @@ export function BillingCard({
   navigate?: (url: string) => void;
 }) {
   const identity = useIdentity();
+  const billingCtx = useOptionalBillingContext();
+  const useShared = billingCtx !== null && api === billingCtx.api;
   const isOwner = identity?.role === "owner";
-  const [summary, setSummary] = useState<BillingSummary | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const [localSummary, setLocalSummary] = useState<BillingSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [returnBanner] = useState<"success" | "canceled" | null>(() =>
-    readCheckoutReturnParam(),
+    useShared ? null : readCheckoutReturnParam(),
   );
 
   useEffect(() => {
+    if (useShared) return;
     const getBilling = api.billing?.get;
     if (typeof getBilling !== "function") return;
     let cancelled = false;
     void getBilling()
       .then((data) => {
-        if (!cancelled) setSummary(data);
+        if (!cancelled) setLocalSummary(data);
       })
       .catch(() => {
         // Non-blocking: Settings still renders cleanly if billing fails to load.
@@ -70,7 +75,17 @@ export function BillingCard({
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, useShared]);
+
+  const summary = useShared ? billingCtx.summary : localSummary;
+  const billingVisible = Boolean(summary?.billingEnforced);
+
+  useEffect(() => {
+    if (!billingVisible) return;
+    if (window.location.hash === "#billing") {
+      sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  }, [billingVisible]);
 
   // Self-hosted or non-enforced deployments keep Settings clutter-free.
   if (!summary || !summary.billingEnforced) return null;
@@ -105,6 +120,7 @@ export function BillingCard({
   return (
     <section
       id="billing"
+      ref={sectionRef}
       className="card settings-form billing-card"
       aria-labelledby="billing-heading"
     >

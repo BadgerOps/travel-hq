@@ -19,6 +19,20 @@ one this file records.
 
 ## Unreleased
 
+- **In-context Family Pro upgrade modal, direct checkout return routing, and automatic activation polling.**
+  Clicking any `UpgradePrompt` CTA across all eight paywalled surfaces now opens
+  an in-context `UpgradeModal` over the current route instead of navigating away
+  to `/settings#billing`. `New trip` at the Free Starter cap and the `Import`
+  dropzone / `Import file` button when locked open `UpgradeModal` immediately
+  before any HTTP 402 fires, and both `TripForm` and `Import` catch HTTP 402 via
+  `isUpgradeRequiredError` to open the modal instead of showing plain-text
+  alerts. `POST /api/billing/checkout` accepts a validated same-origin relative
+  `returnTo` path for Stripe `successUrl` and `cancelUrl`, and a shared
+  `BillingProvider` caches `/api/billing`, polls automatically on
+  `?billing=success` for up to 15 seconds (with a manual refresh fallback), and
+  auto-opens the modal for signed-in owners arriving at `/settings?upgrade=1#billing`.
+  `BillingCard` also scrolls smoothly into view when `/settings#billing` finishes
+  loading.
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**
