@@ -25,7 +25,11 @@ function makeApi() {
       travelers: vi.fn(async () => PEOPLE),
       itinerary: vi.fn(async () => []),
       rollup: vi.fn(async () => ({
-        bookedCents: 0, plannedCents: 0, totalCents: 0, draftCount: 0, points: [],
+        bookedCents: 0,
+        plannedCents: 0,
+        totalCents: 0,
+        draftCount: 0,
+        points: [],
       })),
       revealConfirmation: vi.fn(),
     },
@@ -36,10 +40,22 @@ function makeApi() {
 
 function dayBooking(id: string, title: string, startsAt: string) {
   return {
-    id, tripId: "t1", kind: "other" as const, title, location: null,
-    startsAt, startsAtTz: "America/Los_Angeles", endsAt: null, endsAtTz: null,
-    confirmationNumberMasked: null, costCents: null, pointsUsed: null,
-    pointsProgram: null, status: "booked" as const, details: {}, personIds: ["p1"],
+    id,
+    tripId: "t1",
+    kind: "other" as const,
+    title,
+    location: null,
+    startsAt,
+    startsAtTz: "America/Los_Angeles",
+    endsAt: null,
+    endsAtTz: null,
+    confirmationNumberMasked: null,
+    costCents: null,
+    pointsUsed: null,
+    pointsProgram: null,
+    status: "booked" as const,
+    details: {},
+    personIds: ["p1"],
   };
 }
 
@@ -83,7 +99,14 @@ describe("TripDetail", () => {
 
   it("renders every tab, the travel packet included", async () => {
     renderDetail();
-    for (const tab of ["Overview", "Day by day", "Costs", "Travelers", "Checklist", "Travel packet"]) {
+    for (const tab of [
+      "Overview",
+      "Day by day",
+      "Costs",
+      "Travelers",
+      "Checklist",
+      "Travel packet",
+    ]) {
       expect(await screen.findByRole("tab", { name: tab })).toBeInTheDocument();
     }
   });
@@ -117,10 +140,7 @@ describe("TripDetail", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "false",
-    );
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("fetches the cost rollup once and reuses it for the Costs tab", async () => {
@@ -155,10 +175,7 @@ describe("TripDetail", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "false",
-    );
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("writes the selected tab to the URL hash", async () => {
@@ -305,7 +322,9 @@ describe("TripDetail", () => {
         bookings: { artifact: vi.fn(async () => ({ artifact: null })) },
       };
       renderDetail(withBookings);
-      await userEvent.click(await screen.findByRole("button", { name: "Inspect Lodge on the Hill" }));
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Inspect Lodge on the Hill" }),
+      );
       expect(await screen.findByRole("dialog")).toHaveTextContent("Lodge on the Hill");
     });
 
@@ -313,12 +332,22 @@ describe("TripDetail", () => {
       const api = {
         ...makeApi(),
         cards: {
-          list: vi.fn(async () => [{
-            id: "c1", name: "Venture", perks: [{
-              id: "k1", name: "Hotel credit", kind: "statement_credit", valueCents: 10000,
-              category: "hotel", usedThisPeriod: false,
-            }],
-          }]),
+          list: vi.fn(async () => [
+            {
+              id: "c1",
+              name: "Venture",
+              perks: [
+                {
+                  id: "k1",
+                  name: "Hotel credit",
+                  kind: "statement_credit",
+                  valueCents: 10000,
+                  category: "hotel",
+                  usedThisPeriod: false,
+                },
+              ],
+            },
+          ]),
         },
       };
       api.trips.bookings = vi.fn(async () => [
@@ -333,7 +362,11 @@ describe("TripDetail", () => {
     it("still renders the trip when the cards fetch fails", async () => {
       const api = {
         ...makeApi(),
-        cards: { list: vi.fn(async () => { throw new Error("403"); }) },
+        cards: {
+          list: vi.fn(async () => {
+            throw new Error("403");
+          }),
+        },
       };
       renderDetail(api);
       expect(await screen.findByText("Mary & Winter Wedding")).toBeInTheDocument();

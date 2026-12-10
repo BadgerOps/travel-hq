@@ -26,7 +26,9 @@ beforeEach(async () => {
     await env.DB.exec(`DELETE FROM ${table}`);
   }
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
     .bind("t1", "hh-a", "Glacier", now)
     .run();
@@ -108,7 +110,9 @@ describe("DuplicateRepo.merge — cancellation and payment card", () => {
     const source = await tour();
     await env.DB.prepare(
       "UPDATE booking SET cancel_by = 'soon', cancel_by_tz = 'America/Denver' WHERE id = ?",
-    ).bind(source.id).run();
+    )
+      .bind(source.id)
+      .run();
     const merged = await duplicates().merge("t1", keeper.id, [source.id]);
     expect(merged).toMatchObject({ cancelBy: null, cancelByTz: null });
     expect(await bookings().findById(source.id)).toBeUndefined();

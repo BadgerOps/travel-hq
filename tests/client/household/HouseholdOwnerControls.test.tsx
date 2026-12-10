@@ -66,7 +66,13 @@ function membersApi() {
 }
 
 function asIdentity(role: string, authMode: string, ui: React.ReactNode) {
-  const me = async () => ({ userId: "u-owner", email: "badger@example.com", householdId: "hh-a", role, authMode });
+  const me = async () => ({
+    userId: "u-owner",
+    email: "badger@example.com",
+    householdId: "hh-a",
+    role,
+    authMode,
+  });
   return render(<IdentityProvider api={{ me } as never}>{ui}</IdentityProvider>);
 }
 
@@ -74,7 +80,9 @@ describe("HouseholdMembers owner controls", () => {
   it("lets an owner remove a member after confirming, then re-reads the roster", async () => {
     const api = membersApi();
     asIdentity("owner", "access", <HouseholdMembers api={api as never} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Remove Robin from the household" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove Robin from the household" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Remove Robin" }));
     expect(api.household.removeMember).toHaveBeenCalledWith("u-partner");
     await waitFor(() => expect(api.household.members).toHaveBeenCalledTimes(2));
@@ -83,10 +91,16 @@ describe("HouseholdMembers owner controls", () => {
   it("shows the server's last-owner refusal verbatim", async () => {
     const api = membersApi();
     api.household.removeMember.mockRejectedValue(
-      new ApiError("x", 400, "A household must always have an owner. Make someone else an owner before removing the last one."),
+      new ApiError(
+        "x",
+        400,
+        "A household must always have an owner. Make someone else an owner before removing the last one.",
+      ),
     );
     asIdentity("owner", "access", <HouseholdMembers api={api as never} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Remove Badger from the household" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove Badger from the household" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Remove Badger" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/always have an owner/);
   });
@@ -105,8 +119,13 @@ describe("HouseholdMembers owner controls", () => {
     asIdentity("owner", "google", <HouseholdMembers api={api as never} />);
     await userEvent.type(await screen.findByLabelText("Invite link email"), "new@example.com");
     await userEvent.click(screen.getByRole("button", { name: /Send invite/ }));
-    expect(api.household.invites.create).toHaveBeenCalledWith({ email: "new@example.com", role: "viewer" });
-    expect(await screen.findByLabelText("Invite link for new@example.com")).toHaveValue("https://trips.example/invite#abc");
+    expect(api.household.invites.create).toHaveBeenCalledWith({
+      email: "new@example.com",
+      role: "viewer",
+    });
+    expect(await screen.findByLabelText("Invite link for new@example.com")).toHaveValue(
+      "https://trips.example/invite#abc",
+    );
     // No emailDelivery in the response (mail not configured): falls back to share-the-link copy.
     expect(screen.getByText(/Invite link created for new@example.com/)).toBeInTheDocument();
     // The Access-era wording is gone under Google sign-in.
@@ -116,11 +135,19 @@ describe("HouseholdMembers owner controls", () => {
   it("an owner can revoke a pending invite link", async () => {
     const api = membersApi();
     api.household.invites.list.mockResolvedValue([
-      { id: "inv-9", email: "late@example.com", role: "admin", status: "pending", expiresAt: "2026-12-15T00:00:00.000Z" },
+      {
+        id: "inv-9",
+        email: "late@example.com",
+        role: "admin",
+        status: "pending",
+        expiresAt: "2026-12-15T00:00:00.000Z",
+      },
     ]);
     asIdentity("owner", "google", <HouseholdMembers api={api as never} />);
     const list = await screen.findByRole("list", { name: "Pending invite links" });
-    await userEvent.click(within(list).getByRole("button", { name: "Revoke invite for late@example.com" }));
+    await userEvent.click(
+      within(list).getByRole("button", { name: "Revoke invite for late@example.com" }),
+    );
     expect(api.household.invites.revoke).toHaveBeenCalledWith("inv-9");
   });
 });
@@ -171,10 +198,18 @@ describe("Shell account menu (#90, #91)", () => {
     { id: "hh-b", name: "Bravo", role: "viewer", active: false },
   ];
 
-  function renderShell(list: HouseholdEntry[], identity: Record<string, unknown>, api: unknown = { auth: { logout: vi.fn() } }) {
+  function renderShell(
+    list: HouseholdEntry[],
+    identity: Record<string, unknown>,
+    api: unknown = { auth: { logout: vi.fn() } },
+  ) {
     const providerApi = {
       me: async () => ({ userId: "u1", householdId: "hh-a", ...identity }),
-      households: { list: vi.fn(async () => list), select: vi.fn(async () => list[1]), create: vi.fn() },
+      households: {
+        list: vi.fn(async () => list),
+        select: vi.fn(async () => list[1]),
+        create: vi.fn(),
+      },
     };
     const { hook } = memoryLocation({ path: "/trips/t1" });
     render(
@@ -190,10 +225,17 @@ describe("Shell account menu (#90, #91)", () => {
   }
 
   it("offers a household switcher only with two or more households, and switching selects it", async () => {
-    const providerApi = renderShell(households, { email: "ava@example.com", role: "owner", displayName: "Ava Badger" });
+    const providerApi = renderShell(households, {
+      email: "ava@example.com",
+      role: "owner",
+      displayName: "Ava Badger",
+    });
     await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
     const group = screen.getByRole("group", { name: "Switch Household" });
-    expect(within(group).getByRole("button", { name: "Alpha" })).toHaveAttribute("aria-current", "true");
+    expect(within(group).getByRole("button", { name: "Alpha" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
     await userEvent.click(within(group).getByRole("button", { name: "Bravo" }));
     await waitFor(() => expect(providerApi.households.select).toHaveBeenCalledWith("hh-b"));
   });
@@ -218,11 +260,17 @@ describe("Shell account menu (#90, #91)", () => {
 
   it("names a viewer's role on the pill", async () => {
     renderShell([{ ...households[1]!, active: true }], { email: "v@example.com", role: "viewer" });
-    expect(await screen.findByRole("button", { name: "Active household: Bravo (viewer)" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Active household: Bravo (viewer)" }),
+    ).toBeInTheDocument();
   });
 
   it("hides the switcher for a single household and shows the display name", async () => {
-    renderShell([households[0]!], { email: "ava@example.com", role: "owner", displayName: "Ava Badger" });
+    renderShell([households[0]!], {
+      email: "ava@example.com",
+      role: "owner",
+      displayName: "Ava Badger",
+    });
     const button = await screen.findByRole("button", { name: "Account menu" });
     expect(button).toHaveTextContent("A");
     await userEvent.click(button);
@@ -234,9 +282,16 @@ describe("Shell account menu (#90, #91)", () => {
     const logout = vi.fn(async () => undefined);
     const assign = vi.fn();
     const original = window.location;
-    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, assign },
+    });
     try {
-      renderShell([households[0]!], { email: "ava@example.com", role: "owner", authMode: "google" }, { auth: { logout } });
+      renderShell(
+        [households[0]!],
+        { email: "ava@example.com", role: "owner", authMode: "google" },
+        { auth: { logout } },
+      );
       await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
       await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
       expect(logout).toHaveBeenCalled();

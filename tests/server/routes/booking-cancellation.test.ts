@@ -16,8 +16,18 @@ import { seedMembers } from "../helpers/members.js";
  */
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
-const ownerA: Identity = { userId: "u1", email: "a@example.com", householdId: "hh-a", role: "owner" };
-const ownerB: Identity = { userId: "u2", email: "b@example.com", householdId: "hh-b", role: "owner" };
+const ownerA: Identity = {
+  userId: "u1",
+  email: "a@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
+const ownerB: Identity = {
+  userId: "u2",
+  email: "b@example.com",
+  householdId: "hh-b",
+  role: "owner",
+};
 const testEnv = { DB: env.DB } as unknown as AppBindings;
 
 function appAs(who: Identity) {
@@ -113,13 +123,18 @@ describe("booking cancellation facts over HTTP", () => {
 
   it("answers 404 for another household's card on create, and creates nothing", async () => {
     const tripId = await trip();
-    const theirs = await card(ownerB, { name: "Neighbour's Amex", benefitsPhone: "+1 800 555 0199" });
+    const theirs = await card(ownerB, {
+      name: "Neighbour's Amex",
+      benefitsPhone: "+1 800 555 0199",
+    });
     const res = await send(ownerA, `/api/trips/${tripId}/bookings`, "POST", {
       ...STAY,
       paidWithCardId: theirs.id,
     });
     expect(res.status).toBe(404);
-    const listed = (await (await send(ownerA, `/api/trips/${tripId}/bookings`, "GET")).json()) as Booking[];
+    const listed = (await (
+      await send(ownerA, `/api/trips/${tripId}/bookings`, "GET")
+    ).json()) as Booking[];
     expect(listed).toEqual([]);
   });
 
@@ -128,7 +143,10 @@ describe("booking cancellation facts over HTTP", () => {
     const mine = await card(ownerA, { name: "Mine" });
     const theirs = await card(ownerB, { name: "Theirs" });
     const created = (await (
-      await send(ownerA, `/api/trips/${tripId}/bookings`, "POST", { ...STAY, paidWithCardId: mine.id })
+      await send(ownerA, `/api/trips/${tripId}/bookings`, "POST", {
+        ...STAY,
+        paidWithCardId: mine.id,
+      })
     ).json()) as Booking;
 
     const res = await send(ownerA, `/api/bookings/${created.id}`, "PUT", {
@@ -138,7 +156,9 @@ describe("booking cancellation facts over HTTP", () => {
     // The 404 must not say "that card exists but is not yours".
     expect(JSON.stringify(await res.json())).not.toContain("Theirs");
 
-    const after = (await (await send(ownerA, `/api/trips/${tripId}/bookings`, "GET")).json()) as Booking[];
+    const after = (await (
+      await send(ownerA, `/api/trips/${tripId}/bookings`, "GET")
+    ).json()) as Booking[];
     expect(after[0]!.paidWithCardId).toBe(mine.id);
   });
 
@@ -148,7 +168,9 @@ describe("booking cancellation facts over HTTP", () => {
       await send(ownerA, `/api/trips/${tripId}/bookings`, "POST", STAY)
     ).json()) as Booking;
     const theirs = await card(ownerB, { name: "Theirs" });
-    const res = await send(ownerB, `/api/bookings/${created.id}`, "PUT", { paidWithCardId: theirs.id });
+    const res = await send(ownerB, `/api/bookings/${created.id}`, "PUT", {
+      paidWithCardId: theirs.id,
+    });
     expect(res.status).toBe(404);
   });
 });

@@ -85,9 +85,7 @@ export function Shell({
               aria-current={location === href ? "page" : undefined}
             >
               {label}
-              {comingSoon && (
-                <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>
-              )}
+              {comingSoon && <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>}
             </Link>
           ),
         )}
@@ -96,7 +94,9 @@ export function Shell({
           <Link
             href="/import"
             className="btn btn-secondary"
-            aria-current={location === "/import" || location === "/extractions" ? "page" : undefined}
+            aria-current={
+              location === "/import" || location === "/extractions" ? "page" : undefined
+            }
           >
             <TrayArrowDown size={16} />
             Import
@@ -180,6 +180,7 @@ function AccountMenu({
 
   /* A menu link navigated — the popup's job is done. */
   useEffect(() => {
+    void location;
     setOpen(false);
   }, [location]);
 
@@ -243,6 +244,7 @@ function AccountMenu({
               direct-activation buttons rather than radio inputs so keyboard
               browsing never switches households or navigates away on focus. */}
           {households.length > 1 && (
+            // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
             <div
               className="nav-household-switcher"
               role="group"
@@ -280,7 +282,9 @@ function AccountMenu({
               })}
             </div>
           )}
-          <span className="nav-menu-section" aria-hidden="true">Account</span>
+          <span className="nav-menu-section" aria-hidden="true">
+            Account
+          </span>
           {/* Outside the sharedOnly gate on purpose. Your profile is your own
               row, and the activity log is scoped by the SERVER — an owner
               reads the household's history, everyone else reads only the

@@ -32,7 +32,9 @@ describe("DuplicateNotice", () => {
   });
 
   it("hedges a weak match and does not dress it as a warning", () => {
-    render(<DuplicateNotice duplicates={[duplicate({ confidence: "medium", reason: "same-slot" })]} />);
+    render(
+      <DuplicateNotice duplicates={[duplicate({ confidence: "medium", reason: "same-slot" })]} />,
+    );
     const notice = screen.getByTestId("duplicate-notice");
     expect(notice).toHaveTextContent(/Might already be on Tokyo/);
     expect(notice.className).not.toContain("warning");

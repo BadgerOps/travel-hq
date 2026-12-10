@@ -43,9 +43,7 @@ export function ChecklistItemRow({
       <>
         {icon}
         <span style={{ fontSize: 13 }}>{item.label}</span>
-        {!canWrite && (
-          <span className="sr-only">{done ? "Completed" : "Not completed"}</span>
-        )}
+        {!canWrite && <span className="sr-only">{done ? "Completed" : "Not completed"}</span>}
         {item.dueOn && (
           <span className={overdue ? "card-meta warning" : "card-meta"}>
             due {formatDateRange(item.dueOn, null, today)}
@@ -95,15 +93,10 @@ export function ChecklistItemRow({
   const content = (
     <>
       {icon}
-      <span
-        className="row-label"
-        style={done ? { textDecoration: "line-through" } : undefined}
-      >
+      <span className="row-label" style={done ? { textDecoration: "line-through" } : undefined}>
         {item.label}
       </span>
-      {!canWrite && (
-        <span className="sr-only">{done ? "Completed" : "Not completed"}</span>
-      )}
+      {!canWrite && <span className="sr-only">{done ? "Completed" : "Not completed"}</span>}
       <span className="row-side">
         {item.dueOn && (
           <span className={overdue ? "row-due warning" : "row-due"}>
@@ -124,12 +117,7 @@ export function ChecklistItemRow({
   }
 
   return (
-    <button
-      type="button"
-      aria-pressed={done}
-      onClick={() => onToggle(item)}
-      className={rowClass}
-    >
+    <button type="button" aria-pressed={done} onClick={() => onToggle(item)} className={rowClass}>
       {content}
     </button>
   );

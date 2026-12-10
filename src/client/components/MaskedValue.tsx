@@ -40,11 +40,11 @@ export function MaskedValue({
     const target = focusTargetRef.current;
     if (!target) return;
     focusTargetRef.current = null;
-    if (target === "hide") {
+    if (target === "hide" && revealed !== null) {
       hideButtonRef.current?.focus();
-    } else if (target === "reveal") {
+    } else if (target === "reveal" && revealed === null) {
       revealButtonRef.current?.focus();
-    } else if (target === "error") {
+    } else if (target === "error" && failed) {
       errorRef.current?.focus();
     }
   }, [revealed, failed]);
@@ -56,9 +56,7 @@ export function MaskedValue({
   // affordance that can only fail. Plain text, no dotted underline, no hover:
   // nothing to click. Their own row skips this — see `own`.
   if (!own && !canReveal) {
-    return (
-      <span title="Only owners and admins can reveal stored numbers">{masked}</span>
-    );
+    return <span title="Only owners and admins can reveal stored numbers">{masked}</span>;
   }
 
   async function handleReveal() {
@@ -125,9 +123,7 @@ export function MaskedValue({
       ) : null}
       <span aria-live="polite">
         {revealed !== null ? (
-          <span className="sr-only">
-            {label ? `${label} revealed` : "Value revealed"}
-          </span>
+          <span className="sr-only">{label ? `${label} revealed` : "Value revealed"}</span>
         ) : failed ? (
           // The two failures are not the same failure, so they do not say the same
           // thing. On somebody else's row a refusal is the expected outcome and

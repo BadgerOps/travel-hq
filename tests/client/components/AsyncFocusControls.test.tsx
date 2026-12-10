@@ -197,14 +197,7 @@ describe("Focus-safe async controls and accessible widget indicators", () => {
         billing: { status: vi.fn(async () => ({ enforced: false, tier: "free", features: {} })) },
       };
 
-      render(
-        <DecisionBoard
-          tripId="t1"
-          api={api as never}
-          canWrite
-          onChanged={vi.fn()}
-        />,
-      );
+      render(<DecisionBoard tripId="t1" api={api as never} canWrite onChanged={vi.fn()} />);
 
       const groupA = await screen.findByRole("group", { name: "Votes for Hotel A" });
       const groupB = screen.getByRole("group", { name: "Votes for Hotel B" });

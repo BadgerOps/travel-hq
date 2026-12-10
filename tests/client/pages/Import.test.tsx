@@ -43,8 +43,10 @@ describe("Import page", () => {
   it("explains quota exhaustion after a file upload", async () => {
     const { file } = setup();
     file.mockRejectedValueOnce(new ApiError("quota", 429));
-    await userEvent.upload(screen.getByLabelText("Itinerary file"),
-      new File(["%PDF"], "trip.pdf", { type: "application/pdf" }));
+    await userEvent.upload(
+      screen.getByLabelText("Itinerary file"),
+      new File(["%PDF"], "trip.pdf", { type: "application/pdf" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Import file" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/quota is exhausted/i);
@@ -71,10 +73,7 @@ describe("Import page", () => {
       type: "message/rfc822",
     });
     const picker = screen.getByLabelText("Itinerary file");
-    expect(picker).toHaveAttribute(
-      "accept",
-      ".pdf,.eml,application/pdf,message/rfc822",
-    );
+    expect(picker).toHaveAttribute("accept", ".pdf,.eml,application/pdf,message/rfc822");
     await userEvent.upload(picker, eml);
     await userEvent.click(screen.getByRole("button", { name: "Import file" }));
 
@@ -128,10 +127,7 @@ describe("Import page", () => {
     let currentEmails = [...emails];
     const list = vi.fn(async () => currentEmails);
     const reextract = vi.fn(async () => {
-      currentEmails = [
-        { ...emails[0]!, status: "extracted", error: null },
-        emails[1]!,
-      ];
+      currentEmails = [{ ...emails[0]!, status: "extracted", error: null }, emails[1]!];
       return {
         inboundEmailId: "ie-1",
         status: "extracted" as const,
@@ -166,9 +162,7 @@ describe("Import page", () => {
 
     // Filter to Failed only.
     await userEvent.click(screen.getByRole("button", { name: /failed/i }));
-    expect(
-      screen.getByText("Fwd: Your Jun-01-2030 Confirmation #TEST000123"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Fwd: Your Jun-01-2030 Confirmation #TEST000123")).toBeInTheDocument();
     expect(screen.queryByText("Delta Flight Receipt")).not.toBeInTheDocument();
 
     // Click inline Retry extraction.
