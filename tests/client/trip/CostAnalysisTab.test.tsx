@@ -88,11 +88,28 @@ describe("CostAnalysisTab", () => {
       <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />,
     );
 
-    expect(
-      screen.getByRole("img", {
-        name: "Line graph of booking costs across the whole trip",
-      }),
-    ).toBeInTheDocument();
+    const chart = screen.getByRole("img", {
+      name: "Daily trip costs from Fri, Oct 9 to Sun, Oct 11: total $1,000.00, peak $600.00 on Fri, Oct 9",
+    });
+    expect(chart).toBeInTheDocument();
+
+    const table = screen.getByRole("table", { name: "Daily trip costs" });
+    expect(table).toHaveClass("sr-only");
+    expect(chart).toHaveAttribute("aria-describedby", table.id);
+    expect(within(table).getByRole("columnheader", { name: "Date" })).toHaveAttribute(
+      "scope",
+      "col",
+    );
+    expect(within(table).getByRole("columnheader", { name: "Cost" })).toHaveAttribute(
+      "scope",
+      "col",
+    );
+
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toHaveTextContent("Fri, Oct 9$600.00");
+    expect(rows[2]).toHaveTextContent("Sat, Oct 10$400.00");
+    expect(rows[3]).toHaveTextContent("Sun, Oct 11$0.00");
     expect(container.querySelectorAll("circle[data-date]")).toHaveLength(3);
     expect(container.querySelector('circle[data-date="2026-10-11"]')).toHaveAttribute(
       "data-cost-cents",
