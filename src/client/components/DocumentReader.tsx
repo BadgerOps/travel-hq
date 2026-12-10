@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, IdentificationBadge, IdentificationCard } from "@phosphor-icons/react";
-import {
-  readDriversLicense,
-  readPassport,
-  supportsPdf417Format,
-} from "../lib/document-reading.js";
+import { readDriversLicense, readPassport, supportsPdf417Format } from "../lib/document-reading.js";
 import type { PersonFieldsState } from "./PersonFields.js";
 
 type ScanKind = "passport" | "licence";
@@ -74,14 +70,13 @@ export function DocumentReader({ fields }: { fields: PersonFieldsState }) {
   }
 
   return (
-    <div className="document-reader" aria-label="Read a document">
+    <section className="document-reader" aria-label="Read a document">
       <div className="document-reader-heading">
         <Camera size={16} />
         <strong>Fill from a photo</strong>
       </div>
       <p className="text-muted">
-        Reading happens in this browser. The photo is discarded after reading and is
-        never uploaded.
+        Reading happens in this browser. The photo is discarded after reading and is never uploaded.
       </p>
       <div className="document-reader-actions">
         <button
@@ -127,8 +122,8 @@ export function DocumentReader({ fields }: { fields: PersonFieldsState }) {
       </div>
       {canReadLicence === false && (
         <p className="text-muted document-reader-fallback">
-          This browser cannot read the barcode on a US licence. You can still enter those
-          fields manually.
+          This browser cannot read the barcode on a US licence. You can still enter those fields
+          manually.
         </p>
       )}
       {message && (
@@ -136,6 +131,6 @@ export function DocumentReader({ fields }: { fields: PersonFieldsState }) {
           {message}
         </p>
       )}
-    </div>
+    </section>
   );
 }

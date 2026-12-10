@@ -23,7 +23,10 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM inbound_email");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  for (const [id, name] of [["hh-a", "A"], ["hh-b", "B"]]) {
+  for (const [id, name] of [
+    ["hh-a", "A"],
+    ["hh-b", "B"],
+  ]) {
     await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
       .bind(id, name, now)
       .run();
@@ -84,7 +87,15 @@ describe("inbound email raw encryption at rest", () => {
       `INSERT INTO inbound_email (id, household_id, from_address, to_address, raw, status, received_at)
        VALUES (?,?,?,?,?,?,?)`,
     )
-      .bind("legacy-1", "hh-a", "old@example.com", "trips@example.foo", MESSAGE, "extracted", daysAgo(1))
+      .bind(
+        "legacy-1",
+        "hh-a",
+        "old@example.com",
+        "trips@example.foo",
+        MESSAGE,
+        "extracted",
+        daysAgo(1),
+      )
       .run();
 
     // Read through a repo that DOES have a ring — the production shape. The
@@ -188,7 +199,9 @@ describe("inbound email raw retention sweep", () => {
     }
     // Nothing readable is left in the column either — not merely hidden by
     // the mapping layer.
-    const { results } = await env.DB.prepare("SELECT raw FROM inbound_email").all<{ raw: string }>();
+    const { results } = await env.DB.prepare("SELECT raw FROM inbound_email").all<{
+      raw: string;
+    }>();
     expect(results.every((row) => row.raw === "")).toBe(true);
   });
 

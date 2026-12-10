@@ -72,8 +72,8 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
         <div className="page-title-group">
           <h1 className="heading-page">You</h1>
           <p className="page-subline">
-            Your own details and travel documents, and the notifications this account
-            receives. Only you and a household admin can edit this.
+            Your own details and travel documents, and the notifications this account receives. Only
+            you and a household admin can edit this.
           </p>
         </div>
       </header>
@@ -128,14 +128,13 @@ function NoProfile() {
         No profile yet
       </span>
       <p className="card-body" style={{ margin: 0 }}>
-        Nobody in this household has added you as a person yet, so there is nothing here
-        to edit. Ask a household owner to add you from Settings — once they do, this page
-        becomes yours to keep up to date.
+        Nobody in this household has added you as a person yet, so there is nothing here to edit.
+        Ask a household owner to add you from Settings — once they do, this page becomes yours to
+        keep up to date.
       </p>
       <p className="card-body text-muted" style={{ margin: 0 }}>
-        If you were invited to a single shared trip, this is expected: you can see that
-        trip without being part of the household. Your notification settings below still
-        work either way.
+        If you were invited to a single shared trip, this is expected: you can see that trip without
+        being part of the household. Your notification settings below still work either way.
       </p>
     </div>
   );
@@ -209,8 +208,8 @@ function MeProfile({
       <section className="card settings-form" aria-label="Your documents">
         <h2 className="heading-section">Your documents</h2>
         <p className="text-muted" style={{ margin: 0 }}>
-          Numbers are stored encrypted and shown masked. Revealing one is recorded in the
-          household activity log, marked as your own.
+          Numbers are stored encrypted and shown masked. Revealing one is recorded in the household
+          activity log, marked as your own.
         </p>
         <PersonDocumentFields
           idPrefix="me"

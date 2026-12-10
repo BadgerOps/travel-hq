@@ -3,10 +3,7 @@ import { ArrowSquareOut, CheckCircle, Sparkle } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
 import { errorMessage } from "../lib/errors.js";
-import {
-  FAMILY_PRO_PRICE_LABEL,
-  type BillingSummary,
-} from "../../shared/billing.js";
+import { FAMILY_PRO_PRICE_LABEL, type BillingSummary } from "../../shared/billing.js";
 
 const PRO_BENEFITS = [
   "Unlimited active family trips",
@@ -52,9 +49,7 @@ export function BillingCard({
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [returnBanner] = useState<"success" | "canceled" | null>(() =>
-    readCheckoutReturnParam(),
-  );
+  const [returnBanner] = useState<"success" | "canceled" | null>(() => readCheckoutReturnParam());
 
   useEffect(() => {
     const getBilling = api.billing?.get;

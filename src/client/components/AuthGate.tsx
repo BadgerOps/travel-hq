@@ -89,14 +89,20 @@ function NoHousehold({ api }: { api: Pick<typeof defaultApi, "households"> }) {
     <main className="auth-gate">
       <h1 className="heading-banner">You're not in a household yet</h1>
       <p className="text-muted">
-        Open an invite link from a household owner to join theirs, or create a household of your own.
+        Open an invite link from a household owner to join theirs, or create a household of your
+        own.
       </p>
       <label className="field">
         <span>Household name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="The Smiths" />
       </label>
       <p>
-        <button type="button" className="btn btn-primary" disabled={busy || name.trim() === ""} onClick={() => void create()}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || name.trim() === ""}
+          onClick={() => void create()}
+        >
           Create household
         </button>
       </p>

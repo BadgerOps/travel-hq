@@ -9,11 +9,7 @@ import { errorMessage } from "../lib/errors.js";
  * household on this Travel HQ instance (`POST /api/admin/invites`). Sends a
  * formatted invite email and displays the one-time backup link.
  */
-export function InstanceInvitesCard({
-  api = defaultApi,
-}: {
-  api?: typeof defaultApi;
-}) {
+export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [invites, setInvites] = useState<HouseholdInvite[] | null>(null);
   const [email, setEmail] = useState("");
   const [householdName, setHouseholdName] = useState("");
@@ -85,10 +81,12 @@ export function InstanceInvitesCard({
 
   return (
     <section className="card settings-form" aria-label="Invite a new household">
-      <h2 className="heading-section" style={{ margin: 0 }}>Invite a new family group</h2>
+      <h2 className="heading-section" style={{ margin: 0 }}>
+        Invite a new family group
+      </h2>
       <p className="text-muted field-hint" style={{ margin: 0 }}>
-        Instance admin only. Emails a one-time invitation (valid 14 days) so someone can found
-        their own separate household on Travel HQ.
+        Instance admin only. Emails a one-time invitation (valid 14 days) so someone can found their
+        own separate household on Travel HQ.
       </p>
 
       <div className="member-invite-form">
@@ -131,8 +129,16 @@ export function InstanceInvitesCard({
                 : `Invite link created for ${created.email}. Copy and share it below:`}
           </p>
           <p className="member-invite-link" style={{ margin: 0 }}>
-            <input readOnly value={created.url} aria-label={`Household invite link for ${created.email}`} />{" "}
-            <button type="button" className="btn btn-secondary" onClick={() => void copy(created.url)}>
+            <input
+              readOnly
+              value={created.url}
+              aria-label={`Household invite link for ${created.email}`}
+            />{" "}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void copy(created.url)}
+            >
               <Copy size={14} /> {copied ? "Copied" : "Copy link"}
             </button>
           </p>
@@ -152,7 +158,8 @@ export function InstanceInvitesCard({
               <span className="member-identity">
                 <span className="member-name">{invite.email}</span>
                 <span className="member-email">
-                  {invite.householdName ? `${invite.householdName} · ` : ""}expires {invite.expiresAt.slice(0, 10)}
+                  {invite.householdName ? `${invite.householdName} · ` : ""}expires{" "}
+                  {invite.expiresAt.slice(0, 10)}
                 </span>
               </span>
               <button

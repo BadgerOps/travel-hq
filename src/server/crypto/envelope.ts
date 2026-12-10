@@ -46,10 +46,7 @@ export class Keyring {
   private importKey(id: string): Promise<CryptoKey> {
     // Imported per operation. Workers have no node:crypto; a raw AES-GCM key is
     // non-extractable and used only for encrypt/decrypt.
-    return crypto.subtle.importKey("raw", this.keys[id]!, "AES-GCM", false, [
-      "encrypt",
-      "decrypt",
-    ]);
+    return crypto.subtle.importKey("raw", this.keys[id]!, "AES-GCM", false, ["encrypt", "decrypt"]);
   }
 
   async encrypt(plaintext: string): Promise<string> {
@@ -57,7 +54,11 @@ export class Keyring {
     const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
     // WebCrypto AES-GCM returns ciphertext WITH the auth tag appended.
     const ctAndTag = new Uint8Array(
-      await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plaintext)),
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        new TextEncoder().encode(plaintext),
+      ),
     );
     return [FORMAT, this.activeKeyId, bytesToB64url(iv), bytesToB64url(ctAndTag)].join(".");
   }
@@ -90,7 +91,10 @@ export class Keyring {
    * the household and DEK version it belongs to, so a wrapped DEK copied onto
    * another household's row refuses to unwrap there.
    */
-  async wrapDek(dek: Uint8Array<ArrayBuffer>, aad: string): Promise<{ kekId: string; wrapped: string }> {
+  async wrapDek(
+    dek: Uint8Array<ArrayBuffer>,
+    aad: string,
+  ): Promise<{ kekId: string; wrapped: string }> {
     const key = await this.importKey(this.activeKeyId);
     const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
     const ct = new Uint8Array(
@@ -189,16 +193,24 @@ export class DataKey {
   ) {}
 
   static async fromBytes(version: number, raw: Uint8Array<ArrayBuffer>): Promise<DataKey> {
-    if (!Number.isInteger(version) || version < 1) throw new Error("DEK version must be a positive integer");
+    if (!Number.isInteger(version) || version < 1)
+      throw new Error("DEK version must be a positive integer");
     if (raw.length !== 32) throw new Error(`DEK must be 32 bytes, got ${raw.length}`);
     const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
     return new DataKey(version, key);
   }
 
-  async sealBytes(aad: string, plaintext: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  async sealBytes(
+    aad: string,
+    plaintext: Uint8Array<ArrayBuffer>,
+  ): Promise<Uint8Array<ArrayBuffer>> {
     const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
     const ct = new Uint8Array(
-      await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(aad) }, this.key, plaintext),
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: utf8(aad) },
+        this.key,
+        plaintext,
+      ),
     );
     const out = new Uint8Array(BLOB_HEADER_BYTES + ct.length);
     out[0] = BLOB_MAGIC[0];
@@ -220,7 +232,11 @@ export class DataKey {
   async seal(aad: string, plaintext: string): Promise<string> {
     const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
     const ct = new Uint8Array(
-      await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(aad) }, this.key, utf8(plaintext)),
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: utf8(aad) },
+        this.key,
+        utf8(plaintext),
+      ),
     );
     return [FORMAT_V2, String(this.version), bytesToB64url(iv), bytesToB64url(ct)].join(".");
   }
@@ -254,7 +270,11 @@ function parseSealedBlob(sealed: Uint8Array<ArrayBuffer>): {
   iv: Uint8Array<ArrayBuffer>;
   ct: Uint8Array<ArrayBuffer>;
 } {
-  if (sealed.length < BLOB_HEADER_BYTES + 16 || sealed[0] !== BLOB_MAGIC[0] || sealed[1] !== BLOB_MAGIC[1]) {
+  if (
+    sealed.length < BLOB_HEADER_BYTES + 16 ||
+    sealed[0] !== BLOB_MAGIC[0] ||
+    sealed[1] !== BLOB_MAGIC[1]
+  ) {
     throw new Error("Malformed sealed blob");
   }
   const version = new DataView(sealed.buffer, sealed.byteOffset, sealed.byteLength).getUint32(2);
@@ -305,7 +325,8 @@ export class HouseholdCipher {
     // `return await` throughout: a bare returned promise defers adoption to a
     // later microtask, which workerd's rejection tracker reports as unhandled
     // even when the caller catches (see InboundEmailRepo.markExtracted).
-    if (isTripEnvelope(stored)) throw new Error("Trip-sealed value cannot be opened with a household key");
+    if (isTripEnvelope(stored))
+      throw new Error("Trip-sealed value cannot be opened with a household key");
     if (!isV2Envelope(stored)) return await this.kek.decrypt(stored);
     const aad = fieldAad(this.householdId, ref);
     const { version } = parseV2Envelope(stored);
@@ -317,12 +338,18 @@ export class HouseholdCipher {
    * field AAD as a column value. TenantBlobStore passes
    * `{ table: "r2/<category>", rowId: <id>, field: "body" }`.
    */
-  async sealBytes(ref: FieldRef, plaintext: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  async sealBytes(
+    ref: FieldRef,
+    plaintext: Uint8Array<ArrayBuffer>,
+  ): Promise<Uint8Array<ArrayBuffer>> {
     const aad = fieldAad(this.householdId, ref);
     return await (await this.keys.active()).sealBytes(aad, plaintext);
   }
 
-  async openBytes(ref: FieldRef, sealed: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  async openBytes(
+    ref: FieldRef,
+    sealed: Uint8Array<ArrayBuffer>,
+  ): Promise<Uint8Array<ArrayBuffer>> {
     const aad = fieldAad(this.householdId, ref);
     const { version } = parseSealedBlob(sealed);
     return await (await this.keys.byVersion(version)).openBytes(aad, sealed);

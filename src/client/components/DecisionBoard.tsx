@@ -1,9 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { api as defaultApi } from "../api/client.js";
-import type {
-  DecisionGroup,
-  DecisionOption,
-} from "../../server/repos/decision.js";
+import type { DecisionGroup, DecisionOption } from "../../server/repos/decision.js";
 import type { CardWithPerks } from "../../server/repos/card.js";
 import {
   ArrowCounterClockwise,
@@ -24,9 +21,7 @@ import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
 const money = (c: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    c / 100,
-  );
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
 export function DecisionBoard({
   tripId,
   api = defaultApi,
@@ -67,11 +62,7 @@ export function DecisionBoard({
         .then(setCards)
         .catch(() => {});
   }, [api, tripId, canWrite, cardsEnabled]);
-  async function act(
-    path: string,
-    method: "POST" | "PUT" | "DELETE",
-    body: unknown = {},
-  ) {
+  async function act(path: string, method: "POST" | "PUT" | "DELETE", body: unknown = {}) {
     setBusy(true);
     setError("");
     try {
@@ -129,7 +120,7 @@ export function DecisionBoard({
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
-            <button className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
               <Plus size={14} aria-hidden="true" /> Add decision
             </button>
           </form>
@@ -153,6 +144,7 @@ export function DecisionBoard({
               <div className="decision-group-actions">
                 {canWrite && decided && (
                   <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
                     disabled={busy}
                     onClick={() => {
@@ -169,6 +161,7 @@ export function DecisionBoard({
                 )}
                 {canWrite && g.status === "open" && (
                   <button
+                    type="button"
                     className="btn btn-danger btn-sm"
                     disabled={busy}
                     onClick={() => void act(`/${g.id}`, "DELETE")}
@@ -180,7 +173,8 @@ export function DecisionBoard({
             </div>
             {g.options.length === 0 ? (
               <p className="text-muted decision-empty">
-                No options yet{canWrite && g.status === "open" ? " — add the first one below." : "."}
+                No options yet
+                {canWrite && g.status === "open" ? " — add the first one below." : "."}
               </p>
             ) : (
               <div className="grid-3 decision-options">
@@ -233,8 +227,8 @@ export function DecisionBoard({
         <div className="card decision-empty-card">
           <span className="card-title">No decisions yet.</span>
           <p className="card-body">
-            Start one to line up flights, stays or activities side by side and vote
-            on them together.
+            Start one to line up flights, stays or activities side by side and vote on them
+            together.
           </p>
         </div>
       )}
@@ -348,8 +342,7 @@ function OptionCard({
           )}
           {(o.starts_at || o.ends_at) && (
             <span className="option-when">
-              <CalendarBlank size={12} aria-hidden="true" />{" "}
-              <OptionTimes option={o} />
+              <CalendarBlank size={12} aria-hidden="true" /> <OptionTimes option={o} />
             </span>
           )}
         </div>
@@ -375,9 +368,7 @@ function OptionCard({
           </div>
         )}
         {cardsEnabled && (
-          <span
-            className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}
-          >
+          <span className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}>
             {o.cost_cents === null
               ? "CPP hidden — cost not shared"
               : o.cpp === null
@@ -406,26 +397,33 @@ function OptionCard({
         <ul className="option-notes">
           {notes.map((v) => (
             <li key={v.user_id}>
-              <span className="option-note-vote">{VOTES.find((x) => x.value === v.vote)?.label ?? v.vote}</span>{" "}
+              <span className="option-note-vote">
+                {VOTES.find((x) => x.value === v.vote)?.label ?? v.vote}
+              </span>{" "}
               {v.note}
             </li>
           ))}
         </ul>
       )}
 
-      <Vote
-        option={o}
-        viewerId={viewerId}
-        disabled={busy}
-        save={onVote}
-      />
+      <Vote option={o} viewerId={viewerId} disabled={busy} save={onVote} />
 
       {canManage && (
         <div className="option-actions">
-          <button className="btn btn-primary option-choose" disabled={busy} onClick={onChoose}>
+          <button
+            type="button"
+            className="btn btn-primary option-choose"
+            disabled={busy}
+            onClick={onChoose}
+          >
             Choose {o.title}
           </button>
-          <button className="btn btn-ghost btn-sm option-delete" disabled={busy} onClick={onDelete}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm option-delete"
+            disabled={busy}
+            onClick={onDelete}
+          >
             <Trash size={12} aria-hidden="true" /> Delete option
           </button>
         </div>
@@ -446,10 +444,11 @@ function Vote({
   save: (vote: string | null, note: string) => void;
 }) {
   const [note, setNote] = useState("");
-  const mine = viewerId ? option.votes.find((v) => v.user_id === viewerId)?.vote ?? null : null;
+  const mine = viewerId ? (option.votes.find((v) => v.user_id === viewerId)?.vote ?? null) : null;
   const noteId = `vote-note-${option.id}`;
   return (
     <div className="vote-block">
+      {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
       <div className="vote-bar" role="group" aria-label={`Votes for ${option.title}`}>
         {VOTES.map(({ value, label, Icon }) => {
           const count = option.votes.filter((v) => v.vote === value).length;
@@ -701,7 +700,7 @@ function OptionForm({
         />
       )}
       <div className="decision-form-actions">
-        <button className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
           <Plus size={14} aria-hidden="true" /> Add option
         </button>
       </div>

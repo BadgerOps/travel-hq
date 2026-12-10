@@ -6,7 +6,11 @@ import { memoryLocation } from "wouter/memory-location";
 import { ApiError } from "../../../src/client/api/client.js";
 import { CancellationRadar } from "../../../src/client/home/CancellationRadar.js";
 import { Home } from "../../../src/client/pages/Home.js";
-import { cancelReminderKey, radarEntries, reminderLabel } from "../../../src/client/lib/cancellation.js";
+import {
+  cancelReminderKey,
+  radarEntries,
+  reminderLabel,
+} from "../../../src/client/lib/cancellation.js";
 
 const NOW = new Date("2026-10-01T12:00:00.000Z");
 const TODAY = "2026-10-01";
@@ -67,7 +71,10 @@ function renderRadar(
         entries={radarEntries(
           trips as never,
           Object.fromEntries(
-            (trips as Array<{ id: string }>).map((t) => [t.id, bookings.filter((b) => b.tripId === t.id)]),
+            (trips as Array<{ id: string }>).map((t) => [
+              t.id,
+              bookings.filter((b) => b.tripId === t.id),
+            ]),
           ) as never,
           NOW,
           TODAY,
@@ -92,7 +99,9 @@ describe("CancellationRadar", () => {
     expect(row.closest("section")).toHaveClass("radar-strip");
     expect(screen.getByText("1 active cutoff")).toHaveClass("tag-warn");
     expect(
-      within(row).getByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+      within(row).getByRole("button", {
+        name: "Add 48h checklist reminder for Lake McDonald Lodge",
+      }),
     ).toHaveClass("btn-primary");
     expect(within(row).getByRole("link", { name: "Lake McDonald Lodge" })).toHaveAttribute(
       "href",
@@ -105,7 +114,9 @@ describe("CancellationRadar", () => {
   it("adds a checklist reminder due 48 hours before the deadline, in one click", async () => {
     const api = renderRadar();
     await userEvent.click(
-      await screen.findByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+      await screen.findByRole("button", {
+        name: "Add 48h checklist reminder for Lake McDonald Lodge",
+      }),
     );
     await waitFor(() => expect(api.checklist.create).toHaveBeenCalledTimes(1));
     expect(api.checklist.create).toHaveBeenCalledWith({
@@ -123,10 +134,18 @@ describe("CancellationRadar", () => {
   it("recognizes a reminder already on the checklist by its key, not its label", async () => {
     renderRadar(
       [booking()],
-      [{ id: "c0", label: "renamed by hand", dedupeKey: cancelReminderKey("b1", booking().cancelBy) }],
+      [
+        {
+          id: "c0",
+          label: "renamed by hand",
+          dedupeKey: cancelReminderKey("b1", booking().cancelBy),
+        },
+      ],
     );
     expect(await screen.findByText("Reminder added")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Add 48h checklist reminder/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Add 48h checklist reminder/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not let identical labels on different trips suppress each other", async () => {
@@ -135,19 +154,27 @@ describe("CancellationRadar", () => {
     // Same title, same deadline → same label; only b1 actually has a reminder.
     renderRadar(
       [booking(), twin],
-      [{ id: "c0", label: reminderLabel(twin as never), dedupeKey: cancelReminderKey("b1", booking().cancelBy) }],
+      [
+        {
+          id: "c0",
+          label: reminderLabel(twin as never),
+          dedupeKey: cancelReminderKey("b1", booking().cancelBy),
+        },
+      ],
       [TRIP, other],
     );
     await screen.findByText("Reminder added");
     expect(screen.getAllByText("Reminder added")).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }))
-      .toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+    ).toHaveLength(1);
   });
 
   it("does not treat a label-only match as an existing reminder", async () => {
-    const api = renderRadar([booking()], [
-      { id: "c0", label: reminderLabel(booking() as never), dedupeKey: null },
-    ]);
+    const api = renderRadar(
+      [booking()],
+      [{ id: "c0", label: reminderLabel(booking() as never), dedupeKey: null }],
+    );
     await waitFor(() => expect(api.checklist.list).toHaveBeenCalled());
     // Let the listing's promise settle before asserting nothing changed.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -213,7 +240,9 @@ describe("CancellationRadar — a deadline that moved after the dashboard loaded
       </Router>,
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: "Add 48h checklist reminder for Lake McDonald Lodge" }),
+      await screen.findByRole("button", {
+        name: "Add 48h checklist reminder for Lake McDonald Lodge",
+      }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(/deadline has changed.*Reload/);
     expect(api.checklist.create).toHaveBeenCalledWith(

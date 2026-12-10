@@ -23,7 +23,9 @@ import { THEME_IDS } from "../../shared/themes.js";
 
 export type HouseholdListEntry = HouseholdSummary & { active: boolean };
 
-async function readJson(c: Context<AppEnv>): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+async function readJson(
+  c: Context<AppEnv>,
+): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
   try {
     return { ok: true, body: await c.req.json() };
   } catch {
@@ -76,7 +78,8 @@ households.post("/", async (c) => {
   const parsed = await readJson(c);
   if (!parsed.ok) return parsed.res;
   const input = createHouseholdSchema.safeParse(parsed.body);
-  if (!input.success) return c.json({ error: "Invalid household", details: input.error.issues }, 400);
+  if (!input.success)
+    return c.json({ error: "Invalid household", details: input.error.issues }, 400);
   const created = await new AccountStore(c.get("db")).createHousehold(
     { existingUserId: principal.userId },
     input.data.name,
@@ -85,7 +88,10 @@ households.post("/", async (c) => {
     c.env.INGEST_DOMAIN,
   );
   if (principal.sessionId) {
-    await new SessionStore(c.get("db")).setActiveHousehold(principal.sessionId, created.householdId);
+    await new SessionStore(c.get("db")).setActiveHousehold(
+      principal.sessionId,
+      created.householdId,
+    );
   }
   const summary = (await new AccountStore(c.get("db")).memberships(principal.userId)).find(
     (row) => row.id === created.householdId,
@@ -105,7 +111,8 @@ households.put("/active", async (c) => {
   const parsed = await readJson(c);
   if (!parsed.ok) return parsed.res;
   const input = selectSchema.safeParse(parsed.body);
-  if (!input.success) return c.json({ error: "Invalid selection", details: input.error.issues }, 400);
+  if (!input.success)
+    return c.json({ error: "Invalid selection", details: input.error.issues }, 400);
   const rows = await new AccountStore(c.get("db")).memberships(principal.userId);
   const match = rows.find((row) => row.id === input.data.householdId);
   if (!match) {
@@ -140,7 +147,8 @@ account.patch("/", async (c) => {
   const parsed = await readJson(c);
   if (!parsed.ok) return parsed.res;
   const input = accountSchema.safeParse(parsed.body);
-  if (!input.success) return c.json({ error: "Invalid account update", details: input.error.issues }, 400);
+  if (!input.success)
+    return c.json({ error: "Invalid account update", details: input.error.issues }, 400);
   const store = new AccountStore(c.get("db"));
   if (input.data.displayName !== undefined) {
     await store.setDisplayName(principal.userId, normalizeDisplayName(input.data.displayName));
@@ -175,17 +183,23 @@ async function requireInstanceAdmin(c: Context<AppEnv>, next: Next): Promise<voi
 export const admin = new Hono<AppEnv>();
 admin.use("*", requireInstanceAdmin);
 
-admin.get("/invites", async (c) => c.json(await new InviteStore(c.get("db")).listHouseholdInvites()));
+admin.get("/invites", async (c) =>
+  c.json(await new InviteStore(c.get("db")).listHouseholdInvites()),
+);
 
 const adminInviteSchema = z
-  .object({ email: z.string().trim().min(1).max(320), householdName: z.string().max(200).optional() })
+  .object({
+    email: z.string().trim().min(1).max(320),
+    householdName: z.string().max(200).optional(),
+  })
   .strict();
 
 admin.post("/invites", async (c) => {
   const parsed = await readJson(c);
   if (!parsed.ok) return parsed.res;
   const input = adminInviteSchema.safeParse(parsed.body);
-  if (!input.success) return c.json({ error: "Invalid invitation", details: input.error.issues }, 400);
+  if (!input.success)
+    return c.json({ error: "Invalid invitation", details: input.error.issues }, 400);
   const principal = c.get("principal");
   const invite = await new InviteStore(c.get("db")).createHouseholdInvite({
     email: input.data.email,

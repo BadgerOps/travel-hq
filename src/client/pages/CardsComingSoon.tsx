@@ -1,11 +1,5 @@
 import { Link } from "wouter";
-import {
-  ArrowLeft,
-  CreditCard,
-  ShieldCheck,
-  Sparkle,
-  TrendUp,
-} from "@phosphor-icons/react";
+import { ArrowLeft, CreditCard, ShieldCheck, Sparkle, TrendUp } from "@phosphor-icons/react";
 import "./cards.css";
 
 const UPCOMING_FEATURES = [
@@ -40,9 +34,9 @@ export function CardsComingSoon() {
           Cards &amp; Points Optimizer
         </h1>
         <p className="text-muted cards-coming-soon-lead">
-          Travel HQ is focused first on effortless family trip planning — shared
-          itineraries, email imports, cancellation alerts, and printable travel
-          packets. Our Cards &amp; Points Optimizer is next up.
+          Travel HQ is focused first on effortless family trip planning — shared itineraries, email
+          imports, cancellation alerts, and printable travel packets. Our Cards &amp; Points
+          Optimizer is next up.
         </p>
         <div className="cards-coming-soon-actions">
           <Link href="/trips" className="btn btn-primary">

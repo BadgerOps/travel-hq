@@ -88,7 +88,15 @@ export function InboundEmailDetailDialog({
   return (
     <Dialog title={shown.subject || "(no subject)"} subtitle="Ingest activity" onClose={onClose}>
       <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+          }}
+        >
           <span className={`tag ${shown.status === "extracted" ? "tag-accent" : "tag-neutral"}`}>
             {shown.status}
           </span>
@@ -108,34 +116,54 @@ export function InboundEmailDetailDialog({
           From {shown.from} · to {shown.to} · {formatWhen(shown.receivedAt)}
         </div>
         {retryNotice && (
-          <p className="text-muted" role="status" style={{ margin: 0, color: "var(--color-accent)" }}>
+          <p
+            className="text-muted"
+            role="status"
+            style={{ margin: 0, color: "var(--color-accent)" }}
+          >
             {retryNotice}
           </p>
         )}
         {retryError && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>{retryError}</p>
+          <p className="warning" role="alert" style={{ margin: 0 }}>
+            {retryError}
+          </p>
         )}
         {shown.error && shown.error !== retryError && (
-          <p className="warning" style={{ margin: 0 }}>{shown.error}</p>
+          <p className="warning" style={{ margin: 0 }}>
+            {shown.error}
+          </p>
         )}
 
         <hr className="hr" style={{ margin: "4px 0" }} />
-        <h3 className="heading-subsection" style={{ margin: 0 }}>Parsed bookings</h3>
-        {fetchError && <p className="warning" role="alert" style={{ margin: 0 }}>{fetchError}</p>}
+        <h3 className="heading-subsection" style={{ margin: 0 }}>
+          Parsed bookings
+        </h3>
+        {fetchError && (
+          <p className="warning" role="alert" style={{ margin: 0 }}>
+            {fetchError}
+          </p>
+        )}
         {detail === null && !fetchError && (
           <p className="text-muted" role="status" style={{ margin: 0 }}>
             Loading parsed data…
           </p>
         )}
         {detail !== null && detail.drafts.length === 0 && (
-          <p className="text-muted" style={{ margin: 0 }}>{noDraftsMessage(detail.status)}</p>
+          <p className="text-muted" style={{ margin: 0 }}>
+            {noDraftsMessage(detail.status)}
+          </p>
         )}
-        {detail?.drafts.map((draft) => <ParsedDraft draft={draft} key={draft.id} />)}
+        {detail?.drafts.map((draft) => (
+          <ParsedDraft draft={draft} key={draft.id} />
+        ))}
 
         {detail !== null && (
           <>
             <hr className="hr" style={{ margin: "4px 0" }} />
-            <h3 className="heading-subsection" style={{ margin: 0 }}>Email content</h3>
+            <h3 className="heading-subsection" style={{ margin: 0 }}>
+              Email content
+            </h3>
             {detail.textBody ? (
               <details>
                 <summary>Message text</summary>
@@ -151,6 +179,7 @@ export function InboundEmailDetailDialog({
             )}
             <RetentionNote detail={detail} />
             {detail.calendars.map((calendar, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
               <details key={index}>
                 <summary>
                   Calendar attachment {detail.calendars.length > 1 ? index + 1 : ""}
@@ -180,8 +209,8 @@ function RetentionNote({ detail }: { detail: InboundEmailDetail }) {
   if (detail.rawState !== "retained") {
     return (
       <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-        The extracted bookings, the sender and the subject above are kept; only the message
-        text is affected.
+        The extracted bookings, the sender and the subject above are kept; only the message text is
+        affected.
       </p>
     );
   }
@@ -199,15 +228,21 @@ function RetentionNote({ detail }: { detail: InboundEmailDetail }) {
  * extractor produced renders below as readable label–value rows.
  */
 const HEADLINE_FIELDS = [
-  "kind", "title", "location",
-  "startsAt", "startsAtTz", "endsAt", "endsAtTz",
-  "confirmationNumber", "costCents", "extractionProvider", "details",
+  "kind",
+  "title",
+  "location",
+  "startsAt",
+  "startsAtTz",
+  "endsAt",
+  "endsAtTz",
+  "confirmationNumber",
+  "costCents",
+  "extractionProvider",
+  "details",
 ];
 
 function ParsedDraft({ draft }: { draft: DraftBooking }) {
-  const timing = [formatWhen(draft.startsAt), formatWhen(draft.endsAt)]
-    .filter(Boolean)
-    .join(" – ");
+  const timing = [formatWhen(draft.startsAt), formatWhen(draft.endsAt)].filter(Boolean).join(" – ");
   const extracted = asRecord(draft.extracted);
   const costCents = extracted.costCents;
   const provider = extracted.extractionProvider;
@@ -233,16 +268,14 @@ function ParsedDraft({ draft }: { draft: DraftBooking }) {
         <span className="card-meta">Cost {formatMoney(costCents)}</span>
       )}
       <StructuredDetails value={detailRows} omit={HEADLINE_FIELDS} />
-      {typeof provider === "string" && (
-        <span className="card-meta">Extracted by {provider}</span>
-      )}
+      {typeof provider === "string" && <span className="card-meta">Extracted by {provider}</span>}
     </article>
   );
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
+    ? (value as Record<string, unknown>)
     : {};
 }
 

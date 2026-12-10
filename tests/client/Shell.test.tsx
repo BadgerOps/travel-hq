@@ -50,30 +50,18 @@ describe("Shell", () => {
   it("marks the current route as the active page", () => {
     renderAt("/trips");
     const nav = within(screen.getByRole("navigation", { name: "Primary" }));
-    expect(nav.getByRole("link", { name: "Trips" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(nav.getByRole("link", { name: "Today" })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(nav.getByRole("link", { name: "Trips" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Today" })).not.toHaveAttribute("aria-current");
   });
 
   it("keeps the Trips tab lit on a trip-detail route (prefix match)", () => {
     renderAt("/trips/abc123");
     const tabs = within(screen.getByRole("navigation", { name: "Tabs" }));
-    expect(tabs.getByRole("link", { name: "Trips" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(tabs.getByRole("link", { name: "Today" })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(tabs.getByRole("link", { name: "Trips" })).toHaveAttribute("aria-current", "page");
+    expect(tabs.getByRole("link", { name: "Today" })).not.toHaveAttribute("aria-current");
     // The top nav matches exactly, so it goes dark on detail routes.
     const nav = within(screen.getByRole("navigation", { name: "Primary" }));
-    expect(nav.getByRole("link", { name: "Trips" })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(nav.getByRole("link", { name: "Trips" })).not.toHaveAttribute("aria-current");
   });
 
   it("renders Cards with a Coming Soon badge while the optimizer is staged", () => {
@@ -201,11 +189,15 @@ describe("Shell", () => {
     const nav = within(banner).getByRole("navigation", { name: "Primary" });
 
     expect(within(banner).getByRole("link", { name: "Travel HQ" })).toBeInTheDocument();
-    expect(within(banner).getByRole("button", { name: /Switch to (light|dark) mode/ })).toBeInTheDocument();
+    expect(
+      within(banner).getByRole("button", { name: /Switch to (light|dark) mode/ }),
+    ).toBeInTheDocument();
     expect(within(banner).getByRole("button", { name: "Account menu" })).toBeInTheDocument();
 
     expect(within(nav).queryByRole("link", { name: "Travel HQ" })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole("button", { name: /Switch to (light|dark) mode/ })).not.toBeInTheDocument();
+    expect(
+      within(nav).queryByRole("button", { name: /Switch to (light|dark) mode/ }),
+    ).not.toBeInTheDocument();
     expect(within(nav).queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
   });
 });

@@ -148,6 +148,8 @@ describe("routes", () => {
     const mains = screen.getAllByRole("main");
     expect(mains).toHaveLength(1);
     expect(mains[0]).toHaveAttribute("id", "main-content");
-    expect(screen.getByRole("heading", { level: 1, name: "Trip invite link incomplete" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Trip invite link incomplete" }),
+    ).toBeInTheDocument();
   });
 });

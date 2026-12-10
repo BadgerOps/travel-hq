@@ -49,10 +49,7 @@ export function passportStatus(
 }
 
 /** The sentence a person can act on, or null when there is nothing to say. */
-export function passportWarningText(
-  person: PassportHolder,
-  status: PassportStatus,
-): string | null {
+export function passportWarningText(person: PassportHolder, status: PassportStatus): string | null {
   switch (status.kind) {
     case "expired":
       return `${person.displayName}'s passport expired ${status.expiry}.`;

@@ -30,7 +30,10 @@ function sessionStore(): Storage | null {
 
 function rememberPendingTripInvite(token: string, storage: Storage | null, now: number): void {
   try {
-    storage?.setItem(PENDING_TRIP_INVITE_KEY, JSON.stringify({ token, expiresAt: now + PENDING_TRIP_INVITE_TTL_MS }));
+    storage?.setItem(
+      PENDING_TRIP_INVITE_KEY,
+      JSON.stringify({ token, expiresAt: now + PENDING_TRIP_INVITE_TTL_MS }),
+    );
   } catch {
     // Storage full or disabled: the invite still works in this page load.
   }
@@ -41,7 +44,11 @@ function pendingTripInvite(storage: Storage | null, now: number): string | null 
     const raw = storage?.getItem(PENDING_TRIP_INVITE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { token?: unknown; expiresAt?: unknown };
-    if (typeof parsed.token === "string" && typeof parsed.expiresAt === "number" && parsed.expiresAt > now) {
+    if (
+      typeof parsed.token === "string" &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > now
+    ) {
       return parsed.token;
     }
   } catch {
@@ -136,7 +143,8 @@ export function TripInviteLanding({
       <section className="auth-gate">
         <h1 className="heading-banner">Trip invite link incomplete</h1>
         <p className="text-muted">
-          This link is missing its code. Open it exactly as it was sent to you, or ask for a new one.
+          This link is missing its code. Open it exactly as it was sent to you, or ask for a new
+          one.
         </p>
       </section>
     );
@@ -182,8 +190,9 @@ export function TripInviteLanding({
     <section className="auth-gate">
       <h1 className="heading-banner">Join “{preview.tripTitle}”</h1>
       <p>
-        {preview.ownerHouseholdName} invited {householdName ? <strong>{householdName}</strong> : "your household"} to
-        plan this trip together{preview.destination ? ` in ${preview.destination}` : ""}.
+        {preview.ownerHouseholdName} invited{" "}
+        {householdName ? <strong>{householdName}</strong> : "your household"} to plan this trip
+        together{preview.destination ? ` in ${preview.destination}` : ""}.
       </p>
       <p className="text-muted">
         {preview.role === "contributor"
@@ -193,7 +202,12 @@ export function TripInviteLanding({
         people and other trips are never shared.
       </p>
       <p style={{ display: "flex", gap: 10 }}>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void accept()}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => void accept()}
+        >
           Accept for {householdName ?? "my household"}
         </button>
         <button

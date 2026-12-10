@@ -2,11 +2,7 @@ import { z } from "zod";
 import { BOOKING_KINDS, freeformDetails, parseDetails } from "../schemas/booking-kinds.js";
 import { MAX_CANCELLATION_TERMS_CHARS } from "../schemas/cancellation.js";
 import type { Refundability } from "../schemas/cancellation.js";
-import {
-  isValidInstant,
-  isValidTimezone,
-  zonedTimestampToUtc,
-} from "../time.js";
+import { isValidInstant, isValidTimezone, zonedTimestampToUtc } from "../time.js";
 
 export class ExtractionError extends Error {}
 
@@ -49,7 +45,9 @@ export function normalizeExtractedBooking(raw: unknown): ExtractedBooking {
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const where = issue?.path.length ? ` (${issue.path.join(".")})` : "";
-    throw new ExtractionError(`Extracted booking failed validation${where}: ${issue?.message ?? "invalid"}`);
+    throw new ExtractionError(
+      `Extracted booking failed validation${where}: ${issue?.message ?? "invalid"}`,
+    );
   }
   const value = parsed.data;
   const startsAt = normalizeInstant(value.startsAt, value.startsAtTz);
@@ -121,7 +119,9 @@ export function normalizeExtractedBooking(raw: unknown): ExtractedBooking {
 export function validateExtracted(raw: unknown): ExtractedBooking[] {
   const parsed = responseSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ExtractionError('The model response was not an object of the form { "bookings": [...] }');
+    throw new ExtractionError(
+      'The model response was not an object of the form { "bookings": [...] }',
+    );
   }
   const bookings = parsed.data.bookings.map(normalizeExtractedBooking);
   if (bookings.length === 0) throw new ExtractionError("The model found no bookings in this email");
@@ -188,7 +188,8 @@ export const EXTRACTED_JSON_SCHEMA = {
           },
           cancelByTz: {
             type: ["string", "null"],
-            description: "IANA zone for cancelBy; usually the property's or departure airport's zone.",
+            description:
+              "IANA zone for cancelBy; usually the property's or departure airport's zone.",
           },
           refundability: {
             type: ["string", "null"],
@@ -197,7 +198,8 @@ export const EXTRACTED_JSON_SCHEMA = {
           },
           cancellationTerms: {
             type: ["string", "null"],
-            description: "The cancellation policy sentence(s) copied as written, at most a short paragraph.",
+            description:
+              "The cancellation policy sentence(s) copied as written, at most a short paragraph.",
           },
           travelerNames: {
             type: "array",
@@ -279,20 +281,20 @@ function normalizeInstant(
 
 function inferredKind(value: z.infer<typeof extractedBookingSchema>): ExtractedBooking["kind"] {
   if (value.kind !== "other") return value.kind;
-  const haystack = [
-    value.title,
-    value.location ?? "",
-    JSON.stringify(value.details ?? {}),
-  ].join(" ").toLowerCase();
+  const haystack = [value.title, value.location ?? "", JSON.stringify(value.details ?? {})]
+    .join(" ")
+    .toLowerCase();
   if (
-    /\b(?:rv park|campground|camp site|campsite|koa|hotel|motel|lodge|lodging|resort|hostel|vacation rental)\b/
-      .test(haystack)
+    /\b(?:rv park|campground|camp site|campsite|koa|hotel|motel|lodge|lodging|resort|hostel|vacation rental)\b/.test(
+      haystack,
+    )
   ) {
     return "lodging";
   }
   if (
-    /\b(?:tour|excursion|cruise|boat|hike|guided|guide|admission|ticket|attraction|museum|show)\b/
-      .test(haystack)
+    /\b(?:tour|excursion|cruise|boat|hike|guided|guide|admission|ticket|attraction|museum|show)\b/.test(
+      haystack,
+    )
   ) {
     return "activity";
   }
@@ -325,8 +327,9 @@ function detailsForKind(
       const location = details[key];
       if (
         typeof location === "string" &&
-        /\b(?:polic(?:y|ies)|terms|cancellations?|refunds?|reservation\(s\)|following applies)\b/i
-          .test(location)
+        /\b(?:polic(?:y|ies)|terms|cancellations?|refunds?|reservation\(s\)|following applies)\b/i.test(
+          location,
+        )
       ) {
         delete details[key];
       }

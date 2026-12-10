@@ -74,7 +74,9 @@ export function HouseholdAdmin({
 
   return (
     <section className="card settings-form" aria-label="Household">
-      <h2 className="heading-section" style={{ margin: 0 }}>Household</h2>
+      <h2 className="heading-section" style={{ margin: 0 }}>
+        Household
+      </h2>
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
           {error}
@@ -87,7 +89,12 @@ export function HouseholdAdmin({
       )}
       <div className="field">
         <label htmlFor="hh-name">Household name</label>
-        <input id="hh-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
+        <input
+          id="hh-name"
+          className="input"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </div>
       <div>
         <button

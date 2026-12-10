@@ -21,7 +21,9 @@ import { isJsonAction } from "./request.js";
  *   redeeming household owner      redeem a /trip-invite#<token> link
  */
 
-async function readJson(c: Context<AppEnv>): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
+async function readJson(
+  c: Context<AppEnv>,
+): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
   if (!isJsonAction(c.req.raw)) {
     return { ok: false, res: c.json({ error: "This endpoint requires application/json" }, 415) };
   }

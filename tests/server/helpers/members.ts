@@ -15,7 +15,9 @@ export async function seedMembers(
       .bind(m.userId, m.email ?? `${m.userId}@members.fixture.test`, new Date().toISOString())
       .run();
     await db
-      .prepare("INSERT OR REPLACE INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)")
+      .prepare(
+        "INSERT OR REPLACE INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)",
+      )
       .bind(m.householdId, m.userId, m.role)
       .run();
   }

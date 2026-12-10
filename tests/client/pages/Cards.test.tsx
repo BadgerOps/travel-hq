@@ -63,7 +63,13 @@ function makeApi(cards: CardWithPerks[] = [CSR]) {
       })),
       update: vi.fn(async () => ({ ...CSR, name: "Sapphire Reserve Renamed" })),
       remove: vi.fn(async () => undefined),
-      createPerk: vi.fn(async () => ({ ...CREDIT, id: "k9", name: "Lounge access", kind: "lounge" as const, valueCents: null })),
+      createPerk: vi.fn(async () => ({
+        ...CREDIT,
+        id: "k9",
+        name: "Lounge access",
+        kind: "lounge" as const,
+        valueCents: null,
+      })),
       updatePerk: vi.fn(async () => ({ ...CREDIT, name: "Renamed credit" })),
       removePerk: vi.fn(async () => undefined),
       setPerkUsed: vi.fn(async () => undefined),
@@ -89,7 +95,9 @@ describe("Cards page", () => {
     expect(screen.getByText("Annual travel credit")).toBeInTheDocument();
     // The multiplier is displayed but is not a credit -- no used-toggle for it.
     expect(screen.getByText(/3× travel/)).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /mark travel earn used/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: /mark travel earn used/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("surfaces unspent credits per card and in the page-level total", async () => {
@@ -132,7 +140,9 @@ describe("Cards page", () => {
     await userEvent.click(await screen.findByRole("button", { name: /add card/i }));
     await userEvent.type(screen.getByLabelText("Card name"), "Amex Platinum");
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
-    expect(api.cards.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Amex Platinum" }));
+    expect(api.cards.create).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Amex Platinum" }),
+    );
     expect(await screen.findByText("Amex Platinum")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -185,9 +195,7 @@ describe("Cards page", () => {
     // First click only arms the button — nothing is deleted yet.
     await userEvent.click(within(dialog).getByRole("button", { name: /^delete perk$/i }));
     expect(api.cards.removePerk).not.toHaveBeenCalled();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: /yes, permanently delete/i }),
-    );
+    await userEvent.click(within(dialog).getByRole("button", { name: /yes, permanently delete/i }));
     expect(api.cards.removePerk).toHaveBeenCalledWith("c1", "k1");
     await vi.waitFor(() => {
       expect(screen.queryByText("Annual travel credit")).not.toBeInTheDocument();
@@ -201,9 +209,7 @@ describe("Cards page", () => {
     const dialog = await screen.findByRole("dialog", { name: /delete sapphire reserve\?/i });
     await userEvent.click(within(dialog).getByRole("button", { name: /^delete card$/i }));
     expect(api.cards.remove).not.toHaveBeenCalled();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: /yes, permanently delete/i }),
-    );
+    await userEvent.click(within(dialog).getByRole("button", { name: /yes, permanently delete/i }));
     expect(api.cards.remove).toHaveBeenCalledWith("c1");
     await vi.waitFor(() => {
       expect(screen.queryByText("Sapphire Reserve")).not.toBeInTheDocument();

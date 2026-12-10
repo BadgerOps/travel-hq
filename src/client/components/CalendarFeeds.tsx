@@ -52,9 +52,9 @@ export function CalendarFeeds({
         <CalendarBlank size={16} aria-hidden="true" /> Calendar feeds (.ics)
       </h2>
       <p className="card-body calendar-feeds-body">
-        Subscribe once in Apple or Google Calendar and your trips stay in sync.
-        Anyone with a feed link can read its calendar. Revoking stops future
-        updates; your calendar app may retain earlier events.
+        Subscribe once in Apple or Google Calendar and your trips stay in sync. Anyone with a feed
+        link can read its calendar. Revoking stops future updates; your calendar app may retain
+        earlier events.
       </p>
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
@@ -95,7 +95,7 @@ export function CalendarFeeds({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
               />
-              <button className="btn btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
                 <Plus size={14} aria-hidden="true" /> Create feed
               </button>
             </div>
@@ -113,10 +113,11 @@ export function CalendarFeeds({
         </form>
       )}
       {url && (
+        // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
         <div className="calendar-feed-new" role="group" aria-label="New feed link">
           <p className="calendar-feed-new-note">
-            <Warning size={13} aria-hidden="true" /> Copy this private URL now. It will
-            not be shown again after leaving this page.
+            <Warning size={13} aria-hidden="true" /> Copy this private URL now. It will not be shown
+            again after leaving this page.
           </p>
           <input
             className="input calendar-feed-url"
@@ -136,7 +137,11 @@ export function CalendarFeeds({
                   .catch(() => setError("Copy failed. Select and copy the URL."));
               }}
             >
-              {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+              {copied ? (
+                <Check size={13} aria-hidden="true" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
               {copied ? "Copied" : "Copy URL"}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUrl("")}>

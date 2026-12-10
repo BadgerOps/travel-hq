@@ -56,7 +56,8 @@ export function AppearanceCard({ api = defaultApi }: { api?: AccountApi }) {
             {activeId === "dark" ? <Moon size={17} /> : <Sun size={17} />} Appearance
           </h2>
           <p className="text-muted">
-            Switch between Light and Dark mode for Aurora Field. Your choice syncs across all your devices.
+            Switch between Light and Dark mode for Aurora Field. Your choice syncs across all your
+            devices.
           </p>
         </div>
       </div>
@@ -77,6 +78,7 @@ export function AppearanceCard({ api = defaultApi }: { api?: AccountApi }) {
         </p>
       )}
 
+      {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
       <div className="theme-mode-grid" role="group" aria-label="Appearance mode">
         {THEMES.map((theme) => {
           const selected = theme.id === activeId;

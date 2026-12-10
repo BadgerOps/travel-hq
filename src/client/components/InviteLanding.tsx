@@ -11,7 +11,10 @@ export const INVITE_PATH = "/invite";
  * fragment is never sent in any HTTP request, so the token reaches the server
  * only in the JSON body InviteLanding posts.
  */
-export function takeInviteToken(loc: Location = window.location, hist: History = window.history): string | null {
+export function takeInviteToken(
+  loc: Location = window.location,
+  hist: History = window.history,
+): string | null {
   if (loc.pathname !== INVITE_PATH) return null;
   const raw = loc.hash.startsWith("#") ? loc.hash.slice(1) : "";
   hist.replaceState(hist.state, "", INVITE_PATH);
@@ -47,7 +50,8 @@ export function InviteLanding({
       <main className="auth-gate">
         <h1 className="heading-banner">Invite link incomplete</h1>
         <p className="text-muted">
-          This invite link is missing its code. Open the link exactly as it was sent to you, or ask for a new one.
+          This invite link is missing its code. Open the link exactly as it was sent to you, or ask
+          for a new one.
         </p>
       </main>
     );
@@ -75,7 +79,12 @@ export function InviteLanding({
     <main className="auth-gate">
       <h1 className="heading-banner">You've been invited to Travel HQ</h1>
       <p className="text-muted">Sign in with the Google account this invite was sent to.</p>
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void accept()}>
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={busy}
+        onClick={() => void accept()}
+      >
         Continue with Google
       </button>
       {error && (
