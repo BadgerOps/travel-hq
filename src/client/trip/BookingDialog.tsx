@@ -252,24 +252,18 @@ export function BookingDialog({
   // form starts blank and blank means "leave it". A draft's is held in the
   // clear — nothing has encrypted it yet — so it is seeded like any other
   // field, and clearing it means clearing it.
-  const [confirmationNumber, setConfirmationNumber] = useState(
-    draft?.confirmationNumber ?? "",
-  );
+  const [confirmationNumber, setConfirmationNumber] = useState(draft?.confirmationNumber ?? "");
   const [location, setLocation] = useState(seed?.location ?? "");
 
   // Per-kind detail fields. Held flat and assembled per kind at submit time,
   // so switching kinds does not discard what was typed.
   const [carrier, setCarrier] = useState(() => detailText(seed?.details, "carrier"));
-  const [flightNumber, setFlightNumber] = useState(() =>
-    detailText(seed?.details, "flightNumber"),
-  );
+  const [flightNumber, setFlightNumber] = useState(() => detailText(seed?.details, "flightNumber"));
   const [originIata, setOriginIata] = useState(() => detailText(seed?.details, "originIata"));
   const [destinationIata, setDestinationIata] = useState(() =>
     detailText(seed?.details, "destinationIata"),
   );
-  const [propertyName, setPropertyName] = useState(() =>
-    detailText(seed?.details, "propertyName"),
-  );
+  const [propertyName, setPropertyName] = useState(() => detailText(seed?.details, "propertyName"));
   const [vendor, setVendor] = useState(() => detailText(seed?.details, "vendor"));
   const [venue, setVenue] = useState(() => detailText(seed?.details, "venue"));
 
@@ -284,15 +278,13 @@ export function BookingDialog({
   const [arriveEarly, setArriveEarly] = useState(() =>
     detailText(seed?.details, "arriveMinutesBefore"),
   );
-  const [returnTime, setReturnTime] = useState(() =>
-    detailText(seed?.details, "returnTime") || detailText(seed?.details, "dropoffTime"),
+  const [returnTime, setReturnTime] = useState(
+    () => detailText(seed?.details, "returnTime") || detailText(seed?.details, "dropoffTime"),
   );
   const [dropoffLocation, setDropoffLocation] = useState(() =>
     detailText(seed?.details, "dropoffLocation"),
   );
-  const [description, setDescription] = useState(() =>
-    detailText(seed?.details, "description"),
-  );
+  const [description, setDescription] = useState(() => detailText(seed?.details, "description"));
 
   const seededStart = seedLocal(seed?.startsAt, seed?.startsAtTz);
   const seededEnd = seedLocal(seed?.endsAt, seed?.endsAtTz);
@@ -332,9 +324,7 @@ export function BookingDialog({
   const [cancelDate, setCancelDate] = useState(() => seededCancel.slice(0, 10));
   const [cancelTime, setCancelTime] = useState(() => seededCancel.slice(11, 16));
   const [cancelTz, setCancelTz] = useState(seed?.cancelByTz ?? "");
-  const [refundability, setRefundability] = useState<Refundability | "">(
-    seed?.refundability ?? "",
-  );
+  const [refundability, setRefundability] = useState<Refundability | "">(seed?.refundability ?? "");
   const [cancellationTerms, setCancellationTerms] = useState(seed?.cancellationTerms ?? "");
 
   // The paying card (#89). Not for a draft: draft_booking has no such column,
@@ -492,16 +482,32 @@ export function BookingDialog({
     }
     if (kind === "flight") {
       if (carrier.trim() === "") {
-        recordError("carrier", "Airline is required.", "A flight needs an airline and a flight number.");
+        recordError(
+          "carrier",
+          "Airline is required.",
+          "A flight needs an airline and a flight number.",
+        );
       }
       if (flightNumber.trim() === "") {
-        recordError("flightNumber", "Flight number is required.", "A flight needs an airline and a flight number.");
+        recordError(
+          "flightNumber",
+          "Flight number is required.",
+          "A flight needs an airline and a flight number.",
+        );
       }
       if (originIata.trim().length !== 3) {
-        recordError("originIata", "Must be a three-letter airport code.", "From and To must each be a three-letter airport code.");
+        recordError(
+          "originIata",
+          "Must be a three-letter airport code.",
+          "From and To must each be a three-letter airport code.",
+        );
       }
       if (destinationIata.trim().length !== 3) {
-        recordError("destinationIata", "Must be a three-letter airport code.", "From and To must each be a three-letter airport code.");
+        recordError(
+          "destinationIata",
+          "Must be a three-letter airport code.",
+          "From and To must each be a three-letter airport code.",
+        );
       }
     }
     if (kind === "lodging" && propertyName.trim() === "") {
@@ -676,8 +682,7 @@ export function BookingDialog({
       endsAt: endsUtc ?? null,
       endsAtTz: endsUtc ? endsAtTz : null,
       costCents: cents ?? null,
-      confirmationNumber:
-        confirmationNumber.trim() === "" ? null : confirmationNumber.trim(),
+      confirmationNumber: confirmationNumber.trim() === "" ? null : confirmationNumber.trim(),
       ...cancellation,
     });
   }
@@ -830,7 +835,12 @@ export function BookingDialog({
                   />
                 )}
               </FormField>
-              <FormField id="bd-flightno" label="Flight number" required error={fieldErrors.flightNumber}>
+              <FormField
+                id="bd-flightno"
+                label="Flight number"
+                required
+                error={fieldErrors.flightNumber}
+              >
                 {(props) => (
                   <input
                     {...props}
@@ -883,7 +893,12 @@ export function BookingDialog({
         )}
 
         {kind === "lodging" && (
-          <FormField id="bd-property" label="Property name" required error={fieldErrors.propertyName}>
+          <FormField
+            id="bd-property"
+            label="Property name"
+            required
+            error={fieldErrors.propertyName}
+          >
             {(props) => (
               <input
                 {...props}
@@ -988,7 +1003,11 @@ export function BookingDialog({
 
         {showExcursion && (
           <>
-            <FormField id="bd-arrive-early" label="Arrive early (minutes)" error={fieldErrors.arriveEarly}>
+            <FormField
+              id="bd-arrive-early"
+              label="Arrive early (minutes)"
+              error={fieldErrors.arriveEarly}
+            >
               {(props) => (
                 <input
                   {...props}
@@ -1164,7 +1183,8 @@ export function BookingDialog({
           )}
           {kind === "lodging" && (
             <p className="text-muted" style={{ margin: 0 }}>
-              Times are optional. The stay will still appear on every day from check-in through check-out.
+              Times are optional. The stay will still appear on every day from check-in through
+              check-out.
             </p>
           )}
         </fieldset>
@@ -1197,7 +1217,11 @@ export function BookingDialog({
               gap: 12,
             }}
           >
-            <FormField id="bd-cancel-date" label="Free cancellation until" error={fieldErrors.cancelDate}>
+            <FormField
+              id="bd-cancel-date"
+              label="Free cancellation until"
+              error={fieldErrors.cancelDate}
+            >
               {(props) => (
                 <input
                   {...props}
@@ -1282,7 +1306,11 @@ export function BookingDialog({
               )}
             </select>
             {recommendation && (
-              <p className="card-hint" data-testid="card-hint" style={{ margin: "4px 0 0", fontSize: 12 }}>
+              <p
+                className="card-hint"
+                data-testid="card-hint"
+                style={{ margin: "4px 0 0", fontSize: 12 }}
+              >
                 <span className="text-muted">Suggested: </span>
                 <strong>{recommendation.card.name}</strong>
                 <span className="text-muted"> — {recommendation.reasons.join(" · ")}</span>
@@ -1395,7 +1423,9 @@ export function BookingDialog({
           </FormField>
           {!editingDraft && (
             <div className="field">
-              <span id={statusLabelId} className="field-label">Status</span>
+              <span id={statusLabelId} className="field-label">
+                Status
+              </span>
               <div
                 className="seg"
                 role="radiogroup"

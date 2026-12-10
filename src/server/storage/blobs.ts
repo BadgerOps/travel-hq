@@ -129,9 +129,14 @@ export class TenantBlobStore {
   }
 
   /** Seal and store. Returns the object key, for the caller to record in D1. */
-  async put(category: BlobCategory, id: string, data: Uint8Array<ArrayBuffer> | string): Promise<string> {
+  async put(
+    category: BlobCategory,
+    id: string,
+    data: Uint8Array<ArrayBuffer> | string,
+  ): Promise<string> {
     const key = this.key(category, id);
-    const bytes = typeof data === "string" ? (encoder.encode(data) as Uint8Array<ArrayBuffer>) : data;
+    const bytes =
+      typeof data === "string" ? (encoder.encode(data) as Uint8Array<ArrayBuffer>) : data;
     const sealed = await this.requireCipher().sealBytes(blobRef(category, id), bytes);
     await this.bucket.put(key, sealed, {
       httpMetadata: { contentType: "application/octet-stream" },

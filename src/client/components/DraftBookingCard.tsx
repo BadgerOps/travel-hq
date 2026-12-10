@@ -8,10 +8,7 @@ import "../pages/import.css";
 
 /* Per-kind icon plus the 2b field-label pairs: Departs/Arrives for flights,
    Check-in/Check-out for lodging, Pickup/Drop-off for cars. */
-const KIND_META: Record<
-  string,
-  { Icon: typeof AirplaneTakeoff; start: string; end: string }
-> = {
+const KIND_META: Record<string, { Icon: typeof AirplaneTakeoff; start: string; end: string }> = {
   flight: { Icon: AirplaneTakeoff, start: "Departs", end: "Arrives" },
   lodging: { Icon: Bed, start: "Check-in", end: "Check-out" },
   car: { Icon: Car, start: "Pickup", end: "Drop-off" },
@@ -47,10 +44,11 @@ export function DraftBookingCard({
   const { Icon, start, end } = KIND_META[booking.kind] ?? KIND_META.other;
   const starts = formatStamp(booking.startsAt, booking.startsAtTz);
   const ends = formatStamp(booking.endsAt, booking.endsAtTz);
-  const cost =
-    typeof booking.costCents === "number" ? formatMoney(booking.costCents) : null;
+  const cost = typeof booking.costCents === "number" ? formatMoney(booking.costCents) : null;
   const highlights = detailHighlights(booking.details);
-  const hasFields = Boolean(starts || ends || booking.confirmationNumber || cost || highlights.length);
+  const hasFields = Boolean(
+    starts || ends || booking.confirmationNumber || cost || highlights.length,
+  );
 
   return (
     <article className="card draft-card">
@@ -62,9 +60,7 @@ export function DraftBookingCard({
           {booking.location && <span className="draft-location">{booking.location}</span>}
         </div>
         <span className="draft-tags">
-          {source && (
-            <span className="tag tag-neutral draft-tag">{SOURCE_LABEL[source]}</span>
-          )}
+          {source && <span className="tag tag-neutral draft-tag">{SOURCE_LABEL[source]}</span>}
           <span className="tag tag-accent draft-tag">Draft</span>
         </span>
       </header>
@@ -117,12 +113,14 @@ function detailHighlights(value: unknown): Array<[string, string]> {
     ["returnTime", "Return"],
     ["operator", "Operator"],
   ];
-  return wanted.flatMap(([key, label]) => {
-    const item = details[key];
-    return typeof item === "string" || typeof item === "number"
-      ? [[label, detailValue(key, item)] as [string, string]]
-      : [];
-  }).slice(0, 8);
+  return wanted
+    .flatMap(([key, label]) => {
+      const item = details[key];
+      return typeof item === "string" || typeof item === "number"
+        ? [[label, detailValue(key, item)] as [string, string]]
+        : [];
+    })
+    .slice(0, 8);
 }
 
 function detailValue(key: string, value: string | number): string {
@@ -174,9 +172,9 @@ function formatStamp(
       ...(tz ? { timeZone: tz } : {}),
     }).format(date);
     const note = tz
-      ? new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" })
+      ? (new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" })
           .formatToParts(date)
-          .find((part) => part.type === "timeZoneName")?.value ?? null
+          .find((part) => part.type === "timeZoneName")?.value ?? null)
       : null;
     return { text, note };
   } catch {

@@ -4,11 +4,7 @@ import { FieldGroup, FormField } from "../../../src/client/components/FormField.
 
 describe("FormField", () => {
   it("generates deterministic IDs via useId and binds label to control", () => {
-    render(
-      <FormField label="Email">
-        {(props) => <input {...props} type="email" />}
-      </FormField>,
-    );
+    render(<FormField label="Email">{(props) => <input {...props} type="email" />}</FormField>);
 
     const input = screen.getByLabelText("Email");
     expect(input.id).toBeTruthy();

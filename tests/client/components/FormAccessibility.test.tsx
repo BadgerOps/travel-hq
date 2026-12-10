@@ -8,7 +8,10 @@ import { BookingDialog } from "../../../src/client/trip/BookingDialog.js";
 import { TripForm } from "../../../src/client/components/TripForm.js";
 import { CardForm } from "../../../src/client/cards/CardForm.js";
 import { PersonForm } from "../../../src/client/components/PersonForm.js";
-import { PersonDetailFields, usePersonFields } from "../../../src/client/components/PersonFields.js";
+import {
+  PersonDetailFields,
+  usePersonFields,
+} from "../../../src/client/components/PersonFields.js";
 import { Me } from "../../../src/client/pages/Me.js";
 import { Settings } from "../../../src/client/pages/Settings.js";
 import { NotificationsCard } from "../../../src/client/settings/NotificationsCard.js";
@@ -17,7 +20,15 @@ import { HouseholdAdmin } from "../../../src/client/household/HouseholdAdmin.js"
 import { HouseholdMembers } from "../../../src/client/household/HouseholdMembers.js";
 import { InstanceInvitesCard } from "../../../src/client/household/InstanceInvitesCard.js";
 
-const LABELABLE_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON", "METER", "OUTPUT", "PROGRESS"]);
+const LABELABLE_TAGS = new Set([
+  "INPUT",
+  "SELECT",
+  "TEXTAREA",
+  "BUTTON",
+  "METER",
+  "OUTPUT",
+  "PROGRESS",
+]);
 
 function assertValidLabels(container: HTMLElement) {
   const labels = Array.from(container.querySelectorAll("label"));
@@ -188,7 +199,9 @@ function makeOwnerApi(overrides: Record<string, unknown> = {}): typeof defaultAp
       aiModels: vi.fn().mockResolvedValue({
         models: [{ name: SETTINGS.aiModel, description: "Default model" }],
       }),
-      aiUsage: vi.fn().mockResolvedValue({ monthly: 1, monthlyLimit: 100, daily: 1, dailyLimit: 20 }),
+      aiUsage: vi
+        .fn()
+        .mockResolvedValue({ monthly: 1, monthlyLimit: 100, daily: 1, dailyLimit: 20 }),
       regenerateForwardAddress: vi.fn(),
       testExtraction: vi.fn(),
     },
@@ -248,6 +261,11 @@ function makeOwnerApi(overrides: Record<string, unknown> = {}): typeof defaultAp
     },
     ...overrides,
   } as unknown as typeof defaultApi;
+}
+
+function PersonDetailFieldsHarness() {
+  const fields = usePersonFields(PERSON);
+  return <PersonDetailFields idPrefix="test" fields={fields} />;
 }
 
 describe("Form accessibility wiring", () => {
@@ -342,9 +360,7 @@ describe("Form accessibility wiring", () => {
   it("CardForm wires required, per-field errors, aria-describedby, and focus management", async () => {
     const user = userEvent.setup();
     const api = makeOwnerApi();
-    const { container } = render(
-      <CardForm api={api} onSaved={vi.fn()} onClose={vi.fn()} />,
-    );
+    const { container } = render(<CardForm api={api} onSaved={vi.fn()} onClose={vi.fn()} />);
 
     assertValidLabels(container);
     const name = screen.getByLabelText("Card name");
@@ -370,11 +386,7 @@ describe("Form accessibility wiring", () => {
 
   it("PersonDetailFields sets autoComplete tokens and PersonForm/Me focus invalid Name", async () => {
     const user = userEvent.setup();
-    function Harness() {
-      const fields = usePersonFields(PERSON);
-      return <PersonDetailFields idPrefix="test" fields={fields} />;
-    }
-    render(<Harness />);
+    render(<PersonDetailFieldsHarness />);
     expect(screen.getByLabelText("Name")).toHaveAttribute("autocomplete", "name");
     expect(screen.getByLabelText("Date of birth")).toHaveAttribute("autocomplete", "bday");
     expect(screen.getByLabelText("Email")).toHaveAttribute("autocomplete", "email");
@@ -513,7 +525,9 @@ describe("Form accessibility wiring", () => {
       </IdentityProvider>,
     );
 
-    await waitFor(() => expect(screen.getByLabelText("Household name to confirm")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByLabelText("Household name to confirm")).toBeInTheDocument(),
+    );
     assertValidLabels(container);
     assertAllFieldHintsLinked(container);
   });

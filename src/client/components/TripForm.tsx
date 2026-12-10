@@ -304,7 +304,9 @@ export function TripForm({
 
         {editing && (
           <div className="field">
-            <span id={statusLabelId} className="field-label">Status</span>
+            <span id={statusLabelId} className="field-label">
+              Status
+            </span>
             {/* The same native-radio segmented control the trip tabs use:
                 arrow-key navigation and group semantics for free. */}
             <div className="seg" role="radiogroup" aria-labelledby={statusLabelId}>

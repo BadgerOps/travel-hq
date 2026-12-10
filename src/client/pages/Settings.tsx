@@ -1,8 +1,18 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { Check, Copy, Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
+import {
+  Check,
+  Copy,
+  Eye,
+  FloppyDisk,
+  Flask,
+  Info,
+  Key,
+  Robot,
+  Trash,
+} from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type {
   AiProvider,
@@ -38,11 +48,7 @@ import "./settings.css";
    Cloudflare catalog). These cover an unreachable catalog: offline, or
    Workers AI itself down. */
 const FALLBACK_WORKERS_MODELS: CatalogModel[] = [...SUPPORTED_WORKERS_AI_MODELS];
-const ANTHROPIC_MODELS = [
-  "claude-opus-4-8",
-  "claude-sonnet-5",
-  "claude-haiku-4-5",
-] as const;
+const ANTHROPIC_MODELS = ["claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5"] as const;
 const MAX_INSTRUCTIONS = 2_000;
 
 type KeyMode = "unchanged" | "replace" | "remove";
@@ -98,28 +104,40 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   // extraction is actually billed to right now.
   const byoAnthropic =
     settings?.aiProvider === "anthropic" && (settings?.anthropicKeyConfigured ?? false);
-  const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
+  const [usage, setUsage] = useState<{
+    monthly: number;
+    monthlyLimit: number;
+    daily: number;
+    dailyLimit: number;
+  } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   /** Loads the ingest feed; `isStale` lets the mount effect drop late results after unmount. */
-  async function refreshActivity(isStale: () => boolean = () => false) {
-    const listActivity = api.inboundEmails?.list;
-    if (!listActivity) return;
-    try {
-      const rows = await listActivity();
-      if (isStale()) return;
-      setActivity(rows);
-      setActivityError(null);
-    } catch (err: unknown) {
-      if (!isStale() && !(err instanceof ApiError && err.status === 403)) {
-        setActivityError(errorMessage(err));
+  const refreshActivity = useCallback(
+    async (isStale: () => boolean = () => false) => {
+      const listActivity = api.inboundEmails?.list;
+      if (!listActivity) return;
+      try {
+        const rows = await listActivity();
+        if (isStale()) return;
+        setActivity(rows);
+        setActivityError(null);
+      } catch (err: unknown) {
+        if (!isStale() && !(err instanceof ApiError && err.status === 403)) {
+          setActivityError(errorMessage(err));
+        }
       }
-    }
-  }
-  async function refreshUsage() {
+    },
+    [api],
+  );
+  const refreshUsage = useCallback(async () => {
     if (!api.settings.aiUsage) return;
-    try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
-    catch { setUsageError("AI usage is unavailable"); }
-  }
+    try {
+      setUsage(await api.settings.aiUsage());
+      setUsageError(null);
+    } catch {
+      setUsageError("AI usage is unavailable");
+    }
+  }, [api]);
   async function copyAddress() {
     if (!forwardAddress) return;
     try {
@@ -139,10 +157,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       const next = await api.settings.regenerateForwardAddress();
       setSettings(next);
       setForwardAddress(next.forwardAddress ?? "");
-    } catch (err) { setSaveError(errorMessage(err)); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
-
 
   useEffect(() => {
     let cancelled = false;
@@ -198,7 +218,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, refreshActivity, refreshUsage]);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -307,12 +327,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
           <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
             <span className="card-title">Owners and admins only</span>
             <p className="card-body" style={{ margin: 0 }}>
-              Household settings control who is in this household and whose email can write
-              into it, so viewing and editing them is limited to owners and admins.
+              Household settings control who is in this household and whose email can write into it,
+              so viewing and editing them is limited to owners and admins.
             </p>
             <p className="card-body" style={{ margin: 0 }}>
-              Your own details, documents and notification settings are yours whatever your
-              role — they live on your profile page.
+              Your own details, documents and notification settings are yours whatever your role —
+              they live on your profile page.
             </p>
           </div>
           {/* A viewer's own, person-scoped feeds still live here. */}
@@ -329,7 +349,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       <>
         <SettingsHeader />
         <div className="settings-main settings-main--narrow">
-          <p className="warning" role="alert">{loadFailed}</p>
+          <p className="warning" role="alert">
+            {loadFailed}
+          </p>
           <CalendarFeeds api={api} canWrite={canWrite} />
         </div>
       </>
@@ -354,8 +376,16 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             <AppearanceCard api={api} />
             <form ref={formRef} noValidate onSubmit={save} className="card settings-form">
               <h4>Extraction agent</h4>
-              {saveError && <p className="warning" role="alert" style={{ margin: 0 }}>{saveError}</p>}
-              {saved && <p className="text-muted" role="status" style={{ margin: 0 }}>Settings saved.</p>}
+              {saveError && (
+                <p className="warning" role="alert" style={{ margin: 0 }}>
+                  {saveError}
+                </p>
+              )}
+              {saved && (
+                <p className="text-muted" role="status" style={{ margin: 0 }}>
+                  Settings saved.
+                </p>
+              )}
 
               <h6 className="section-kicker">Email ingest</h6>
               <FormField
@@ -364,7 +394,8 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 hint={
                   <>
                     Forward flight, hotel, or rental confirmations here from any allowlisted email.
-                    In Gmail, you can also add this address under <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
+                    In Gmail, you can also add this address under{" "}
+                    <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
                   </>
                 }
               >
@@ -380,26 +411,37 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                     />
                     {forwardAddress && (
                       <button type="button" className="btn btn-secondary" onClick={copyAddress}>
-                        {copiedAddress ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                        {copiedAddress ? (
+                          <>
+                            <Check size={14} /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} /> Copy
+                          </>
+                        )}
                       </button>
                     )}
                   </div>
                 )}
               </FormField>
-              {isOwner && <div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={busy}
-                  aria-describedby={regenerateHintId}
-                  onClick={regenerateAddress}
-                >
-                  Regenerate forward address
-                </button>
-                <p id={regenerateHintId} className="text-muted field-hint">
-                  Regenerating permanently retires the previous address (up to 5 rotations per day). Update your forwarding rules afterward.
-                </p>
-              </div>}
+              {isOwner && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    aria-describedby={regenerateHintId}
+                    onClick={regenerateAddress}
+                  >
+                    Regenerate forward address
+                  </button>
+                  <p id={regenerateHintId} className="text-muted field-hint">
+                    Regenerating permanently retires the previous address (up to 5 rotations per
+                    day). Update your forwarding rules afterward.
+                  </p>
+                </div>
+              )}
               <FormField
                 id="st-allowlist"
                 label="Sender allowlist"
@@ -424,28 +466,27 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   day counts come from the same constants the purge enforces,
                   so this paragraph cannot drift away from the behaviour. */}
               <div className="settings-retention">
-                <h6 className="section-kicker" style={{ margin: 0 }}>What is kept, and for how long</h6>
+                <h6 className="section-kicker" style={{ margin: 0 }}>
+                  What is kept, and for how long
+                </h6>
                 <p className="text-muted" style={{ margin: 0 }}>
-                  Forwarded mail is stored encrypted, with the same key ring that protects
-                  passport and confirmation numbers. The full message is kept for{" "}
+                  Forwarded mail is stored encrypted, with the same key ring that protects passport
+                  and confirmation numbers. The full message is kept for{" "}
                   <strong>{RAW_RETENTION_EXTRACTED_DAYS} days</strong> after it is extracted
-                  successfully, and for up to{" "}
-                  <strong>{RAW_RETENTION_UNRESOLVED_DAYS} days</strong> while it is still
-                  queued or after extraction failed — long enough to retry a bad extraction
-                  or diagnose it.
+                  successfully, and for up to <strong>{RAW_RETENTION_UNRESOLVED_DAYS} days</strong>{" "}
+                  while it is still queued or after extraction failed — long enough to retry a bad
+                  extraction or diagnose it.
                 </p>
                 <p className="text-muted" style={{ margin: 0 }}>
-                  After that the message text is deleted automatically. The sender, subject,
-                  status and the bookings extracted from it are kept, so your trips are
-                  unaffected; the original message simply stops being readable here.
+                  After that the message text is deleted automatically. The sender, subject, status
+                  and the bookings extracted from it are kept, so your trips are unaffected; the
+                  original message simply stops being readable here.
                 </p>
               </div>
 
               <hr className="hr" />
               <h6 className="section-kicker">Extraction model</h6>
-              {(usage || byoAnthropic) && (
-                <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />
-              )}
+              {(usage || byoAnthropic) && <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />}
               {usageError && <p className="text-muted">{usageError}</p>}
               <FormField id="st-provider" label="AI provider">
                 {(props) => (
@@ -486,7 +527,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                         disabled={!canWrite}
                       >
                         {workersModels.map(({ name, description }) => (
-                          <option value={name} key={name} title={description || undefined}>{name}</option>
+                          <option value={name} key={name} title={description || undefined}>
+                            {name}
+                          </option>
                         ))}
                       </select>
                     )}
@@ -526,7 +569,11 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                       onChange={(e) => setAnthropicModel(e.target.value)}
                       disabled={!canWrite}
                     >
-                      {ANTHROPIC_MODELS.map((model) => <option value={model} key={model}>{model}</option>)}
+                      {ANTHROPIC_MODELS.map((model) => (
+                        <option value={model} key={model}>
+                          {model}
+                        </option>
+                      ))}
                     </select>
                   )}
                 </FormField>
@@ -536,21 +583,44 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                 <div className="field">
                   <span className="field-label">Anthropic API key</span>
                   {anthropicKeyConfigured && keyMode === "unchanged" ? (
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <span><Key size={14} /> Configured ••••</span>
-                      {isOwner && <button type="button" className="btn btn-secondary"
-                        onClick={() => setKeyMode("replace")}>Replace</button>}
-                      {isOwner && <button type="button" className="btn btn-secondary"
-                        onClick={() => setKeyMode("remove")}><Trash size={14} /> Remove</button>}
+                    <div
+                      style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+                    >
+                      <span>
+                        <Key size={14} /> Configured ••••
+                      </span>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setKeyMode("replace")}
+                        >
+                          Replace
+                        </button>
+                      )}
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setKeyMode("remove")}
+                        >
+                          <Trash size={14} /> Remove
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div>
                       <span className="warning">Key will be removed when settings are saved.</span>
-                      <button type="button" className="btn btn-ghost"
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
                         onClick={() => {
                           setKeyMode("unchanged");
                           clearFieldError("anthropicApiKey");
-                        }}>Keep configured key</button>
+                        }}
+                      >
+                        Keep configured key
+                      </button>
                     </div>
                   )}
                   {fieldErrors.anthropicApiKey && (
@@ -558,7 +628,11 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   )}
                   {/* Owner-only on the server too (#92): the key bills the
                       household's own Anthropic account. */}
-                  {!isOwner && <p className="text-muted field-hint">Only household owners can change the API key.</p>}
+                  {!isOwner && (
+                    <p className="text-muted field-hint">
+                      Only household owners can change the API key.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <FormField
@@ -583,12 +657,19 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                         }}
                         readOnly={!isOwner}
                       />
-                      {anthropicKeyConfigured && <button type="button" className="btn btn-ghost"
-                        onClick={() => {
-                          setKeyMode("unchanged");
-                          setAnthropicApiKey("");
-                          clearFieldError("anthropicApiKey");
-                        }}>Cancel replace</button>}
+                      {anthropicKeyConfigured && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => {
+                            setKeyMode("unchanged");
+                            setAnthropicApiKey("");
+                            clearFieldError("anthropicApiKey");
+                          }}
+                        >
+                          Cancel replace
+                        </button>
+                      )}
                     </>
                   )}
                 </FormField>
@@ -614,33 +695,58 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   />
                 )}
               </FormField>
-              {canWrite && <div><button type="submit" className="btn btn-primary" disabled={busy}>
-                <FloppyDisk size={14} /> Save settings
-              </button></div>}
+              {canWrite && (
+                <div>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    <FloppyDisk size={14} /> Save settings
+                  </button>
+                </div>
+              )}
             </form>
 
             <form onSubmit={runTest} className="card settings-form">
-              <h4><Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction</h4>
+              <h4>
+                <Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction
+              </h4>
               <p className="text-muted" style={{ margin: 0 }}>
-                Paste a confirmation to preview extraction. No bookings are saved.
-                Workers AI tests count toward your household limits.
+                Paste a confirmation to preview extraction. No bookings are saved. Workers AI tests
+                count toward your household limits.
               </p>
               <div className="field">
                 <label htmlFor="test-subject">Subject</label>
-                <input id="test-subject" className="input" value={testSubject}
-                  onChange={(e) => setTestSubject(e.target.value)} />
+                <input
+                  id="test-subject"
+                  className="input"
+                  value={testSubject}
+                  onChange={(e) => setTestSubject(e.target.value)}
+                />
               </div>
               <div className="field">
                 <label htmlFor="test-body">Email body</label>
-                <textarea id="test-body" className="input" rows={8} value={testText}
-                  onChange={(e) => setTestText(e.target.value)} />
+                <textarea
+                  id="test-body"
+                  className="input"
+                  rows={8}
+                  value={testText}
+                  onChange={(e) => setTestText(e.target.value)}
+                />
               </div>
-              <div><button type="submit" className="btn btn-primary"
-                disabled={testBusy || testText.length === 0}>
-                <Flask size={14} /> Run test
-              </button></div>
-              {testError && <p className="warning" role="alert">{testError}</p>}
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={testBusy || testText.length === 0}
+                >
+                  <Flask size={14} /> Run test
+                </button>
+              </div>
+              {testError && (
+                <p className="warning" role="alert">
+                  {testError}
+                </p>
+              )}
               {testBookings.map((booking, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: preview bookings have no persistent ID
                 <DraftBookingCard booking={booking} key={`${booking.title}-${index}`} />
               ))}
             </form>
@@ -648,16 +754,32 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
           <div className="rail settings-rail">
             <section aria-label="Recent ingest activity">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <h4 className="section-kicker" style={{ margin: 0 }}>
+                  Recent ingest activity
+                </h4>
                 <Link href="/extractions" style={{ fontSize: 12, textDecoration: "none" }}>
                   View all →
                 </Link>
               </div>
-              {activityError && <p className="warning" role="alert" style={{ margin: 0 }}>{activityError}</p>}
+              {activityError && (
+                <p className="warning" role="alert" style={{ margin: 0 }}>
+                  {activityError}
+                </p>
+              )}
               {activity.length === 0 && !activityError ? (
                 <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
-                  <span className="card-title"><Robot size={16} style={{ marginRight: 6 }} />Nothing ingested yet</span>
+                  <span className="card-title">
+                    <Robot size={16} style={{ marginRight: 6 }} />
+                    Nothing ingested yet
+                  </span>
                   <p className="card-body" style={{ margin: 0 }}>
                     Recent extraction results and failures will appear here.
                   </p>
@@ -667,9 +789,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   {activity.map((email) => (
                     // One interactive element per row: the button IS the card.
                     <article className="ingest-item" key={email.id}>
-                      <button type="button" className="ingest-row"
+                      <button
+                        type="button"
+                        className="ingest-row"
                         aria-label={`View parsed data for ${email.subject || "(no subject)"}`}
-                        onClick={() => setViewingEmail(email)}>
+                        onClick={() => setViewingEmail(email)}
+                      >
                         <span className="ingest-row-top">
                           <span className="ingest-subject">{email.subject || "(no subject)"}</span>
                           <StatusChip status={email.status} />
@@ -742,15 +867,18 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
   const revealNoteId = useId();
   return (
     <section aria-label="Reveal activity">
-      <h4 className="section-kicker" style={{ margin: 0 }}>Reveal activity</h4>
+      <h4 className="section-kicker" style={{ margin: 0 }}>
+        Reveal activity
+      </h4>
       {entries.length === 0 ? (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
           <span className="card-title">
-            <Eye size={16} style={{ marginRight: 6 }} />No reveals yet
+            <Eye size={16} style={{ marginRight: 6 }} />
+            No reveals yet
           </span>
           <p className="card-body" style={{ margin: 0 }}>
-            Unmasking a passport, Known Traveler, redress or confirmation number is recorded
-            here — who did it and when, never the number itself.
+            Unmasking a passport, Known Traveler, redress or confirmation number is recorded here —
+            who did it and when, never the number itself.
           </p>
         </div>
       ) : (
@@ -797,16 +925,17 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
 function AboutBuild() {
   return (
     <section aria-label="About this build">
-      <h4 className="section-kicker" style={{ margin: 0 }}>About this build</h4>
+      <h4 className="section-kicker" style={{ margin: 0 }}>
+        About this build
+      </h4>
       <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
         <span className="card-title">
           <Info size={16} style={{ marginRight: 6 }} />
           Travel HQ <span className="build-version">v{__APP_VERSION__}</span>
         </span>
         <p className="card-body text-muted" style={{ margin: 0 }}>
-          Quote this version when reporting a problem — it identifies the exact
-          build you were using. What changed in each release is recorded in
-          CHANGELOG.md.
+          Quote this version when reporting a problem — it identifies the exact build you were
+          using. What changed in each release is recorded in CHANGELOG.md.
         </p>
       </div>
     </section>
@@ -848,6 +977,7 @@ function QuotaMeter({
   byoAnthropic: boolean;
 }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
     <div className="quota-card" role="group" aria-label="Workers AI quota">
       <div className="quota-head">
         <strong>Workers AI quota</strong>
@@ -859,14 +989,22 @@ function QuotaMeter({
             label="This month"
             used={usage.monthly}
             limit={usage.monthlyLimit}
-            text={<>{usage.monthly} / {usage.monthlyLimit} extractions this month</>}
+            text={
+              <>
+                {usage.monthly} / {usage.monthlyLimit} extractions this month
+              </>
+            }
             uncapped={byoAnthropic}
           />
           <Meter
             label="Today"
             used={usage.daily}
             limit={usage.dailyLimit}
-            text={<>{usage.daily} / {usage.dailyLimit} today</>}
+            text={
+              <>
+                {usage.daily} / {usage.dailyLimit} today
+              </>
+            }
             uncapped={byoAnthropic}
           />
         </>

@@ -30,7 +30,12 @@ type Api = typeof defaultApi;
  *   unsupported         — no service worker or no PushManager at all.
  *   not-configured      — the SERVER has no VAPID key. Not the device's fault.
  */
-export type PushAvailability = "ready" | "needs-install" | "denied" | "unsupported" | "not-configured";
+export type PushAvailability =
+  | "ready"
+  | "needs-install"
+  | "denied"
+  | "unsupported"
+  | "not-configured";
 
 /**
  * True when the page is running as an installed app rather than in a browser
@@ -52,11 +57,17 @@ export function isStandalone(): boolean {
 export function isIos(): boolean {
   const ua = navigator.userAgent;
   if (/iPad|iPhone|iPod/.test(ua)) return true;
-  return /Macintosh/.test(ua) && typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1;
+  return (
+    /Macintosh/.test(ua) &&
+    typeof navigator.maxTouchPoints === "number" &&
+    navigator.maxTouchPoints > 1
+  );
 }
 
 export function pushSupported(): boolean {
-  return "serviceWorker" in navigator && "PushManager" in globalThis && "Notification" in globalThis;
+  return (
+    "serviceWorker" in navigator && "PushManager" in globalThis && "Notification" in globalThis
+  );
 }
 
 /**
@@ -114,10 +125,7 @@ export function resetServiceWorkerRegistration(): void {
  * otherwise, which is the difference between a button that works and one that
  * appears to do nothing.
  */
-export async function enablePush(
-  api: Api,
-  vapidPublicKey: string,
-): Promise<{ endpoint: string }> {
+export async function enablePush(api: Api, vapidPublicKey: string): Promise<{ endpoint: string }> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") {
     throw new Error(

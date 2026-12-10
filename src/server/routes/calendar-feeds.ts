@@ -10,30 +10,20 @@ calendarFeeds.use("*", async (c, next) => {
   await next();
 });
 calendarFeeds.get("/", async (c) =>
-  c.json(
-    await new CalendarFeedRepo(
-      c.get("db"),
-      c.get("identity"),
-      c.get("ring"),
-    ).list(),
-  ),
+  c.json(await new CalendarFeedRepo(c.get("db"), c.get("identity"), c.get("ring")).list()),
 );
 calendarFeeds.post("/", async (c) => {
   await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "calendar_feeds");
   return c.json(
-    await new CalendarFeedRepo(
-      c.get("db"),
-      c.get("identity"),
-      c.get("ring"),
-    ).create(await readJsonBody(c.req.raw)),
+    await new CalendarFeedRepo(c.get("db"), c.get("identity"), c.get("ring")).create(
+      await readJsonBody(c.req.raw),
+    ),
     201,
   );
 });
 calendarFeeds.delete("/:id", async (c) => {
-  await new CalendarFeedRepo(
-    c.get("db"),
-    c.get("identity"),
-    c.get("ring"),
-  ).revoke(c.req.param("id"));
+  await new CalendarFeedRepo(c.get("db"), c.get("identity"), c.get("ring")).revoke(
+    c.req.param("id"),
+  );
   return c.body(null, 204);
 });

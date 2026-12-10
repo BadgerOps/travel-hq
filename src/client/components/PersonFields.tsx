@@ -134,9 +134,7 @@ export function usePersonFields(person?: Person) {
    */
   function documentPatch(mode: "create"): Partial<Record<DocumentKey, string>>;
   function documentPatch(mode: "edit"): Partial<Record<DocumentKey, string | null>>;
-  function documentPatch(
-    mode: "create" | "edit",
-  ): Partial<Record<DocumentKey, string | null>> {
+  function documentPatch(mode: "create" | "edit"): Partial<Record<DocumentKey, string | null>> {
     const patch: Partial<Record<DocumentKey, string | null>> = {};
     for (const { key } of DOCUMENTS) {
       const typed = documents[key].trim();
@@ -242,12 +240,7 @@ export function PersonDetailFields({
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <FormField
-          id={`${idPrefix}-name`}
-          label="Name"
-          required
-          error={fields.errors.displayName}
-        >
+        <FormField id={`${idPrefix}-name`} label="Name" required error={fields.errors.displayName}>
           {(props) => (
             <input
               {...props}
@@ -363,7 +356,9 @@ export function PersonDocumentFields({
           />
         </div>
         <div className="field">
-          <label htmlFor={`${idPrefix}-driver-license-jurisdiction`}>Issuing state or country</label>
+          <label htmlFor={`${idPrefix}-driver-license-jurisdiction`}>
+            Issuing state or country
+          </label>
           <input
             id={`${idPrefix}-driver-license-jurisdiction`}
             className="input"
@@ -404,9 +399,7 @@ export function PersonDocumentFields({
                   style={{ fontSize: 11 }}
                   aria-label={`Clear stored ${label.toLowerCase()}`}
                   aria-pressed={fields.cleared[key]}
-                  onClick={() =>
-                    fields.setCleared((c) => ({ ...c, [key]: !c[key] }))
-                  }
+                  onClick={() => fields.setCleared((c) => ({ ...c, [key]: !c[key] }))}
                 >
                   {fields.cleared[key] ? "Will be cleared — undo" : "Clear"}
                 </button>
@@ -419,9 +412,7 @@ export function PersonDocumentFields({
               // Never seeded from `person`. See usePersonFields' docstring.
               value={fields.documents[key]}
               placeholder={stored === null ? "" : "unchanged"}
-              onChange={(e) =>
-                fields.setDocuments((d) => ({ ...d, [key]: e.target.value }))
-              }
+              onChange={(e) => fields.setDocuments((d) => ({ ...d, [key]: e.target.value }))}
             />
           </div>
         );

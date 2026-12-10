@@ -142,7 +142,9 @@ export function focusFirstInvalid(
 ): void {
   if (!container) return;
   for (const name of fieldNames) {
-    const target = container.querySelector<HTMLElement>(`[name="${CSS.escape ? CSS.escape(name) : name}"]`);
+    const target = container.querySelector<HTMLElement>(
+      `[name="${CSS.escape ? CSS.escape(name) : name}"]`,
+    );
     if (target) {
       target.focus();
       return;

@@ -215,10 +215,12 @@ describe("PUT /api/bookings/:bookingId", () => {
 
   it("400s on an ambiguous instant", async () => {
     const id = await seedBooking();
-    expect((await send(`/api/bookings/${id}`, "PUT", { startsAt: "2026-10-09T19:30:00" })).status)
-      .toBe(400);
-    expect((await send(`/api/bookings/${id}`, "PUT", { endsAt: "2026-02-30T19:30:00Z" })).status)
-      .toBe(400);
+    expect(
+      (await send(`/api/bookings/${id}`, "PUT", { startsAt: "2026-10-09T19:30:00" })).status,
+    ).toBe(400);
+    expect(
+      (await send(`/api/bookings/${id}`, "PUT", { endsAt: "2026-02-30T19:30:00Z" })).status,
+    ).toBe(400);
   });
 
   it("400s when the patch inverts the range against the stored half", async () => {

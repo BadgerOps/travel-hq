@@ -19,9 +19,14 @@ import { IdentityProvider, TripRoleBoundary } from "../../../src/client/api/iden
  */
 
 const TRIP = {
-  id: "t1", title: "Wedding", destination: "Guerneville, CA",
-  startsOn: "2026-10-09", endsOn: "2026-10-11",
-  status: "planning" as const, notes: null, photoUrl: null,
+  id: "t1",
+  title: "Wedding",
+  destination: "Guerneville, CA",
+  startsOn: "2026-10-09",
+  endsOn: "2026-10-11",
+  status: "planning" as const,
+  notes: null,
+  photoUrl: null,
 };
 
 const TRAVELERS = [
@@ -36,11 +41,22 @@ const HOUSEHOLD_PEOPLE = [...TRAVELERS, { id: "p-guest", displayName: "Guest" }]
 
 function booking(id: string, title: string, personIds: string[]) {
   return {
-    id, tripId: "t1", kind: "other" as const, title, location: null,
-    startsAt: "2026-10-09T15:00:00Z", startsAtTz: "America/Boise",
-    endsAt: null, endsAtTz: null, confirmationNumberMasked: null,
-    costCents: null, pointsUsed: null, pointsProgram: null,
-    status: "booked" as const, details: {}, personIds,
+    id,
+    tripId: "t1",
+    kind: "other" as const,
+    title,
+    location: null,
+    startsAt: "2026-10-09T15:00:00Z",
+    startsAtTz: "America/Boise",
+    endsAt: null,
+    endsAtTz: null,
+    confirmationNumberMasked: null,
+    costCents: null,
+    pointsUsed: null,
+    pointsProgram: null,
+    status: "booked" as const,
+    details: {},
+    personIds,
   };
 }
 
@@ -76,9 +92,28 @@ describe("Overview and day-view booking-set parity", () => {
 
 describe("collaborative booking cards (Nocturne shared/private accents)", () => {
   const collab = [
-    { ...booking("b1", "Shared flight", ["p-badger"]), visibility: "shared", shareCost: true, shareConfirmation: false, ownedByViewer: true, paidWithCardId: "card-1" },
-    { ...booking("b2", "Surprise dinner", ["p-badger"]), visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true },
-    { ...booking("b3", "Their tour", ["p-ava"]), visibility: "shared", ownedByViewer: false, ownerHouseholdName: "Bravo", paidWithCardId: "card-1" },
+    {
+      ...booking("b1", "Shared flight", ["p-badger"]),
+      visibility: "shared",
+      shareCost: true,
+      shareConfirmation: false,
+      ownedByViewer: true,
+      paidWithCardId: "card-1",
+    },
+    {
+      ...booking("b2", "Surprise dinner", ["p-badger"]),
+      visibility: "private",
+      shareCost: false,
+      shareConfirmation: false,
+      ownedByViewer: true,
+    },
+    {
+      ...booking("b3", "Their tour", ["p-ava"]),
+      visibility: "shared",
+      ownedByViewer: false,
+      ownerHouseholdName: "Bravo",
+      paidWithCardId: "card-1",
+    },
   ];
   const rowOf = (title: string) => screen.getByText(title).closest(".booking-row")!;
 
@@ -88,7 +123,12 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
       bookings: { setSharing: vi.fn() },
       cards: { list: vi.fn(async () => [{ id: "card-1", name: "Sapphire Reserve", perks: [] }]) },
     };
-    const me = async () => ({ userId: "u1", email: "a@example.com", householdId: "hh-a", role: "owner" });
+    const me = async () => ({
+      userId: "u1",
+      email: "a@example.com",
+      householdId: "hh-a",
+      role: "owner",
+    });
     render(
       <IdentityProvider api={{ me } as never}>
         <OverviewTab
@@ -106,11 +146,15 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
     const shared = rowOf("Shared flight");
     expect(shared).toHaveClass("is-shared");
     expect(within(shared as HTMLElement).getByLabelText("Share cost")).toBeChecked();
-    expect(await within(shared as HTMLElement).findByText(/Paid w\/ Sapphire Reserve/)).toHaveClass("tag-accent");
+    expect(await within(shared as HTMLElement).findByText(/Paid w\/ Sapphire Reserve/)).toHaveClass(
+      "tag-accent",
+    );
 
     const priv = rowOf("Surprise dinner");
     expect(priv).toHaveClass("is-private");
-    expect(within(priv as HTMLElement).getByText(/Private to/)).toHaveTextContent("Private to Alpha");
+    expect(within(priv as HTMLElement).getByText(/Private to/)).toHaveTextContent(
+      "Private to Alpha",
+    );
     expect(within(priv as HTMLElement).queryByLabelText("Share cost")).toBeNull();
 
     // Another household's booking: no slider, and never their card.
@@ -127,7 +171,12 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
       bookings: { setSharing: vi.fn() },
       cards: { list: vi.fn(async () => [{ id: "card-1", name: "Sapphire Reserve", perks: [] }]) },
     };
-    const me = async () => ({ userId: "u1", email: "a@example.com", householdId: "hh-a", role: householdRole });
+    const me = async () => ({
+      userId: "u1",
+      email: "a@example.com",
+      householdId: "hh-a",
+      role: householdRole,
+    });
     render(
       <IdentityProvider api={{ me } as never}>
         {/* A trip editor -- useCanWrite() says yes -- whatever the household role. */}
@@ -180,7 +229,15 @@ describe("collaborative booking cards (Nocturne shared/private accents)", () => 
       trips: { itinerary: vi.fn(async () => [{ date: "2026-10-09", bookings: collab }]) },
       bookings: { setSharing: vi.fn() },
     };
-    render(<DayView tripId="t1" people={TRAVELERS as never} api={api as never} collaborative householdName="Alpha" />);
+    render(
+      <DayView
+        tripId="t1"
+        people={TRAVELERS as never}
+        api={api as never}
+        collaborative
+        householdName="Alpha"
+      />,
+    );
     await screen.findByText("Shared flight");
     expect(rowOf("Shared flight")).toHaveClass("is-shared");
     expect(rowOf("Surprise dinner")).toHaveClass("is-private");

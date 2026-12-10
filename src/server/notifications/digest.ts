@@ -118,7 +118,9 @@ export function chooseDigestTimezone(input: {
   const confirmedAt = input.timezoneUpdatedAt === null ? NaN : Date.parse(input.timezoneUpdatedAt);
   const fresh =
     !Number.isNaN(confirmedAt) && input.now.getTime() - confirmedAt <= days * 86_400_000;
-  return fresh ? { timezone: stored, source: "stored" } : { timezone: firstEvent, source: "first-event" };
+  return fresh
+    ? { timezone: stored, source: "stored" }
+    : { timezone: firstEvent, source: "first-event" };
 }
 
 /**
@@ -199,7 +201,11 @@ export function composeDigest(input: {
   sendAt: string;
   earlyHour?: number;
 }): ComposedDigest | null {
-  const { today, earlyTomorrow } = splitDigestEntries(input.entries, input.localDate, input.earlyHour);
+  const { today, earlyTomorrow } = splitDigestEntries(
+    input.entries,
+    input.localDate,
+    input.earlyHour,
+  );
   const checklist = input.checklist.filter((item) => item.label.trim() !== "");
   if (today.length === 0 && earlyTomorrow.length === 0 && checklist.length === 0) return null;
 

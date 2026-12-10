@@ -49,7 +49,12 @@ function draftInput(over: Partial<CreateDraftBookingInput> = {}): CreateDraftBoo
     // Accepting a draft re-validates `extracted.details` against its kind, so
     // a fixture that is ever accepted needs real per-kind details.
     extracted: {
-      details: { carrier: "Delta", flightNumber: "1423", originIata: "SEA", destinationIata: "JFK" },
+      details: {
+        carrier: "Delta",
+        flightNumber: "1423",
+        originIata: "SEA",
+        destinationIata: "JFK",
+      },
     },
     ...over,
   };
@@ -80,18 +85,27 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM trip");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO trip (id,household_id,title,starts_on,ends_on,created_at) VALUES (?,?,?,?,?,?)")
-    .bind("t1", "hh-a", "Tokyo", "2026-09-01", "2026-09-10", now).run();
-  await new InboundEmailRepo(env.DB, ctx, ring).create({
-    from: "delta@example.com",
-    to: "trips@example.com",
-    subject: "Your itinerary",
-    raw: "raw",
-  }).then(async (email) => {
-    // Fixed id so draftInput() can reference it without threading it around.
-    await env.DB.prepare("UPDATE inbound_email SET id = 'mail-1' WHERE id = ?").bind(email.id).run();
-  });
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO trip (id,household_id,title,starts_on,ends_on,created_at) VALUES (?,?,?,?,?,?)",
+  )
+    .bind("t1", "hh-a", "Tokyo", "2026-09-01", "2026-09-10", now)
+    .run();
+  await new InboundEmailRepo(env.DB, ctx, ring)
+    .create({
+      from: "delta@example.com",
+      to: "trips@example.com",
+      subject: "Your itinerary",
+      raw: "raw",
+    })
+    .then(async (email) => {
+      // Fixed id so draftInput() can reference it without threading it around.
+      await env.DB.prepare("UPDATE inbound_email SET id = 'mail-1' WHERE id = ?")
+        .bind(email.id)
+        .run();
+    });
   await seedMembers(env.DB, [ctx]);
 });
 
@@ -221,7 +235,8 @@ describe("ImportReviewRepo.acceptIntoTrip duplicate guard", () => {
   it("does not block on a booking that lives on a different trip", async () => {
     const now = new Date().toISOString();
     await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
-      .bind("t2", "hh-a", "Kyoto", now).run();
+      .bind("t2", "hh-a", "Kyoto", now)
+      .run();
     await bookings().create(booking({ tripId: "t2", confirmationNumber: "HX7T2Q" }));
     const [draftId] = await makeDrafts(draftInput({ confirmationNumber: "HX7T2Q" }));
 
@@ -238,8 +253,9 @@ describe("ImportReviewRepo.createTripFromDrafts duplicate guard", () => {
       draftInput({ confirmationNumber: "HX7T2Q" }),
       draftInput({ confirmationNumber: "HX7T2Q" }),
     );
-    await expect(reviews().createTripFromDrafts({ draftIds: ids, title: "Tokyo again" }))
-      .rejects.toThrow(ConflictError);
+    await expect(
+      reviews().createTripFromDrafts({ draftIds: ids, title: "Tokyo again" }),
+    ).rejects.toThrow(ConflictError);
     // The refusal happens before the trip insert, so no half-built trip.
     const trips = await env.DB.prepare("SELECT COUNT(*) AS n FROM trip").first<{ n: number }>();
     expect(trips?.n).toBe(1);
@@ -278,16 +294,23 @@ describe("ImportReviewRepo matching against a trip-key (shared) confirmation", (
     const created = await bookings().create(booking({ confirmationNumber }));
     await bookings().setSharing(created.id, { visibility: "shared", shareConfirmation: true });
     const stored = await env.DB.prepare("SELECT confirmation_number FROM booking WHERE id = ?")
-      .bind(created.id).first<string>("confirmation_number");
+      .bind(created.id)
+      .first<string>("confirmation_number");
     expect(stored).toMatch(/^t1\./);
     return created;
   }
 
   it("flags an import with the SAME confirmation number, on the confirmation itself", async () => {
     await sharedBooking("HX7T2Q");
-    const [draftId] = await makeDrafts(draftInput({ confirmationNumber: "hx7-t2q", title: "DL1423 rebooked" }));
+    const [draftId] = await makeDrafts(
+      draftInput({ confirmationNumber: "hx7-t2q", title: "DL1423 rebooked" }),
+    );
     const [pending] = await reviews().listPending();
-    expect(pending?.duplicates[0]).toMatchObject({ target: "booking", reason: "confirmation", confidence: "high" });
+    expect(pending?.duplicates[0]).toMatchObject({
+      target: "booking",
+      reason: "confirmation",
+      confidence: "high",
+    });
     await expect(reviews().acceptIntoTrip([draftId!], "t1")).rejects.toThrow(ConflictError);
   });
 

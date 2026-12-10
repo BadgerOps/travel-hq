@@ -65,9 +65,7 @@ export function isBillingEnforced(env: BillingEnv): boolean {
 }
 
 export function isCheckoutConfigured(env: BillingEnv): boolean {
-  return Boolean(
-    env.STRIPE_SECRET_KEY?.trim() && env.STRIPE_PRICE_ID_PRO_ANNUAL?.trim(),
-  );
+  return Boolean(env.STRIPE_SECRET_KEY?.trim() && env.STRIPE_PRICE_ID_PRO_ANNUAL?.trim());
 }
 
 function resolveEffectivePlan(
@@ -105,10 +103,7 @@ export class BillingRepo extends TenantRepo {
 
   async summary(env: BillingEnv): Promise<BillingSummary> {
     const enforced = isBillingEnforced(env);
-    const [row, activeTripCount] = await Promise.all([
-      this.readRow(),
-      this.countActiveTrips(),
-    ]);
+    const [row, activeTripCount] = await Promise.all([this.readRow(), this.countActiveTrips()]);
     const { plan, isOverride } = resolveEffectivePlan(row, enforced);
     return {
       billingEnforced: enforced,
@@ -129,11 +124,7 @@ export class BillingRepo extends TenantRepo {
    * Enforces a Family Pro feature gate for the active household. No-op when
    * BILLING_ENFORCED is not "true".
    */
-  async requireFeature(
-    env: BillingEnv,
-    feature: ProFeature,
-    message?: string,
-  ): Promise<void> {
+  async requireFeature(env: BillingEnv, feature: ProFeature, message?: string): Promise<void> {
     if (!isBillingEnforced(env)) return;
     const row = await this.readRow();
     const { plan } = resolveEffectivePlan(row, true);
@@ -244,17 +235,12 @@ export class BillingRepo extends TenantRepo {
    * stripe_subscription_id, then by stripe_customer_id. Returns true if a
    * household was matched and updated.
    */
-  static async syncFromStripe(
-    db: D1Database,
-    update: StripeSubscriptionSync,
-  ): Promise<boolean> {
+  static async syncFromStripe(db: D1Database, update: StripeSubscriptionSync): Promise<boolean> {
     let householdId = update.householdId?.trim() || null;
 
     if (!householdId && update.stripeSubscriptionId) {
       const bySub = await db
-        .prepare(
-          "SELECT household_id FROM household_subscription WHERE stripe_subscription_id = ?",
-        )
+        .prepare("SELECT household_id FROM household_subscription WHERE stripe_subscription_id = ?")
         .bind(update.stripeSubscriptionId)
         .first<{ household_id: string }>();
       householdId = bySub?.household_id ?? null;
@@ -262,9 +248,7 @@ export class BillingRepo extends TenantRepo {
 
     if (!householdId && update.stripeCustomerId) {
       const byCust = await db
-        .prepare(
-          "SELECT household_id FROM household_subscription WHERE stripe_customer_id = ?",
-        )
+        .prepare("SELECT household_id FROM household_subscription WHERE stripe_customer_id = ?")
         .bind(update.stripeCustomerId)
         .first<{ household_id: string }>();
       householdId = byCust?.household_id ?? null;

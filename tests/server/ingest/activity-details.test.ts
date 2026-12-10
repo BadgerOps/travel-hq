@@ -79,8 +79,10 @@ describe("parseActivityDetails", () => {
   });
 
   it("keeps an address whose abbreviation ends in a full stop intact", () => {
-    expect(parseActivityDetails("Pickup: 8:00 AM at St. Mary Lodge front entrance"))
-      .toEqual({ pickupTime: "8:00 AM", pickupLocation: "St. Mary Lodge front entrance" });
+    expect(parseActivityDetails("Pickup: 8:00 AM at St. Mary Lodge front entrance")).toEqual({
+      pickupTime: "8:00 AM",
+      pickupLocation: "St. Mary Lodge front entrance",
+    });
   });
 
   it("reads a separate drop-off", () => {

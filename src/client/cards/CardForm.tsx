@@ -28,7 +28,8 @@ export function CardForm({
 }) {
   const editing = card !== undefined;
 
-  const initialBalance = card?.pointsBalance === null || card === undefined ? "" : String(card.pointsBalance);
+  const initialBalance =
+    card?.pointsBalance === null || card === undefined ? "" : String(card.pointsBalance);
   const [name, setName] = useState(card?.name ?? "");
   const [issuer, setIssuer] = useState(card?.issuer ?? "");
   const [pointsProgram, setPointsProgram] = useState(card?.pointsProgram ?? "");
