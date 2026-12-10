@@ -221,6 +221,35 @@ dependency cache (a PR run can write it, and the deploy jobs hold the
 Cloudflare token). `.github/dependabot.yml` groups weekly npm and
 GitHub Actions updates, so the pinned SHAs stay current.
 
+### Post-deploy `/healthz` smoke check and rollback
+
+Immediately after `wrangler deploy`, each deploy job verifies the live Worker
+with a bounded-retry `curl` probe against `GET /healthz` (10 attempts, 3-second
+delay, per-request timeouts):
+
+- **`deploy-testing`** extracts and validates the deployed `https://*.workers.dev`
+  origin from `wrangler deploy --env testing` output and probes
+  `<testing_url>/healthz`.
+- **`deploy-production`** probes `https://app.thetravelhq.app/healthz`.
+
+The job passes only if `/healthz` returns HTTP `200` with the exact response
+body `ok`. If the `testing` URL cannot be parsed or all retry attempts fail, the
+job prints the attempt count, last HTTP status, and response snippet and exits
+non-zero.
+
+To restore the previous Worker version manually after a failed smoke check or
+bad deploy, run:
+
+```bash
+npx wrangler rollback --env <env>
+```
+
+where `<env>` is `testing` or `production`. Note that D1 migrations applied
+before `wrangler deploy` are **forward-only** and do not auto-revert when
+rolling back the Worker — keep migrations additive so the previous Worker
+version remains compatible, and handle any schema or data fixes with a new
+forward migration.
+
 ## 5. Email ingest (Email Routing → Worker)
 
 The Worker's `email()` handler (`src/server/worker.ts`, logic in
