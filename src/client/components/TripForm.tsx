@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type { Person, Trip, TripStatus, UpdateTripInput } from "../api/types.js";
 import { errorMessage, isUpgradeRequiredError } from "../lib/errors.js";
 import { useOpenUpgradeModal } from "../api/billing.js";
 import { PRO_FEATURES, type ProFeature } from "../../shared/billing.js";
 import { Dialog } from "./Dialog.js";
+import { FieldGroup, focusFirstInvalid, FormField } from "./FormField.js";
 import { TravelerToggles } from "./TravelerToggles.js";
 
 function toProFeature(value: string | undefined, fallback: ProFeature): ProFeature {
@@ -79,9 +80,21 @@ export function TripForm({
   const initialStatus: TripStatus =
     trip === undefined || trip.status === "cancelled" ? "planning" : trip.status;
   const [status, setStatus] = useState<TripStatus>(initialStatus);
+  const formRef = useRef<HTMLFormElement>(null);
+  const statusLabelId = useId();
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
 
   function toggle(personId: string) {
     setSelected((prev) =>
@@ -91,16 +104,23 @@ export function TripForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const nextErrors: Record<string, string> = {};
     if (title.trim() === "") {
-      setError("A title is required.");
-      return;
+      nextErrors.title = "A title is required.";
     }
     if (startsOn !== "" && endsOn !== "" && endsOn < startsOn) {
-      setError("The end date cannot be before the start date.");
+      nextErrors.endsOn = "The end date cannot be before the start date.";
+    }
+    const invalidFields = Object.keys(nextErrors);
+    if (invalidFields.length > 0) {
+      setFieldErrors(nextErrors);
+      setError(nextErrors[invalidFields[0]!]!);
+      focusFirstInvalid(formRef.current, invalidFields);
       return;
     }
     setBusy(true);
     setError(null);
+    setFieldErrors({});
 
     if (editing) {
       try {
@@ -179,108 +199,137 @@ export function TripForm({
 
   return (
     <Dialog title={editing ? `Edit ${trip.title}` : "New trip"} onClose={onClose}>
-      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+      <form ref={formRef} noValidate onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (
           <p className="warning" role="alert" style={{ margin: 0 }}>
             {error}
           </p>
         )}
 
-        <div className="field">
-          <label htmlFor="tf-title">Title</label>
-          <input
-            id="tf-title"
-            className="input"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </div>
+        <FormField id="tf-title" label="Title" required error={fieldErrors.title}>
+          {(props) => (
+            <input
+              {...props}
+              name="title"
+              className="input"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                clearFieldError("title");
+              }}
+            />
+          )}
+        </FormField>
 
-        <div className="field">
-          <label htmlFor="tf-destination">Destination</label>
-          <input
-            id="tf-destination"
-            className="input"
-            value={destination}
-            onChange={(e) => setDestination(e.target.value)}
-          />
-        </div>
+        <FormField id="tf-destination" label="Destination">
+          {(props) => (
+            <input
+              {...props}
+              name="destination"
+              className="input"
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+            />
+          )}
+        </FormField>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="field">
-            <label htmlFor="tf-starts">Starts on</label>
-            <input
-              id="tf-starts"
+          <FormField id="tf-starts" label="Starts on">
+            {(props) => (
+              <input
+                {...props}
+                name="startsOn"
+                className="input"
+                type="date"
+                value={startsOn}
+                onChange={(e) => {
+                  setStartsOn(e.target.value);
+                  clearFieldError("endsOn");
+                }}
+              />
+            )}
+          </FormField>
+          <FormField id="tf-ends" label="Ends on" error={fieldErrors.endsOn}>
+            {(props) => (
+              <input
+                {...props}
+                name="endsOn"
+                className="input"
+                type="date"
+                value={endsOn}
+                onChange={(e) => {
+                  setEndsOn(e.target.value);
+                  clearFieldError("endsOn");
+                }}
+              />
+            )}
+          </FormField>
+        </div>
+
+        <FormField id="tf-notes" label="Notes">
+          {(props) => (
+            <textarea
+              {...props}
+              name="notes"
               className="input"
-              type="date"
-              value={startsOn}
-              onChange={(e) => setStartsOn(e.target.value)}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="tf-ends">Ends on</label>
+          )}
+        </FormField>
+
+        <FormField
+          id="tf-photo-file"
+          label="Upload cover photo"
+          error={fieldErrors.photoFile}
+          hint="JPEG, PNG, WebP, GIF, or AVIF · up to 10 MB"
+        >
+          {(props) => (
             <input
-              id="tf-ends"
+              {...props}
+              name="photoFile"
               className="input"
-              type="date"
-              value={endsOn}
-              onChange={(e) => setEndsOn(e.target.value)}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0] ?? null;
+                if (file && file.size > 10 * 1024 * 1024) {
+                  const message = "Cover photos must be 10 MB or smaller.";
+                  setPhotoFile(null);
+                  setError(message);
+                  setFieldErrors((prev) => ({ ...prev, photoFile: message }));
+                  event.currentTarget.value = "";
+                  return;
+                }
+                setPhotoFile(file);
+                setError(null);
+                clearFieldError("photoFile");
+              }}
             />
-          </div>
-        </div>
+          )}
+        </FormField>
 
-        <div className="field">
-          <label htmlFor="tf-notes">Notes</label>
-          <textarea
-            id="tf-notes"
-            className="input"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="tf-photo-file">Upload cover photo</label>
-          <input
-            id="tf-photo-file"
-            className="input"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0] ?? null;
-              if (file && file.size > 10 * 1024 * 1024) {
-                setPhotoFile(null);
-                setError("Cover photos must be 10 MB or smaller.");
-                event.currentTarget.value = "";
-                return;
-              }
-              setPhotoFile(file);
-              setError(null);
-            }}
-          />
-          <span className="text-muted" style={{ fontSize: 11 }}>
-            JPEG, PNG, WebP, GIF, or AVIF · up to 10 MB
-          </span>
-        </div>
-
-        <div className="field">
-          <label htmlFor="tf-photo">Or use an image URL</label>
-          <input
-            id="tf-photo"
-            className="input"
-            value={photoUrl}
-            disabled={photoFile !== null}
-            onChange={(e) => setPhotoUrl(e.target.value)}
-          />
-        </div>
+        <FormField id="tf-photo" label="Or use an image URL">
+          {(props) => (
+            <input
+              {...props}
+              name="photoUrl"
+              className="input"
+              value={photoUrl}
+              disabled={photoFile !== null}
+              onChange={(e) => setPhotoUrl(e.target.value)}
+            />
+          )}
+        </FormField>
 
         {editing && (
           <div className="field">
-            {/* biome-ignore lint/a11y/noLabelWithoutControl: labels the radiogroup via aria-labelledby */}
-            <label id="tf-status-label">Status</label>
+            <span id={statusLabelId} className="field-label">
+              Status
+            </span>
             {/* The same native-radio segmented control the trip tabs use:
                 arrow-key navigation and group semantics for free. */}
-            <div className="seg" role="radiogroup" aria-labelledby="tf-status-label">
+            <div className="seg" role="radiogroup" aria-labelledby={statusLabelId}>
               {STATUS_OPTIONS.map(({ value, label }) => (
                 <label key={value} className="seg-opt">
                   <input
@@ -298,12 +347,9 @@ export function TripForm({
         )}
 
         {!editing && (
-          <div className="field">
-            <label htmlFor="tf-travellers">Who's coming</label>
-            <div id="tf-travellers">
-              <TravelerToggles people={people} selected={selected} onToggle={toggle} />
-            </div>
-          </div>
+          <FieldGroup legend="Who's coming">
+            <TravelerToggles people={people} selected={selected} onToggle={toggle} />
+          </FieldGroup>
         )}
 
         <div className="dialog-actions">

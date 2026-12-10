@@ -10,6 +10,7 @@ import type {
   TripMemberRole,
 } from "../api/types.js";
 import { Dialog } from "../components/Dialog.js";
+import { FormField } from "../components/FormField.js";
 import { errorMessage } from "../lib/errors.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -124,15 +125,16 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
         Invite an email first, then send this link. The link does not grant access by itself.
       </p>
 
-      <label className="field">
-        <span>Trip link</span>
-        <span className="trip-access-link">
-          <input value={link} readOnly aria-label="Trip link" />
-          <button type="button" className="btn btn-secondary" onClick={() => void copyLink()}>
-            <Copy size={14} /> {copied ? "Copied" : "Copy"}
-          </button>
-        </span>
-      </label>
+      <FormField label="Trip link">
+        {(props) => (
+          <div className="trip-access-link">
+            <input {...props} value={link} readOnly />
+            <button type="button" className="btn btn-secondary" onClick={() => void copyLink()}>
+              <Copy size={14} /> {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        )}
+      </FormField>
 
       <div className="trip-access-form">
         <label className="field">
@@ -310,18 +312,19 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
       )}
 
       {link && (
-        <label className="field">
-          <span>Single-use household invite (expires in 7 days)</span>
-          <span className="trip-access-link">
-            <input value={link} readOnly aria-label="Household invite link" />
-            <button type="button" className="btn btn-secondary" onClick={() => void copy()}>
-              <Copy size={14} /> {copied ? "Copied" : "Copy"}
-            </button>
-          </span>
-          <span className="text-muted" style={{ fontSize: 12 }}>
-            Shown once. Only an owner of the receiving household can accept it.
-          </span>
-        </label>
+        <FormField
+          label="Single-use household invite (expires in 7 days)"
+          hint="Shown once. Only an owner of the receiving household can accept it."
+        >
+          {(props) => (
+            <div className="trip-access-link">
+              <input {...props} value={link} readOnly aria-label="Household invite link" />
+              <button type="button" className="btn btn-secondary" onClick={() => void copy()}>
+                <Copy size={14} /> {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          )}
+        </FormField>
       )}
 
       {error && (

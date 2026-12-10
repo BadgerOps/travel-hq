@@ -45,7 +45,7 @@ export function TravelerToggles({
               background: "none",
             }}
           >
-            <PersonChip person={p} />
+            <PersonChip person={p} decorative />
             {p.displayName}
             {on && <Check size={11} />}
           </button>

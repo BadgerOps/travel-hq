@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { BellRinging, FloppyDisk, Trash } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
 import type {
@@ -9,6 +9,7 @@ import type {
 import { currentEndpoint, disablePush, enablePush, pushAvailability } from "../lib/push.js";
 import type { PushAvailability } from "../lib/push.js";
 import { errorMessage } from "../lib/errors.js";
+import { FormField } from "../components/FormField.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import "../pages/settings.css";
 
@@ -54,8 +55,21 @@ export const NotificationsCard = memo(function NotificationsCard({
   const [timezoneDraft, setTimezoneDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<TestNotificationResult[] | null>(null);
+  const testButtonHintId = useId();
+  const leadInputRef = useRef<HTMLInputElement>(null);
+  const timezoneInputRef = useRef<HTMLInputElement>(null);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
 
   const group = api.notifications;
   const billing = useBilling(api);
@@ -155,12 +169,14 @@ export const NotificationsCard = memo(function NotificationsCard({
       minutes < 0 ||
       minutes > MAX_REMINDER_LEAD
     ) {
+      const message = `Reminder lead time must be a whole number of minutes from 0 to ${MAX_REMINDER_LEAD}.`;
       setNotice(null);
-      setError(
-        `Reminder lead time must be a whole number of minutes from 0 to ${MAX_REMINDER_LEAD}.`,
-      );
+      setError(message);
+      setFieldErrors((prev) => ({ ...prev, leadMinutes: message }));
+      leadInputRef.current?.focus();
       return;
     }
+    clearFieldError("leadMinutes");
     void run(async () => {
       adopt(
         await group!.update({
@@ -179,10 +195,14 @@ export const NotificationsCard = memo(function NotificationsCard({
     // not laundered through errorMessage()'s transport-failure wording.
     const zone = timezoneDraft.trim();
     if (zone === "") {
+      const message = "Enter a timezone name such as America/Los_Angeles.";
       setNotice(null);
-      setError("Enter a timezone name such as America/Los_Angeles.");
+      setError(message);
+      setFieldErrors((prev) => ({ ...prev, timezone: message }));
+      timezoneInputRef.current?.focus();
       return Promise.resolve();
     }
+    clearFieldError("timezone");
     return run(async () => {
       adopt(await group!.setTimezone(zone, "manual"));
       setNotice(`Timezone pinned to ${zone}.`);
@@ -331,11 +351,12 @@ export const NotificationsCard = memo(function NotificationsCard({
           type="button"
           className="btn btn-secondary"
           disabled={busy || devices.length === 0}
+          aria-describedby={testButtonHintId}
           onClick={() => void sendTest()}
         >
           Send me a test notification
         </button>
-        <p className="text-muted field-hint">
+        <p id={testButtonHintId} className="text-muted field-hint">
           Sends one push to every registered device right now, and reports what each one said.
         </p>
       </div>
@@ -404,22 +425,29 @@ export const NotificationsCard = memo(function NotificationsCard({
             Remind me before a booking starts
           </label>
         </div>
-        <div className="field">
-          <label htmlFor="nt-lead">Reminder lead time (minutes)</label>
-          <input
-            id="nt-lead"
-            className="input"
-            type="number"
-            min={0}
-            max={MAX_REMINDER_LEAD}
-            value={leadMinutes}
-            onChange={(e) => setLeadMinutes(e.target.value)}
-          />
-          <p className="text-muted field-hint">
-            How long before a booking starts you hear about it, unless that booking has its own
-            override. 0 means “right when it starts”.
-          </p>
-        </div>
+        <FormField
+          id="nt-lead"
+          label="Reminder lead time (minutes)"
+          error={fieldErrors.leadMinutes}
+          hint="How long before a booking starts you hear about it, unless that booking has its own override. 0 means “right when it starts”."
+        >
+          {(props) => (
+            <input
+              {...props}
+              ref={leadInputRef}
+              name="leadMinutes"
+              className="input"
+              type="number"
+              min={0}
+              max={MAX_REMINDER_LEAD}
+              value={leadMinutes}
+              onChange={(e) => {
+                setLeadMinutes(e.target.value);
+                clearFieldError("leadMinutes");
+              }}
+            />
+          )}
+        </FormField>
         <div className="field">
           <label htmlFor="nt-digest">
             <input
@@ -431,19 +459,22 @@ export const NotificationsCard = memo(function NotificationsCard({
             Send me a daily digest
           </label>
         </div>
-        <div className="field">
-          <label htmlFor="nt-digest-time">Digest send time</label>
-          <input
-            id="nt-digest-time"
-            className="input"
-            type="time"
-            value={digestSendTime}
-            onChange={(e) => setDigestSendTime(e.target.value)}
-          />
-          <p className="text-muted field-hint">
-            A local wall clock in your own timezone, below — not a fixed instant.
-          </p>
-        </div>
+        <FormField
+          id="nt-digest-time"
+          label="Digest send time"
+          hint="A local wall clock in your own timezone, below — not a fixed instant."
+        >
+          {(props) => (
+            <input
+              {...props}
+              name="digestSendTime"
+              className="input"
+              type="time"
+              value={digestSendTime}
+              onChange={(e) => setDigestSendTime(e.target.value)}
+            />
+          )}
+        </FormField>
         <div>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             <FloppyDisk size={14} /> Save notification settings
@@ -460,20 +491,27 @@ export const NotificationsCard = memo(function NotificationsCard({
             }).`
           : "No timezone stored yet. Your device reports one automatically when you open Travel HQ."}
       </p>
-      <div className="field">
-        <label htmlFor="nt-timezone">Timezone</label>
-        <input
-          id="nt-timezone"
-          className="input"
-          placeholder="America/Los_Angeles"
-          value={timezoneDraft}
-          onChange={(e) => setTimezoneDraft(e.target.value)}
-        />
-        <p className="text-muted field-hint">
-          Pinning a zone keeps it through a trip: your device's automatic reports will not overwrite
-          it.
-        </p>
-      </div>
+      <FormField
+        id="nt-timezone"
+        label="Timezone"
+        error={fieldErrors.timezone}
+        hint="Pinning a zone keeps it through a trip: your device's automatic reports will not overwrite it."
+      >
+        {(props) => (
+          <input
+            {...props}
+            ref={timezoneInputRef}
+            name="timezone"
+            className="input"
+            placeholder="America/Los_Angeles"
+            value={timezoneDraft}
+            onChange={(e) => {
+              setTimezoneDraft(e.target.value);
+              clearFieldError("timezone");
+            }}
+          />
+        )}
+      </FormField>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button
           type="button"

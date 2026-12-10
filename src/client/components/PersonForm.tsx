@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type { CreatePersonInput, Person, UpdatePersonInput } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "./Dialog.js";
+import { focusFirstInvalid, FormField } from "./FormField.js";
 import { PersonDetailFields, PersonDocumentFields, usePersonFields } from "./PersonFields.js";
 
 /**
@@ -33,6 +34,7 @@ export function PersonForm({
   // person, which is a roster concern rather than part of anybody's profile.
   const [notes, setNotes] = useState(person?.notes ?? "");
 
+  const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -41,6 +43,7 @@ export function PersonForm({
     const invalid = fields.validate();
     if (invalid) {
       setError(invalid);
+      focusFirstInvalid(formRef.current, ["displayName"]);
       return;
     }
     setBusy(true);
@@ -68,7 +71,7 @@ export function PersonForm({
 
   return (
     <Dialog title={editing ? `Edit ${person.displayName}` : "Add person"} onClose={onClose}>
-      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+      <form ref={formRef} noValidate onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (
           <p className="warning" role="alert" style={{ margin: 0 }}>
             {error}
@@ -78,15 +81,16 @@ export function PersonForm({
         <PersonDetailFields idPrefix="pf" fields={fields} />
         <PersonDocumentFields idPrefix="pf" fields={fields} person={person} />
 
-        <div className="field">
-          <label htmlFor="pf-notes">Notes</label>
-          <textarea
-            id="pf-notes"
-            className="input"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </div>
+        <FormField id="pf-notes" label="Notes">
+          {(props) => (
+            <textarea
+              {...props}
+              className="input"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          )}
+        </FormField>
 
         <div className="dialog-actions">
           <button type="button" className="btn btn-secondary" onClick={onClose}>

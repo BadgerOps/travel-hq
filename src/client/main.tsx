@@ -11,6 +11,7 @@ import { initTheme } from "./lib/theme.js";
 
 initTheme();
 import { createRoot } from "react-dom/client";
+import { IconContext } from "@phosphor-icons/react";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
 import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
@@ -51,7 +52,9 @@ const tripInviteToken =
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}
+    <IconContext.Provider value={{ "aria-hidden": true, focusable: "false" }}>
+      {onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}
+    </IconContext.Provider>
   </React.StrictMode>,
 );
 
