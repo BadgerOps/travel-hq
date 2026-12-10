@@ -22,11 +22,12 @@ on:
   push:
     branches: [master]
 
-# Cancel superseded PR runs automatically to save runner time, while queuing
-# pushes to master so production deployments never cancel mid-migration.
+# Queue production deploys on master so remote D1 migrations and Worker deploys
+# finish cleanly without mid-flight cancellation; cancel superseded runs for
+# the same pull request so the latest commit builds and deploys promptly.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.ref == 'refs/heads/master' && 'deploy-production' || format('deploy-testing-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
@@ -101,7 +102,75 @@ jobs:
       # unmigrated D1.
       - run: npx wrangler d1 migrations apply travel-hq-testing --env testing --remote
 
-      - run: npx wrangler deploy --env testing
+      - name: Deploy testing Worker
+        id: deploy
+        run: |
+          set -euo pipefail
+          deploy_log="$(mktemp)"
+          trap 'rm -f "$deploy_log"' EXIT
+
+          npx wrangler deploy --env testing 2>&1 | tee "$deploy_log"
+
+          testing_url="$(
+            sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' "$deploy_log" \
+              | tr -d '\r' \
+              | grep -Eo 'https://[^[:space:]]+' \
+              | grep -E '^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+workers\.dev/?$' \
+              | tail -n 1 \
+              | sed 's#/$##' || true
+          )"
+
+          if [[ ! "$testing_url" =~ ^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+workers\.dev$ ]]; then
+            echo "ERROR: Could not extract a valid https://*.workers.dev URL from wrangler deploy output." >&2
+            exit 1
+          fi
+
+          echo "url=${testing_url}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke check testing /healthz
+        env:
+          PROBE_URL: ${{ steps.deploy.outputs.url }}/healthz
+        run: |
+          set -euo pipefail
+          if [[ ! "$PROBE_URL" =~ ^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+workers\.dev/healthz$ ]]; then
+            echo "ERROR: Invalid testing healthz probe URL." >&2
+            exit 1
+          fi
+
+          max_attempts=10
+          sleep_seconds=3
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+
+          http_code="000"
+          snippet=""
+          for attempt in $(seq 1 "$max_attempts"); do
+            : > "$body_file"
+            http_code="$(curl \
+              --silent \
+              --show-error \
+              --output "$body_file" \
+              --write-out '%{http_code}' \
+              --connect-timeout 5 \
+              --max-time 10 \
+              --proto '=https' \
+              -- "$PROBE_URL" || true)"
+            http_code="${http_code:-000}"
+
+            if [ "$http_code" = "200" ] && printf 'ok' | cmp -s - "$body_file"; then
+              echo "Smoke check passed on attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP 200 with body 'ok'."
+              exit 0
+            fi
+
+            snippet="$(head -c 200 "$body_file" | tr -d '\0' | tr '\r\n' ' ')"
+            echo "Attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP ${http_code} (body: '${snippet}')" >&2
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              sleep "$sleep_seconds"
+            fi
+          done
+
+          echo "Smoke check failed after ${max_attempts} attempts: ${PROBE_URL} last returned HTTP ${http_code} (body: '${snippet}')" >&2
+          exit 1
 
   deploy-production:
     needs: test
@@ -135,3 +204,43 @@ jobs:
       - run: npx wrangler d1 migrations apply travel-hq-production --env production --remote
 
       - run: npx wrangler deploy --env production
+
+      - name: Smoke check production /healthz
+        env:
+          PROBE_URL: https://app.thetravelhq.app/healthz
+        run: |
+          set -euo pipefail
+          max_attempts=10
+          sleep_seconds=3
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+
+          http_code="000"
+          snippet=""
+          for attempt in $(seq 1 "$max_attempts"); do
+            : > "$body_file"
+            http_code="$(curl \
+              --silent \
+              --show-error \
+              --output "$body_file" \
+              --write-out '%{http_code}' \
+              --connect-timeout 5 \
+              --max-time 10 \
+              --proto '=https' \
+              -- "$PROBE_URL" || true)"
+            http_code="${http_code:-000}"
+
+            if [ "$http_code" = "200" ] && printf 'ok' | cmp -s - "$body_file"; then
+              echo "Smoke check passed on attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP 200 with body 'ok'."
+              exit 0
+            fi
+
+            snippet="$(head -c 200 "$body_file" | tr -d '\0' | tr '\r\n' ' ')"
+            echo "Attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP ${http_code} (body: '${snippet}')" >&2
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              sleep "$sleep_seconds"
+            fi
+          done
+
+          echo "Smoke check failed after ${max_attempts} attempts: ${PROBE_URL} last returned HTTP ${http_code} (body: '${snippet}')" >&2
+          exit 1
