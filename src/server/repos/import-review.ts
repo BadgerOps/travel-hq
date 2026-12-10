@@ -178,16 +178,14 @@ export class ImportReviewRepo extends TenantRepo {
       this.drafts.listByStatus("pending"),
       this.trips.list(),
     ]);
-    const emailCache = new Map<string, Awaited<ReturnType<InboundEmailRepo["findById"]>>>();
     const pending: PendingImportDraft[] = [];
-    const duplicatesByDraft = await this.duplicatesForDrafts(drafts, trips);
+    const [duplicatesByDraft, emailsById] = await Promise.all([
+      this.duplicatesForDrafts(drafts, trips),
+      this.emails.findMetadataByIds(drafts.map((draft) => draft.inboundEmailId)),
+    ]);
 
     for (const draft of drafts) {
-      let email = emailCache.get(draft.inboundEmailId);
-      if (email === undefined) {
-        email = await this.emails.findById(draft.inboundEmailId);
-        emailCache.set(draft.inboundEmailId, email);
-      }
+      const email = emailsById.get(draft.inboundEmailId);
       if (!email) continue;
       const range = draftDateRange(draft);
       const extracted = asRecord(draft.extracted);

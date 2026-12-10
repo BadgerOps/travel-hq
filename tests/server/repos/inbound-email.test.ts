@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import {
   InboundEmailRepo,
@@ -205,5 +205,109 @@ describe("InboundEmailRepo", () => {
         .bind("bad", "hh-a", "a@b.com", "t@b.foo", "raw", "bogus", now)
         .run(),
     ).rejects.toThrow(/CHECK/i);
+  });
+
+  describe("findMetadataByIds", () => {
+    it("returns an empty Map without querying when given no ids", async () => {
+      const prepareSpy = vi.spyOn(env.DB, "prepare");
+      try {
+        const repo = new InboundEmailRepo(env.DB, ctxA);
+        const result = await repo.findMetadataByIds([]);
+        expect(result.size).toBe(0);
+        expect(prepareSpy).not.toHaveBeenCalled();
+      } finally {
+        prepareSpy.mockRestore();
+      }
+    });
+
+    it("deduplicates ids, skips missing ids, and isolates across households", async () => {
+      const repoAWithRing = new InboundEmailRepo(env.DB, ctxA, ring);
+      const repoBWithRing = new InboundEmailRepo(env.DB, ctxB, ring);
+
+      const first = await repoAWithRing.create({ ...baseInput(), subject: "First trip" });
+      const second = await repoAWithRing.create({
+        ...baseInput(),
+        subject: "Rejected mail",
+        status: "rejected",
+        error: "not allowlisted",
+      });
+      const otherHousehold = await repoBWithRing.create({ ...baseInput(), subject: "Household B" });
+
+      const repoA = new InboundEmailRepo(env.DB, ctxA);
+      const result = await repoA.findMetadataByIds([
+        first.id,
+        first.id,
+        second.id,
+        "missing-id",
+        otherHousehold.id,
+      ]);
+
+      expect(result.size).toBe(2);
+      expect(result.get(first.id)).toEqual({
+        id: first.id,
+        from: first.from,
+        to: first.to,
+        subject: "First trip",
+        status: "received",
+        error: null,
+        receivedAt: first.receivedAt,
+      });
+      expect(result.get(second.id)).toEqual({
+        id: second.id,
+        from: second.from,
+        to: second.to,
+        subject: "Rejected mail",
+        status: "rejected",
+        error: "not allowlisted",
+        receivedAt: second.receivedAt,
+      });
+      expect(result.has("missing-id")).toBe(false);
+      expect(result.has(otherHousehold.id)).toBe(false);
+    });
+
+    it("chunks queries over 90 unique ids below D1's bind-parameter limit", async () => {
+      const now = new Date().toISOString();
+      const ids: string[] = [];
+      const statements: D1PreparedStatement[] = [];
+      for (let i = 0; i < 95; i++) {
+        const id = `bulk-email-${String(i).padStart(3, "0")}`;
+        ids.push(id);
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO inbound_email
+               (id, household_id, from_address, to_address, subject, raw, raw_encryption, status, received_at)
+             VALUES (?, 'hh-a', ?, 'trips@example.foo', ?, 'sealed-blob', 'envelope', 'received', ?)`,
+          ).bind(id, `sender${i}@example.com`, `Subject ${i}`, now),
+        );
+      }
+      await env.DB.batch(statements);
+
+      const repo = new InboundEmailRepo(env.DB, ctxA);
+      const result = await repo.findMetadataByIds(ids);
+      expect(result.size).toBe(95);
+      expect(result.get(ids[0]!)?.subject).toBe("Subject 0");
+      expect(result.get(ids[94]!)?.subject).toBe("Subject 94");
+    });
+
+    it("reads sealed rows without a keyring and logs zero console.warn calls", async () => {
+      const created = await new InboundEmailRepo(env.DB, ctxA, ring).create(baseInput());
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const repoWithoutRing = new InboundEmailRepo(env.DB, ctxA);
+        const result = await repoWithoutRing.findMetadataByIds([created.id]);
+        expect(result.get(created.id)).toEqual({
+          id: created.id,
+          from: created.from,
+          to: created.to,
+          subject: created.subject,
+          status: created.status,
+          error: created.error,
+          receivedAt: created.receivedAt,
+        });
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
   });
 });

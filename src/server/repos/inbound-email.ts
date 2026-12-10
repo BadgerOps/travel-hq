@@ -127,6 +127,23 @@ type Row = {
   raw_r2_key: string | null;
 };
 
+type MetadataRow = Pick<
+  Row,
+  "id" | "from_address" | "to_address" | "subject" | "status" | "error" | "received_at"
+>;
+
+function toMetadata(row: MetadataRow): InboundEmailMetadata {
+  return {
+    id: row.id,
+    from: row.from_address,
+    to: row.to_address,
+    subject: row.subject,
+    status: row.status,
+    error: row.error,
+    receivedAt: row.received_at,
+  };
+}
+
 /** Where `raw` is in the household cipher's AAD space when kept in D1. */
 const RAW_REF = (id: string) => ({ table: "inbound_email", rowId: id, field: "raw" });
 
@@ -306,24 +323,42 @@ export class InboundEmailRepo extends TenantRepo {
     if (this.ctx.role === "viewer") {
       throw new ForbiddenError("Viewers may not access inbound email activity");
     }
-    const rows = await this.all<
-      Pick<
-        Row,
-        "id" | "from_address" | "to_address" | "subject" | "status" | "error" | "received_at"
-      >
-    >(
+    const rows = await this.all<MetadataRow>(
       `SELECT id, from_address, to_address, subject, status, error, received_at
          FROM inbound_email WHERE {scope} ORDER BY received_at DESC, id DESC`,
     );
-    return rows.map((row) => ({
-      id: row.id,
-      from: row.from_address,
-      to: row.to_address,
-      subject: row.subject,
-      status: row.status,
-      error: row.error,
-      receivedAt: row.received_at,
-    }));
+    return rows.map(toMetadata);
+  }
+
+  /**
+   * Batch metadata-only lookup for a set of inbound email ids in this
+   * household. Selects only metadata columns (never `raw`), so callers like
+   * ImportReviewRepo.listPending() avoid transferring raw message bodies or
+   * attempting to decrypt sealed/R2-backed rows.
+   *
+   * Chunks into batches of 90 to stay below D1's 100-parameter limit while
+   * reserving ?1 for `{scope}` (`household_id`).
+   */
+  async findMetadataByIds(ids: readonly string[]): Promise<Map<string, InboundEmailMetadata>> {
+    const unique = [...new Set(ids)];
+    const byId = new Map<string, InboundEmailMetadata>();
+    if (unique.length === 0) return byId;
+
+    const batchSize = 90;
+    for (let offset = 0; offset < unique.length; offset += batchSize) {
+      const batch = unique.slice(offset, offset + batchSize);
+      const placeholders = batch.map((_, index) => `?${index + 2}`).join(", ");
+      const rows = await this.all<MetadataRow>(
+        `SELECT id, from_address, to_address, subject, status, error, received_at
+           FROM inbound_email
+          WHERE {scope} AND id IN (${placeholders})`,
+        ...batch,
+      );
+      for (const row of rows) {
+        byId.set(row.id, toMetadata(row));
+      }
+    }
+    return byId;
   }
 
   /**
