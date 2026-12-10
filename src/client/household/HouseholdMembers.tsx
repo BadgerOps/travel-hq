@@ -193,7 +193,10 @@ function MemberRow({
   const base = STATUS[member.status];
   const status =
     member.status === "invited" && googleSignIn
-      ? { ...base, note: "Invited, but they have not signed in yet. They can sign in with Google using this address." }
+      ? {
+          ...base,
+          note: "Invited, but they have not signed in yet. They can sign in with Google using this address.",
+        }
       : base;
   const name = member.displayName ?? member.email ?? "Unnamed";
 
@@ -272,7 +275,9 @@ function MemberRow({
             <option value="viewer">Viewer</option>
           </select>
         ) : (
-          member.role && <span className="tag tag-neutral">{ROLE_LABEL[member.role] ?? member.role}</span>
+          member.role && (
+            <span className="tag tag-neutral">{ROLE_LABEL[member.role] ?? member.role}</span>
+          )
         )}
       </span>
 
@@ -281,10 +286,20 @@ function MemberRow({
         <span className="member-remove">
           {confirming ? (
             <>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void remove()}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => void remove()}
+              >
                 Remove {name}
               </button>{" "}
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirming(false)}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() => setConfirming(false)}
+              >
                 Cancel
               </button>
             </>
@@ -338,7 +353,9 @@ function InviteForm({
       onInvited(member);
       const addr = member.email ?? email.trim();
       if (!googleSignIn) {
-        setInvitedMessage(`${addr} is in the household. Add them to Cloudflare Access so they can sign in.`);
+        setInvitedMessage(
+          `${addr} is in the household. Add them to Cloudflare Access so they can sign in.`,
+        );
       } else if (member.emailDelivery?.status === "sent") {
         setInvitedMessage(`${addr} is in the household — an invite email has been sent.`);
       } else if (member.emailDelivery?.status === "failed") {
@@ -556,7 +573,11 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
           </p>
           <p className="member-invite-link" style={{ margin: 0 }}>
             <input readOnly value={created.url} aria-label={`Invite link for ${created.email}`} />{" "}
-            <button type="button" className="btn btn-secondary" onClick={() => void copy(created.url)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void copy(created.url)}
+            >
               <Copy size={14} /> {copied ? "Copied" : "Copy link"}
             </button>
           </p>

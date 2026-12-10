@@ -68,11 +68,7 @@ export function SharedAgenda({
           : alt
             ? "var(--color-accent-2)"
             : "var(--color-accent)";
-        const rowClass = [
-          "booking-row",
-          provisional && "booking-row--planned",
-          rowClassName?.(b),
-        ]
+        const rowClass = ["booking-row", provisional && "booking-row--planned", rowClassName?.(b)]
           .filter(Boolean)
           .join(" ");
 
@@ -92,7 +88,9 @@ export function SharedAgenda({
               {(time || stayLabel) && (
                 <>
                   <div className="t">{time?.clock ?? stayLabel}</div>
-                  {time && <div className="tz">{[time.period, time.abbr].filter(Boolean).join(" ")}</div>}
+                  {time && (
+                    <div className="tz">{[time.period, time.abbr].filter(Boolean).join(" ")}</div>
+                  )}
                 </>
               )}
             </div>
@@ -116,7 +114,8 @@ export function SharedAgenda({
               {(time || stayLabel) && (
                 <>
                   <div className="t">
-                    {time?.start ?? stayLabel} {time?.abbr && <span className="tz">{time.abbr}</span>}
+                    {time?.start ?? stayLabel}{" "}
+                    {time?.abbr && <span className="tz">{time.abbr}</span>}
                   </div>
                   {time?.crossZone && <div className="t2">{time.crossZone}</div>}
                 </>

@@ -72,7 +72,11 @@ export class TripKeyStore implements DataKeySource {
   }
 
   private async unwrap(row: TripKeyRow): Promise<DataKey> {
-    const raw = await this.kek.unwrapDek(row.kek_id, row.wrapped_dek, tripDekWrapAad(this.tripId, row.version));
+    const raw = await this.kek.unwrapDek(
+      row.kek_id,
+      row.wrapped_dek,
+      tripDekWrapAad(this.tripId, row.version),
+    );
     return await DataKey.fromBytes(row.version, raw);
   }
 

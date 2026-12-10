@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { env } from "cloudflare:test";
-import { TenantRepo, TenantScopeError, ForbiddenError, NotFoundError } from "../../../src/server/repos/base.js";
+import {
+  TenantRepo,
+  TenantScopeError,
+  ForbiddenError,
+  NotFoundError,
+} from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
 import type { TripCipher } from "../../../src/server/crypto/envelope.js";
@@ -92,7 +97,9 @@ const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner
 const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "owner" };
 
 async function title(id: string): Promise<string | undefined> {
-  const row = await env.DB.prepare("SELECT title FROM trip WHERE id = ?").bind(id).first<{ title: string }>();
+  const row = await env.DB.prepare("SELECT title FROM trip WHERE id = ?")
+    .bind(id)
+    .first<{ title: string }>();
   return row?.title;
 }
 
@@ -102,23 +109,34 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
   for (const id of ["hh-a", "hh-b"]) {
-    await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind(id, id, now).run();
+    await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+      .bind(id, id, now)
+      .run();
   }
   await env.DB.prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
-    .bind("t1", "hh-a", "Guerneville", now).run();
+    .bind("t1", "hh-a", "Guerneville", now)
+    .run();
   await env.DB.prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
-    .bind("t2", "hh-b", "Someone Else's Trip", now).run();
-  await env.DB.prepare("INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)")
-    .bind("p-ava", "hh-a", "Ava", now).run();
+    .bind("t2", "hh-b", "Someone Else's Trip", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)",
+  )
+    .bind("p-ava", "hh-a", "Ava", now)
+    .run();
 });
 
 describe("TenantRepo", () => {
   it("returns only the current household's rows", async () => {
-    expect((await new TripProbe(env.DB, ctxA).listTitles()).map((r) => r.title)).toEqual(["Guerneville"]);
+    expect((await new TripProbe(env.DB, ctxA).listTitles()).map((r) => r.title)).toEqual([
+      "Guerneville",
+    ]);
   });
 
   it("isolates a different household", async () => {
-    expect((await new TripProbe(env.DB, ctxB).listTitles()).map((r) => r.title)).toEqual(["Someone Else's Trip"]);
+    expect((await new TripProbe(env.DB, ctxB).listTitles()).map((r) => r.title)).toEqual([
+      "Someone Else's Trip",
+    ]);
   });
 
   it("refuses a query with no {scope} placeholder", async () => {
@@ -144,37 +162,51 @@ describe("TenantRepo", () => {
   });
 
   it("throws when the scope token is hidden inside a comment", async () => {
-    await expect(new TripProbe(env.DB, ctxA).scopeTokenInComment()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).scopeTokenInComment()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("throws when the scope token is hidden inside a string literal", async () => {
-    await expect(new TripProbe(env.DB, ctxA).scopeTokenInString()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).scopeTokenInString()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("still allows an OR nested strictly deeper than the scope token", async () => {
-    expect((await new TripProbe(env.DB, ctxA).legitimateNestedOr()).map((r) => r.title)).toEqual(["Guerneville"]);
+    expect((await new TripProbe(env.DB, ctxA).legitimateNestedOr()).map((r) => r.title)).toEqual([
+      "Guerneville",
+    ]);
   });
 
   it("a viewer cannot write through run() even if the subclass never calls requireWrite()", async () => {
     const viewer = new TripProbe(env.DB, { ...ctxA, role: "viewer" });
-    await expect(viewer.writeViaRunWithoutRequireWrite("t1", "Hijacked")).rejects.toThrow(ForbiddenError);
+    await expect(viewer.writeViaRunWithoutRequireWrite("t1", "Hijacked")).rejects.toThrow(
+      ForbiddenError,
+    );
     expect(await title("t1")).toBe("Guerneville");
   });
 
   it("a viewer cannot write through insert() even if the subclass never calls requireWrite()", async () => {
     const viewer = new TripProbe(env.DB, { ...ctxA, role: "viewer" });
-    await expect(viewer.insertViaInsertWithoutRequireWrite("t-new", "Sneaky")).rejects.toThrow(ForbiddenError);
+    await expect(viewer.insertViaInsertWithoutRequireWrite("t-new", "Sneaky")).rejects.toThrow(
+      ForbiddenError,
+    );
     expect(await title("t-new")).toBeUndefined();
   });
 
   // NEW GUARD 1: a caller must not write the reserved ?1.
   it("rejects a query where the caller writes the reserved ?1", async () => {
-    await expect(new TripProbe(env.DB, ctxA).callerWritesReservedIndex()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).callerWritesReservedIndex()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   // NEW GUARD 2: ?1 must never appear outside the {scope} expansion.
   it("rejects a query where ?1 appears outside the {scope} expansion", async () => {
-    await expect(new TripProbe(env.DB, ctxA).reservedIndexOutsideScope()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).reservedIndexOutsideScope()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("requireWrite() denial throws ForbiddenError, not TenantScopeError", async () => {
@@ -201,11 +233,15 @@ describe("TenantRepo", () => {
   });
 
   it("unscoped() requires a non-empty reason", async () => {
-    await expect(new TripProbe(env.DB, ctxA).unscopedWithoutReason("t1")).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).unscopedWithoutReason("t1")).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("unscopedRun() requires a non-empty reason", async () => {
-    await expect(new TripProbe(env.DB, ctxA).unscopedRunWithoutReason("t1", "p-ava")).rejects.toThrow(TenantScopeError);
+    await expect(
+      new TripProbe(env.DB, ctxA).unscopedRunWithoutReason("t1", "p-ava"),
+    ).rejects.toThrow(TenantScopeError);
   });
 
   it("rejects an invalid table name passed to insert()", async () => {
@@ -222,7 +258,8 @@ describe("TenantRepo", () => {
 
   it("rejects a role outside the three permitted values", () => {
     expect(
-      () => new TripProbe(env.DB, { ...ctxA, role: "machine" as unknown as HouseholdContext["role"] }),
+      () =>
+        new TripProbe(env.DB, { ...ctxA, role: "machine" as unknown as HouseholdContext["role"] }),
     ).toThrow(TenantScopeError);
   });
 });
@@ -251,7 +288,9 @@ describe("TripKeyStore caching", () => {
         expect(key.version).toBe(1);
       }
 
-      const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+      const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) =>
+        /FROM\s+trip_key\b/i.test(sql),
+      );
       expect(tripKeyQueries).toHaveLength(1);
       expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
       expect(importSpy).toHaveBeenCalledTimes(2);
@@ -278,7 +317,9 @@ describe("TripKeyStore caching", () => {
         const byVersionKey = await store.byVersion(1);
         expect(byVersionKey).toBe(activeKey);
 
-        const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+        const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) =>
+          /FROM\s+trip_key\b/i.test(sql),
+        );
         expect(tripKeyQueries).toHaveLength(1);
         expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
       } finally {
@@ -299,7 +340,9 @@ describe("TripKeyStore caching", () => {
         const activeKey = await store.active();
         expect(activeKey).toBe(byVersionKey);
 
-        const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+        const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) =>
+          /FROM\s+trip_key\b/i.test(sql),
+        );
         expect(tripKeyQueries).toHaveLength(1);
         expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
       } finally {
@@ -318,8 +361,7 @@ describe("TripKeyStore caching", () => {
       const store = new TripKeyStore(env.DB, "t1", ring);
       await expect(store.byVersion(1)).rejects.toThrow("No trip data key version 1");
 
-      const rowAfterMiss = await env.DB
-        .prepare("SELECT version FROM trip_key WHERE trip_id = ?")
+      const rowAfterMiss = await env.DB.prepare("SELECT version FROM trip_key WHERE trip_id = ?")
         .bind("t1")
         .first<{ version: number }>();
       expect(rowAfterMiss).toBeNull();
@@ -372,13 +414,17 @@ describe("TenantRepo.tripCipher caching", () => {
     const repo = new TripProbe(env.DB, ctxA);
     const prepareSpy = vi.spyOn(env.DB, "prepare");
     try {
-      const ciphers = await Promise.all(Array.from({ length: K }, () => repo.getTripCipher(ring, "t1")));
+      const ciphers = await Promise.all(
+        Array.from({ length: K }, () => repo.getTripCipher(ring, "t1")),
+      );
       expect(ciphers).toHaveLength(K);
       for (const cipher of ciphers) {
         expect(cipher).toBe(ciphers[0]);
       }
 
-      const tripQueries = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql));
+      const tripQueries = prepareSpy.mock.calls.filter(([sql]) =>
+        /SELECT\s+id\s+FROM\s+trip\b/i.test(sql),
+      );
       expect(tripQueries).toHaveLength(1);
     } finally {
       prepareSpy.mockRestore();
@@ -391,8 +437,9 @@ describe("TenantRepo.tripCipher caching", () => {
 
     // Missing trip rejects with NotFoundError and is evicted so later creation succeeds.
     await expect(repo.getTripCipher(ring, "t-late")).rejects.toThrow(NotFoundError);
-    await env.DB
-      .prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
+    await env.DB.prepare(
+      "INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)",
+    )
       .bind("t-late", "hh-a", "Created Later", new Date().toISOString())
       .run();
     const createdCipher = await repo.getTripCipher(ring, "t-late");
@@ -456,9 +503,13 @@ describe("TenantRepo.tripCipher caching", () => {
       await expect(firstCall).rejects.toThrow("stale ringA failure");
 
       // ringB's cached entry must still be intact (no additional D1 query).
-      const beforeCount = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql)).length;
+      const beforeCount = prepareSpy.mock.calls.filter(([sql]) =>
+        /SELECT\s+id\s+FROM\s+trip\b/i.test(sql),
+      ).length;
       const cipherB2 = await repo.getTripCipher(ringB, "t1");
-      const afterCount = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql)).length;
+      const afterCount = prepareSpy.mock.calls.filter(([sql]) =>
+        /SELECT\s+id\s+FROM\s+trip\b/i.test(sql),
+      ).length;
       expect(cipherB2).toBe(cipherB);
       expect(afterCount).toBe(beforeCount);
     } finally {
@@ -468,8 +519,9 @@ describe("TenantRepo.tripCipher caching", () => {
 
   it("still rejects collaborator reads for other trips via assertCollaborationTrip", async () => {
     const ring = makeKeyring();
-    await env.DB
-      .prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
+    await env.DB.prepare(
+      "INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)",
+    )
       .bind("t1-other", "hh-a", "Other hh-a trip", new Date().toISOString())
       .run();
 

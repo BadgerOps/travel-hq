@@ -322,11 +322,7 @@ export class TripRepo extends TenantRepo {
       ...row,
       access_role:
         this.ctx.tripRole ??
-        (this.ctx.role === "viewer"
-          ? "viewer"
-          : this.ctx.role === "owner"
-            ? "owner"
-            : "editor"),
+        (this.ctx.role === "viewer" ? "viewer" : this.ctx.role === "owner" ? "owner" : "editor"),
     });
   }
 

@@ -51,7 +51,12 @@ describe("AuditRepo.record", () => {
       "'; DROP TABLE audit_log; --",
     ]) {
       await expect(
-        repo.record({ event: "person_updated", subjectType: "person", subjectId: "p1", fields: [bad] }),
+        repo.record({
+          event: "person_updated",
+          subjectType: "person",
+          subjectId: "p1",
+          fields: [bad],
+        }),
       ).rejects.toThrow(ValidationError);
     }
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log").first()).toEqual({ n: 0 });
@@ -82,7 +87,12 @@ describe("AuditRepo.record", () => {
 
     const many = Array.from({ length: 33 }, (_, i) => `field_${i}`);
     await expect(
-      repo.record({ event: "person_updated", subjectType: "person", subjectId: "p1", fields: many }),
+      repo.record({
+        event: "person_updated",
+        subjectType: "person",
+        subjectId: "p1",
+        fields: many,
+      }),
     ).rejects.toThrow(ValidationError);
   });
 
@@ -158,7 +168,10 @@ describe("AuditRepo.record", () => {
   });
 
   it("attributes the entry to the authenticated actor, never to an argument", async () => {
-    const entry = await new AuditRepo(env.DB, { ...owner, email: "badger@example.com" } as HouseholdContext).record({
+    const entry = await new AuditRepo(env.DB, {
+      ...owner,
+      email: "badger@example.com",
+    } as HouseholdContext).record({
       event: "person_created",
       subjectType: "person",
       subjectId: "p1",

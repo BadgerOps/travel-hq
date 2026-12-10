@@ -13,15 +13,21 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM ai_usage");
   await env.DB.exec("DELETE FROM household");
   for (const id of ["quota-a", "quota-b"]) {
-    await env.DB.prepare("INSERT INTO household(id, name, created_at) VALUES (?, ?, ?)").bind(id, id, day.toISOString()).run();
+    await env.DB.prepare("INSERT INTO household(id, name, created_at) VALUES (?, ?, ?)")
+      .bind(id, id, day.toISOString())
+      .run();
   }
 });
 describe("AiUsageRepo", () => {
   it("atomically caps concurrent reservations and isolates households", async () => {
     const repo = new AiUsageRepo(env.DB, ctx);
-    const results = await Promise.allSettled(Array.from({ length: 10 }, () => repo.reserve(limits, day)));
-    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(2);
-    expect(results.filter(r => r.status === "rejected").every(r => r.reason instanceof AiQuotaError)).toBe(true);
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => repo.reserve(limits, day)),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect(
+      results.filter((r) => r.status === "rejected").every((r) => r.reason instanceof AiQuotaError),
+    ).toBe(true);
     expect(await repo.usage(limits, day)).toMatchObject({ monthly: 2, daily: 2 });
     const other = new AiUsageRepo(env.DB, { ...ctx, householdId: "quota-b" });
     expect(await other.usage(limits, day)).toMatchObject({ monthly: 0, daily: 0 });
@@ -43,13 +49,19 @@ describe("AiUsageRepo", () => {
     const repo = new AiUsageRepo(env.DB, ctx);
     await expect(repo.reserve({ AI_DAILY_EXTRACTION_LIMIT: "0" })).rejects.toThrow(AiQuotaError);
     await expect(repo.reserve({ AI_MONTHLY_EXTRACTION_LIMIT: "-1" })).rejects.toThrow("Invalid");
-    await expect(new AiUsageRepo(env.DB, { ...ctx, role: "viewer" }).reserve({})).rejects.toThrow(ForbiddenError);
+    await expect(new AiUsageRepo(env.DB, { ...ctx, role: "viewer" }).reserve({})).rejects.toThrow(
+      ForbiddenError,
+    );
   });
   it("counts failed attempts and bypasses limits only for BYO provider calls", async () => {
     const repo = new AiUsageRepo(env.DB, ctx);
-    const extract = vi.fn(async () => { throw new Error("provider failure"); });
+    const extract = vi.fn(async () => {
+      throw new Error("provider failure");
+    });
     const prompt = { system: "", user: "" };
-    await expect(repo.limit({ name: "workers-ai", extract }, {})!.extract(prompt)).rejects.toThrow("provider failure");
+    await expect(repo.limit({ name: "workers-ai", extract }, {})!.extract(prompt)).rejects.toThrow(
+      "provider failure",
+    );
     expect((await repo.usage({})).monthly).toBe(1);
     const byo = { name: "anthropic" as const, extract: vi.fn(async () => []) };
     await repo.limit(byo, { AI_MONTHLY_EXTRACTION_LIMIT: "0" })!.extract(prompt);

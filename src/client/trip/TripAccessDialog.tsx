@@ -82,10 +82,11 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
     setError(null);
     try {
       const member = await api.trips.invite(trip.id, email, role);
-      setMembers((current) => [
-        ...(current ?? []).filter((item) => item.userId !== member.userId),
-        member,
-      ].sort((a, b) => a.email.localeCompare(b.email)));
+      setMembers((current) =>
+        [...(current ?? []).filter((item) => item.userId !== member.userId), member].sort((a, b) =>
+          a.email.localeCompare(b.email),
+        ),
+      );
       setEmail("");
     } catch (err) {
       setError(errorMessage(err));
@@ -160,12 +161,18 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
         </button>
       </div>
 
-      {error && <p className="warning" role="alert">{error}</p>}
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
 
       <div style={{ display: "grid", gap: 6 }}>
         <strong style={{ fontSize: 13 }}>People with access</strong>
         {members === null && !error && <span className="text-muted">Loading…</span>}
-        {members?.length === 0 && <span className="text-muted">Only household owners have access.</span>}
+        {members?.length === 0 && (
+          <span className="text-muted">Only household owners have access.</span>
+        )}
         {members?.map((member) => (
           <div
             key={member.userId}
@@ -173,7 +180,9 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
             style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}
           >
             <span style={{ flex: 1 }}>{member.email}</span>
-            <span className="tag tag-neutral">{member.role === "editor" ? "Can edit" : "Can view"}</span>
+            <span className="tag tag-neutral">
+              {member.role === "editor" ? "Can edit" : "Can view"}
+            </span>
             <button
               type="button"
               className="btn btn-ghost btn-icon"
@@ -263,10 +272,10 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
     <section aria-label="Collaborating households" style={{ display: "grid", gap: 12 }}>
       <strong style={{ fontSize: 14 }}>Collaborating households</strong>
       <p className="text-muted" style={{ margin: 0 }}>
-        Invite another household to plan this trip with you. Each household's bookings stay
-        private to it unless its owners slide them to Shared — and its{" "}
-        {CARDS_OPTIMIZER_ENABLED ? "cards, people and other" : "people and other"}
-        {" "}trips are never visible here.
+        Invite another household to plan this trip with you. Each household's bookings stay private
+        to it unless its owners slide them to Shared — and its{" "}
+        {CARDS_OPTIMIZER_ENABLED ? "cards, people and other" : "people and other"} trips are never
+        visible here.
       </p>
 
       {hostingLocked ? (
@@ -288,7 +297,12 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
               <option value="viewer">{COLLABORATOR_LABELS.viewer}</option>
             </select>
           </label>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void createLink()}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void createLink()}
+          >
             <LinkSimple size={14} /> Create invite link
           </button>
         </div>
@@ -309,7 +323,11 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
         </label>
       )}
 
-      {error && <p className="warning" role="alert">{error}</p>}
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
 
       {invites.length > 0 && (
         <div style={{ display: "grid", gap: 6 }}>
@@ -321,14 +339,17 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
               style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}
             >
               <span style={{ flex: 1 }}>
-                {COLLABORATOR_LABELS[invite.role]} · expires {new Date(invite.expiresAt).toLocaleDateString()}
+                {COLLABORATOR_LABELS[invite.role]} · expires{" "}
+                {new Date(invite.expiresAt).toLocaleDateString()}
               </span>
               <button
                 type="button"
                 className="btn btn-ghost"
                 disabled={busy}
                 aria-label={`Revoke ${COLLABORATOR_LABELS[invite.role]} invite`}
-                onClick={() => void run(() => api.trips.revokeCollaboratorInvite(trip.id, invite.id))}
+                onClick={() =>
+                  void run(() => api.trips.revokeCollaboratorInvite(trip.id, invite.id))
+                }
               >
                 Revoke
               </button>
@@ -370,7 +391,9 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
               className="btn btn-ghost btn-icon"
               aria-label={`Remove ${household.householdName}`}
               disabled={busy}
-              onClick={() => void run(() => api.trips.removeCollaborator(trip.id, household.householdId))}
+              onClick={() =>
+                void run(() => api.trips.removeCollaborator(trip.id, household.householdId))
+              }
             >
               <Trash size={15} />
             </button>
@@ -417,17 +440,25 @@ function SharedTripAccess({
         {trip.viewerHouseholdName ?? "your household"} ({COLLABORATOR_LABELS[role].toLowerCase()}).
       </p>
       <p className="text-muted">
-        Your bookings here stay private to your household unless you slide them to Shared. If
-        you leave, everything you shared becomes private again and the trip disappears from your
-        list.
+        Your bookings here stay private to your household unless you slide them to Shared. If you
+        leave, everything you shared becomes private again and the trip disappears from your list.
       </p>
-      {error && <p className="warning" role="alert">{error}</p>}
+      {error && (
+        <p className="warning" role="alert">
+          {error}
+        </p>
+      )}
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           Close
         </button>
         {armed ? (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void leave()}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void leave()}
+          >
             <SignOut size={14} /> Yes, leave shared trip
           </button>
         ) : (

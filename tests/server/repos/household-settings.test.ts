@@ -18,8 +18,12 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-b", "B", now)
+    .run();
 });
 
 describe("HouseholdSettingsRepo", () => {
@@ -68,7 +72,9 @@ describe("HouseholdSettingsRepo", () => {
     expect(settings.aiModel).toBe(DEFAULT_AI_MODEL);
     const count = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM household_settings WHERE household_id = ?",
-    ).bind("hh-a").first<{ n: number }>();
+    )
+      .bind("hh-a")
+      .first<{ n: number }>();
     expect(count?.n).toBe(1);
   });
 
@@ -127,9 +133,9 @@ describe("HouseholdSettingsRepo", () => {
 
   it("rejects arbitrary or incompatible Workers AI model ids", async () => {
     const repo = new HouseholdSettingsRepo(env.DB, ctxA);
-    await expect(
-      repo.updateSettings({ aiModel: "@cf/google/gemma-4-26b-a4b-it" }),
-    ).rejects.toThrow(/supported Workers AI extraction model/);
+    await expect(repo.updateSettings({ aiModel: "@cf/google/gemma-4-26b-a4b-it" })).rejects.toThrow(
+      /supported Workers AI extraction model/,
+    );
     await expect(repo.updateSettings({ aiModel: "@cf/custom/model" })).rejects.toThrow(
       ValidationError,
     );
@@ -149,14 +155,9 @@ describe("HouseholdSettingsRepo", () => {
       `INSERT INTO household_settings
          (household_id, forward_address, sender_allowlist, ai_model, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      "hh-a",
-      "trips@example.foo",
-      "[]",
-      "@cf/google/gemma-4-26b-a4b-it",
-      now,
-      now,
-    ).run();
+    )
+      .bind("hh-a", "trips@example.foo", "[]", "@cf/google/gemma-4-26b-a4b-it", now, now)
+      .run();
 
     const repo = new HouseholdSettingsRepo(env.DB, ctxA);
     expect((await repo.getSettings()).aiModel).toBe(DEFAULT_AI_MODEL);
@@ -164,18 +165,18 @@ describe("HouseholdSettingsRepo", () => {
     expect(updated.aiModel).toBe(DEFAULT_AI_MODEL);
     const row = await env.DB.prepare(
       "SELECT ai_model FROM household_settings WHERE household_id = ?",
-    ).bind("hh-a").first<{ ai_model: string }>();
+    )
+      .bind("hh-a")
+      .first<{ ai_model: string }>();
     expect(row?.ai_model).toBe(DEFAULT_AI_MODEL);
   });
 
   it("enforces provider, instructions, encrypted key tri-state, and the mask trap", async () => {
     const repo = new HouseholdSettingsRepo(env.DB, ctxA, ring);
-    await expect(
-      repo.updateSettings({ aiProvider: "bogus" as never }),
-    ).rejects.toThrow(ValidationError);
-    await expect(
-      repo.updateSettings({ aiProvider: "anthropic" }),
-    ).rejects.toThrow(/API key/i);
+    await expect(repo.updateSettings({ aiProvider: "bogus" as never })).rejects.toThrow(
+      ValidationError,
+    );
+    await expect(repo.updateSettings({ aiProvider: "anthropic" })).rejects.toThrow(/API key/i);
     await expect(
       repo.updateSettings({ extractionInstructions: "x".repeat(2_001) }),
     ).rejects.toThrow(ValidationError);
@@ -194,17 +195,21 @@ describe("HouseholdSettingsRepo", () => {
 
     const before = await env.DB.prepare(
       "SELECT anthropic_api_key FROM household_settings WHERE household_id = ?",
-    ).bind("hh-a").first<{ anthropic_api_key: string }>();
+    )
+      .bind("hh-a")
+      .first<{ anthropic_api_key: string }>();
     // v2: household DEK, AAD-bound to this household's settings row (#95).
     expect(before?.anthropic_api_key).toMatch(/^v2\./);
     expect(before?.anthropic_api_key).not.toContain("household-secret");
 
-    await expect(
-      repo.updateSettings({ anthropicApiKey: "Configured ••••" }),
-    ).rejects.toThrow(ValidationError);
+    await expect(repo.updateSettings({ anthropicApiKey: "Configured ••••" })).rejects.toThrow(
+      ValidationError,
+    );
     const after = await env.DB.prepare(
       "SELECT anthropic_api_key FROM household_settings WHERE household_id = ?",
-    ).bind("hh-a").first<{ anthropic_api_key: string }>();
+    )
+      .bind("hh-a")
+      .first<{ anthropic_api_key: string }>();
     expect(after).toEqual(before);
 
     await repo.updateSettings({
@@ -275,7 +280,9 @@ describe("HouseholdSettingsRepo", () => {
       expect(
         await HouseholdSettingsRepo.findHouseholdByForwardAddress(env.DB, "nobody@example.com"),
       ).toBeUndefined();
-      expect(await HouseholdSettingsRepo.findHouseholdByForwardAddress(env.DB, "  ")).toBeUndefined();
+      expect(
+        await HouseholdSettingsRepo.findHouseholdByForwardAddress(env.DB, "  "),
+      ).toBeUndefined();
     });
   });
 });

@@ -77,7 +77,9 @@ export class AccountStore {
 
   async findBySubject(subject: string): Promise<UserRecord | undefined> {
     const row = await this.db
-      .prepare("SELECT id, email, auth_subject, display_name, theme FROM user WHERE auth_subject = ?")
+      .prepare(
+        "SELECT id, email, auth_subject, display_name, theme FROM user WHERE auth_subject = ?",
+      )
       .bind(subject)
       .first<UserRow>();
     return row ? toUser(row) : undefined;
@@ -85,7 +87,9 @@ export class AccountStore {
 
   async findByEmail(email: string): Promise<UserRecord | undefined> {
     const row = await this.db
-      .prepare("SELECT id, email, auth_subject, display_name, theme FROM user WHERE lower(email) = ?")
+      .prepare(
+        "SELECT id, email, auth_subject, display_name, theme FROM user WHERE lower(email) = ?",
+      )
       .bind(normalizeEmail(email))
       .first<UserRow>();
     return row ? toUser(row) : undefined;
@@ -123,7 +127,10 @@ export class AccountStore {
   }
 
   async setDisplayName(userId: string, displayName: string | null): Promise<void> {
-    await this.db.prepare("UPDATE user SET display_name = ? WHERE id = ?").bind(displayName, userId).run();
+    await this.db
+      .prepare("UPDATE user SET display_name = ? WHERE id = ?")
+      .bind(displayName, userId)
+      .run();
   }
 
   async setTheme(userId: string, theme: ThemeId | null): Promise<void> {
@@ -191,9 +198,13 @@ export class AccountStore {
       statements.push(this.insertUserStatement(userId, owner.newUser, at));
     }
     statements.push(
-      this.db.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind(householdId, householdName, at),
       this.db
-        .prepare("INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, 'owner')")
+        .prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+        .bind(householdId, householdName, at),
+      this.db
+        .prepare(
+          "INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, 'owner')",
+        )
         .bind(householdId, userId),
       this.db
         .prepare(
@@ -210,7 +221,9 @@ export class AccountStore {
 
   insertUserStatement(id: string, user: NewUser, at: string): D1PreparedStatement {
     return this.db
-      .prepare("INSERT INTO user (id, email, auth_subject, display_name, created_at) VALUES (?, ?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO user (id, email, auth_subject, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
       .bind(id, normalizeEmail(user.email), user.authSubject, user.displayName, at);
   }
 }

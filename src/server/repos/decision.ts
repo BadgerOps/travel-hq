@@ -27,12 +27,7 @@ export const optionSchema = z
     cost_cents: z.number().int().nonnegative(),
     points_used: z.number().int().nonnegative().default(0),
     points_program: z.string().max(100).nullable().default(null),
-    cash_comparable_cents: z
-      .number()
-      .int()
-      .nonnegative()
-      .nullable()
-      .default(null),
+    cash_comparable_cents: z.number().int().nonnegative().nullable().default(null),
     credit_perk_id: z.string().nullable().default(null),
   })
   .strict()
@@ -40,9 +35,7 @@ export const optionSchema = z
     (v) =>
       (!v.starts_at || v.starts_at_tz) &&
       (!v.ends_at || v.ends_at_tz) &&
-      (!v.starts_at ||
-        !v.ends_at ||
-        Date.parse(v.starts_at) <= Date.parse(v.ends_at)),
+      (!v.starts_at || !v.ends_at || Date.parse(v.starts_at) <= Date.parse(v.ends_at)),
     "Invalid timing",
   );
 /** Sharing fields, accepted on create and (optionally) on edit. #96. */
@@ -90,6 +83,7 @@ export type DecisionGroup = {
 
 type OptionRow = Omit<DecisionOption, "share_cost" | "visibility" | "ownedByViewer"> & {
   household_id: string;
+  group_id: string;
   owner_household_id: string;
   owner_household_name: string | null;
   visibility: string;
@@ -111,7 +105,10 @@ export class DecisionRepo extends TenantRepo {
   private async access(tripId: string, write = false): Promise<void> {
     this.assertCollaborationTrip(tripId);
     if (this.ctx.collaboration) {
-      const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+      const trip = await this.get<{ id: string }>(
+        "SELECT id FROM trip WHERE {scope} AND id = ?2",
+        tripId,
+      );
       if (!trip) throw new NotFoundError("Trip not found");
       if (write && this.ctx.role === "viewer") throw new ForbiddenError("Read-only trip");
       return;
@@ -131,7 +128,12 @@ export class DecisionRepo extends TenantRepo {
   /** The trip household's owners/admins may moderate other households' SHARED options. */
   private isTripModerator(): boolean {
     const role = householdRoleOf(this.ctx);
-    return !this.isCollaborator && !this.ctx.tripRole && (role === "owner" || role === "admin") && this.ctx.role !== "viewer";
+    return (
+      !this.isCollaborator &&
+      !this.ctx.tripRole &&
+      (role === "owner" || role === "admin") &&
+      this.ctx.role !== "viewer"
+    );
   }
 
   private async group(tripId: string, id: string, write = false) {
@@ -145,38 +147,64 @@ export class DecisionRepo extends TenantRepo {
     return g;
   }
 
-  /** Options of a group the caller may see: its own, and other households' shared ones. */
-  private async visibleOptions(groupId: string): Promise<OptionRow[]> {
-    return await this.all<OptionRow>(
-      `SELECT o.*, (SELECT name FROM household h WHERE h.id = o.owner_household_id) AS owner_household_name
-         FROM decision_option o
-        WHERE o.{scope} AND o.group_id=?2 AND (o.owner_household_id = ?3 OR o.visibility = 'shared')
-        ORDER BY o.created_at, o.id`,
-      groupId,
-      this.callerHouseholdId,
-    );
-  }
-
   async list(tripId: string): Promise<DecisionGroup[]> {
     await this.access(tripId);
     const groups = await this.all<DecisionGroup>(
       "SELECT * FROM decision_group WHERE {scope} AND trip_id=?2 ORDER BY created_at,id",
       tripId,
     );
+    if (groups.length === 0) return [];
     // Credits come from the CALLER household's own card portfolio (#96), and
     // only for a household writer: an individual trip guest, or a household
     // viewer, never sees the portfolio.
     const householdRole = householdRoleOf(this.ctx);
     const cards =
-      (this.ctx.tripRole && !this.isCollaborator) || householdRole === "viewer" || this.ctx.role === "viewer"
+      (this.ctx.tripRole && !this.isCollaborator) ||
+      householdRole === "viewer" ||
+      this.ctx.role === "viewer"
         ? []
         : await new CardRepo(this.database, {
             householdId: this.callerHouseholdId,
             userId: this.ctx.userId,
             role: householdRole,
           }).listWithPerks();
+    const optionRows = await this.all<OptionRow>(
+      `SELECT o.*, (SELECT name FROM household h WHERE h.id = o.owner_household_id) AS owner_household_name
+         FROM decision_option o
+         JOIN decision_group g ON g.id = o.group_id AND g.household_id = o.household_id
+        WHERE o.{scope} AND g.trip_id = ?2 AND (o.owner_household_id = ?3 OR o.visibility = 'shared')
+        ORDER BY o.created_at, o.id`,
+      tripId,
+      this.callerHouseholdId,
+    );
+    const voteRows =
+      optionRows.length === 0
+        ? []
+        : await this.all<{ option_id: string; user_id: string; vote: string; note: string }>(
+            `SELECT v.option_id, v.user_id, v.vote, v.note
+               FROM decision_vote v
+               JOIN decision_option o ON o.id = v.option_id AND o.household_id = v.household_id
+               JOIN decision_group g ON g.id = o.group_id AND g.household_id = o.household_id
+              WHERE v.{scope} AND g.trip_id = ?2 AND (o.owner_household_id = ?3 OR o.visibility = 'shared')
+              ORDER BY v.option_id, v.user_id`,
+            tripId,
+            this.callerHouseholdId,
+          );
+    const optionsByGroup = new Map<string, OptionRow[]>();
+    for (const row of optionRows) {
+      const list = optionsByGroup.get(row.group_id);
+      if (list) list.push(row);
+      else optionsByGroup.set(row.group_id, [row]);
+    }
+    const votesByOption = new Map<string, { user_id: string; vote: string; note: string }[]>();
+    for (const { option_id, user_id, vote, note } of voteRows) {
+      const list = votesByOption.get(option_id);
+      const entry = { user_id, vote, note };
+      if (list) list.push(entry);
+      else votesByOption.set(option_id, [entry]);
+    }
     for (const g of groups) {
-      const rows = await this.visibleOptions(g.id);
+      const rows = optionsByGroup.get(g.id) ?? [];
       g.options = [];
       for (const row of rows) {
         const owned = row.owner_household_id === this.callerHouseholdId;
@@ -192,12 +220,15 @@ export class DecisionRepo extends TenantRepo {
           ownedByViewer: owned,
           netCents: null,
           cpp: null,
-          votes: [],
+          votes: votesByOption.get(row.id) ?? [],
         };
         if (owned) {
           const perk = cards
             .flatMap((c) => c.perks)
-            .find((p) => p.id === row.credit_perk_id && !p.usedThisPeriod && p.kind === "statement_credit");
+            .find(
+              (p) =>
+                p.id === row.credit_perk_id && !p.usedThisPeriod && p.kind === "statement_credit",
+            );
           const cost = row.cost_cents ?? 0;
           o.netCents = Math.max(0, cost - (perk?.valueCents ?? 0));
           o.cpp =
@@ -209,7 +240,9 @@ export class DecisionRepo extends TenantRepo {
           if (shareCost) {
             o.netCents = row.cost_cents;
             o.cpp =
-              (row.points_used ?? 0) > 0 && row.cash_comparable_cents !== null && row.cost_cents !== null
+              (row.points_used ?? 0) > 0 &&
+              row.cash_comparable_cents !== null &&
+              row.cost_cents !== null
                 ? (row.cash_comparable_cents - row.cost_cents) / row.points_used!
                 : null;
           } else {
@@ -219,10 +252,6 @@ export class DecisionRepo extends TenantRepo {
             o.cash_comparable_cents = null;
           }
         }
-        o.votes = await this.all(
-          "SELECT user_id,vote,note FROM decision_vote WHERE {scope} AND option_id=?2",
-          row.id,
-        );
         g.options.push(o);
       }
     }
@@ -269,7 +298,9 @@ export class DecisionRepo extends TenantRepo {
       this.callerHouseholdId,
     );
     if (foreignPrivate) {
-      throw new ConflictError("Another household has private options in this decision, so it can't be deleted");
+      throw new ConflictError(
+        "Another household has private options in this decision, so it can't be deleted",
+      );
     }
     const fence = this.writerFence(tripId, 4);
     if (
@@ -288,17 +319,18 @@ export class DecisionRepo extends TenantRepo {
   /** Only the owner household's owners/admins may share an option with other households. */
   private requireSharingAuthority(): void {
     const role = householdRoleOf(this.ctx);
-    if (this.ctx.role === "viewer" || (role !== "owner" && role !== "admin") || (this.ctx.tripRole && !this.isCollaborator)) {
-      throw new ForbiddenError("Only household owners and admins may share options with other households");
+    if (
+      this.ctx.role === "viewer" ||
+      (role !== "owner" && role !== "admin") ||
+      (this.ctx.tripRole && !this.isCollaborator)
+    ) {
+      throw new ForbiddenError(
+        "Only household owners and admins may share options with other households",
+      );
     }
   }
 
-  async saveOption(
-    tripId: string,
-    groupId: string,
-    input: unknown,
-    id?: string,
-  ) {
+  async saveOption(tripId: string, groupId: string, input: unknown, id?: string) {
     const g = await this.group(tripId, groupId, true);
     if (g.status !== "open") throw new ConflictError("Reopen first");
     const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -334,13 +366,16 @@ export class DecisionRepo extends TenantRepo {
       // to read, or it would silently undo a concurrent un-share. When they
       // ARE named, the caller needs sharing authority, and the UPDATE is
       // conditioned on the sharing state that decision was made against.
-      const sharingNamed = sharingInput.visibility !== undefined || sharingInput.share_cost !== undefined;
+      const sharingNamed =
+        sharingInput.visibility !== undefined || sharingInput.share_cost !== undefined;
       const guard: unknown[] = [];
       let guardSql = "";
       if (sharingNamed) {
         this.requireSharingAuthority();
-        const visibility = sharingInput.visibility ?? (existing.visibility === "shared" ? "shared" : "private");
-        const shareCost = visibility === "shared" && (sharingInput.share_cost ?? existing.share_cost === 1);
+        const visibility =
+          sharingInput.visibility ?? (existing.visibility === "shared" ? "shared" : "private");
+        const shareCost =
+          visibility === "shared" && (sharingInput.share_cost ?? existing.share_cost === 1);
         v.visibility = visibility;
         v.share_cost = shareCost ? 1 : 0;
       }
@@ -386,9 +421,7 @@ export class DecisionRepo extends TenantRepo {
           values,
         )
           .map((_, i) => `?${i + 3}`)
-          .join(
-            ",",
-          )} FROM decision_group WHERE {scope} AND id=?2 AND status='open'${fence.sql}`,
+          .join(",")} FROM decision_group WHERE {scope} AND id=?2 AND status='open'${fence.sql}`,
         groupId,
         ...Object.values(values),
         ...fence.params,
@@ -414,7 +447,11 @@ export class DecisionRepo extends TenantRepo {
       visibility = sharing.visibility ?? (existing.visibility === "shared" ? "shared" : "private");
       shareCost = visibility === "shared" && (sharing.share_cost ?? existing.share_cost === 1);
     } else {
-      if (!this.isTripModerator() || sharing.visibility !== "private" || sharing.share_cost === true) {
+      if (
+        !this.isTripModerator() ||
+        sharing.visibility !== "private" ||
+        sharing.share_cost === true
+      ) {
         throw new ForbiddenError("You can only stop sharing another household's option");
       }
       visibility = "private";
@@ -516,7 +553,15 @@ export class DecisionRepo extends TenantRepo {
       [
         {
           sql: `INSERT INTO booking(id,household_id,owner_household_id,visibility,share_cost,share_confirmation,trip_id,kind,title,details,location,starts_at,starts_at_tz,ends_at,ends_at_tz,cost_cents,points_used,points_program,status,created_at) SELECT ?,o.household_id,o.owner_household_id,o.visibility,CASE WHEN o.visibility='shared' THEN o.share_cost ELSE 0 END,0,g.trip_id,o.kind,o.title,o.details,o.location,o.starts_at,o.starts_at_tz,o.ends_at,o.ends_at_tz,o.cost_cents,o.points_used,o.points_program,'planned',? FROM decision_option o JOIN decision_group g ON g.id=o.group_id AND g.household_id=o.household_id WHERE o.household_id=? AND g.id=? AND o.id=? AND g.status='open' AND (o.owner_household_id=? OR o.visibility='shared')${fence.sql}`,
-          params: [bookingId, new Date().toISOString(), h, g, id, this.callerHouseholdId, ...fence.params],
+          params: [
+            bookingId,
+            new Date().toISOString(),
+            h,
+            g,
+            id,
+            this.callerHouseholdId,
+            ...fence.params,
+          ],
         },
         {
           sql: `UPDATE decision_group SET status='decided',booking_id=? WHERE household_id=? AND id=? AND status='open' AND EXISTS(SELECT 1 FROM booking WHERE id=?)`,
@@ -554,7 +599,9 @@ export class DecisionRepo extends TenantRepo {
         booking.owner_household_id !== this.callerHouseholdId &&
         !(this.isTripModerator() && booking.visibility === "shared")
       ) {
-        throw new ForbiddenError("Only the household that owns the chosen booking can reopen this decision");
+        throw new ForbiddenError(
+          "Only the household that owns the chosen booking can reopen this decision",
+        );
       }
     } else {
       this.requireTripHousehold();
@@ -583,7 +630,18 @@ export class DecisionRepo extends TenantRepo {
                 SELECT ?, ?, 'decision_reopen', ?, ?
                  WHERE EXISTS (SELECT 1 FROM decision_group rg WHERE rg.id = ? AND rg.household_id = ? AND rg.trip_id = ?
                                  AND rg.status = 'decided' AND rg.booking_id IS ?)${bookingGuard}${fence.sql}`,
-          params: [claimId, h, g, new Date().toISOString(), g, h, t, group.booking_id, ...bookingParams, ...fence.params],
+          params: [
+            claimId,
+            h,
+            g,
+            new Date().toISOString(),
+            g,
+            h,
+            t,
+            group.booking_id,
+            ...bookingParams,
+            ...fence.params,
+          ],
         },
         {
           sql: `UPDATE decision_option SET status='open' WHERE household_id=? AND group_id=?${claimed}`,

@@ -4,18 +4,34 @@ import userEvent from "@testing-library/user-event";
 import { OverviewTab } from "../../../src/client/trip/OverviewTab.js";
 
 const TRIP = {
-  id: "t1", title: "Wedding", destination: "Guerneville, CA",
-  startsOn: "2026-10-09", endsOn: "2026-10-11",
-  status: "planning" as const, notes: null, photoUrl: null,
+  id: "t1",
+  title: "Wedding",
+  destination: "Guerneville, CA",
+  startsOn: "2026-10-09",
+  endsOn: "2026-10-11",
+  status: "planning" as const,
+  notes: null,
+  photoUrl: null,
 };
 
 function booking(over: Record<string, unknown> = {}) {
   return {
-    id: "b1", tripId: "t1", kind: "lodging", title: "Pine Hollow Lodge",
-    location: null, startsAt: null, startsAtTz: null, endsAt: null, endsAtTz: null,
-    confirmationNumberMasked: null, costCents: null,
-    pointsUsed: null, pointsProgram: null,
-    status: "planned" as const, details: {}, personIds: [],
+    id: "b1",
+    tripId: "t1",
+    kind: "lodging",
+    title: "Pine Hollow Lodge",
+    location: null,
+    startsAt: null,
+    startsAtTz: null,
+    endsAt: null,
+    endsAtTz: null,
+    confirmationNumberMasked: null,
+    costCents: null,
+    pointsUsed: null,
+    pointsProgram: null,
+    status: "planned" as const,
+    details: {},
+    personIds: [],
     ...over,
   };
 }

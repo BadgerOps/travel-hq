@@ -66,9 +66,7 @@ describe("UpgradePrompt and inline Freemium gating", () => {
       billing: { get: vi.fn(async () => freeSummary()) },
     };
     wrap(<CalendarFeeds api={api as never} canWrite />);
-    expect(await screen.findByTestId("upgrade-prompt")).toHaveTextContent(
-      /Private calendar feeds/,
-    );
+    expect(await screen.findByTestId("upgrade-prompt")).toHaveTextContent(/Private calendar feeds/);
     expect(screen.queryByRole("button", { name: /Create feed/ })).not.toBeInTheDocument();
   });
 
