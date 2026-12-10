@@ -296,11 +296,18 @@ function validateProtections(input: {
     const value = input[key];
     if (value === undefined || value === null) continue;
     if (typeof value !== "string" || value.length > MAX_PROTECTION_TERMS_CHARS) {
-      throw new ValidationError(`${key} must be text of at most ${MAX_PROTECTION_TERMS_CHARS} characters`);
+      throw new ValidationError(
+        `${key} must be text of at most ${MAX_PROTECTION_TERMS_CHARS} characters`,
+      );
     }
   }
   const phone = input.benefitsPhone;
-  if (phone !== undefined && phone !== null && phone.trim() !== "" && !BENEFITS_PHONE.test(phone.trim())) {
+  if (
+    phone !== undefined &&
+    phone !== null &&
+    phone.trim() !== "" &&
+    !BENEFITS_PHONE.test(phone.trim())
+  ) {
     throw new ValidationError("benefitsPhone must be a phone number");
   }
 }
@@ -402,7 +409,7 @@ export class CardRepo extends TenantRepo {
       params.push(
         key === "tripDelayTerms" || key === "baggageTerms" || key === "benefitsPhone"
           ? blankToNull(value as string | null)
-          : value ?? null,
+          : (value ?? null),
       );
     }
 
@@ -473,7 +480,11 @@ export class CardRepo extends TenantRepo {
 
   // ---- perks -------------------------------------------------------------
 
-  async createPerk(cardId: string, input: CreatePerkInput, today: string = todayUtc()): Promise<PerkWithStatus> {
+  async createPerk(
+    cardId: string,
+    input: CreatePerkInput,
+    today: string = todayUtc(),
+  ): Promise<PerkWithStatus> {
     this.requireWrite();
     if (!(await this.findCardById(cardId))) {
       throw new NotFoundError("Card not found in this household");

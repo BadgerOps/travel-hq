@@ -72,8 +72,12 @@ describe("vapidAudience", () => {
       /default HTTPS port/,
     );
     expect(() => vapidAudience("https://localhost:8788/push/abc")).toThrow(/default HTTPS port/);
-    expect(() => vapidAudience("https://localhost/push/abc")).toThrow(/not an allowed push service/);
-    expect(() => vapidAudience("https://127.0.0.1/push/abc")).toThrow(/not an allowed push service/);
+    expect(() => vapidAudience("https://localhost/push/abc")).toThrow(
+      /not an allowed push service/,
+    );
+    expect(() => vapidAudience("https://127.0.0.1/push/abc")).toThrow(
+      /not an allowed push service/,
+    );
     expect(() => vapidAudience("https://[::1]/push/abc")).toThrow(/not an allowed push service/);
     expect(() => vapidAudience("https://169.254.169.254/latest/meta-data")).toThrow(
       /not an allowed push service/,
@@ -187,10 +191,7 @@ describe("importVapidPrivateKey", () => {
 describe("createVapidAuthorization", () => {
   it("emits the RFC 8292 single-header form with the public key as k=", async () => {
     const cfg = await config();
-    const header = await createVapidAuthorization(
-      "https://fcm.googleapis.com/fcm/send/abc",
-      cfg,
-    );
+    const header = await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/abc", cfg);
     expect(header.startsWith("vapid t=")).toBe(true);
     const { t, k } = splitHeader(header);
     expect(k).toBe(cfg.publicKey);

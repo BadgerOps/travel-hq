@@ -35,7 +35,8 @@ export async function authorizeTrip(c: Context<AppEnv>, next: Next, tripId: stri
   // for THIS trip stands; one minted for any other trip never does.
   const existing = c.get("tripScope");
   if (existing?.collaboration) {
-    if (existing.collaboration.tripId !== tripId) throw new NotFoundError("Trip not found in this household");
+    if (existing.collaboration.tripId !== tripId)
+      throw new NotFoundError("Trip not found in this household");
     await next();
     return;
   }
@@ -45,7 +46,9 @@ export async function authorizeTrip(c: Context<AppEnv>, next: Next, tripId: stri
     // household? Only a plain household identity can ask (never an
     // already-elevated or collaborator context).
     if (!identity.tripRole) {
-      const scope = await new CollaborativeTripRepo(c.get("db"), identity).collaboratorScope(tripId);
+      const scope = await new CollaborativeTripRepo(c.get("db"), identity).collaboratorScope(
+        tripId,
+      );
       if (scope) {
         c.set("tripScope", scope);
         await next();
@@ -69,7 +72,11 @@ export async function authorizeTrip(c: Context<AppEnv>, next: Next, tripId: stri
   await next();
 }
 
-export async function authorizeBooking(c: Context<AppEnv>, next: Next, bookingId: string): Promise<void> {
+export async function authorizeBooking(
+  c: Context<AppEnv>,
+  next: Next,
+  bookingId: string,
+): Promise<void> {
   const identity = c.get("identity");
   const repo = new TripAccessRepo(c.get("db"), identity);
   let tripId = await repo.tripIdForBooking(bookingId);

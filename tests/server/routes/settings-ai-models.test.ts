@@ -67,15 +67,11 @@ describe("GET /api/settings/ai-models", () => {
       "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
       "@cf/openai/gpt-oss-20b",
     ]);
-    expect(body.models[0]!.description).toBe(
-      "@cf/meta/llama-3.3-70b-instruct-fp8-fast desc",
-    );
+    expect(body.models[0]!.description).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast desc");
   });
 
   it("serves the second request from cache without re-pulling", async () => {
-    const { app, lister } = makeApp([
-      entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
-    ]);
+    const { app, lister } = makeApp([entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast")]);
     await request(app, lister);
     const res = await request(app, lister);
     expect(((await res.json()) as { models: unknown[] }).models).toHaveLength(1);
@@ -84,9 +80,7 @@ describe("GET /api/settings/ai-models", () => {
 
   it("re-pulls after the TTL expires", async () => {
     let t = 0;
-    const { app, lister } = makeApp([
-      entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
-    ], () => t);
+    const { app, lister } = makeApp([entry("@cf/meta/llama-3.3-70b-instruct-fp8-fast")], () => t);
     await request(app, lister);
     t = MODEL_CATALOG_TTL_MS + 1;
     await request(app, lister);
@@ -111,10 +105,7 @@ describe("GET /api/settings/ai-models", () => {
     const all = Array.from({ length: 25 }, (_, i) =>
       entry(`@cf/test/model-${String(i).padStart(2, "0")}`),
     );
-    all.push(
-      entry("@cf/deepseek-ai/deepseek-v4.1-flash-1017"),
-      entry("@cf/qwen/qwen3.8-27b"),
-    );
+    all.push(entry("@cf/deepseek-ai/deepseek-v4.1-flash-1017"), entry("@cf/qwen/qwen3.8-27b"));
     const cappedLister = vi.fn(async (params?: { page?: number }) => {
       const page = params?.page ?? 1;
       return all.slice((page - 1) * 20, page * 20);
@@ -160,8 +151,6 @@ describe("GET /api/settings/ai-models", () => {
     t = MODEL_CATALOG_TTL_MS + 1;
     const res = await request(app, lister);
     const body = (await res.json()) as { models: { name: string }[] };
-    expect(body.models.map((m) => m.name)).toEqual([
-      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    ]);
+    expect(body.models.map((m) => m.name)).toEqual(["@cf/meta/llama-3.3-70b-instruct-fp8-fast"]);
   });
 });

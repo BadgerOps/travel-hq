@@ -35,7 +35,9 @@ describe("Cards — travel protections", () => {
     const box = list.closest(".card-protections-box")!;
     expect(box).not.toBeNull();
     expect(within(box as HTMLElement).getByText("Travel Protections")).toHaveClass("card-kicker");
-    expect(within(list).getByRole("link", { name: "+1 (800) 555-0100" })).toHaveClass("card-protection-hotline");
+    expect(within(list).getByRole("link", { name: "+1 (800) 555-0100" })).toHaveClass(
+      "card-protection-hotline",
+    );
   });
 
   it("shows no protections block for a card nobody has filled in", async () => {
@@ -50,9 +52,7 @@ describe("Cards — travel protections", () => {
 describe("CardForm — travel protections", () => {
   it("creates a card with only the protections that were filled in", async () => {
     const create = vi.fn(async (input: Record<string, unknown>) => ({ ...CARD, ...input }));
-    render(
-      <CardForm api={{ cards: { create } } as never} onSaved={vi.fn()} onClose={vi.fn()} />,
-    );
+    render(<CardForm api={{ cards: { create } } as never} onSaved={vi.fn()} onClose={vi.fn()} />);
     await userEvent.type(screen.getByLabelText("Card name"), "Venture X");
     fireEvent.change(screen.getByLabelText("Rental car CDW"), { target: { value: "secondary" } });
     await userEvent.type(screen.getByLabelText("Benefits hotline"), "+1 800 555 0199");
@@ -66,9 +66,17 @@ describe("CardForm — travel protections", () => {
   });
 
   it("edits protections, clearing an emptied one with null", async () => {
-    const update = vi.fn(async (_id: string, input: Record<string, unknown>) => ({ ...CARD, ...input }));
+    const update = vi.fn(async (_id: string, input: Record<string, unknown>) => ({
+      ...CARD,
+      ...input,
+    }));
     render(
-      <CardForm card={CARD} api={{ cards: { update } } as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <CardForm
+        card={CARD}
+        api={{ cards: { update } } as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(screen.getByLabelText("Rental car CDW")).toHaveValue("primary");
     await userEvent.clear(screen.getByLabelText("Trip delay coverage"));
@@ -89,7 +97,9 @@ describe("CardForm — travel protections", () => {
     await userEvent.type(screen.getByLabelText("Card name"), "X");
     await userEvent.type(screen.getByLabelText("Benefits hotline"), "call the bank");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Benefits phone must be a phone number.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Benefits phone must be a phone number.",
+    );
     expect(create).not.toHaveBeenCalled();
   });
 });

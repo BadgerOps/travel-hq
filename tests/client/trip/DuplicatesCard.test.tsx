@@ -89,7 +89,13 @@ describe("DuplicatesCard", () => {
   });
 
   it("renders nothing when detection fails", async () => {
-    const api = { trips: { duplicates: vi.fn(async () => { throw new Error("boom"); }) } };
+    const api = {
+      trips: {
+        duplicates: vi.fn(async () => {
+          throw new Error("boom");
+        }),
+      },
+    };
     const { container } = renderCard(api);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
@@ -144,15 +150,15 @@ describe("DuplicatesCard", () => {
     const { onResolved } = await openReview(api);
 
     await userEvent.click(screen.getByRole("button", { name: /not duplicates/i }));
-    await waitFor(() => expect(api.trips.dismissDuplicates).toHaveBeenCalledWith("t1", ["b1", "b2"]));
+    await waitFor(() =>
+      expect(api.trips.dismissDuplicates).toHaveBeenCalledWith("t1", ["b1", "b2"]),
+    );
     expect(api.trips.mergeDuplicates).not.toHaveBeenCalled();
     expect(onResolved).toHaveBeenCalled();
   });
 
   it("flags a medium-confidence group as one that might not be a duplicate", async () => {
-    await openReview(
-      makeApi([{ ...GROUP, reason: "same-slot", confidence: "medium" }]),
-    );
+    await openReview(makeApi([{ ...GROUP, reason: "same-slot", confidence: "medium" }]));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent(/same place and time/i);
     expect(dialog).toHaveTextContent(/might not be/i);
@@ -165,7 +171,10 @@ describe("DuplicatesCard", () => {
         {
           ...GROUP,
           suggestedKeepId: "b4",
-          bookings: [booking({ id: "b3", title: "Hertz SFO" }), booking({ id: "b4", title: "Hertz - SFO" })],
+          bookings: [
+            booking({ id: "b3", title: "Hertz SFO" }),
+            booking({ id: "b4", title: "Hertz - SFO" }),
+          ],
         },
       ]),
     );

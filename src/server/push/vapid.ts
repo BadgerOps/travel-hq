@@ -179,10 +179,7 @@ export function vapidAudience(endpoint: string): string {
 
 function assertSubject(subject: string): void {
   if (!subject.startsWith("mailto:") && !subject.startsWith("https://")) {
-    throw new PushError(
-      "invalid_vapid_key",
-      "VAPID subject must be a mailto: or https: URI",
-    );
+    throw new PushError("invalid_vapid_key", "VAPID subject must be a mailto: or https: URI");
   }
 }
 
@@ -261,17 +258,8 @@ export async function verifyVapidKeys(keys: VapidKeys): Promise<boolean> {
   }
   const publicKey = await importVapidPublicKey(keys.publicKey);
   const probe = utf8("vapid-keypair-consistency-probe");
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    privateKey,
-    probe,
-  );
-  return crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
-    publicKey,
-    signature,
-    probe,
-  );
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, probe);
+  return crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, publicKey, signature, probe);
 }
 
 export type VapidHeaderOptions = {

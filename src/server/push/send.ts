@@ -191,7 +191,11 @@ export async function sendPush(options: SendPushOptions): Promise<PushResult> {
   try {
     endpointHost = new URL(options.subscription.endpoint).host;
   } catch {
-    return { outcome: "invalid", code: "invalid_subscription", reason: "endpoint is not a valid URL" };
+    return {
+      outcome: "invalid",
+      code: "invalid_subscription",
+      reason: "endpoint is not a valid URL",
+    };
   }
 
   let body: Uint8Array<ArrayBuffer>;
@@ -272,7 +276,12 @@ export async function sendPush(options: SendPushOptions): Promise<PushResult> {
 
   if (classification === "retryable") {
     const retryAfterSeconds = parseRetryAfter(response.headers.get("Retry-After"), nowMs);
-    logger.warn("push_retryable", { endpointHost, status, retryAfterSeconds, ...options.logFields });
+    logger.warn("push_retryable", {
+      endpointHost,
+      status,
+      retryAfterSeconds,
+      ...options.logFields,
+    });
     return { outcome: "retryable", status, retryAfterSeconds, reason };
   }
 

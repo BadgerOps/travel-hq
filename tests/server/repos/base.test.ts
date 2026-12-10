@@ -86,7 +86,9 @@ const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner
 const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "owner" };
 
 async function title(id: string): Promise<string | undefined> {
-  const row = await env.DB.prepare("SELECT title FROM trip WHERE id = ?").bind(id).first<{ title: string }>();
+  const row = await env.DB.prepare("SELECT title FROM trip WHERE id = ?")
+    .bind(id)
+    .first<{ title: string }>();
   return row?.title;
 }
 
@@ -96,23 +98,34 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
   for (const id of ["hh-a", "hh-b"]) {
-    await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind(id, id, now).run();
+    await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+      .bind(id, id, now)
+      .run();
   }
   await env.DB.prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
-    .bind("t1", "hh-a", "Guerneville", now).run();
+    .bind("t1", "hh-a", "Guerneville", now)
+    .run();
   await env.DB.prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
-    .bind("t2", "hh-b", "Someone Else's Trip", now).run();
-  await env.DB.prepare("INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)")
-    .bind("p-ava", "hh-a", "Ava", now).run();
+    .bind("t2", "hh-b", "Someone Else's Trip", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)",
+  )
+    .bind("p-ava", "hh-a", "Ava", now)
+    .run();
 });
 
 describe("TenantRepo", () => {
   it("returns only the current household's rows", async () => {
-    expect((await new TripProbe(env.DB, ctxA).listTitles()).map((r) => r.title)).toEqual(["Guerneville"]);
+    expect((await new TripProbe(env.DB, ctxA).listTitles()).map((r) => r.title)).toEqual([
+      "Guerneville",
+    ]);
   });
 
   it("isolates a different household", async () => {
-    expect((await new TripProbe(env.DB, ctxB).listTitles()).map((r) => r.title)).toEqual(["Someone Else's Trip"]);
+    expect((await new TripProbe(env.DB, ctxB).listTitles()).map((r) => r.title)).toEqual([
+      "Someone Else's Trip",
+    ]);
   });
 
   it("refuses a query with no {scope} placeholder", async () => {
@@ -138,37 +151,51 @@ describe("TenantRepo", () => {
   });
 
   it("throws when the scope token is hidden inside a comment", async () => {
-    await expect(new TripProbe(env.DB, ctxA).scopeTokenInComment()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).scopeTokenInComment()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("throws when the scope token is hidden inside a string literal", async () => {
-    await expect(new TripProbe(env.DB, ctxA).scopeTokenInString()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).scopeTokenInString()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("still allows an OR nested strictly deeper than the scope token", async () => {
-    expect((await new TripProbe(env.DB, ctxA).legitimateNestedOr()).map((r) => r.title)).toEqual(["Guerneville"]);
+    expect((await new TripProbe(env.DB, ctxA).legitimateNestedOr()).map((r) => r.title)).toEqual([
+      "Guerneville",
+    ]);
   });
 
   it("a viewer cannot write through run() even if the subclass never calls requireWrite()", async () => {
     const viewer = new TripProbe(env.DB, { ...ctxA, role: "viewer" });
-    await expect(viewer.writeViaRunWithoutRequireWrite("t1", "Hijacked")).rejects.toThrow(ForbiddenError);
+    await expect(viewer.writeViaRunWithoutRequireWrite("t1", "Hijacked")).rejects.toThrow(
+      ForbiddenError,
+    );
     expect(await title("t1")).toBe("Guerneville");
   });
 
   it("a viewer cannot write through insert() even if the subclass never calls requireWrite()", async () => {
     const viewer = new TripProbe(env.DB, { ...ctxA, role: "viewer" });
-    await expect(viewer.insertViaInsertWithoutRequireWrite("t-new", "Sneaky")).rejects.toThrow(ForbiddenError);
+    await expect(viewer.insertViaInsertWithoutRequireWrite("t-new", "Sneaky")).rejects.toThrow(
+      ForbiddenError,
+    );
     expect(await title("t-new")).toBeUndefined();
   });
 
   // NEW GUARD 1: a caller must not write the reserved ?1.
   it("rejects a query where the caller writes the reserved ?1", async () => {
-    await expect(new TripProbe(env.DB, ctxA).callerWritesReservedIndex()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).callerWritesReservedIndex()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   // NEW GUARD 2: ?1 must never appear outside the {scope} expansion.
   it("rejects a query where ?1 appears outside the {scope} expansion", async () => {
-    await expect(new TripProbe(env.DB, ctxA).reservedIndexOutsideScope()).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).reservedIndexOutsideScope()).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("requireWrite() denial throws ForbiddenError, not TenantScopeError", async () => {
@@ -195,11 +222,15 @@ describe("TenantRepo", () => {
   });
 
   it("unscoped() requires a non-empty reason", async () => {
-    await expect(new TripProbe(env.DB, ctxA).unscopedWithoutReason("t1")).rejects.toThrow(TenantScopeError);
+    await expect(new TripProbe(env.DB, ctxA).unscopedWithoutReason("t1")).rejects.toThrow(
+      TenantScopeError,
+    );
   });
 
   it("unscopedRun() requires a non-empty reason", async () => {
-    await expect(new TripProbe(env.DB, ctxA).unscopedRunWithoutReason("t1", "p-ava")).rejects.toThrow(TenantScopeError);
+    await expect(
+      new TripProbe(env.DB, ctxA).unscopedRunWithoutReason("t1", "p-ava"),
+    ).rejects.toThrow(TenantScopeError);
   });
 
   it("rejects an invalid table name passed to insert()", async () => {
@@ -216,7 +247,8 @@ describe("TenantRepo", () => {
 
   it("rejects a role outside the three permitted values", () => {
     expect(
-      () => new TripProbe(env.DB, { ...ctxA, role: "machine" as unknown as HouseholdContext["role"] }),
+      () =>
+        new TripProbe(env.DB, { ...ctxA, role: "machine" as unknown as HouseholdContext["role"] }),
     ).toThrow(TenantScopeError);
   });
 });

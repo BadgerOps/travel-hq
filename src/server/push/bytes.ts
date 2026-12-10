@@ -103,10 +103,7 @@ export function decodeFixed(
 ): Bytes {
   const bytes = decodeBase64Url(value, label, code);
   if (bytes.length !== expectedLength) {
-    throw new PushError(
-      code,
-      `${label} must be ${expectedLength} bytes, got ${bytes.length}`,
-    );
+    throw new PushError(code, `${label} must be ${expectedLength} bytes, got ${bytes.length}`);
   }
   return bytes;
 }
@@ -195,7 +192,11 @@ export const AUTH_SECRET_LENGTH = 16;
  * (0x02/0x03) point is 33 bytes and would already have failed the length
  * check; this catches a 65-byte blob that is simply not a point at all.
  */
-export function pointToXY(point: Bytes, label: string, code: PushErrorCode): { x: string; y: string } {
+export function pointToXY(
+  point: Bytes,
+  label: string,
+  code: PushErrorCode,
+): { x: string; y: string } {
   if (point[0] !== 0x04) {
     throw new PushError(
       code,
