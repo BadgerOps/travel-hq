@@ -5,6 +5,7 @@ import { isValidTimezone, zonedTimestampToUtc } from "../time.js";
 import { localDateOf } from "./itinerary.js";
 import { MAX_REMINDER_LEAD_MINUTES, REMINDER_MODES } from "./booking.js";
 import type { ReminderMode } from "./booking.js";
+import { validatePushEndpoint } from "../push/index.js";
 
 /**
  * The tenancy-layer view of the notification tables
@@ -527,6 +528,13 @@ export class NotificationRepo extends TenantRepo {
     input: RegisterPushSubscriptionInput,
   ): Promise<PushSubscriptionRecord> {
     const endpoint = requireNonBlank("endpoint", input.endpoint);
+    try {
+      validatePushEndpoint(endpoint);
+    } catch (error) {
+      throw new ValidationError(
+        error instanceof Error ? error.message : "Invalid push subscription endpoint",
+      );
+    }
     const p256dh = requireNonBlank("p256dh", input.p256dh);
     const auth = requireNonBlank("auth", input.auth);
 

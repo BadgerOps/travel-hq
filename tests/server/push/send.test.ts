@@ -117,6 +117,7 @@ describe("sendPush — the request it makes", () => {
     const request = captured[0]!;
     expect(request.url).toBe(ENDPOINT);
     expect(request.init.method).toBe("POST");
+    expect(request.init.redirect).toBe("error");
 
     const headers = request.init.headers as Record<string, string>;
     expect(headers["Content-Encoding"]).toBe("aes128gcm");
@@ -224,6 +225,27 @@ describe("sendPush — outcome mapping", () => {
     expect(result).toMatchObject({ outcome: "retryable", status: 429, retryAfterSeconds: 300 });
   });
 
+  it("rejects a 3xx redirect response without treating it as sent or reflecting its body", async () => {
+    const subscription = await makeSubscription();
+    const { fetchImpl } = stubFetch(
+      new Response("secret redirect body", {
+        status: 302,
+        headers: { Location: "http://127.0.0.1:8080/internal" },
+      }),
+    );
+    const result = await sendPush({
+      subscription,
+      payload: { title: "t" },
+      vapid: await makeVapid(),
+      fetchImpl,
+    });
+    expect(result).toEqual({
+      outcome: "failed",
+      status: 302,
+      reason: "push service attempted a redirect",
+    });
+  });
+
   it("treats a transport failure as retryable with no status", async () => {
     const subscription = await makeSubscription();
     const { fetchImpl } = stubFetch(() => {
@@ -308,6 +330,31 @@ describe("sendPush — refusals that never reach the network", () => {
     });
     expect(result).toMatchObject({ outcome: "invalid", code: "invalid_subscription" });
     expect(captured).toHaveLength(0);
+  });
+
+  it("rejects http:, loopback/IP, and non-allowlisted endpoints without calling fetch", async () => {
+    const subscription = await makeSubscription();
+    const vapid = await makeVapid();
+    const disallowed = [
+      "http://fcm.googleapis.com/fcm/send/abc",
+      "http://127.0.0.1:8788/inert-marker",
+      "https://127.0.0.1/push/abc",
+      "https://[::1]/push/abc",
+      "https://localhost/push/abc",
+      "https://example.com/push/abc",
+      "https://fcm.googleapis.com:8443/fcm/send/abc",
+    ];
+    for (const endpoint of disallowed) {
+      const { fetchImpl, captured } = stubFetch(new Response(null, { status: 201 }));
+      const result = await sendPush({
+        subscription: { ...subscription, endpoint },
+        payload: { title: "t" },
+        vapid,
+        fetchImpl,
+      });
+      expect(result).toMatchObject({ outcome: "invalid", code: "invalid_subscription" });
+      expect(captured).toHaveLength(0);
+    }
   });
 
   it("reports a broken VAPID config distinctly from a broken subscription", async () => {

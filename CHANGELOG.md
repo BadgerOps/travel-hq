@@ -19,6 +19,16 @@ one this file records.
 
 ## Unreleased
 
+- **Web Push endpoints are now validated against trusted push service hosts and
+  redirects are blocked.** `POST /api/notifications/subscriptions`,
+  `NotificationRepo.registerPushSubscription`, `vapidAudience`, and `sendPush`
+  now require `https:` endpoints on the default port with no embedded
+  credentials and an allowlisted Web Push host (`fcm.googleapis.com`,
+  `updates.push.services.mozilla.com`, `push.services.mozilla.com`,
+  `web.push.apple.com`, `notify.windows.com`). `sendPush` passes
+  `redirect: "error"` to `fetch`, and `POST /api/notifications/test` returns
+  safe status-derived diagnostic messages instead of raw upstream response
+  bodies.
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

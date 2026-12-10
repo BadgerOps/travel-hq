@@ -246,11 +246,11 @@ describe("a household viewer and their OWN notification settings", () => {
   });
 
   it("may register and remove their own push device", async () => {
-    const subscription = await realSubscription("https://push.example.com/viewer-1");
+    const subscription = await realSubscription("https://fcm.googleapis.com/fcm/send/viewer-1");
     const created = await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", subscription));
     expect(created.status).toBe(201);
     const { device } = (await created.json()) as { device: { id: string; host: string } };
-    expect(device.host).toBe("push.example.com");
+    expect(device.host).toBe("fcm.googleapis.com");
 
     const removed = await request(appAs(viewer), `/api/notifications/subscriptions/${device.id}`, { method: "DELETE" });
     expect(removed.status).toBe(204);
@@ -325,55 +325,79 @@ describe("PUT /api/notifications/timezone", () => {
 
 describe("push subscriptions", () => {
   it("never returns the content-encryption secrets", async () => {
-    const subscription = await realSubscription("https://push.example.com/ava-1");
+    const subscription = await realSubscription("https://fcm.googleapis.com/fcm/send/ava-1");
     const created = await request(app, "/api/notifications/subscriptions", json("POST", subscription));
     const body = await created.text();
     // The endpoint IS returned (the client matches it against its own), but
     // p256dh and auth are the encryption secrets and must never leave.
-    expect(body).toContain("push.example.com/ava-1");
+    expect(body).toContain("fcm.googleapis.com/fcm/send/ava-1");
     expect(body).not.toContain(subscription.keys.p256dh);
     expect(body).not.toContain(subscription.keys.auth);
   });
 
   it("upserts on the endpoint, so re-registering one device does not double it", async () => {
-    const subscription = await realSubscription("https://push.example.com/ava-1");
+    const subscription = await realSubscription("https://fcm.googleapis.com/fcm/send/ava-1");
     await request(app, "/api/notifications/subscriptions", json("POST", subscription));
-    const again = await realSubscription("https://push.example.com/ava-1");
+    const again = await realSubscription("https://fcm.googleapis.com/fcm/send/ava-1");
     await request(app, "/api/notifications/subscriptions", json("POST", again));
     const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as { devices: unknown[] };
     expect(devices).toHaveLength(1);
   });
 
   it("lists only the caller's own devices", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/ava-1")));
-    await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/vi-1")));
+    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://fcm.googleapis.com/fcm/send/ava-1")));
+    await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://updates.push.services.mozilla.com/wpush/v2/vi-1")));
     const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as {
       devices: { endpoint: string }[];
     };
-    expect(devices.map((d) => d.endpoint)).toEqual(["https://push.example.com/ava-1"]);
+    expect(devices.map((d) => d.endpoint)).toEqual(["https://fcm.googleapis.com/fcm/send/ava-1"]);
   });
 
   it("404s a delete of somebody else's device id", async () => {
-    const created = await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/vi-1")));
+    const created = await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://updates.push.services.mozilla.com/wpush/v2/vi-1")));
     const { device } = (await created.json()) as { device: { id: string } };
     expect((await request(app, `/api/notifications/subscriptions/${device.id}`, { method: "DELETE" })).status).toBe(404);
   });
 
   it("rejects a body without the browser's keys with 400", async () => {
-    expect((await request(app, "/api/notifications/subscriptions", json("POST", { endpoint: "https://push.example.com/x" }))).status).toBe(400);
+    expect((await request(app, "/api/notifications/subscriptions", json("POST", { endpoint: "https://fcm.googleapis.com/fcm/send/x" }))).status).toBe(400);
+  });
+
+  it("rejects http, loopback/IP, credentialed, non-443, and non-allowlisted endpoints with 400", async () => {
+    for (const badEndpoint of [
+      "http://127.0.0.1:8788/inert-marker",
+      "http://fcm.googleapis.com/fcm/send/ava-1",
+      "https://127.0.0.1/push/ava-1",
+      "https://[::1]/push/ava-1",
+      "https://localhost/push/ava-1",
+      "https://push.example.com/ava-1",
+      "https://user:pass@fcm.googleapis.com/fcm/send/ava-1",
+      "https://fcm.googleapis.com:8443/fcm/send/ava-1",
+    ]) {
+      const res = await request(
+        app,
+        "/api/notifications/subscriptions",
+        json("POST", await realSubscription(badEndpoint)),
+      );
+      expect(res.status).toBe(400);
+    }
+    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as {
+      devices: unknown[];
+    };
+    expect(devices).toEqual([]);
   });
 });
 
 describe("POST /api/notifications/test", () => {
   it("reports success per device", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/ava-1")));
+    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://fcm.googleapis.com/fcm/send/ava-1")));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 201 })));
 
     const res = await request(app, "/api/notifications/test", json("POST", {}));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { results: { outcome: string; host: string; pruned: boolean }[] };
     expect(body.results).toEqual([
-      { id: expect.any(String), host: "push.example.com", outcome: "sent", status: 201, reason: null, pruned: false },
+      { id: expect.any(String), host: "fcm.googleapis.com", outcome: "sent", status: 201, reason: null, pruned: false },
     ]);
   });
 
@@ -383,7 +407,7 @@ describe("POST /api/notifications/test", () => {
    * row that is never pruned earns rate limits that hurt the live ones.
    */
   it("prunes an endpoint the push service reports as gone", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/dead")));
+    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://fcm.googleapis.com/fcm/send/dead")));
     vi.stubGlobal("fetch", vi.fn(async () => new Response("gone", { status: 410 })));
 
     const res = await request(app, "/api/notifications/test", json("POST", {}));
@@ -394,14 +418,64 @@ describe("POST /api/notifications/test", () => {
   });
 
   it("does NOT prune on a transient 503 — a bad afternoon is not a dead device", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/flaky")));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("later", { status: 503 })));
+    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://fcm.googleapis.com/fcm/send/flaky")));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("SECRET_INTERNAL_503_BODY", { status: 503 })));
 
     const res = await request(app, "/api/notifications/test", json("POST", {}));
-    const body = (await res.json()) as { results: { outcome: string; pruned: boolean }[] };
-    expect(body.results[0]).toMatchObject({ outcome: "retryable", pruned: false });
+    const body = (await res.json()) as { results: { outcome: string; pruned: boolean; reason: string | null }[] };
+    expect(body.results[0]).toMatchObject({
+      outcome: "retryable",
+      pruned: false,
+      reason: "Push service temporarily unavailable (HTTP 503)",
+    });
+    expect(body.results[0]?.reason).not.toContain("SECRET_INTERNAL_503_BODY");
     const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as { devices: unknown[] };
     expect(devices).toHaveLength(1);
+  });
+
+  it("does not reflect raw upstream error bodies or transport errors to the client", async () => {
+    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://fcm.googleapis.com/fcm/send/err")));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("SENSITIVE_UPSTREAM_BODY", { status: 400 })));
+
+    const rejected = await request(app, "/api/notifications/test", json("POST", {}));
+    const rejectedBody = (await rejected.json()) as { results: { outcome: string; status: number | null; reason: string | null }[] };
+    expect(rejectedBody.results[0]).toMatchObject({
+      outcome: "failed",
+      status: 400,
+      reason: "Push service rejected the request (HTTP 400)",
+    });
+    expect(rejectedBody.results[0]?.reason).not.toContain("SENSITIVE_UPSTREAM_BODY");
+
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("redirect mode is set to error for http://127.0.0.1:9999/secret");
+    }));
+    const netErr = await request(app, "/api/notifications/test", json("POST", {}));
+    const netErrBody = (await netErr.json()) as { results: { outcome: string; status: number | null; reason: string | null }[] };
+    expect(netErrBody.results[0]).toMatchObject({
+      outcome: "retryable",
+      status: null,
+      reason: "Could not reach the push service",
+    });
+    expect(netErrBody.results[0]?.reason).not.toContain("127.0.0.1");
+  });
+
+  it("refuses a pre-existing stored invalid endpoint without calling fetch", async () => {
+    const sub = await realSubscription("http://127.0.0.1:9999/inert-marker");
+    await env.DB.prepare(
+      `INSERT INTO push_subscription (id, user_id, endpoint, p256dh, auth, created_at, failure_count)
+       VALUES (?, ?, ?, ?, ?, ?, 0)`,
+    )
+      .bind("legacy-bad", "u-ava", sub.endpoint, sub.keys.p256dh, sub.keys.auth, "2026-07-01T00:00:00.000Z")
+      .run();
+
+    const fetchSpy = vi.fn(async () => new Response("should not be called", { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await request(app, "/api/notifications/test", json("POST", {}));
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const body = (await res.json()) as { results: { outcome: string; status: number | null }[] };
+    expect(body.results[0]).toMatchObject({ outcome: "invalid", status: null });
   });
 
   it("answers 200 with an explanation when no device is registered", async () => {
@@ -411,14 +485,14 @@ describe("POST /api/notifications/test", () => {
   });
 
   it("answers 200 with an explanation when the server has no VAPID key", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/ava-1")), unconfiguredEnv);
+    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://fcm.googleapis.com/fcm/send/ava-1")), unconfiguredEnv);
     const res = await request(app, "/api/notifications/test", json("POST", {}), unconfiguredEnv);
     expect(res.status).toBe(200);
     expect((await res.json() as { error: string }).error).toMatch(/not configured/i);
   });
 
   it("is available to a viewer, who has their own devices to prove out", async () => {
-    await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/vi-1")));
+    await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://web.push.apple.com/vi-1")));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 201 })));
     const res = await request(appAs(viewer), "/api/notifications/test", json("POST", {}));
     expect(res.status).toBe(200);
