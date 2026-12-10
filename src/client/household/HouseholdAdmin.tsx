@@ -74,7 +74,7 @@ export function HouseholdAdmin({
 
   return (
     <section className="card settings-form" aria-label="Household">
-      <h4 style={{ margin: 0 }}>Household</h4>
+      <h2 className="heading-section" style={{ margin: 0 }}>Household</h2>
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
           {error}
@@ -101,7 +101,7 @@ export function HouseholdAdmin({
       </div>
 
       <hr className="hr" />
-      <h6 className="section-kicker">Delete household</h6>
+      <h3 className="section-kicker">Delete household</h3>
       <p className="text-muted field-hint" style={{ margin: 0 }}>
         Deletes every trip, booking, person and setting in this household, for everyone in it. This
         cannot be undone. Type the household's name to confirm.

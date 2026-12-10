@@ -120,7 +120,7 @@ export function InboundEmailDetailDialog({
         )}
 
         <hr className="hr" style={{ margin: "4px 0" }} />
-        <h5 style={{ margin: 0 }}>Parsed bookings</h5>
+        <h3 className="heading-subsection" style={{ margin: 0 }}>Parsed bookings</h3>
         {fetchError && <p className="warning" role="alert" style={{ margin: 0 }}>{fetchError}</p>}
         {detail === null && !fetchError && (
           <p className="text-muted" role="status" style={{ margin: 0 }}>
@@ -135,7 +135,7 @@ export function InboundEmailDetailDialog({
         {detail !== null && (
           <>
             <hr className="hr" style={{ margin: "4px 0" }} />
-            <h5 style={{ margin: 0 }}>Email content</h5>
+            <h3 className="heading-subsection" style={{ margin: 0 }}>Email content</h3>
             {detail.textBody ? (
               <details>
                 <summary>Message text</summary>

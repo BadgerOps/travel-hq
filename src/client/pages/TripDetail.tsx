@@ -17,6 +17,7 @@ import { formatDateRange, resolveTripState, tripStateBadge } from "../lib/dates.
 import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
 import "../trip/trip.css";
 import { errorMessage } from "../lib/errors.js";
+import { usePageTitle } from "../lib/usePageTitle.js";
 import { Dialog } from "../components/Dialog.js";
 import { PersonChips } from "../components/PersonChip.js";
 import { TripForm } from "../components/TripForm.js";
@@ -195,6 +196,7 @@ export function TripDetail({
   today?: string;
 }) {
   const [trip, setTrip] = useState<Trip | null | undefined>(undefined);
+  usePageTitle(trip ? trip.title : "Trip");
   const [bookings, setBookings] = useState<Booking[]>([]);
   // Bumped each time bookings arrive from the server -- even unchanged ones --
   // so a sharing control can drop a response the refresh superseded (#96).
@@ -437,7 +439,7 @@ export function TripDetail({
         <div className="banner-content">
           <div className="banner-title-block">
             <div className="banner-title-row">
-              <h2>{trip.title}</h2>
+              <h1 className="heading-banner">{trip.title}</h1>
               {sharedTrip ? (
                 <span className="tag tag-shared trip-shared-tag">
                   <UsersThree size={12} aria-hidden="true" /> Shared by{" "}

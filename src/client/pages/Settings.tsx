@@ -336,11 +336,11 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />
             <form noValidate onSubmit={save} className="card settings-form">
-              <h4>Extraction agent</h4>
+              <h2 className="heading-section">Extraction agent</h2>
               {saveError && <p className="warning" role="alert" style={{ margin: 0 }}>{saveError}</p>}
               {saved && <p className="text-muted" role="status" style={{ margin: 0 }}>Settings saved.</p>}
 
-              <h6 className="section-kicker">Email ingest</h6>
+              <h3 className="section-kicker">Email ingest</h3>
               <div className="field">
                 <label htmlFor="st-forward">Forward address</label>
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -380,7 +380,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   day counts come from the same constants the purge enforces,
                   so this paragraph cannot drift away from the behaviour. */}
               <div className="settings-retention">
-                <h6 className="section-kicker" style={{ margin: 0 }}>What is kept, and for how long</h6>
+                <h3 className="section-kicker" style={{ margin: 0 }}>What is kept, and for how long</h3>
                 <p className="text-muted" style={{ margin: 0 }}>
                   Forwarded mail is stored encrypted, with the same key ring that protects
                   passport and confirmation numbers. The full message is kept for{" "}
@@ -398,7 +398,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               </div>
 
               <hr className="hr" />
-              <h6 className="section-kicker">Extraction model</h6>
+              <h3 className="section-kicker">Extraction model</h3>
               {(usage || byoAnthropic) && (
                 <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />
               )}
@@ -489,7 +489,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               </div>
 
               <hr className="hr" />
-              <h6 className="section-kicker">Household guidance</h6>
+              <h3 className="section-kicker">Household guidance</h3>
               <div className="field">
                 <label htmlFor="st-instructions">Household extraction instructions</label>
                 <textarea id="st-instructions" className="input" rows={5}
@@ -505,7 +505,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             </form>
 
             <form onSubmit={runTest} className="card settings-form">
-              <h4><Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction</h4>
+              <h2 className="heading-section"><Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction</h2>
               <p className="text-muted" style={{ margin: 0 }}>
                 Paste a confirmation to preview extraction. No bookings are saved.
                 Workers AI tests count toward your household limits.
@@ -534,7 +534,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
           <div className="rail settings-rail">
             <section aria-label="Recent ingest activity">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+                <h2 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h2>
                 <Link href="/extractions" style={{ fontSize: 12, textDecoration: "none" }}>
                   View all →
                 </Link>
@@ -626,7 +626,7 @@ function shortRef(id: string): string {
 function RevealLog({ entries }: { entries: AuditEntry[] }) {
   return (
     <section aria-label="Reveal activity">
-      <h4 className="section-kicker" style={{ margin: 0 }}>Reveal activity</h4>
+      <h2 className="section-kicker" style={{ margin: 0 }}>Reveal activity</h2>
       {entries.length === 0 ? (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
           <span className="card-title">
@@ -681,7 +681,7 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
 function AboutBuild() {
   return (
     <section aria-label="About this build">
-      <h4 className="section-kicker" style={{ margin: 0 }}>About this build</h4>
+      <h2 className="section-kicker" style={{ margin: 0 }}>About this build</h2>
       <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
         <span className="card-title">
           <Info size={16} style={{ marginRight: 6 }} />
@@ -711,7 +711,7 @@ function SettingsHeader() {
   return (
     <header className="page-header">
       <div className="page-title-group">
-        <h3>Settings</h3>
+        <h1 className="heading-page">Settings</h1>
         <p className="page-subline">How the email ingest agent works for this household.</p>
       </div>
     </header>

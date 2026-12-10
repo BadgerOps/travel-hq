@@ -215,12 +215,12 @@ function DuplicateGroupReview({
 
   return (
     <section className="dup-group" aria-label={REASON_TEXT[group.reason]}>
-      <h6 className="section-kicker">
+      <h3 className="section-kicker">
         {REASON_TEXT[group.reason]}
         {group.confidence === "medium" && (
           <span className="tag tag-neutral dup-tag">Might not be</span>
         )}
-      </h6>
+      </h3>
 
       <div className="dup-options">
         {group.bookings.map((booking) => (

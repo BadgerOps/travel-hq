@@ -8,6 +8,7 @@
 .packet-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .packet-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .packet-note { margin: -12px 0 0; font-size: 12px; color: var(--color-neutral-500); }
+.packet-section h3,
 .packet-section h4 { font-size: 16px; margin-bottom: 10px; }
 .packet-day { margin-bottom: 12px; }
 .packet-day-label { font-size: 13px; margin: 0 0 6px; color: var(--color-neutral-300); }

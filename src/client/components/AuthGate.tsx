@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { api as defaultApi } from "../api/client.js";
 import { useHouseholds } from "../api/identity.js";
 import { errorMessage } from "../lib/errors.js";
+import { usePageTitle } from "../lib/usePageTitle.js";
 
 /**
  * The two states that are not an ordinary page (#85, #90):
@@ -42,9 +43,10 @@ function currentPath(): string {
  * 404; the way back in is a reload, which sends Access through its own login.
  */
 function SignedOut({ signIn }: { signIn: "google" | "access" | null }) {
+  usePageTitle("Sign in");
   return (
     <main className="auth-gate">
-      <h2>Travel HQ</h2>
+      <h1 className="heading-banner">Travel HQ</h1>
       <p className="text-muted">You are signed out.</p>
       {signIn === "google" ? (
         <a className="btn btn-primary" href={signInHref()}>
@@ -60,6 +62,7 @@ function SignedOut({ signIn }: { signIn: "google" | "access" | null }) {
 }
 
 function NoHousehold({ api }: { api: Pick<typeof defaultApi, "households"> }) {
+  usePageTitle("Create household");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +87,7 @@ function NoHousehold({ api }: { api: Pick<typeof defaultApi, "households"> }) {
 
   return (
     <main className="auth-gate">
-      <h2>You're not in a household yet</h2>
+      <h1 className="heading-banner">You're not in a household yet</h1>
       <p className="text-muted">
         Open an invite link from a household owner to join theirs, or create a household of your own.
       </p>

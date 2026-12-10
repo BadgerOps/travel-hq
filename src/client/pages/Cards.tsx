@@ -232,7 +232,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Cards</h3>
+          <h1 className="heading-page">Cards</h1>
           <p className="page-subline">
             The household card portfolio: points balances and the credits each card carries, so
             nothing expires unused. Card numbers are never stored.
@@ -279,7 +279,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
         <>
           {totalUnspent > 0 && (
             <section className="card cards-summary">
-              <h6 className="card-kicker">Unspent credits</h6>
+              <h2 className="card-kicker">Unspent credits</h2>
               <div className="stat-big">
                 {formatMoney(totalUnspent)}{" "}
                 <span className="stat-note">still on the table this period, across every card</span>

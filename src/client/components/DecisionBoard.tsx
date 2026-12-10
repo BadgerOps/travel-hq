@@ -88,9 +88,9 @@ export function DecisionBoard({
     <section className="decision-board" aria-labelledby="decision-board-title">
       <header className="decision-board-head">
         <span className="card-kicker">Pre-Booking Decision Board</span>
-        <h3 id="decision-board-title" className="decision-board-title">
+        <h2 id="decision-board-title" className="decision-board-title">
           Decisions
-        </h3>
+        </h2>
         <p className="text-muted decision-board-desc">
           {cardsEnabled
             ? "Compare alternatives before adding a winner to your itinerary. Credit estimates use the selected unused statement credit; they do not reserve or spend it."
@@ -141,7 +141,7 @@ export function DecisionBoard({
           <section className="card decision-group" key={g.id} aria-label={g.title}>
             <div className="decision-group-head">
               <div className="decision-group-title">
-                <h4>{g.title}</h4>
+                <h3>{g.title}</h3>
                 {decided ? (
                   <span className="tag tag-ok">Decided</span>
                 ) : (
@@ -338,7 +338,7 @@ function OptionCard({
           </span>
         )}
       </div>
-      <h5 className="card-title option-title">{o.title}</h5>
+      <h4 className="card-title option-title">{o.title}</h4>
       {(o.location || o.starts_at || o.ends_at) && (
         <div className="option-meta">
           {o.location && (

@@ -198,7 +198,7 @@ export function ImportReviewQueue({
     <section aria-labelledby="import-review-title" className="import-queue">
       <div className="import-queue-head">
         <div>
-          <h4 id="import-review-title">Pending review</h4>
+          <h3 id="import-review-title" className="heading-section">Pending review</h3>
           <p className="text-muted">
             Accept suggested matches or combine selected imports into a new trip.
           </p>

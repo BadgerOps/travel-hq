@@ -108,9 +108,9 @@ export function CancellationRadar({
     <section className="radar-strip cancel-radar" aria-labelledby="cancel-radar-title">
       <div className="cancel-radar-head">
         <div className="cancel-radar-heading">
-          <h6 id="cancel-radar-title" className="card-kicker cancel-radar-kicker">
+          <h2 id="cancel-radar-title" className="card-kicker cancel-radar-kicker">
             <Timer size={13} aria-hidden="true" /> Free-cancellation radar
-          </h6>
+          </h2>
           <span className="cancel-radar-note">Deadlines in the next 14 days</span>
         </div>
         <span className="tag tag-warn cancel-radar-count">

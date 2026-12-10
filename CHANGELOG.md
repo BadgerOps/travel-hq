@@ -19,6 +19,9 @@ one this file records.
 
 ## Unreleased
 
+- **Accessibility: shell landmarks, skip link, per-route page titles, and semantic heading hierarchy.**
+  Added a keyboard-focusable "Skip to main content" link at the top of `Shell`, wrapped the top bar in a `<header>` banner landmark with only primary navigation links inside `<nav aria-label="Primary">`, added `id="main-content"` and `tabIndex={-1}` to `<main>`, and removed nested `<main>` landmarks on `/trip-invite`. Added a `usePageTitle` hook so every route updates `document.title` (including dynamic trip titles on `/trips/:id` and `/trip-invite`). Decoupled heading font sizes from HTML tag levels via `.heading-*` classes, promoted each view's primary heading to `<h1>`, and leveled child headings sequentially across all routes without changing visual styling.
+
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

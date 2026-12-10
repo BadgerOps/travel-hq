@@ -70,7 +70,7 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>You</h3>
+          <h1 className="heading-page">You</h1>
           <p className="page-subline">
             Your own details and travel documents, and the notifications this account
             receives. Only you and a household admin can edit this.
@@ -202,12 +202,12 @@ function MeProfile({
       )}
 
       <section className="card settings-form" aria-label="Your details">
-        <h4>Your details</h4>
+        <h2 className="heading-section">Your details</h2>
         <PersonDetailFields idPrefix="me" fields={fields} />
       </section>
 
       <section className="card settings-form" aria-label="Your documents">
-        <h4>Your documents</h4>
+        <h2 className="heading-section">Your documents</h2>
         <p className="text-muted" style={{ margin: 0 }}>
           Numbers are stored encrypted and shown masked. Revealing one is recorded in the
           household activity log, marked as your own.

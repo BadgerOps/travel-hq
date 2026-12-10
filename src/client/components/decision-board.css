@@ -26,6 +26,7 @@
   gap: 10px; flex-wrap: wrap;
 }
 .decision-group-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.decision-group-title h3,
 .decision-group-title h4 { margin: 0; font-size: 18px; }
 .decision-group-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .decision-empty { margin: 0; font-size: 13px; }

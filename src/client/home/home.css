@@ -4,6 +4,7 @@
 
 /* Hero kicker row: "Next up · in 40 min" left, "then 3 more today" right. */
 .hero-kicker-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.hero-kicker-row h2,
 .hero-kicker-row h6 { margin: 0; }
 .hero-kicker-row .hero-more {
   margin-left: auto; flex: none;

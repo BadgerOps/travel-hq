@@ -121,7 +121,7 @@ export function HouseholdMembers({
 
   return (
     <section className="card settings-form" aria-label="Household members" id="members">
-      <h4 style={{ margin: 0 }}>Members</h4>
+      <h2 className="heading-section" style={{ margin: 0 }}>Members</h2>
       <p className="text-muted field-hint" style={{ margin: 0 }}>
         Everyone who is in this household or can reach it. Adding somebody here is what makes them
         part of it — their travel documents live on their own profile.
@@ -363,9 +363,9 @@ function InviteForm({
   return (
     <>
       <div className="hr" />
-      <h5 className="section-kicker" style={{ margin: 0 }}>
+      <h3 className="section-kicker" style={{ margin: 0 }}>
         {googleSignIn ? "Add someone directly" : "Invite someone"}
-      </h5>
+      </h3>
 
       {/* THE SENTENCE THIS FORM CANNOT DO WITHOUT.
           Under Cloudflare Access, inviting writes database rows and sends
@@ -506,9 +506,9 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
   return (
     <>
       <div className="hr" />
-      <h5 className="section-kicker" style={{ margin: 0 }}>
+      <h3 className="section-kicker" style={{ margin: 0 }}>
         Invite by email &amp; link
-      </h5>
+      </h3>
       <p className="member-invite-note" role="note">
         Sends a formatted invite email and generates a one-time link valid for 14 days (only for
         someone signing in with Google as that address).

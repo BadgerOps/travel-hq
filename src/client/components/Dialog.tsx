@@ -110,9 +110,9 @@ export function Dialog({
         tabIndex={-1}
       >
         <div className="dialog-header">
-          <h4 id={titleId} className="dialog-title" style={{ margin: 0 }}>
+          <h2 id={titleId} className="dialog-title heading-section" style={{ margin: 0 }}>
             {title}
-          </h4>
+          </h2>
           {subtitle && <span className="text-muted" style={{ fontSize: 12 }}>{subtitle}</span>}
           <button
             type="button"

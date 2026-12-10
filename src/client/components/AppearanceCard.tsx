@@ -52,9 +52,9 @@ export function AppearanceCard({ api = defaultApi }: { api?: AccountApi }) {
     <section className="card appearance-card" aria-label="Appearance">
       <div className="appearance-head">
         <div>
-          <h4>
+          <h2 className="heading-section">
             {activeId === "dark" ? <Moon size={17} /> : <Sun size={17} />} Appearance
-          </h4>
+          </h2>
           <p className="text-muted">
             Switch between Light and Dark mode for Aurora Field. Your choice syncs across all your devices.
           </p>
