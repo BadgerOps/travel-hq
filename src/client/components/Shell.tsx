@@ -4,6 +4,7 @@ import { api as defaultApi } from "../api/client.js";
 import { useHouseholds } from "../api/identity.js";
 import {
   CheckSquare,
+  CloudSlash,
   House,
   HouseLine,
   Moon,
@@ -15,6 +16,10 @@ import {
 } from "@phosphor-icons/react";
 import { applyTheme, useTheme } from "../lib/theme.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { formatSyncedAgo, setLastSyncedAt, useConnectivity } from "../lib/connectivity.js";
+import { clearOfflineCache } from "../lib/offlineCache.js";
+import { resetPrefetchState } from "../lib/offlinePrefetch.js";
+import { setOfflineUserRole } from "../api/client.js";
 
 /* `householdWide` marks the destinations that are about EVERYONE's data, and
    an invite-only viewer is filtered out of them below.
@@ -53,6 +58,8 @@ export function Shell({
   const sharedOnly = identity?.role === "viewer";
   const themeId = useTheme();
   const nextTheme = themeId === "dark" ? "light" : "dark";
+  const { online, lastSyncedAt } = useConnectivity();
+  const syncedAgo = formatSyncedAgo(lastSyncedAt);
 
   function toggleTheme() {
     applyTheme(nextTheme);
@@ -123,6 +130,16 @@ export function Shell({
         )}
       </nav>
 
+      {!online && (
+        <div className="offline-banner" role="status" data-testid="offline-banner">
+          <CloudSlash size={16} weight="bold" aria-hidden="true" />
+          <span>
+            You are offline · Showing saved trips
+            {syncedAgo ? ` (synced ${syncedAgo})` : ""}
+          </span>
+        </div>
+      )}
+
       <main className="page">{children}</main>
       <BottomTabs sharedOnly={sharedOnly} />
     </>
@@ -169,6 +186,10 @@ function AccountMenu({
   }
 
   async function signOut() {
+    setOfflineUserRole(null);
+    setLastSyncedAt(null);
+    resetPrefetchState();
+    await clearOfflineCache().catch(() => undefined);
     await api.auth.logout().catch(() => undefined);
     window.location.assign("/");
   }

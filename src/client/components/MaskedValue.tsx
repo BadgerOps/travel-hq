@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useCanReveal } from "../api/identity.js";
+import { isOfflineError } from "../lib/errors.js";
+import { isOfflineNow } from "../lib/connectivity.js";
 
 export function MaskedValue({
   masked,
@@ -28,7 +30,7 @@ export function MaskedValue({
 }) {
   const canReveal = useCanReveal();
   const [revealed, setRevealed] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"denied" | "offline" | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (masked === null) return null;
@@ -51,7 +53,18 @@ export function MaskedValue({
   // reveal did not happen for some other reason (the row changed under you,
   // the request did not land), and claiming a permission problem would send
   // you asking an owner to fix something that is not broken.
-  if (failed) {
+  if (failed === "offline") {
+    return (
+      <span
+        className="warning"
+        title="Connect to the internet to reveal this number"
+      >
+        {masked} · unavailable offline
+      </span>
+    );
+  }
+
+  if (failed === "denied") {
     return own ? (
       <span className="warning">
         {masked} · could not be revealed
@@ -77,15 +90,13 @@ export function MaskedValue({
           // A stored mask implies a stored value, so null here means the row
           // changed under us. Treated as a failure rather than rendered as an
           // empty string, which would read as "your passport number is blank".
-          if (value === null) setFailed(true);
+          if (value === null) setFailed("denied");
           else setRevealed(value);
-        } catch {
-          // The reveal endpoints return a deliberately generic body (403
-          // "Forbidden", 500 "Internal error"), so there is no detail worth
-          // surfacing -- only the fact that it did not happen. Swallowing
-          // this without setting state is what left a viewer with a button
-          // that visibly did nothing.
-          setFailed(true);
+        } catch (err) {
+          // Distinguish offline failures (uncached reveal with no network)
+          // from server permission refusals so travelers don't get told
+          // "not allowed to see this" in airplane mode.
+          setFailed(isOfflineError(err) || isOfflineNow() ? "offline" : "denied");
         } finally {
           setBusy(false);
         }

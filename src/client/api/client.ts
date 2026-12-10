@@ -56,6 +56,8 @@ import type {
   TimezoneSource,
   UpdateNotificationPreferencesInput,
 } from "./types.js";
+import { markOffline, markOnline, recordSyncedAt } from "../lib/connectivity.js";
+import { offlineCache as defaultOfflineCache, type OfflineCache } from "../lib/offlineCache.js";
 
 export class ApiError extends Error {
   constructor(
@@ -135,11 +137,28 @@ export function setActiveHousehold(id: string | null): void {
   }
 }
 
+let activeUserRole: Identity["role"] | null = null;
+
+export function setOfflineUserRole(role: Identity["role"] | null): void {
+  activeUserRole = role;
+}
+
+export function getOfflineUserRole(): Identity["role"] | null {
+  return activeUserRole;
+}
+
 export type ApiConfig = {
   fetch?: typeof globalThis.fetch;
   baseUrl?: string;
   /** Where the active household id comes from; defaults to the shared store above. */
   household?: () => string | null;
+  /**
+   * Optional IndexedDB cache override. Defaults to the shared browser
+   * IndexedDB cache; pass `false` to disable caching completely.
+   */
+  offlineCache?: OfflineCache | false;
+  /** Optional role accessor for confirmation-cache viewer guardrails. */
+  userRole?: () => Identity["role"] | null;
 };
 
 export type HouseholdEntry = { id: string; name: string; role: "owner" | "admin" | "viewer"; active: boolean };
@@ -176,6 +195,13 @@ export function createApi(config: ApiConfig = {}) {
   const doFetch = config.fetch ?? globalThis.fetch;
   const baseUrl = config.baseUrl ?? "";
   const household = config.household ?? getActiveHousehold;
+  const cache: OfflineCache | null =
+    config.offlineCache === false ? null : (config.offlineCache ?? defaultOfflineCache);
+  const getUserRole = config.userRole ?? getOfflineUserRole;
+
+  function cachePartitionKey(): string {
+    return household() ?? "__default__";
+  }
 
   /**
    * Attaches X-Travel-HQ-Household once a household is selected. Left
@@ -192,11 +218,28 @@ export function createApi(config: ApiConfig = {}) {
   }
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await doFetch(`${baseUrl}${path}`, {
-      credentials: "same-origin",
-      ...withHousehold(init),
-    });
+    let res: Response;
+    try {
+      res = await doFetch(`${baseUrl}${path}`, {
+        credentials: "same-origin",
+        ...withHousehold(init),
+      });
+    } catch {
+      markOffline();
+      throw new ApiError(
+        `${path} failed: Offline`,
+        0,
+        "You are offline.",
+        undefined,
+        undefined,
+        "offline",
+      );
+    }
+    markOnline();
     if (!res.ok) {
+      if (res.status === 401) {
+        void cache?.clearAll();
+      }
       let detail = res.statusText;
       let fromBody: string | undefined;
       let issues: unknown;
@@ -236,6 +279,46 @@ export function createApi(config: ApiConfig = {}) {
     return (await res.json()) as T;
   }
 
+  /**
+   * Network-first IndexedDB cache for read-only trip/itinerary/traveler data.
+   * On success, writes the response keyed by active household ID with a
+   * `syncedAt` timestamp. On network failure (status 0, code "offline"), falls
+   * back to the cached entry for the active household if one exists.
+   */
+  async function cachedRead<T>(
+    resourceKey: string,
+    fetcher: () => Promise<T>,
+    partitionOverride?: string,
+  ): Promise<T> {
+    const partition = partitionOverride ?? cachePartitionKey();
+    try {
+      const data = await fetcher();
+      if (cache) {
+        const syncedAt = Date.now();
+        await cache.putRecord(partition, resourceKey, data, syncedAt);
+        recordSyncedAt(syncedAt);
+      }
+      return data;
+    } catch (err) {
+      if (cache && err instanceof ApiError && err.status === 0 && err.code === "offline") {
+        const cached = await cache.getRecord<T>(partition, resourceKey);
+        if (cached) {
+          recordSyncedAt(cached.syncedAt);
+          return cached.data;
+        }
+      }
+      throw err;
+    }
+  }
+
+  async function resolveCachedTrip(partition: string, tripId: string): Promise<Trip | null> {
+    if (!cache) return null;
+    const direct = await cache.getRecord<Trip>(partition, `trips:get:${tripId}`);
+    if (direct?.data) return direct.data;
+    const list = await cache.getRecord<Trip[]>(partition, "trips:list");
+    return list?.data?.find((t) => t.id === tripId) ?? null;
+  }
+
   const seg = (s: string) => encodeURIComponent(s);
 
   /**
@@ -269,13 +352,19 @@ export function createApi(config: ApiConfig = {}) {
         headers: { "content-type": "application/json" },
       }),
     },
-    me: () => request<Identity>("/api/me"),
+    me: () =>
+      cachedRead("me", async () => {
+        const identity = await request<Identity>("/api/me");
+        if (!config.userRole) setOfflineUserRole(identity.role);
+        return identity;
+      }),
     /**
      * Account-level (#90): every household the signed-in user belongs to.
      * Answers without a household selected -- this is how one gets chosen.
      */
     households: {
-      list: () => request<HouseholdEntry[]>("/api/households"),
+      list: () =>
+        cachedRead("households:list", () => request<HouseholdEntry[]>("/api/households"), "__account__"),
       /** Persists the switcher's choice on the server session. */
       select: (householdId: string) =>
         request<HouseholdEntry>("/api/households/active", jsonBody("PUT", { householdId })),
@@ -300,7 +389,7 @@ export function createApi(config: ApiConfig = {}) {
         request<{ url: string }>("/auth/google/start", jsonBody("POST", { invite, next })),
     },
     people: {
-      list: () => request<Person[]>("/api/people"),
+      list: () => cachedRead("people:list", () => request<Person[]>("/api/people")),
       /**
        * Your own profile, or `undefined` when you have none.
        *
@@ -329,23 +418,66 @@ export function createApi(config: ApiConfig = {}) {
         request<Person>(`/api/people/${seg(id)}`, jsonBody("PUT", input)),
     },
     trips: {
-      list: () => request<Trip[]>("/api/trips"),
-      get: (tripId: string) => request<Trip>(`/api/trips/${seg(tripId)}`),
+      list: () => cachedRead("trips:list", () => request<Trip[]>("/api/trips")),
+      get: (tripId: string) =>
+        cachedRead(`trips:get:${tripId}`, () => request<Trip>(`/api/trips/${seg(tripId)}`)),
       bookings: (tripId: string) =>
-        request<Booking[]>(`/api/trips/${seg(tripId)}/bookings`),
-      revealConfirmation: (tripId: string, bookingId: string) =>
-        request<{ value: string | null }>(
-          `/api/trips/${seg(tripId)}/bookings/${seg(bookingId)}/reveal`,
-          jsonBody("POST", {}),
+        cachedRead(`trips:bookings:${tripId}`, () =>
+          request<Booking[]>(`/api/trips/${seg(tripId)}/bookings`),
         ),
+      revealConfirmation: async (tripId: string, bookingId: string) => {
+        const partition = cachePartitionKey();
+        const isViewer = async () => {
+          if (getUserRole() === "viewer") return true;
+          const trip = await resolveCachedTrip(partition, tripId);
+          return trip?.accessRole === "viewer";
+        };
+        try {
+          const result = await request<{ value: string | null }>(
+            `/api/trips/${seg(tripId)}/bookings/${seg(bookingId)}/reveal`,
+            jsonBody("POST", {}),
+          );
+          if (cache && result.value !== null && !(await isViewer())) {
+            const trip = await resolveCachedTrip(partition, tripId);
+            const tripEndDate = trip?.endsOn ?? trip?.startsOn ?? null;
+            await cache.putConfirmation(partition, tripId, bookingId, result.value, tripEndDate);
+          }
+          return result;
+        } catch (err) {
+          if (
+            cache &&
+            err instanceof ApiError &&
+            err.status === 0 &&
+            err.code === "offline" &&
+            !(await isViewer())
+          ) {
+            const cached = await cache.getConfirmation(partition, tripId, bookingId);
+            if (cached) {
+              recordSyncedAt(cached.syncedAt);
+              return { value: cached.value };
+            }
+          }
+          throw err;
+        }
+      },
       itinerary: (tripId: string, personId?: string) =>
-        request<ItineraryDay[]>(
-          `/api/trips/${seg(tripId)}/itinerary${
-            personId ? `?personId=${encodeURIComponent(personId)}` : ""
-          }`,
+        cachedRead(
+          personId ? `trips:itinerary:${tripId}:${personId}` : `trips:itinerary:${tripId}`,
+          () =>
+            request<ItineraryDay[]>(
+              `/api/trips/${seg(tripId)}/itinerary${
+                personId ? `?personId=${encodeURIComponent(personId)}` : ""
+              }`,
+            ),
         ),
-      rollup: (tripId: string) => request<TripRollup>(`/api/trips/${seg(tripId)}/rollup`),
-      travelers: (tripId: string) => request<Person[]>(`/api/trips/${seg(tripId)}/travelers`),
+      rollup: (tripId: string) =>
+        cachedRead(`trips:rollup:${tripId}`, () =>
+          request<TripRollup>(`/api/trips/${seg(tripId)}/rollup`),
+        ),
+      travelers: (tripId: string) =>
+        cachedRead(`trips:travelers:${tripId}`, () =>
+          request<Person[]>(`/api/trips/${seg(tripId)}/travelers`),
+        ),
       create: (input: CreateTripInput) => request<Trip>("/api/trips", jsonBody("POST", input)),
       update: (tripId: string, input: UpdateTripInput) =>
         request<Trip>(`/api/trips/${seg(tripId)}`, jsonBody("PUT", input)),

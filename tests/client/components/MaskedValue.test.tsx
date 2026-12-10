@@ -71,4 +71,19 @@ describe("MaskedValue", () => {
     await userEvent.click(screen.getByRole("button"));
     expect(await screen.findByText(/not allowed to see this/i)).toBeInTheDocument();
   });
+
+  it("shows an offline-specific message when an uncached reveal fails offline", async () => {
+    const { ApiError } = await import("../../../src/client/api/client.js");
+    render(
+      <MaskedValue
+        masked="••••X4T2"
+        onReveal={async () => {
+          throw new ApiError("/reveal failed: Offline", 0, "You are offline.", undefined, undefined, "offline");
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button"));
+    expect(await screen.findByText(/unavailable offline/i)).toBeInTheDocument();
+    expect(screen.queryByText(/not allowed to see this/i)).not.toBeInTheDocument();
+  });
 });

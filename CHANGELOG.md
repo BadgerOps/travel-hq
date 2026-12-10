@@ -19,6 +19,17 @@ one this file records.
 
 ## Unreleased
 
+- **Offline itinerary cache & offline banner**: Read-only trip, booking,
+  itinerary, traveler, and cost rollup requests now use a network-first
+  IndexedDB cache (`travel-hq-offline`) partitioned by active household ID,
+  with background prefetching for active and upcoming trips. Previously
+  revealed booking confirmation numbers are cached with a TTL capped at 7 days
+  or the trip's end date (never cached for viewer roles, and identity documents
+  such as passports and KTNs are never cached). A compact offline banner in the
+  shell displays the last sync time, mutating controls are disabled while
+  offline, uncached offline requests show an offline-specific message, and
+  signing out or receiving HTTP 401 wipes all IndexedDB stores.
+
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

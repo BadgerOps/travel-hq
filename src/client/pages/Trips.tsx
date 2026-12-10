@@ -9,6 +9,7 @@ import { TripForm } from "../components/TripForm.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { UpgradePrompt, useBilling } from "../components/UpgradePrompt.js";
 import { useCanWrite } from "../api/identity.js";
+import { useIsOffline } from "../lib/connectivity.js";
 import "../home/home.css";
 
 export function Trips({
@@ -25,6 +26,7 @@ export function Trips({
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const canWrite = useCanWrite();
+  const offline = useIsOffline();
   const billing = useBilling(api);
   const atFreeTripCap = Boolean(
     billing?.billingEnforced &&
@@ -83,7 +85,14 @@ export function Trips({
         </div>
         <div className="page-actions">
           {canWrite && (
-            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={offline}
+              aria-disabled={offline || undefined}
+              title={offline ? "Unavailable while offline" : undefined}
+              onClick={() => setCreating(true)}
+            >
               <Plus size={14} /> New trip
             </button>
           )}
@@ -129,7 +138,14 @@ export function Trips({
             Settings first if you have not — a trip with no travellers has no day view.
           </p>
           {canWrite && (
-            <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={offline}
+              aria-disabled={offline || undefined}
+              title={offline ? "Unavailable while offline" : undefined}
+              onClick={() => setCreating(true)}
+            >
               <Plus size={14} /> New trip
             </button>
           )}
