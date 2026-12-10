@@ -869,7 +869,9 @@ describe("household role checks and revoked trip guest subscription pruning", ()
 
   it("blocks household viewer accounts from unshared trips while allowing active trip guests and household admins", async () => {
     const created = "2026-09-01T00:00:00.000Z";
-    await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES ('u-viewer','viewer@example.com',?)")
+    await env.DB.prepare(
+      "INSERT INTO user (id,email,created_at) VALUES ('u-viewer','viewer@example.com',?)",
+    )
       .bind(created)
       .run();
     await env.DB.prepare(
@@ -882,8 +884,9 @@ describe("household role checks and revoked trip guest subscription pruning", ()
       .run();
     // Even with stale/implicit links (booking_person and notification_subscription) on unshared trip t1,
     // a household viewer with no trip_member row must receive nothing.
-    await env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-viewer')")
-      .run();
+    await env.DB.prepare(
+      "INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-viewer')",
+    ).run();
     await env.DB.prepare(
       `INSERT INTO notification_subscription (id,user_id,booking_id,trip_id,subscribed,created_at)
        VALUES ('ns-viewer-t1','u-viewer',NULL,'t1',1,?)`,
@@ -901,8 +904,9 @@ describe("household role checks and revoked trip guest subscription pruning", ()
     await setTimezone("u-viewer", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
 
     // Household admin (Bo) on b1 should continue receiving reminders and digests normally.
-    await env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-bo')")
-      .run();
+    await env.DB.prepare(
+      "INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-bo')",
+    ).run();
     await addSubscription("s-bo-phone", "u-bo", BO_PHONE);
     await enableDigest("u-bo", "07:00");
     await setTimezone("u-bo", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
