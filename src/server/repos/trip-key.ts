@@ -18,6 +18,7 @@ type TripKeyRow = { version: number; kek_id: string; wrapped_dek: string };
  * household DEK.
  */
 export class TripKeyStore implements DataKeySource {
+  private readonly cache = new Map<number, Promise<DataKey>>();
   private row: Promise<DataKey> | undefined;
 
   constructor(
@@ -35,11 +36,27 @@ export class TripKeyStore implements DataKeySource {
   }
 
   async byVersion(version: number): Promise<DataKey> {
-    const key = await this.existing();
-    if (!key || key.version !== version) {
-      throw new Error(`No trip data key version ${version}`);
+    let pending = this.cache.get(version);
+    if (!pending) {
+      const source = this.row;
+      const promise: Promise<DataKey> = (source ?? this.existing())
+        .then((key) => {
+          if (!key || key.version !== version) {
+            throw new Error(`No trip data key version ${version}`);
+          }
+          this.row ??= Promise.resolve(key);
+          return key;
+        })
+        .catch((err: unknown) => {
+          if (this.cache.get(version) === promise) {
+            this.cache.delete(version);
+          }
+          throw err;
+        });
+      pending = promise;
+      this.cache.set(version, pending);
     }
-    return key;
+    return await pending;
   }
 
   private async existing(): Promise<DataKey | null> {

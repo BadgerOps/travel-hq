@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { createApp, loggablePath, type AppBindings } from "../../../src/server/index.js";
 import type { Principal } from "../../../src/server/auth.js";
@@ -1414,5 +1414,70 @@ describe("collaboration management refuses a caller who lost their role mid-requ
     expect((await repo(aAdminCtx).setRole("t-a", "hh-b", "viewer")).role).toBe("viewer");
     await repo(aAdminCtx).removeHousehold("t-a", "hh-b");
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_collaborator_household").first("n")).toBe(0);
+  });
+});
+
+describe("BookingRepo.listByTrip key-resolution caching for shared t1. confirmations", () => {
+  it("executes 2 key-resolution D1 queries (1 trip + 1 trip_key) instead of 2K across K concurrent shared bookings", async () => {
+    await joinB("contributor");
+    const K = 6;
+    const expectedConfirmations: string[] = [];
+    for (let i = 0; i < K; i++) {
+      const conf = `CONF-SHARED-${String(i + 1).padStart(4, "0")}`;
+      expectedConfirmations.push(conf);
+      const res = await call(
+        "aOwner",
+        "/api/trips/t-a/bookings",
+        json("POST", {
+          kind: "other",
+          details: {},
+          title: `Shared booking ${i + 1}`,
+          confirmationNumber: conf,
+          visibility: "shared",
+          shareConfirmation: true,
+        }),
+      );
+      expect(res.status).toBe(201);
+    }
+
+    // Verify all K bookings are stored as t1. envelopes.
+    const stored = await env.DB
+      .prepare("SELECT confirmation_number FROM booking WHERE trip_id = 't-a' ORDER BY title")
+      .all<{ confirmation_number: string }>();
+    expect(stored.results).toHaveLength(K);
+    for (const row of stored.results) {
+      expect(row.confirmation_number.startsWith("t1.")).toBe(true);
+    }
+
+    // Read all K shared bookings concurrently through a fresh BookingRepo instance.
+    const collabCtx: HouseholdContext = {
+      householdId: "hh-a",
+      userId: USERS.bOwner.id,
+      role: "admin",
+      collaboration: {
+        tripId: "t-a",
+        callerHouseholdId: "hh-b",
+        callerHouseholdRole: "owner",
+        collaboratorRole: "contributor",
+      },
+    };
+    const bookingRepo = new BookingRepo(env.DB, collabCtx, ring);
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    try {
+      const bookings = await bookingRepo.listByTrip("t-a");
+      expect(bookings).toHaveLength(K);
+      const masked = bookings.map((b) => b.confirmationNumberMasked).sort();
+      expect(masked).toEqual(expectedConfirmations.map((c) => `••••${c.slice(-4)}`).sort());
+
+      // listByTrip runs 1 trip existence check (I5) before reading bookings;
+      // key resolution for all K shared t1. confirmations adds 1 trip query
+      // and 1 trip_key query (2 key-resolution queries total instead of 2K).
+      const tripQueries = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql));
+      const tripKeyStoreQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+      expect(tripQueries).toHaveLength(2);
+      expect(tripKeyStoreQueries).toHaveLength(1);
+    } finally {
+      prepareSpy.mockRestore();
+    }
   });
 });

@@ -1,7 +1,10 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { env } from "cloudflare:test";
-import { TenantRepo, TenantScopeError, ForbiddenError } from "../../../src/server/repos/base.js";
+import { TenantRepo, TenantScopeError, ForbiddenError, NotFoundError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
+import { Keyring } from "../../../src/server/crypto/envelope.js";
+import type { TripCipher } from "../../../src/server/crypto/envelope.js";
+import { TripKeyStore } from "../../../src/server/repos/trip-key.js";
 
 class TripProbe extends TenantRepo {
   listTitles(): Promise<{ title: string }[]> {
@@ -79,6 +82,9 @@ class TripProbe extends TenantRepo {
       tripId,
       personId,
     );
+  }
+  getTripCipher(ring: Keyring, tripId: string): Promise<TripCipher> {
+    return this.tripCipher(ring, tripId);
   }
 }
 
@@ -218,5 +224,280 @@ describe("TenantRepo", () => {
     expect(
       () => new TripProbe(env.DB, { ...ctxA, role: "machine" as unknown as HouseholdContext["role"] }),
     ).toThrow(TenantScopeError);
+  });
+});
+
+function makeKeyring(id = "test-kek"): Keyring {
+  return new Keyring(id, { [id]: crypto.getRandomValues(new Uint8Array(32)) });
+}
+
+describe("TripKeyStore caching", () => {
+  const K = 6;
+
+  it("coalesces K concurrent byVersion(1) calls into 1 trip_key query and 3 WebCrypto operations", async () => {
+    const ring = makeKeyring();
+    // Provision the trip_key row using a separate store instance.
+    await new TripKeyStore(env.DB, "t1", ring).active();
+
+    const store = new TripKeyStore(env.DB, "t1", ring);
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    const importSpy = vi.spyOn(crypto.subtle, "importKey");
+    const decryptSpy = vi.spyOn(crypto.subtle, "decrypt");
+    try {
+      const keys = await Promise.all(Array.from({ length: K }, () => store.byVersion(1)));
+      expect(keys).toHaveLength(K);
+      for (const key of keys) {
+        expect(key).toBe(keys[0]);
+        expect(key.version).toBe(1);
+      }
+
+      const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+      expect(tripKeyQueries).toHaveLength(1);
+      expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
+      expect(importSpy).toHaveBeenCalledTimes(2);
+      expect(decryptSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      prepareSpy.mockRestore();
+      importSpy.mockRestore();
+      decryptSpy.mockRestore();
+    }
+  });
+
+  it("reuses unwrapped key across active() -> byVersion(1) and byVersion(1) -> active()", async () => {
+    const ring = makeKeyring();
+    await new TripKeyStore(env.DB, "t1", ring).active();
+
+    // Direction 1: active() then byVersion(1)
+    {
+      const store = new TripKeyStore(env.DB, "t1", ring);
+      const prepareSpy = vi.spyOn(env.DB, "prepare");
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const decryptSpy = vi.spyOn(crypto.subtle, "decrypt");
+      try {
+        const activeKey = await store.active();
+        const byVersionKey = await store.byVersion(1);
+        expect(byVersionKey).toBe(activeKey);
+
+        const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+        expect(tripKeyQueries).toHaveLength(1);
+        expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
+      } finally {
+        prepareSpy.mockRestore();
+        importSpy.mockRestore();
+        decryptSpy.mockRestore();
+      }
+    }
+
+    // Direction 2: byVersion(1) then active()
+    {
+      const store = new TripKeyStore(env.DB, "t1", ring);
+      const prepareSpy = vi.spyOn(env.DB, "prepare");
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const decryptSpy = vi.spyOn(crypto.subtle, "decrypt");
+      try {
+        const byVersionKey = await store.byVersion(1);
+        const activeKey = await store.active();
+        expect(activeKey).toBe(byVersionKey);
+
+        const tripKeyQueries = prepareSpy.mock.calls.filter(([sql]) => /FROM\s+trip_key\b/i.test(sql));
+        expect(tripKeyQueries).toHaveLength(1);
+        expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
+      } finally {
+        prepareSpy.mockRestore();
+        importSpy.mockRestore();
+        decryptSpy.mockRestore();
+      }
+    }
+  });
+
+  it("evicts failed byVersion(1) entries after a missing key row or transient D1 error without poisoning active()", async () => {
+    const ring = makeKeyring();
+
+    // Missing key row: byVersion(1) fails and never provisions; active() still provisions; retry succeeds.
+    {
+      const store = new TripKeyStore(env.DB, "t1", ring);
+      await expect(store.byVersion(1)).rejects.toThrow("No trip data key version 1");
+
+      const rowAfterMiss = await env.DB
+        .prepare("SELECT version FROM trip_key WHERE trip_id = ?")
+        .bind("t1")
+        .first<{ version: number }>();
+      expect(rowAfterMiss).toBeNull();
+
+      const provisioned = await store.active();
+      expect(provisioned.version).toBe(1);
+
+      const retried = await store.byVersion(1);
+      expect(retried).toBe(provisioned);
+
+      // Mismatched version rejects without poisoning version 1 or active().
+      await expect(store.byVersion(2)).rejects.toThrow("No trip data key version 2");
+      expect(await store.byVersion(1)).toBe(provisioned);
+      expect(await store.active()).toBe(provisioned);
+    }
+
+    // Transient D1 error: evicted on rejection so a subsequent call succeeds.
+    {
+      const store = new TripKeyStore(env.DB, "t1", ring);
+      const originalPrepare = env.DB.prepare.bind(env.DB);
+      let failOnce = true;
+      const prepareSpy = vi.spyOn(env.DB, "prepare").mockImplementation((sql: string) => {
+        if (failOnce && /FROM\s+trip_key\b/i.test(sql)) {
+          failOnce = false;
+          const failingStmt = originalPrepare(sql);
+          vi.spyOn(failingStmt, "bind").mockReturnValue({
+            ...failingStmt,
+            first: () => Promise.reject(new Error("transient D1 failure")),
+          } as unknown as D1PreparedStatement);
+          return failingStmt;
+        }
+        return originalPrepare(sql);
+      });
+      try {
+        await expect(store.byVersion(1)).rejects.toThrow("transient D1 failure");
+        const key = await store.byVersion(1);
+        expect(key.version).toBe(1);
+      } finally {
+        prepareSpy.mockRestore();
+      }
+    }
+  });
+});
+
+describe("TenantRepo.tripCipher caching", () => {
+  const K = 6;
+
+  it("coalesces K concurrent tripCipher calls into 1 trip query and returns the same TripCipher instance", async () => {
+    const ring = makeKeyring();
+    const repo = new TripProbe(env.DB, ctxA);
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    try {
+      const ciphers = await Promise.all(Array.from({ length: K }, () => repo.getTripCipher(ring, "t1")));
+      expect(ciphers).toHaveLength(K);
+      for (const cipher of ciphers) {
+        expect(cipher).toBe(ciphers[0]);
+      }
+
+      const tripQueries = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql));
+      expect(tripQueries).toHaveLength(1);
+    } finally {
+      prepareSpy.mockRestore();
+    }
+  });
+
+  it("evicts rejected entries on NotFoundError and transient D1 failure", async () => {
+    const ring = makeKeyring();
+    const repo = new TripProbe(env.DB, ctxA);
+
+    // Missing trip rejects with NotFoundError and is evicted so later creation succeeds.
+    await expect(repo.getTripCipher(ring, "t-late")).rejects.toThrow(NotFoundError);
+    await env.DB
+      .prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
+      .bind("t-late", "hh-a", "Created Later", new Date().toISOString())
+      .run();
+    const createdCipher = await repo.getTripCipher(ring, "t-late");
+    expect(createdCipher.tripId).toBe("t-late");
+
+    // Transient D1 error on t1 is evicted so subsequent call succeeds.
+    const repo2 = new TripProbe(env.DB, ctxA);
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let failOnce = true;
+    const prepareSpy = vi.spyOn(env.DB, "prepare").mockImplementation((sql: string) => {
+      if (failOnce && /SELECT\s+id\s+FROM\s+trip\b/i.test(sql)) {
+        failOnce = false;
+        const failingStmt = originalPrepare(sql);
+        vi.spyOn(failingStmt, "bind").mockReturnValue({
+          ...failingStmt,
+          first: () => Promise.reject(new Error("transient trip query failure")),
+        } as unknown as D1PreparedStatement);
+        return failingStmt;
+      }
+      return originalPrepare(sql);
+    });
+    try {
+      await expect(repo2.getTripCipher(ring, "t1")).rejects.toThrow("transient trip query failure");
+      const cipher = await repo2.getTripCipher(ring, "t1");
+      expect(cipher.tripId).toBe("t1");
+    } finally {
+      prepareSpy.mockRestore();
+    }
+  });
+
+  it("does not evict a newer keyring entry when an older keyring call rejects", async () => {
+    const ringA = makeKeyring("kek-a");
+    const ringB = makeKeyring("kek-b");
+    const repo = new TripProbe(env.DB, ctxA);
+
+    let rejectFirst!: (err: Error) => void;
+    const deferredFailure = new Promise<never>((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let interceptFirst = true;
+    const prepareSpy = vi.spyOn(env.DB, "prepare").mockImplementation((sql: string) => {
+      if (interceptFirst && /SELECT\s+id\s+FROM\s+trip\b/i.test(sql)) {
+        interceptFirst = false;
+        const stmt = originalPrepare(sql);
+        vi.spyOn(stmt, "bind").mockReturnValue({
+          ...stmt,
+          first: () => deferredFailure,
+        } as unknown as D1PreparedStatement);
+        return stmt;
+      }
+      return originalPrepare(sql);
+    });
+    try {
+      const firstCall = repo.getTripCipher(ringA, "t1");
+      // Replace the memo entry with ringB before ringA fails.
+      const cipherB = await repo.getTripCipher(ringB, "t1");
+      expect(cipherB.tripId).toBe("t1");
+
+      rejectFirst(new Error("stale ringA failure"));
+      await expect(firstCall).rejects.toThrow("stale ringA failure");
+
+      // ringB's cached entry must still be intact (no additional D1 query).
+      const beforeCount = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql)).length;
+      const cipherB2 = await repo.getTripCipher(ringB, "t1");
+      const afterCount = prepareSpy.mock.calls.filter(([sql]) => /SELECT\s+id\s+FROM\s+trip\b/i.test(sql)).length;
+      expect(cipherB2).toBe(cipherB);
+      expect(afterCount).toBe(beforeCount);
+    } finally {
+      prepareSpy.mockRestore();
+    }
+  });
+
+  it("still rejects collaborator reads for other trips via assertCollaborationTrip", async () => {
+    const ring = makeKeyring();
+    await env.DB
+      .prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
+      .bind("t1-other", "hh-a", "Other hh-a trip", new Date().toISOString())
+      .run();
+
+    class CollaborativeTripProbe extends TripProbe {
+      static override readonly collaborationAware = true;
+    }
+
+    const collabCtx: HouseholdContext = {
+      householdId: "hh-a",
+      userId: "u2",
+      role: "admin",
+      collaboration: {
+        tripId: "t1",
+        callerHouseholdId: "hh-b",
+        callerHouseholdRole: "owner",
+        collaboratorRole: "contributor",
+      },
+    };
+    const repo = new CollaborativeTripProbe(env.DB, collabCtx);
+    const cipher = await repo.getTripCipher(ring, "t1");
+    expect(cipher.tripId).toBe("t1");
+
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    try {
+      await expect(repo.getTripCipher(ring, "t1-other")).rejects.toThrow(NotFoundError);
+      expect(prepareSpy).not.toHaveBeenCalled();
+    } finally {
+      prepareSpy.mockRestore();
+    }
   });
 });
