@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
@@ -555,5 +555,127 @@ describe("import review routes", () => {
       title: string;
     }>;
     expect(pending.map((draft) => draft.title)).toEqual(["first", "second", "third"]);
+  });
+
+  it("batches inbound email metadata lookups without SELECT * or missing-key warnings", async () => {
+    const email1 = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
+      from: "receipts@delta.example",
+      to: "trips@example.com",
+      subject: "Delta.com Trip Information",
+      messageId: "<delta-1@example.com>",
+      raw: "raw delta message",
+    });
+    const email2 = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
+      from: "reservations@hotel.example",
+      to: "trips@example.com",
+      subject: "Hotel Confirmation",
+      messageId: "<hotel-1@example.com>",
+      raw: "raw hotel message",
+    });
+
+    await DraftBookingRepo.forIngest(env.DB, "hh-a").createMany([
+      {
+        inboundEmailId: email1.id,
+        ordinal: 0,
+        kind: DELTA_BOOKINGS_90_DAYS[0]!.kind,
+        title: DELTA_BOOKINGS_90_DAYS[0]!.title,
+        location: DELTA_BOOKINGS_90_DAYS[0]!.location,
+        startsAt: DELTA_BOOKINGS_90_DAYS[0]!.startsAt,
+        startsAtTz: DELTA_BOOKINGS_90_DAYS[0]!.startsAtTz,
+        endsAt: DELTA_BOOKINGS_90_DAYS[0]!.endsAt,
+        endsAtTz: DELTA_BOOKINGS_90_DAYS[0]!.endsAtTz,
+        confirmationNumber: DELTA_BOOKINGS_90_DAYS[0]!.confirmationNumber,
+        source: "ai",
+        extracted: DELTA_BOOKINGS_90_DAYS[0]!,
+      },
+      {
+        inboundEmailId: email1.id,
+        ordinal: 1,
+        kind: DELTA_BOOKINGS_90_DAYS[1]!.kind,
+        title: DELTA_BOOKINGS_90_DAYS[1]!.title,
+        location: DELTA_BOOKINGS_90_DAYS[1]!.location,
+        startsAt: DELTA_BOOKINGS_90_DAYS[1]!.startsAt,
+        startsAtTz: DELTA_BOOKINGS_90_DAYS[1]!.startsAtTz,
+        endsAt: DELTA_BOOKINGS_90_DAYS[1]!.endsAt,
+        endsAtTz: DELTA_BOOKINGS_90_DAYS[1]!.endsAtTz,
+        confirmationNumber: DELTA_BOOKINGS_90_DAYS[1]!.confirmationNumber,
+        source: "ai",
+        extracted: DELTA_BOOKINGS_90_DAYS[1]!,
+      },
+      {
+        inboundEmailId: email2.id,
+        ordinal: 0,
+        kind: "lodging",
+        title: "Hotel Stay",
+        location: "Amsterdam",
+        startsAt: "2026-10-22T15:00:00Z",
+        startsAtTz: "Europe/Amsterdam",
+        endsAt: "2026-10-25T11:00:00Z",
+        endsAtTz: "Europe/Amsterdam",
+        confirmationNumber: "HTL999",
+        source: "ai",
+        extracted: { kind: "lodging", title: "Hotel Stay" },
+      },
+    ]);
+
+    const preparedSql: string[] = [];
+    const recordingDb = new Proxy(env.DB, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop) as unknown;
+        if (prop !== "prepare") {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (query: string) => {
+          preparedSql.push(query);
+          return target.prepare(query);
+        };
+      },
+    }) as D1Database;
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const res = await request(appAs(), "/api/imports/pending", undefined, recordingDb);
+      expect(res.status).toBe(200);
+      const pending = await res.json() as Array<Record<string, unknown>>;
+      expect(pending).toHaveLength(3);
+      expect(pending).toMatchObject([
+        {
+          inboundEmailId: email1.id,
+          title: DELTA_BOOKINGS_90_DAYS[0]!.title,
+          source: {
+            from: email1.from,
+            subject: email1.subject,
+            receivedAt: email1.receivedAt,
+          },
+        },
+        {
+          inboundEmailId: email1.id,
+          title: DELTA_BOOKINGS_90_DAYS[1]!.title,
+          source: {
+            from: email1.from,
+            subject: email1.subject,
+            receivedAt: email1.receivedAt,
+          },
+        },
+        {
+          inboundEmailId: email2.id,
+          title: "Hotel Stay",
+          source: {
+            from: email2.from,
+            subject: email2.subject,
+            receivedAt: email2.receivedAt,
+          },
+        },
+      ]);
+
+      const emailQueries = preparedSql.filter((sql) => /\bFROM\s+inbound_email\b/i.test(sql));
+      expect(emailQueries).toHaveLength(1);
+      expect(emailQueries[0]).not.toMatch(/SELECT\s+\*/i);
+      expect(emailQueries[0]).not.toMatch(/\braw\b/i);
+      expect(emailQueries[0]).toMatch(/\bWHERE\s+household_id\s*=\s*\?1\s+AND\s+id\s+IN\s*\(\?2,\s*\?3\)/i);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
