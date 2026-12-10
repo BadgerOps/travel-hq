@@ -162,11 +162,21 @@ export class TripAccessRepo extends TenantRepo {
     if (!(await this.roleForTrip(tripId))) {
       throw new NotFoundError("Trip not found in this household");
     }
-    await this.unscopedRun(
-      "trip_member is a join table; the trip was confirmed in-household above",
-      "DELETE FROM trip_member WHERE trip_id = ? AND user_id = ?",
-      tripId,
-      userId,
+    await this.unscopedBatchRun(
+      "trip_member and notification_subscription carry no household_id; the trip was confirmed in-household above",
+      [
+        {
+          sql: "DELETE FROM trip_member WHERE trip_id = ? AND user_id = ?",
+          params: [tripId, userId],
+        },
+        {
+          sql: `DELETE FROM notification_subscription
+                 WHERE user_id = ?
+                   AND (trip_id = ?
+                        OR booking_id IN (SELECT id FROM booking WHERE trip_id = ?))`,
+          params: [userId, tripId, tripId],
+        },
+      ],
     );
   }
 

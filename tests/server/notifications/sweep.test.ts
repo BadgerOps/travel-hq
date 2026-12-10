@@ -11,6 +11,12 @@ import { generateVapidKeys } from "../../../src/server/push/vapid.js";
 import type { VapidConfig } from "../../../src/server/push/vapid.js";
 import { createLogger } from "../../../src/server/logging.js";
 import type { LogLevel, Logger } from "../../../src/server/logging.js";
+import { createApp, type AppBindings } from "../../../src/server/index.js";
+import { Keyring } from "../../../src/server/crypto/envelope.js";
+import type { Identity } from "../../../src/server/auth.js";
+import { NotificationRepo } from "../../../src/server/repos/notification.js";
+import { NotificationDigestRepo } from "../../../src/server/repos/notification-digest.js";
+import type { TripMember } from "../../../src/server/repos/trip-access.js";
 
 /**
  * The sweep end to end, against a real D1: the query, the claim, the fan-out
@@ -646,5 +652,280 @@ describe("runScheduledTasks", () => {
     expect(result.purgedRawEmails).toBe(1);
     // No VAPID in this env, so the sweep declines rather than half-sending.
     expect(result.sweep?.skipped).toBe(true);
+  });
+});
+
+describe("household role checks and revoked trip guest subscription pruning", () => {
+  const GUEST_PHONE = "https://updates.push.services.mozilla.com/wpush/v2/guest-phone";
+  const VIEWER_PHONE = "https://updates.push.services.mozilla.com/wpush/v2/viewer-phone";
+  const DIGEST_AT = new Date("2026-10-07T22:00:00Z");
+
+  it("stops all reminders, digests, checklist items, and pushes after a trip guest is revoked and prunes their subscriptions", async () => {
+    const ring = new Keyring("server-v1", {
+      "server-v1": crypto.getRandomValues(new Uint8Array(32)),
+    });
+    const appEnv = { DB: env.DB } as unknown as AppBindings;
+    const ownerIdentity: Identity = {
+      userId: "u-ava",
+      email: "ava@example.com",
+      householdId: "hh-a",
+      role: "owner",
+    };
+    const appAs = (identity: Identity) => createApp({ verify: async () => identity, ring });
+    const ownerApp = appAs(ownerIdentity);
+
+    const jsonReq = (
+      app: ReturnType<typeof createApp>,
+      path: string,
+      method: "POST" | "PUT",
+      body: unknown,
+    ) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        appEnv,
+      );
+
+    // Create a second trip in the same household that the guest will remain invited to.
+    await env.DB.prepare(
+      "INSERT INTO trip (id,household_id,title,created_at) VALUES ('t-other','hh-a','Kyoto','2026-09-01T00:00:00.000Z')",
+    ).run();
+    await insertBooking({
+      id: "b-other",
+      householdId: "hh-a",
+      tripId: "t-other",
+      title: "KIX → BOI",
+      startsAt: DEPARTURE,
+      startsAtTz: "Asia/Tokyo",
+    });
+
+    // 1. Invite guest to t1 (to be revoked) and t-other (to remain active).
+    const inviteRes = await jsonReq(ownerApp, "/api/trips/t1/members", "POST", {
+      email: "guest@example.com",
+      role: "viewer",
+    });
+    expect(inviteRes.status).toBe(201);
+    const guest = (await inviteRes.json()) as TripMember;
+
+    const otherInviteRes = await jsonReq(ownerApp, "/api/trips/t-other/members", "POST", {
+      email: "guest@example.com",
+      role: "viewer",
+    });
+    expect(otherInviteRes.status).toBe(201);
+
+    const guestIdentity: Identity = {
+      userId: guest.userId,
+      email: guest.email,
+      householdId: "hh-a",
+      role: "viewer",
+    };
+    const guestApp = appAs(guestIdentity);
+
+    // 2. Guest subscribes to t1 (trip + booking), t-other (trip), registers push endpoint, and enables digest.
+    expect(
+      (await jsonReq(guestApp, "/api/trips/t1/notification", "PUT", { subscribed: true })).status,
+    ).toBe(204);
+    expect(
+      (await jsonReq(guestApp, "/api/bookings/b1/notification", "PUT", { subscribed: true }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await jsonReq(guestApp, "/api/trips/t-other/notification", "PUT", { subscribed: true }))
+        .status,
+    ).toBe(204);
+
+    const keys = await subscriptionKeys();
+    const pushRes = await jsonReq(guestApp, "/api/notifications/subscriptions", "POST", {
+      endpoint: GUEST_PHONE,
+      keys,
+    });
+    expect(pushRes.status).toBe(201);
+
+    await enableDigest(guest.userId, "07:00");
+    await setTimezone(guest.userId, "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    // 3. Owner revokes guest from t1.
+    const revokeRes = await ownerApp.request(
+      `/api/trips/t1/members/${guest.userId}`,
+      { method: "DELETE" },
+      appEnv,
+    );
+    expect(revokeRes.status).toBe(204);
+
+    // 4. Confirm GET /api/trips/t1 as guest returns 404, while t-other remains accessible.
+    expect((await guestApp.request("/api/trips/t1", undefined, appEnv)).status).toBe(404);
+    expect((await guestApp.request("/api/trips/t-other", undefined, appEnv)).status).toBe(200);
+
+    // Confirm t1 + b1 notification_subscription rows were pruned while t-other subscription survived.
+    const remainingSubs = await env.DB.prepare(
+      "SELECT trip_id, booking_id FROM notification_subscription WHERE user_id = ? ORDER BY trip_id, booking_id",
+    )
+      .bind(guest.userId)
+      .all<{ trip_id: string | null; booking_id: string | null }>();
+    expect(remainingSubs.results).toEqual([{ trip_id: "t-other", booking_id: null }]);
+
+    // Confirm household_member row was preserved for the remaining shared trip.
+    const hhMember = await env.DB.prepare(
+      "SELECT role FROM household_member WHERE household_id = 'hh-a' AND user_id = ?",
+    )
+      .bind(guest.userId)
+      .first<{ role: string }>();
+    expect(hhMember).toEqual({ role: "viewer" });
+
+    // 5. Owner adds a new booking and checklist item on the revoked trip t1.
+    await insertBooking({
+      id: "b-revoked",
+      householdId: "hh-a",
+      tripId: "t1",
+      title: "INERT_REVOKED_FLIGHT",
+      startsAt: DEPARTURE,
+      startsAtTz: "Asia/Tokyo",
+    });
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-revoked','hh-a','t1',NULL,'INERT_REVOKED_CHECKLIST_ITEM','2026-10-08',NULL,'2026-09-01T00:00:00.000Z')`,
+    ).run();
+
+    // 6. Run findDueReminders, findEntries, findChecklistItems, buildDigest, and runNotificationSweep.
+    const from = new Date(TICK.getTime() - 5 * 60_000);
+    const to = TICK;
+    const digestFrom = new Date(DIGEST_AT.getTime() - 24 * 60 * 60_000);
+    const digestTo = new Date(DIGEST_AT.getTime() + 48 * 60 * 60_000);
+
+    const dueReminders = await NotificationRepo.findDueReminders(env.DB, from, to);
+    const guestRevokedReminders = dueReminders.filter(
+      (r) => r.userId === guest.userId && r.tripId === "t1",
+    );
+    const guestActiveReminders = dueReminders.filter(
+      (r) => r.userId === guest.userId && r.tripId === "t-other",
+    );
+    expect(guestRevokedReminders).toHaveLength(0);
+    expect(guestActiveReminders.map((r) => r.bookingId)).toEqual(["b-other"]);
+
+    const digestEntries = await NotificationDigestRepo.findEntries(
+      env.DB,
+      guest.userId,
+      digestFrom,
+      digestTo,
+    );
+    expect(digestEntries.filter((e) => e.tripId === "t1")).toHaveLength(0);
+    expect(digestEntries.map((e) => e.bookingId)).toEqual(["b-other"]);
+
+    const checklistItems = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      guest.userId,
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(checklistItems).toHaveLength(0);
+
+    const digest = await buildDigest(env.DB, {
+      userId: guest.userId,
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: DIGEST_AT.toISOString(),
+    });
+    expect(digest?.payload.body).not.toContain("INERT_REVOKED_FLIGHT");
+    expect(digest?.payload.body).not.toContain("INERT_REVOKED_CHECKLIST_ITEM");
+    expect(digest?.payload.body).toContain("KIX → BOI");
+
+    // Remove the other trip membership too so we also verify zero pushes to GUEST_PHONE at all.
+    expect(
+      (
+        await ownerApp.request(
+          `/api/trips/t-other/members/${guest.userId}`,
+          { method: "DELETE" },
+          appEnv,
+        )
+      ).status,
+    ).toBe(204);
+
+    const { fetchImpl, posted } = stubPush();
+    await sweep({ now: TICK, fetchImpl });
+    expect(posted).not.toContain(GUEST_PHONE);
+    expect(posted).toContain(AVA_PHONE);
+  });
+
+  it("blocks household viewer accounts from unshared trips while allowing active trip guests and household admins", async () => {
+    const created = "2026-09-01T00:00:00.000Z";
+    await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES ('u-viewer','viewer@example.com',?)")
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO household_member (household_id,user_id,role) VALUES ('hh-a','u-viewer','viewer')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES ('p-viewer','hh-a','Viewer','u-viewer',?)",
+    )
+      .bind(created)
+      .run();
+    // Even with stale/implicit links (booking_person and notification_subscription) on unshared trip t1,
+    // a household viewer with no trip_member row must receive nothing.
+    await env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-viewer')")
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO notification_subscription (id,user_id,booking_id,trip_id,subscribed,created_at)
+       VALUES ('ns-viewer-t1','u-viewer',NULL,'t1',1,?)`,
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-unshared','hh-a','t1',NULL,'Unshared task','2026-10-08',NULL,?)`,
+    )
+      .bind(created)
+      .run();
+    await addSubscription("s-viewer-phone", "u-viewer", VIEWER_PHONE);
+    await enableDigest("u-viewer", "07:00");
+    await setTimezone("u-viewer", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    // Household admin (Bo) on b1 should continue receiving reminders and digests normally.
+    await env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-bo')")
+      .run();
+    await addSubscription("s-bo-phone", "u-bo", BO_PHONE);
+    await enableDigest("u-bo", "07:00");
+    await setTimezone("u-bo", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const from = new Date(TICK.getTime() - 5 * 60_000);
+    const to = TICK;
+    const digestFrom = new Date(DIGEST_AT.getTime() - 24 * 60 * 60_000);
+    const digestTo = new Date(DIGEST_AT.getTime() + 48 * 60 * 60_000);
+
+    const due = await NotificationRepo.findDueReminders(env.DB, from, to);
+    expect(due.map((r) => r.userId).sort()).toEqual(["u-ava", "u-bo"]);
+
+    expect(
+      await NotificationDigestRepo.findEntries(env.DB, "u-viewer", digestFrom, digestTo),
+    ).toHaveLength(0);
+    expect(
+      await NotificationDigestRepo.findChecklistItems(env.DB, "u-viewer", ["t1"], "2026-10-08"),
+    ).toHaveLength(0);
+    expect(
+      await buildDigest(env.DB, {
+        userId: "u-viewer",
+        timezone: "Asia/Tokyo",
+        localDate: "2026-10-08",
+        sendTime: "07:00",
+        sendAt: DIGEST_AT.toISOString(),
+      }),
+    ).toBeNull();
+
+    // Admin still gets digest entries and checklist items.
+    expect(
+      await NotificationDigestRepo.findEntries(env.DB, "u-bo", digestFrom, digestTo),
+    ).toHaveLength(1);
+    expect(
+      await NotificationDigestRepo.findChecklistItems(env.DB, "u-bo", ["t1"], "2026-10-08"),
+    ).toHaveLength(1);
+
+    const { fetchImpl, posted } = stubPush();
+    await sweep({ now: TICK, fetchImpl });
+    expect(posted.sort()).toEqual([AVA_PHONE, BO_PHONE].sort());
+    expect(posted).not.toContain(VIEWER_PHONE);
   });
 });

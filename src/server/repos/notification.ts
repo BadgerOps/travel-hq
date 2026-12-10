@@ -898,7 +898,8 @@ export class NotificationRepo extends TenantRepo {
                  END) > 0
             AND (
                   EXISTS (SELECT 1 FROM household_member hm
-                           WHERE hm.user_id = u.id AND hm.household_id = b.household_id)
+                           WHERE hm.user_id = u.id AND hm.household_id = b.household_id
+                             AND hm.role IN ('owner', 'admin'))
                OR EXISTS (SELECT 1 FROM trip_member tm
                            WHERE tm.user_id = u.id AND tm.trip_id = b.trip_id)
                 )
