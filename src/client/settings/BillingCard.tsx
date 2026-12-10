@@ -105,9 +105,9 @@ export function BillingCard({
     >
       <div className="billing-head">
         <div>
-          <h4 id="billing-heading" style={{ margin: 0 }}>
+          <h2 id="billing-heading" className="heading-section" style={{ margin: 0 }}>
             Plan &amp; Billing
-          </h4>
+          </h2>
           <p className="text-muted" style={{ margin: "4px 0 0" }}>
             One subscription covers your whole household.
           </p>

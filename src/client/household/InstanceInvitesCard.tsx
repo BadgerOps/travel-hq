@@ -83,7 +83,9 @@ export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof default
 
   return (
     <section className="card settings-form" aria-label="Invite a new household">
-      <h4 style={{ margin: 0 }}>Invite a new family group</h4>
+      <h2 className="heading-section" style={{ margin: 0 }}>
+        Invite a new family group
+      </h2>
       <p id={introHintId} className="text-muted field-hint" style={{ margin: 0 }}>
         Instance admin only. Emails a one-time invitation (valid 14 days) so someone can found their
         own separate household on Travel HQ.

@@ -98,7 +98,7 @@ export function Checklist({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Checklist</h3>
+          <h1 className="heading-page">Checklist</h1>
           <p className="page-subline">Everything left to do, across every trip.</p>
         </div>
         {canWrite && trips !== null && trips.length > 0 && (
@@ -251,12 +251,12 @@ function TripGroup({
 
   return (
     <section className="card">
-      <h5 className="card-title" style={{ margin: 0 }}>
+      <h2 className="card-title" style={{ margin: 0 }}>
         {trip.title}
-      </h5>
-      <h6 className="card-kicker" style={{ margin: 0 }}>
+      </h2>
+      <h3 className="card-kicker" style={{ margin: 0 }}>
         {doneCount} of {items.length} done
-      </h6>
+      </h3>
       <div className="checklist-rows">
         {ordered.map((item, index) => {
           const assignee = people.find((p) => p.id === item.personId);

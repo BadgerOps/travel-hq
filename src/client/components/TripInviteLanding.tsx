@@ -3,6 +3,7 @@ import { ApiError, api as defaultApi } from "../api/client.js";
 import type { TripInvitePreview } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { LoadingState } from "./StatusMessage.js";
+import { usePageTitle } from "../lib/usePageTitle.js";
 
 export const TRIP_INVITE_PATH = "/trip-invite";
 
@@ -118,6 +119,8 @@ export function TripInviteLanding({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  usePageTitle(preview ? `Join ${preview.tripTitle}` : "Trip invite");
+
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -138,24 +141,24 @@ export function TripInviteLanding({
 
   if (!token) {
     return (
-      <main className="auth-gate">
-        <h2>Trip invite link incomplete</h2>
+      <section className="auth-gate">
+        <h1 className="heading-banner">Trip invite link incomplete</h1>
         <p className="text-muted">
           This link is missing its code. Open it exactly as it was sent to you, or ask for a new
           one.
         </p>
-      </main>
+      </section>
     );
   }
 
   if (invalid) {
     return (
-      <main className="auth-gate">
-        <h2>This trip invite is no longer valid</h2>
+      <section className="auth-gate">
+        <h1 className="heading-banner">This trip invite is no longer valid</h1>
         <p className="text-muted">
           It may have been used, revoked or expired. Ask the trip's household for a new link.
         </p>
-      </main>
+      </section>
     );
   }
 
@@ -185,8 +188,8 @@ export function TripInviteLanding({
   if (!preview) return <LoadingState label="Loading invite…" />;
 
   return (
-    <main className="auth-gate">
-      <h2>Join “{preview.tripTitle}”</h2>
+    <section className="auth-gate">
+      <h1 className="heading-banner">Join “{preview.tripTitle}”</h1>
       <p>
         {preview.ownerHouseholdName} invited{" "}
         {householdName ? <strong>{householdName}</strong> : "your household"} to plan this trip
@@ -225,6 +228,6 @@ export function TripInviteLanding({
           {error}
         </p>
       )}
-    </main>
+    </section>
   );
 }

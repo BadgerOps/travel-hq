@@ -84,7 +84,7 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Activity</h3>
+          <h1 className="heading-page">Activity</h1>
           <p className="page-subline">
             What has happened to this household's records — who revealed a stored number, who
             changed whose details, and who was invited. Never the numbers themselves.

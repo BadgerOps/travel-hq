@@ -134,9 +134,9 @@ export function TripWarnings({
           <span className="card-kicker linter-kicker" aria-hidden="true">
             Trip linter
           </span>
-          <h3 id={headingId} ref={headingRef} tabIndex={-1} className="linter-title">
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="linter-title">
             Trip check
-          </h3>
+          </h2>
         </div>
         <div role="status" className="linter-summary">
           {bySeverity.length === 0 ? (
@@ -188,7 +188,7 @@ export function TripWarnings({
         // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
         <div className="linter-group linter-dismissed" role="group" aria-label="Dismissed checks">
           <div className="linter-group-head">
-            <h4 className="linter-group-title">Dismissed</h4>
+            <h3 className="linter-group-title">Dismissed</h3>
             {hidden.length > 1 && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={restoreAll}>
                 Restore all
@@ -225,9 +225,9 @@ function FindingGroup({ severity, children }: { severity: LintSeverity; children
   return (
     // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
     <div className={`linter-group sev-${severity}`} role="group" aria-labelledby={id}>
-      <h4 id={id} className="linter-group-title">
+      <h3 id={id} className="linter-group-title">
         {GROUP[severity].title}
-      </h4>
+      </h3>
       <ul className="linter-list">{children}</ul>
     </div>
   );

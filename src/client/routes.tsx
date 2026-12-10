@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { Home } from "./pages/Home.js";
 import { Trips } from "./pages/Trips.js";
@@ -10,8 +11,14 @@ import { CardsComingSoon } from "./pages/CardsComingSoon.js";
 import { Import } from "./pages/Import.js";
 import { Settings } from "./pages/Settings.js";
 import { CARDS_OPTIMIZER_ENABLED } from "./lib/features.js";
+import { usePageTitle } from "./lib/usePageTitle.js";
 import { TRIP_INVITE_PATH, TripInviteLanding } from "./components/TripInviteLanding.js";
 import { useHouseholds } from "./api/identity.js";
+
+function PageTitle({ title, children }: { title: string; children: ReactNode }) {
+  usePageTitle(title);
+  return <>{children}</>;
+}
 
 function TripInviteRoute({ token }: { token: string | null }) {
   const { households, activeHouseholdId } = useHouseholds();
@@ -42,12 +49,47 @@ export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string
           module singleton and the actual clock — so each is wired via a thunk
           rather than `component={Home}`, which would hand it wouter's
           RouteComponentProps instead. */}
-      <Route path="/" component={() => <Home />} />
-      <Route path="/trips" component={() => <Trips />} />
+      <Route
+        path="/"
+        component={() => (
+          <PageTitle title="Today">
+            <Home />
+          </PageTitle>
+        )}
+      />
+      <Route
+        path="/trips"
+        component={() => (
+          <PageTitle title="Trips">
+            <Trips />
+          </PageTitle>
+        )}
+      />
       <Route path="/trips/:id">{(params) => <TripDetail id={params.id!} />}</Route>
-      <Route path="/checklist" component={() => <Checklist />} />
-      <Route path="/me" component={() => <Me />} />
-      <Route path="/audit" component={() => <Audit />} />
+      <Route
+        path="/checklist"
+        component={() => (
+          <PageTitle title="Checklist">
+            <Checklist />
+          </PageTitle>
+        )}
+      />
+      <Route
+        path="/me"
+        component={() => (
+          <PageTitle title="You">
+            <Me />
+          </PageTitle>
+        )}
+      />
+      <Route
+        path="/audit"
+        component={() => (
+          <PageTitle title="Activity">
+            <Audit />
+          </PageTitle>
+        )}
+      />
       {/* /people is gone: the roster it used to be is now a section of
           Settings, and everything personal about it lives on /me. The route
           stays as a redirect rather than falling through to "Not found"
@@ -61,13 +103,40 @@ export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string
       </Route>
       <Route
         path="/cards"
-        component={() => (CARDS_OPTIMIZER_ENABLED ? <Cards /> : <CardsComingSoon />)}
+        component={() => (
+          <PageTitle title="Cards">
+            {CARDS_OPTIMIZER_ENABLED ? <Cards /> : <CardsComingSoon />}
+          </PageTitle>
+        )}
       />
-      <Route path="/import" component={() => <Import />} />
-      <Route path="/extractions" component={() => <Import initialTab="extractions" />} />
-      <Route path="/settings" component={() => <Settings />} />
+      <Route
+        path="/import"
+        component={() => (
+          <PageTitle title="Import">
+            <Import />
+          </PageTitle>
+        )}
+      />
+      <Route
+        path="/extractions"
+        component={() => (
+          <PageTitle title="Email extractions">
+            <Import initialTab="extractions" />
+          </PageTitle>
+        )}
+      />
+      <Route
+        path="/settings"
+        component={() => (
+          <PageTitle title="Settings">
+            <Settings />
+          </PageTitle>
+        )}
+      />
       <Route>
-        <h3>Not found</h3>
+        <PageTitle title="Not found">
+          <h1 className="heading-page">Not found</h1>
+        </PageTitle>
       </Route>
     </Switch>
   );

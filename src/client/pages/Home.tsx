@@ -144,7 +144,7 @@ export function Home({
   if (trips.length === 0) {
     return (
       <>
-        <h3>{todayHeading()}</h3>
+        <h1 className="heading-page">{todayHeading()}</h1>
         <p className="text-muted">
           No trips yet. Add the family in Settings, then create your first trip.
         </p>
@@ -158,7 +158,7 @@ export function Home({
     // contradict its own state; say what is going on instead.
     return (
       <>
-        <h3>{todayHeading()}</h3>
+        <h1 className="heading-page">{todayHeading()}</h1>
         <p className="text-muted">
           Every trip is cancelled. Restore one from its trip page, or create a new one under Trips.
         </p>
@@ -181,7 +181,7 @@ export function Home({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>{todayHeading()}</h3>
+          <h1 className="heading-page">{todayHeading()}</h1>
           <p className="page-subline">
             {formatLongDate(today)}
             {active ? ` · travel day — ${active.title}` : ` · no travel scheduled today`}

@@ -62,7 +62,11 @@ export function CostAnalysisTab({
 
   return (
     <div style={{ display: "grid", gap: 20 }}>
-      {split && <h5 style={{ margin: 0 }}>Your household costs</h5>}
+      {split && (
+        <h2 className="heading-subsection" style={{ margin: 0 }}>
+          Your household costs
+        </h2>
+      )}
       <section
         aria-label="Trip cost summary"
         style={{
@@ -87,7 +91,9 @@ export function CostAnalysisTab({
           aria-label="Shared trip costs"
           style={{ display: "grid", gap: 10 }}
         >
-          <h5 style={{ margin: 0 }}>Shared trip costs</h5>
+          <h2 className="heading-subsection" style={{ margin: 0 }}>
+            Shared trip costs
+          </h2>
           <p className="card-body" style={{ margin: 0 }}>
             What other households on this trip chose to share. Private bookings, and shared ones
             whose cost was kept private, are never counted here.
@@ -136,7 +142,9 @@ export function CostAnalysisTab({
           }}
         >
           <div>
-            <h5 style={{ margin: 0 }}>Day-by-day cost</h5>
+            <h2 className="heading-subsection" style={{ margin: 0 }}>
+              Day-by-day cost
+            </h2>
             <p className="card-body" style={{ marginTop: 4 }}>
               The line shows spend across the whole trip. Choose a day to focus the booking
               breakdown without losing the full-trip view.
@@ -191,7 +199,7 @@ export function CostAnalysisTab({
 
       {cardsEnabled && rollup.points.length > 0 && (
         <section className="card">
-          <h6 className="card-kicker">Points used</h6>
+          <h2 className="card-kicker">Points used</h2>
           <div style={{ display: "grid", gap: 7 }}>
             {rollup.points.map((point) => (
               <div key={point.program} className="card-meta">
@@ -235,7 +243,7 @@ function CategoryBreakdown({ bookings, totalCents }: { bookings: Booking[]; tota
 
   return (
     <section className="card" aria-label="Cost by category">
-      <h6 className="card-kicker">By category</h6>
+      <h2 className="card-kicker">By category</h2>
       {rows.length === 0 ? (
         <p className="text-muted" style={{ margin: 0 }}>
           No priced bookings yet.
@@ -289,7 +297,7 @@ function CategoryBreakdown({ bookings, totalCents }: { bookings: Booking[]; tota
 function BookingCostBreakdown({ bookings, heading }: { bookings: Booking[]; heading: string }) {
   return (
     <section className="card" aria-label={heading}>
-      <h6 className="card-kicker">{heading}</h6>
+      <h2 className="card-kicker">{heading}</h2>
       {bookings.length === 0 ? (
         <p className="text-muted" style={{ margin: 0 }}>
           No priced bookings for this view.

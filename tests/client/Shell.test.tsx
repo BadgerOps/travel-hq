@@ -175,4 +175,40 @@ describe("Shell", () => {
     expect(alert).toHaveClass("sr-only");
     expect(alert).toHaveAttribute("aria-live", "assertive");
   });
+
+  it("exposes a skip link as the first focusable element that moves focus to #main-content", async () => {
+    const user = userEvent.setup();
+    renderAt("/", { email: "badger@example.com", role: "owner" });
+
+    await user.tab();
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(skipLink).toHaveFocus();
+
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).toHaveAttribute("tabindex", "-1");
+
+    await user.click(skipLink);
+    expect(main).toHaveFocus();
+  });
+
+  it("wraps the top bar in a banner landmark and keeps utility controls outside Primary nav", () => {
+    renderAt("/", { email: "badger@example.com", role: "owner" });
+
+    const banner = screen.getByRole("banner");
+    const nav = within(banner).getByRole("navigation", { name: "Primary" });
+
+    expect(within(banner).getByRole("link", { name: "Travel HQ" })).toBeInTheDocument();
+    expect(
+      within(banner).getByRole("button", { name: /Switch to (light|dark) mode/ }),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Account menu" })).toBeInTheDocument();
+
+    expect(within(nav).queryByRole("link", { name: "Travel HQ" })).not.toBeInTheDocument();
+    expect(
+      within(nav).queryByRole("button", { name: /Switch to (light|dark) mode/ }),
+    ).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
+  });
 });

@@ -41,6 +41,7 @@
 .packet-section {
   min-width: 0;
 }
+.packet-section h3,
 .packet-section h4 {
   font-size: var(--text-lg);
   margin-bottom: 10px;

@@ -83,9 +83,9 @@ export function ChecklistTab({
 
   return (
     <section>
-      <h6 className="card-kicker">
+      <h2 className="card-kicker">
         {doneCount} of {items.length} done
-      </h6>
+      </h2>
       {writeError && (
         <div className="card-meta warning" role="alert" style={{ marginBottom: 8 }}>
           <span>That change didn't save. Try again.</span>

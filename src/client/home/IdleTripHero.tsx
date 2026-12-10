@@ -40,7 +40,7 @@ export function IdleTripHero({
   return (
     <div className="hero-idle hero-main">
       <div className="hero-kicker-row">
-        <h6 className="text-muted">{kickerText(trip.startsOn, today)}</h6>
+        <h2 className="heading-kicker text-muted">{kickerText(trip.startsOn, today)}</h2>
       </div>
       <div className="hero-trip-title">{trip.title}</div>
       {meta && <p className="hero-trip-meta">{meta}</p>}

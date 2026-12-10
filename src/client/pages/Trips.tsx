@@ -66,7 +66,7 @@ export function Trips({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Trips</h3>
+          <h1 className="heading-page">Trips</h1>
           <p className="page-subline">Everything upcoming and past.</p>
         </div>
         <div className="page-actions">

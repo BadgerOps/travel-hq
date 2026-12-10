@@ -66,7 +66,7 @@ export function TravelPacketTab({
     <article className="travel-packet" aria-label={`Travel packet for ${trip.title}`}>
       <header className="packet-header">
         <div>
-          <h3 className="packet-title">{trip.title} — Travel packet</h3>
+          <h2 className="packet-title heading-page">{trip.title} — Travel packet</h2>
           <p className="packet-sub">
             {trip.startsOn && formatDateRange(trip.startsOn, trip.endsOn, today)}
             {trip.startsOn && trip.destination && " · "}
@@ -94,13 +94,13 @@ export function TravelPacketTab({
       </p>
 
       <section className="packet-section" aria-labelledby="packet-itinerary">
-        <h4 id="packet-itinerary">Itinerary</h4>
+        <h3 id="packet-itinerary">Itinerary</h3>
         {days.length === 0 && <p className="packet-empty">No bookings yet.</p>}
         {days.map((day) => (
           <div key={day.date ?? "unscheduled"} className="packet-day">
-            <h5 className="packet-day-label">
+            <h4 className="packet-day-label">
               {day.date ? formatDayLabel(day.date) : "Not yet scheduled"}
-            </h5>
+            </h4>
             <ol className="packet-items">
               {day.bookings.map((b) => {
                 const address = addressOf(b);
@@ -141,7 +141,7 @@ export function TravelPacketTab({
 
       {cardsEnabled && (
         <section className="packet-section" aria-labelledby="packet-coverage">
-          <h4 id="packet-coverage">What is covered?</h4>
+          <h3 id="packet-coverage">What is covered?</h3>
           {cards === undefined ? (
             <p className="packet-empty">Card protections are visible to household members only.</p>
           ) : (
@@ -197,7 +197,7 @@ export function TravelPacketTab({
       )}
 
       <section className="packet-section" aria-labelledby="packet-contacts">
-        <h4 id="packet-contacts">Emergency contacts</h4>
+        <h3 id="packet-contacts">Emergency contacts</h3>
         <ul className="packet-contacts">
           {travelers.map((p) => (
             <li key={p.id}>
@@ -229,7 +229,7 @@ export function TravelPacketTab({
       </section>
 
       <section className="packet-section" aria-labelledby="packet-documents">
-        <h4 id="packet-documents">Travel documents</h4>
+        <h3 id="packet-documents">Travel documents</h3>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable (WCAG 2.1.1) */}
         <section className="table-scroll" tabIndex={0} aria-label="Travel documents table">
           <table className="packet-table">

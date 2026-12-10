@@ -56,6 +56,7 @@ export function Shell({
   const sharedOnly = identity?.role === "viewer";
   const themeId = useTheme();
   const nextTheme = themeId === "dark" ? "light" : "dark";
+  const mainRef = useRef<HTMLElement>(null);
 
   function toggleTheme() {
     applyTheme(nextTheme);
@@ -64,7 +65,19 @@ export function Shell({
 
   return (
     <LiveAnnouncerProvider>
-      <nav className="top-nav" aria-label="Primary">
+      {/* biome-ignore lint/a11y/useValidAnchor: skip link targets #main-content and focuses it programmatically without mutating route hashes */}
+      <a
+        href="#main-content"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
+
+      <header className="top-bar">
         <Link
           href="/"
           className="nav-brand"
@@ -74,36 +87,38 @@ export function Shell({
           <span style={{ fontSize: 16, fontWeight: 500 }}>Travel HQ</span>
         </Link>
 
-        {/* No inline color/textDecoration/fontSize here: `.top-nav a` in
-            styles.css owns them, and an inline `color` would outrank the
-            `[aria-current='page']` accent rule, leaving the active page
-            announced to screen readers but invisible to everyone else. */}
-        {NAV.filter((item) => !sharedOnly || !item.householdWide).map(
-          ({ href, label, comingSoon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={comingSoon ? "nav-link-with-badge" : undefined}
-              aria-current={location === href ? "page" : undefined}
-            >
-              {label}
-              {comingSoon && <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>}
-            </Link>
-          ),
-        )}
+        <nav className="top-nav" aria-label="Primary">
+          {/* No inline color/textDecoration/fontSize here: `.top-nav a` in
+              styles.css owns them, and an inline `color` would outrank the
+              `[aria-current='page']` accent rule, leaving the active page
+              announced to screen readers but invisible to everyone else. */}
+          {NAV.filter((item) => !sharedOnly || !item.householdWide).map(
+            ({ href, label, comingSoon }) => (
+              <Link
+                key={href}
+                href={href}
+                className={comingSoon ? "nav-link-with-badge" : undefined}
+                aria-current={location === href ? "page" : undefined}
+              >
+                {label}
+                {comingSoon && <span className="tag tag-neutral tag-sm nav-soon-badge">Soon</span>}
+              </Link>
+            ),
+          )}
 
-        {!sharedOnly && (
-          <Link
-            href="/import"
-            className="btn btn-secondary"
-            aria-current={
-              location === "/import" || location === "/extractions" ? "page" : undefined
-            }
-          >
-            <TrayArrowDown size={16} />
-            Import
-          </Link>
-        )}
+          {!sharedOnly && (
+            <Link
+              href="/import"
+              className="btn btn-secondary"
+              aria-current={
+                location === "/import" || location === "/extractions" ? "page" : undefined
+              }
+            >
+              <TrayArrowDown size={16} />
+              Import
+            </Link>
+          )}
+        </nav>
 
         <button
           type="button"
@@ -124,9 +139,11 @@ export function Shell({
             api={api}
           />
         )}
-      </nav>
+      </header>
 
-      <main className="page">{children}</main>
+      <main id="main-content" tabIndex={-1} ref={mainRef} className="page">
+        {children}
+      </main>
       <BottomTabs sharedOnly={sharedOnly} />
     </LiveAnnouncerProvider>
   );

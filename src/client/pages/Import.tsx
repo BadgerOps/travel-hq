@@ -126,7 +126,7 @@ export function Import({
     <>
       <header className="page-header">
         <div className="page-title-group">
-          <h3>Import bookings</h3>
+          <h1 className="heading-page">Import bookings</h1>
           <p className="page-subline">Three ways in — everything lands as a draft for review</p>
         </div>
         <div className="page-actions import-methods">
@@ -208,7 +208,7 @@ export function Import({
           <TabPanel value="upload">
             <div className="import-grid">
               <section className="import-pane">
-                <h6 className="section-kicker">Upload a confirmation</h6>
+                <h2 className="section-kicker">Upload a confirmation</h2>
                 <form className="import-upload" onSubmit={upload}>
                   <label
                     className={`import-dropzone${dragging ? " is-dragover" : ""}${
@@ -273,14 +273,14 @@ export function Import({
               </section>
 
               <section className="import-pane">
-                <h6 className="section-kicker">Parsed drafts · review before saving</h6>
+                <h2 className="section-kicker">Parsed drafts · review before saving</h2>
 
                 {result?.status === "extracted" && (
                   <div className="import-fresh">
-                    <h4>
+                    <h3 className="heading-section">
                       {result.bookings.length} {result.bookings.length === 1 ? "draft" : "drafts"}{" "}
                       ready for review
-                    </h4>
+                    </h3>
                     <p className="text-muted">Check each booking before adding it to a trip.</p>
                     <div className="import-draft-list">
                       {result.bookings.map((booking, index) => (

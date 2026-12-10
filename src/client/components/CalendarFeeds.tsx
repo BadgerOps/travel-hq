@@ -50,9 +50,9 @@ export function CalendarFeeds({
           {live.length} active{revoked > 0 ? ` · ${revoked} revoked` : ""}
         </span>
       </div>
-      <h4 id="calendar-feeds-title" className="calendar-feeds-title">
+      <h2 id="calendar-feeds-title" className="calendar-feeds-title heading-section">
         <CalendarBlank size={16} aria-hidden="true" /> Calendar feeds (.ics)
-      </h4>
+      </h2>
       <p className="card-body calendar-feeds-body">
         Subscribe once in Apple or Google Calendar and your trips stay in sync. Anyone with a feed
         link can read its calendar. Revoking stops future updates; your calendar app may retain

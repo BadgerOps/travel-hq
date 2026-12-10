@@ -171,7 +171,7 @@ export function DayView({
           <div className="dayview-kicker">
             {tripTitle ? `${tripTitle} · day by day` : "Day by day"}
           </div>
-          {current && <h3>{longDayLabel(current.date)}</h3>}
+          {current && <h2 className="heading-page">{longDayLabel(current.date)}</h2>}
         </div>
         <DatePager
           dates={days.map((d) => d.date)}

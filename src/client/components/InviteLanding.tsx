@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ApiError, api as defaultApi } from "../api/client.js";
 import { errorMessage } from "../lib/errors.js";
+import { usePageTitle } from "../lib/usePageTitle.js";
 
 export const INVITE_PATH = "/invite";
 
@@ -42,10 +43,12 @@ export function InviteLanding({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  usePageTitle(token ? "Accept invite" : "Invite link incomplete");
+
   if (!token) {
     return (
       <main className="auth-gate">
-        <h2>Invite link incomplete</h2>
+        <h1 className="heading-banner">Invite link incomplete</h1>
         <p className="text-muted">
           This invite link is missing its code. Open the link exactly as it was sent to you, or ask
           for a new one.
@@ -74,7 +77,7 @@ export function InviteLanding({
 
   return (
     <main className="auth-gate">
-      <h2>You've been invited to Travel HQ</h2>
+      <h1 className="heading-banner">You've been invited to Travel HQ</h1>
       <p className="text-muted">Sign in with the Google account this invite was sent to.</p>
       <button
         type="button"

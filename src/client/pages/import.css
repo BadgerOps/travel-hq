@@ -232,6 +232,7 @@ button.import-chip--muted:hover {
   display: grid;
   gap: 4px;
 }
+.import-fresh h3,
 .import-fresh h4 {
   margin: 0;
 }
@@ -261,6 +262,7 @@ button.import-chip--muted:hover {
   margin-right: auto;
   min-width: 0;
 }
+.import-queue-head h3,
 .import-queue-head h4 {
   margin: 0;
 }

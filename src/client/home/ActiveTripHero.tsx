@@ -78,7 +78,9 @@ export function ActiveTripHero({
   if (!next) {
     return (
       <div className="hero-active hero-main">
-        <h6 style={{ color: "var(--color-accent-300)" }}>{trip.title}</h6>
+        <h2 className="heading-kicker" style={{ color: "var(--color-accent-300)" }}>
+          {trip.title}
+        </h2>
         <p className="text-muted">
           {day && day.bookings.length > 0
             ? "Nothing else scheduled today."
@@ -95,9 +97,9 @@ export function ActiveTripHero({
   return (
     <div className="hero-active hero-main">
       <div className="hero-kicker-row">
-        <h6 style={{ color: "var(--color-accent-300)" }}>
+        <h2 className="heading-kicker" style={{ color: "var(--color-accent-300)" }}>
           Next up · {untilLabel(minutesUntil(next.startsAt!, now))}
-        </h6>
+        </h2>
         {rest.length > 0 && <span className="hero-more">then {rest.length} more today</span>}
       </div>
 

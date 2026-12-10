@@ -62,6 +62,7 @@
   flex-wrap: wrap;
   min-width: 0;
 }
+.decision-group-title h3,
 .decision-group-title h4 {
   margin: 0;
   font-size: var(--text-xl);
