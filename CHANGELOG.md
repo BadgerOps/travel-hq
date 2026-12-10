@@ -89,6 +89,16 @@ one this file records.
   bodies.
 - **Accessibility: shell landmarks, skip link, per-route page titles, and semantic heading hierarchy.**
   Added a keyboard-focusable "Skip to main content" link at the top of `Shell`, wrapped the top bar in a `<header>` banner landmark with only primary navigation links inside `<nav aria-label="Primary">`, added `id="main-content"` and `tabIndex={-1}` to `<main>`, and removed nested `<main>` landmarks on `/trip-invite`. Added a `usePageTitle` hook so every route updates `document.title` (including dynamic trip titles on `/trips/:id` and `/trip-invite`). Decoupled heading font sizes from HTML tag levels via `.heading-*` classes, promoted each view's primary heading to `<h1>`, and leveled child headings sequentially across all routes without changing visual styling.
+- **Offline itinerary cache & offline banner**: Read-only trip, booking,
+  itinerary, traveler, and cost rollup requests now use a network-first
+  IndexedDB cache (`travel-hq-offline`) partitioned by active household ID,
+  with background prefetching for active and upcoming trips. Previously
+  revealed booking confirmation numbers are cached with a TTL capped at 7 days
+  or the trip's end date (never cached for viewer roles, and identity documents
+  such as passports and KTNs are never cached). A compact offline banner in the
+  shell displays the last sync time, mutating controls are disabled while
+  offline, uncached offline requests show an offline-specific message, and
+  signing out or receiving HTTP 401 wipes all IndexedDB stores.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

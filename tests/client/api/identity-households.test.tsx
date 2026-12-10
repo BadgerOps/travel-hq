@@ -125,6 +125,8 @@ describe("IdentityProvider household resolution", () => {
   });
 
   it("reports signedOut on a 401 and noHousehold on an empty list", async () => {
+    const { offlineCache } = await import("../../../src/client/lib/offlineCache.js");
+    const clearSpy = vi.spyOn(offlineCache, "clearAll").mockResolvedValue(undefined);
     const signedOut = makeApi(new ApiError("x", 401));
     const { unmount } = render(
       <IdentityProvider api={signedOut as never}>
@@ -132,6 +134,8 @@ describe("IdentityProvider household resolution", () => {
       </IdentityProvider>,
     );
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("signedOut"));
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
     unmount();
 
     const empty = makeApi([], async () => {

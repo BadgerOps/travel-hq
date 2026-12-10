@@ -1206,6 +1206,29 @@ select.member-role option {
   line-height: 1.4;
 }
 
+/* Compact offline status banner right beneath the top nav. */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 28px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  background: var(--color-warn-bg);
+  color: var(--color-warn);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-warn) 28%, transparent);
+}
+.offline-banner svg {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .offline-banner {
+    padding: 8px 16px;
+  }
+}
+
 /* User avatar chip in the nav (design README: "· user avatar chip"). Reuses
    the person-chip geometry at nav scale. */
 .nav-user {

@@ -95,6 +95,14 @@
   color: var(--color-text);
   border-color: var(--color-control-border);
 }
+:root[data-theme-mode="light"] .offline-banner {
+  background: #fef6e6;
+  border-bottom-color: #f5e0b7;
+  color: #855812;
+}
+:root[data-theme-mode="light"] .offline-banner svg {
+  color: #b47818;
+}
 :root[data-theme-mode="light"] select.input,
 :root[data-theme-mode="light"] .field select,
 :root[data-theme-mode="light"] select.member-role {

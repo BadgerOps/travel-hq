@@ -6,6 +6,7 @@ import { DatePager } from "./DatePager.js";
 import { SharedAgenda } from "./SharedAgenda.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
 import { useCanWrite } from "../api/identity.js";
+import { errorMessage, isOfflineError } from "../lib/errors.js";
 import "./dayview.css";
 
 /**
@@ -74,7 +75,7 @@ export function DayView({
   // re-deriving the index below is what makes "stay on today unless today
   // truly isn't available" the actual behavior.
   const [date, setDate] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Bumped on every itinerary load, so a sharing control can tell a fresh
   // server answer from a stale in-flight one even when values match (#96).
   const [dataVersion, setDataVersion] = useState(0);
@@ -82,7 +83,7 @@ export function DayView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: requestedDate is read only for initial load fallback and handled on later updates by the effect below; reloadKey intentionally triggers refetch
   useEffect(() => {
     let cancelled = false;
-    setFailed(false);
+    setLoadError(null);
     // Filtering refetches rather than filtering client-side: the server owns the
     // booking_person join and the timezone-correct day grouping, and re-deriving
     // either here is exactly where an off-by-one-day bug would appear.
@@ -121,8 +122,12 @@ export function DayView({
       // Same rule as TripDetail: an unknown trip id (or a person id that is
       // not in this household) 404s, and without this the view is stuck on
       // "Loading…" with an unhandled rejection behind it.
-      .catch(() => {
-        if (!cancelled) setFailed(true);
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(
+            isOfflineError(err) ? errorMessage(err) : "Couldn't load this trip's itinerary.",
+          );
+        }
       });
     return () => {
       cancelled = true;
@@ -147,10 +152,10 @@ export function DayView({
 
   // Failed load ≠ empty state: an itinerary that errored must say so
   // (role="alert"), never masquerade as "nothing scheduled".
-  if (failed) {
+  if (loadError) {
     return (
       <p className="text-muted" role="alert">
-        Couldn't load this trip's itinerary.
+        {loadError}
       </p>
     );
   }

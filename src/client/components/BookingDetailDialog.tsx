@@ -12,6 +12,7 @@ import { formatDeadline } from "../lib/cancellation.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { RefundabilityBadge } from "./RefundabilityBadge.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
+import { useIsOffline } from "../lib/connectivity.js";
 import { formatBookingWhen } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { formatMoney } from "../lib/money.js";
@@ -85,6 +86,7 @@ export function BookingDetailDialog({
   const canWrite = useCanWrite();
   const identity = useIdentity();
   const isHouseholdViewer = identity?.role === "viewer";
+  const offline = useIsOffline();
 
   /**
    * Permanent server-side delete; the dialog's snapshot then describes a row
@@ -259,6 +261,8 @@ export function BookingDetailDialog({
               className="btn btn-secondary"
               style={{ marginLeft: "auto" }}
               aria-label={`Edit ${booking.title}`}
+              disabled={offline}
+              title={offline ? "Unavailable while offline" : undefined}
               onClick={() => setEditing(true)}
             >
               <PencilSimple size={14} /> Edit
@@ -269,6 +273,8 @@ export function BookingDetailDialog({
               type="button"
               className="btn btn-ghost"
               aria-label={`Delete ${booking.title}`}
+              disabled={offline}
+              title={offline ? "Unavailable while offline" : undefined}
               onClick={() => setConfirmingDelete(true)}
             >
               <Trash size={14} /> Delete

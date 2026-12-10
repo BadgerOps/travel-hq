@@ -15,8 +15,9 @@ import type { Booking, CardWithPerks, Person, Trip, TripRollup } from "../api/ty
 import { formatDateRange, resolveTripState, tripStateBadge } from "../lib/dates.js";
 import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
 import "../trip/trip.css";
-import { errorMessage } from "../lib/errors.js";
+import { errorMessage, isOfflineError } from "../lib/errors.js";
 import { usePageTitle } from "../lib/usePageTitle.js";
+import { useIsOffline } from "../lib/connectivity.js";
 import { Dialog } from "../components/Dialog.js";
 import { LoadingState } from "../components/StatusMessage.js";
 import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary.js";
@@ -94,11 +95,13 @@ type HashView = { tab: TabId; date: string | null };
 function TripMenu({
   tripTitle,
   canEdit = true,
+  offline = false,
   onEdit,
   onCheckDuplicates,
 }: {
   tripTitle: string;
   canEdit?: boolean;
+  offline?: boolean;
   onEdit: () => void;
   onCheckDuplicates: () => void;
 }) {
@@ -147,11 +150,23 @@ function TripMenu({
       {open && (
         <div className="menu-pop" id="trip-menu" data-testid="trip-menu">
           {canEdit && (
-            <button type="button" className="btn btn-ghost" onClick={choose(onEdit)}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={offline}
+              title={offline ? "Unavailable while offline" : undefined}
+              onClick={choose(onEdit)}
+            >
               <PencilSimple size={14} /> Edit trip
             </button>
           )}
-          <button type="button" className="btn btn-ghost" onClick={choose(onCheckDuplicates)}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={offline}
+            title={offline ? "Unavailable while offline" : undefined}
+            onClick={choose(onCheckDuplicates)}
+          >
             <CopySimple size={14} /> Check duplicates
           </button>
         </div>
@@ -231,7 +246,8 @@ export function TripDetail({
   const [cards, setCards] = useState<CardWithPerks[] | undefined>(undefined);
   const [rollupLoading, setRollupLoading] = useState(false);
   const [rollupFailed, setRollupFailed] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const offline = useIsOffline();
   const [view, setView] = useState<HashView>(() => parseHash(window.location.hash));
   const tab = view.tab;
   const [addingBooking, setAddingBooking] = useState(false);
@@ -280,11 +296,17 @@ export function TripDetail({
         setTravelers(t);
         setBookings(b);
         setBookingsVersion((n) => n + 1);
-      } catch {
+      } catch (err) {
         // Trip-specific endpoints 404 on an unknown or other-household id —
         // i.e. on any stale link. Without this catch the page sits
         // on "Loading…" forever and the rejection goes unhandled.
-        if (!cancelled) setFailed(true);
+        if (!cancelled) {
+          setLoadError(
+            isOfflineError(err)
+              ? errorMessage(err)
+              : "Couldn't load this trip. It may have been deleted, or the link may be wrong.",
+          );
+        }
       }
     })();
     return () => {
@@ -415,10 +437,10 @@ export function TripDetail({
     }
   }
 
-  if (failed) {
+  if (loadError) {
     return (
       <p className="text-muted" role="alert">
-        Couldn't load this trip. It may have been deleted, or the link may be wrong.
+        {loadError}
       </p>
     );
   }
@@ -507,6 +529,7 @@ export function TripDetail({
                 <TripMenu
                   tripTitle={trip.title}
                   canEdit={!sharedTrip}
+                  offline={offline}
                   onEdit={() => setEditing(true)}
                   onCheckDuplicates={() => setDuplicateCheck((value) => value + 1)}
                 />
@@ -518,6 +541,8 @@ export function TripDetail({
                 <button
                   type="button"
                   className="btn btn-secondary"
+                  disabled={offline}
+                  title={offline ? "Unavailable while offline" : undefined}
                   onClick={() => setSharing(true)}
                 >
                   <UsersThree size={14} aria-hidden="true" />{" "}
@@ -528,6 +553,8 @@ export function TripDetail({
                 <button
                   type="button"
                   className="btn btn-primary"
+                  disabled={offline}
+                  title={offline ? "Unavailable while offline" : undefined}
                   onClick={() => setAddingBooking(true)}
                 >
                   <Plus size={14} /> Add booking
@@ -704,7 +731,8 @@ export function TripDetail({
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={actionBusy}
+                    disabled={actionBusy || offline}
+                    title={offline ? "Unavailable while offline" : undefined}
                     onClick={() => void setTripStatus("planning")}
                   >
                     Restore trip
@@ -714,6 +742,8 @@ export function TripDetail({
                 <button
                   type="button"
                   className="btn btn-secondary"
+                  disabled={offline}
+                  title={offline ? "Unavailable while offline" : undefined}
                   onClick={() => setConfirmingCancel(true)}
                 >
                   Cancel trip
@@ -723,6 +753,8 @@ export function TripDetail({
                 type="button"
                 className="btn btn-secondary"
                 style={{ marginLeft: "auto" }}
+                disabled={offline}
+                title={offline ? "Unavailable while offline" : undefined}
                 onClick={() => {
                   setDeleteArmed(false);
                   setConfirmingDelete(true);

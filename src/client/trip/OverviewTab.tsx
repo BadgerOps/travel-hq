@@ -30,6 +30,7 @@ import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { useIsOffline } from "../lib/connectivity.js";
 
 const GROUPS = [
   { heading: "Flights", kinds: ["flight"] },
@@ -510,6 +511,7 @@ function BookingRow({
   const isDraft = b.status === "draft";
   const needsBooking = b.status === "planned";
   const provisional = isDraft || needsBooking;
+  const offline = useIsOffline();
 
   const rowClass = [
     "booking-row",
@@ -582,7 +584,8 @@ function BookingRow({
             type="button"
             className="btn btn-ghost"
             aria-label={`Book ${b.title}`}
-            disabled={busy}
+            disabled={busy || offline}
+            title={offline ? "Unavailable while offline" : undefined}
             onClick={(event) => {
               event.stopPropagation();
               onBook();
