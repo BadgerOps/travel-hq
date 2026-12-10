@@ -223,11 +223,42 @@ label.field {
   display: flex; flex-direction: column; gap: 5px; min-width: 0;
 }
 .field > label,
+.field > .field-label,
+.field-group > legend,
 label.field > span {
   display: block; font-size: 12px; font-weight: 500;
   color: color-mix(in srgb, var(--color-text) 72%, transparent);
 }
-.field > label { margin-bottom: 5px; }
+.field > label,
+.field > .field-label { margin-bottom: 5px; }
+.field-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.field-group > legend {
+  padding: 0;
+  margin-bottom: 5px;
+}
+.field-hint {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+}
+.field-hint--end {
+  text-align: right;
+}
+.field-error {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--color-danger);
+}
+.input[aria-invalid="true"],
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"],
+.field textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
 .input,
 .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .field select,

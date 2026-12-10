@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { CreatePersonInput, DocumentField, Person, UpdatePersonInput } from "../api/types.js";
 import { MaskedValue } from "./MaskedValue.js";
 import { DocumentReader } from "./DocumentReader.js";
+import { FormField } from "./FormField.js";
 
 /**
  * The encrypted document columns, in the order they appear on the form. Keyed by
@@ -99,6 +100,21 @@ export function usePersonFields(person?: Person) {
     knownTravelerNumber: false,
     redressNumber: false,
   });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  function clearError(field: string) {
+    setErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function updateDisplayName(value: string) {
+    setDisplayName(value);
+    clearError("displayName");
+  }
 
   /**
    * The document keys to send, as the tri-state: absent (untouched), a string
@@ -136,7 +152,7 @@ export function usePersonFields(person?: Person) {
 
   return {
     displayName,
-    setDisplayName,
+    setDisplayName: updateDisplayName,
     dob,
     setDob,
     email,
@@ -155,6 +171,8 @@ export function usePersonFields(person?: Person) {
     setDocuments,
     cleared,
     setCleared,
+    errors,
+    clearError,
 
     /**
      * The one rule both callers enforce before they call the API: a person
@@ -163,7 +181,13 @@ export function usePersonFields(person?: Person) {
      * own error line lives.
      */
     validate(): string | null {
-      return displayName.trim() === "" ? "A name is required." : null;
+      if (displayName.trim() === "") {
+        const message = "A name is required.";
+        setErrors({ displayName: message });
+        return message;
+      }
+      setErrors({});
+      return null;
     },
 
     toCreateInput(): CreatePersonInput {
@@ -218,50 +242,65 @@ export function PersonDetailFields({
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <div className="field">
-          <label htmlFor={`${idPrefix}-name`}>Name</label>
-          <input
-            id={`${idPrefix}-name`}
-            className="input"
-            value={fields.displayName}
-            onChange={(e) => fields.setDisplayName(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={`${idPrefix}-dob`}>Date of birth</label>
-          <input
-            id={`${idPrefix}-dob`}
-            className="input"
-            type="date"
-            value={fields.dob}
-            onChange={(e) => fields.setDob(e.target.value)}
-          />
-        </div>
+        <FormField
+          id={`${idPrefix}-name`}
+          label="Name"
+          required
+          error={fields.errors.displayName}
+        >
+          {(props) => (
+            <input
+              {...props}
+              name="displayName"
+              className="input"
+              autoComplete="name"
+              value={fields.displayName}
+              onChange={(e) => fields.setDisplayName(e.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField id={`${idPrefix}-dob`} label="Date of birth">
+          {(props) => (
+            <input
+              {...props}
+              name="dob"
+              className="input"
+              type="date"
+              autoComplete="bday"
+              value={fields.dob}
+              onChange={(e) => fields.setDob(e.target.value)}
+            />
+          )}
+        </FormField>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <div className="field">
-          <label htmlFor={`${idPrefix}-email`}>Email</label>
-          <input
-            id={`${idPrefix}-email`}
-            className="input"
-            type="email"
-            autoComplete="email"
-            value={fields.email}
-            onChange={(e) => fields.setEmail(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={`${idPrefix}-phone`}>Phone</label>
-          <input
-            id={`${idPrefix}-phone`}
-            className="input"
-            type="tel"
-            autoComplete="tel"
-            value={fields.phone}
-            onChange={(e) => fields.setPhone(e.target.value)}
-          />
-        </div>
+        <FormField id={`${idPrefix}-email`} label="Email">
+          {(props) => (
+            <input
+              {...props}
+              name="email"
+              className="input"
+              type="email"
+              autoComplete="email"
+              value={fields.email}
+              onChange={(e) => fields.setEmail(e.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField id={`${idPrefix}-phone`} label="Phone">
+          {(props) => (
+            <input
+              {...props}
+              name="phone"
+              className="input"
+              type="tel"
+              autoComplete="tel"
+              value={fields.phone}
+              onChange={(e) => fields.setPhone(e.target.value)}
+            />
+          )}
+        </FormField>
       </div>
     </>
   );

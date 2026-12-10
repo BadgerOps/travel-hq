@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AirplaneTakeoff, Bed, Car, Suitcase, Ticket } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type {
@@ -19,6 +19,7 @@ import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { utcToZonedLocal, zonedToUtc } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
+import { FieldGroup, focusFirstInvalid, FormField } from "../components/FormField.js";
 import { TravelerToggles } from "../components/TravelerToggles.js";
 import { SharingSlider } from "../components/SharingSlider.js";
 
@@ -357,8 +358,20 @@ export function BookingDialog({
   }, [api, cardsEnabled, cardsProp, editingDraft]);
   const cards = cardsEnabled ? (cardsProp ?? loadedCards ?? []) : [];
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const statusLabelId = useId();
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
 
   const zones = zoneOptions(seed);
   const recommendation = recommendCard(kind, cards);
@@ -439,23 +452,6 @@ export function BookingDialog({
     return next;
   }
 
-  function detailsProblem(): string | null {
-    if (kind === "flight") {
-      if (carrier.trim() === "" || flightNumber.trim() === "") {
-        return "A flight needs an airline and a flight number.";
-      }
-      if (originIata.trim().length !== 3 || destinationIata.trim().length !== 3) {
-        return "From and To must each be a three-letter airport code.";
-      }
-    }
-    if (kind === "lodging" && propertyName.trim() === "") return "A stay needs a property name.";
-    if (kind === "car" && vendor.trim() === "") return "A car needs a rental company.";
-    if (showExcursion && toMinutes(arriveEarly) === null) {
-      return "Arrive early must be a whole number of minutes.";
-    }
-    return null;
-  }
-
   /**
    * The minutes to store, or null to let `custom` fall back to the account
    * default. Only meaningful when the mode IS custom — the other two modes
@@ -484,48 +480,77 @@ export function BookingDialog({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const nextErrors: Record<string, string> = {};
+    let topMessage: string | null = null;
+    const recordError = (field: string, message: string, bannerMessage = message) => {
+      if (!(field in nextErrors)) nextErrors[field] = message;
+      if (topMessage === null) topMessage = bannerMessage;
+    };
+
     if (title.trim() === "") {
-      setError("A title is required.");
-      return;
+      recordError("title", "A title is required.");
     }
-    const problem = detailsProblem() ?? reminderProblem();
-    if (problem !== null) {
-      setError(problem);
-      return;
+    if (kind === "flight") {
+      if (carrier.trim() === "") {
+        recordError("carrier", "Airline is required.", "A flight needs an airline and a flight number.");
+      }
+      if (flightNumber.trim() === "") {
+        recordError("flightNumber", "Flight number is required.", "A flight needs an airline and a flight number.");
+      }
+      if (originIata.trim().length !== 3) {
+        recordError("originIata", "Must be a three-letter airport code.", "From and To must each be a three-letter airport code.");
+      }
+      if (destinationIata.trim().length !== 3) {
+        recordError("destinationIata", "Must be a three-letter airport code.", "From and To must each be a three-letter airport code.");
+      }
+    }
+    if (kind === "lodging" && propertyName.trim() === "") {
+      recordError("propertyName", "A stay needs a property name.");
+    }
+    if (kind === "car" && vendor.trim() === "") {
+      recordError("vendor", "A car needs a rental company.");
+    }
+    if (showExcursion && toMinutes(arriveEarly) === null) {
+      recordError("arriveEarly", "Arrive early must be a whole number of minutes.");
+    }
+    const reminderErr = reminderProblem();
+    if (reminderErr !== null) {
+      recordError("reminderLead", reminderErr);
     }
     // A timestamp without its zone renders every cross-timezone itinerary
     // wrong, so the server rejects the pair outright. Catch it here, where
     // the message can name the field.
     if (startTime !== "" && startDate === "") {
-      setError("Pick a start date for the start time.");
-      return;
+      recordError("startDate", "Pick a start date for the start time.");
     }
     if (endTime !== "" && endDate === "") {
-      setError("Pick an end date for the end time.");
-      return;
+      recordError("endDate", "Pick an end date for the end time.");
     }
     if (startsAt !== "" && startsAtTz === "") {
-      setError("Pick a timezone for the start time.");
-      return;
+      recordError("startsAtTz", "Pick a timezone for the start time.");
     }
     if (endsAt !== "" && endsAtTz === "") {
-      setError("Pick a timezone for the end time.");
-      return;
+      recordError("endsAtTz", "Pick a timezone for the end time.");
     }
     const cents = toCents(cost);
     if (cents === null) {
-      setError("Cost must be a number.");
-      return;
+      recordError("cost", "Cost must be a number.");
     }
     if (cancelTime !== "" && cancelDate === "") {
-      setError("Pick a date for the cancellation deadline.");
-      return;
+      recordError("cancelDate", "Pick a date for the cancellation deadline.");
     }
     // The deadline is usually stated in the booking's own zone, so that is
     // the default when nobody picked another.
     const deadlineTz = cancelTz || startsAtTz;
     if (cancelDate !== "" && deadlineTz === "") {
-      setError("Pick a timezone for the cancellation deadline.");
+      recordError("cancelTz", "Pick a timezone for the cancellation deadline.");
+    }
+
+    const invalidFields = Object.keys(nextErrors);
+    if (invalidFields.length > 0 || cents === null) {
+      setFieldErrors(nextErrors);
+      setError(topMessage);
+      focusFirstInvalid(formRef.current, invalidFields);
       return;
     }
 
@@ -547,6 +572,7 @@ export function BookingDialog({
 
     setBusy(true);
     setError(null);
+    setFieldErrors({});
     try {
       // MODE DIFFERENCE 3 of 3: where the typed values go.
       const cancellation = {
@@ -724,7 +750,7 @@ export function BookingDialog({
       subtitle={seed?.title ?? trip?.title}
       onClose={onClose}
     >
-      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+      <form ref={formRef} noValidate onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (
           <p className="warning" role="alert" style={{ margin: 0 }}>
             {error}
@@ -739,7 +765,10 @@ export function BookingDialog({
                 name="booking-kind"
                 value={id}
                 checked={kind === id}
-                onChange={() => setKind(id)}
+                onChange={() => {
+                  setKind(id);
+                  setFieldErrors({});
+                }}
               />
               <Icon size={14} /> {label}
             </label>
@@ -747,104 +776,144 @@ export function BookingDialog({
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="field">
-            <label htmlFor="bd-title">Title</label>
-            <input
-              id="bd-title"
-              className="input"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="bd-conf">Confirmation #</label>
-            <input
-              id="bd-conf"
-              className="input"
-              autoComplete="off"
-              placeholder="ABC123"
-              value={confirmationNumber}
-              onChange={(e) => setConfirmationNumber(e.target.value)}
-            />
-            {editing && booking.confirmationNumberMasked && (
-              <p className="text-muted" style={{ margin: "4px 0 0", fontSize: 12 }}>
-                Leave blank to keep {booking.confirmationNumberMasked}.
-              </p>
+          <FormField id="bd-title" label="Title" required error={fieldErrors.title}>
+            {(props) => (
+              <input
+                {...props}
+                name="title"
+                className="input"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  clearFieldError("title");
+                }}
+              />
             )}
-          </div>
+          </FormField>
+          <FormField
+            id="bd-conf"
+            label="Confirmation #"
+            hint={
+              editing && booking.confirmationNumberMasked
+                ? `Leave blank to keep ${booking.confirmationNumberMasked}.`
+                : undefined
+            }
+          >
+            {(props) => (
+              <input
+                {...props}
+                name="confirmationNumber"
+                className="input"
+                autoComplete="off"
+                placeholder="ABC123"
+                value={confirmationNumber}
+                onChange={(e) => setConfirmationNumber(e.target.value)}
+              />
+            )}
+          </FormField>
         </div>
 
         {kind === "flight" && (
           <>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className="field">
-                <label htmlFor="bd-carrier">Airline</label>
-                <input
-                  id="bd-carrier"
-                  className="input"
-                  value={carrier}
-                  onChange={(e) => setCarrier(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="bd-flightno">Flight number</label>
-                <input
-                  id="bd-flightno"
-                  className="input"
-                  value={flightNumber}
-                  onChange={(e) => setFlightNumber(e.target.value)}
-                />
-              </div>
+              <FormField id="bd-carrier" label="Airline" required error={fieldErrors.carrier}>
+                {(props) => (
+                  <input
+                    {...props}
+                    name="carrier"
+                    className="input"
+                    value={carrier}
+                    onChange={(e) => {
+                      setCarrier(e.target.value);
+                      clearFieldError("carrier");
+                    }}
+                  />
+                )}
+              </FormField>
+              <FormField id="bd-flightno" label="Flight number" required error={fieldErrors.flightNumber}>
+                {(props) => (
+                  <input
+                    {...props}
+                    name="flightNumber"
+                    className="input"
+                    value={flightNumber}
+                    onChange={(e) => {
+                      setFlightNumber(e.target.value);
+                      clearFieldError("flightNumber");
+                    }}
+                  />
+                )}
+              </FormField>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className="field">
-                <label htmlFor="bd-from">From</label>
-                <input
-                  id="bd-from"
-                  className="input"
-                  maxLength={3}
-                  placeholder="BOI"
-                  value={originIata}
-                  onChange={(e) => setOriginIata(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="bd-to">To</label>
-                <input
-                  id="bd-to"
-                  className="input"
-                  maxLength={3}
-                  placeholder="STS"
-                  value={destinationIata}
-                  onChange={(e) => setDestinationIata(e.target.value)}
-                />
-              </div>
+              <FormField id="bd-from" label="From" required error={fieldErrors.originIata}>
+                {(props) => (
+                  <input
+                    {...props}
+                    name="originIata"
+                    className="input"
+                    maxLength={3}
+                    placeholder="BOI"
+                    value={originIata}
+                    onChange={(e) => {
+                      setOriginIata(e.target.value);
+                      clearFieldError("originIata");
+                    }}
+                  />
+                )}
+              </FormField>
+              <FormField id="bd-to" label="To" required error={fieldErrors.destinationIata}>
+                {(props) => (
+                  <input
+                    {...props}
+                    name="destinationIata"
+                    className="input"
+                    maxLength={3}
+                    placeholder="STS"
+                    value={destinationIata}
+                    onChange={(e) => {
+                      setDestinationIata(e.target.value);
+                      clearFieldError("destinationIata");
+                    }}
+                  />
+                )}
+              </FormField>
             </div>
           </>
         )}
 
         {kind === "lodging" && (
-          <div className="field">
-            <label htmlFor="bd-property">Property name</label>
-            <input
-              id="bd-property"
-              className="input"
-              value={propertyName}
-              onChange={(e) => setPropertyName(e.target.value)}
-            />
-          </div>
+          <FormField id="bd-property" label="Property name" required error={fieldErrors.propertyName}>
+            {(props) => (
+              <input
+                {...props}
+                name="propertyName"
+                className="input"
+                value={propertyName}
+                onChange={(e) => {
+                  setPropertyName(e.target.value);
+                  clearFieldError("propertyName");
+                }}
+              />
+            )}
+          </FormField>
         )}
 
         {kind === "car" && (
-          <div className="field">
-            <label htmlFor="bd-vendor">Rental company</label>
-            <input
-              id="bd-vendor"
-              className="input"
-              value={vendor}
-              onChange={(e) => setVendor(e.target.value)}
-            />
-          </div>
+          <FormField id="bd-vendor" label="Rental company" required error={fieldErrors.vendor}>
+            {(props) => (
+              <input
+                {...props}
+                name="vendor"
+                className="input"
+                value={vendor}
+                onChange={(e) => {
+                  setVendor(e.target.value);
+                  clearFieldError("vendor");
+                }}
+              />
+            )}
+          </FormField>
         )}
 
         {showExcursion && (
@@ -919,27 +988,34 @@ export function BookingDialog({
 
         {showExcursion && (
           <>
-            <div className="field">
-              <label htmlFor="bd-arrive-early">Arrive early (minutes)</label>
-              <input
-                id="bd-arrive-early"
-                className="input"
-                inputMode="numeric"
-                placeholder="15"
-                value={arriveEarly}
-                onChange={(e) => setArriveEarly(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bd-description">Description</label>
-              <textarea
-                id="bd-description"
-                className="input"
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
+            <FormField id="bd-arrive-early" label="Arrive early (minutes)" error={fieldErrors.arriveEarly}>
+              {(props) => (
+                <input
+                  {...props}
+                  name="arriveEarly"
+                  className="input"
+                  inputMode="numeric"
+                  placeholder="15"
+                  value={arriveEarly}
+                  onChange={(e) => {
+                    setArriveEarly(e.target.value);
+                    clearFieldError("arriveEarly");
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField id="bd-description" label="Description">
+              {(props) => (
+                <textarea
+                  {...props}
+                  name="description"
+                  className="input"
+                  rows={3}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              )}
+            </FormField>
           </>
         )}
 
@@ -964,90 +1040,95 @@ export function BookingDialog({
               gap: 12,
             }}
           >
-            <div className="field">
-              <label htmlFor="bd-start-date">
-                {kind === "lodging" ? "Check-in date" : "Start date"}
-              </label>
-              <input
-                id="bd-start-date"
-                className="input"
-                type="date"
-                value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  if (!e.target.value) setStartTime("");
-                  if (!endDate) setEndDate(e.target.value);
-                }}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bd-start-time">
-                {kind === "lodging" ? "Check-in time (optional)" : "Start time"}
-              </label>
-              <input
-                id="bd-start-time"
-                className="input"
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bd-end-date">
-                {kind === "lodging" ? "Check-out date" : "End date"}
-              </label>
-              <input
-                id="bd-end-date"
-                className="input"
-                type="date"
-                value={endDate}
-                min={startDate || undefined}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
-                  if (!e.target.value) setEndTime("");
-                }}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bd-end-time">
-                {kind === "lodging" ? "Check-out time (optional)" : "End time"}
-              </label>
-              <input
-                id="bd-end-time"
-                className="input"
-                type="time"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="bd-starts-tz">Timezone</label>
-            <select
-              id="bd-starts-tz"
-              className="input"
-              value={startsAtTz}
-              onChange={(e) => {
-                setStartsAtTz(e.target.value);
-                if (kind !== "flight") setEndsAtTz(e.target.value);
-              }}
+            <FormField
+              id="bd-start-date"
+              label={kind === "lodging" ? "Check-in date" : "Start date"}
+              error={fieldErrors.startDate}
             >
-              <option value="">Pick a timezone…</option>
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z}
-                </option>
-              ))}
-            </select>
+              {(props) => (
+                <input
+                  {...props}
+                  name="startDate"
+                  className="input"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    clearFieldError("startDate");
+                    if (!e.target.value) setStartTime("");
+                    if (!endDate) setEndDate(e.target.value);
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              id="bd-start-time"
+              label={kind === "lodging" ? "Check-in time (optional)" : "Start time"}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  name="startTime"
+                  className="input"
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                />
+              )}
+            </FormField>
+            <FormField
+              id="bd-end-date"
+              label={kind === "lodging" ? "Check-out date" : "End date"}
+              error={fieldErrors.endDate}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  name="endDate"
+                  className="input"
+                  type="date"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    clearFieldError("endDate");
+                    if (!e.target.value) setEndTime("");
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              id="bd-end-time"
+              label={kind === "lodging" ? "Check-out time (optional)" : "End time"}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  name="endTime"
+                  className="input"
+                  type="time"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                />
+              )}
+            </FormField>
           </div>
-          {kind === "flight" && (
-            <div className="field">
-              <label htmlFor="bd-ends-tz">Arrives timezone</label>
+          <FormField id="bd-starts-tz" label="Timezone" error={fieldErrors.startsAtTz}>
+            {(props) => (
               <select
-                id="bd-ends-tz"
+                {...props}
+                name="startsAtTz"
                 className="input"
-                value={endsAtTz}
-                onChange={(e) => setEndsAtTz(e.target.value)}
+                value={startsAtTz}
+                onChange={(e) => {
+                  setStartsAtTz(e.target.value);
+                  clearFieldError("startsAtTz");
+                  clearFieldError("cancelTz");
+                  if (kind !== "flight") {
+                    setEndsAtTz(e.target.value);
+                    clearFieldError("endsAtTz");
+                  }
+                }}
               >
                 <option value="">Pick a timezone…</option>
                 {zones.map((z) => (
@@ -1056,7 +1137,30 @@ export function BookingDialog({
                   </option>
                 ))}
               </select>
-            </div>
+            )}
+          </FormField>
+          {kind === "flight" && (
+            <FormField id="bd-ends-tz" label="Arrives timezone" error={fieldErrors.endsAtTz}>
+              {(props) => (
+                <select
+                  {...props}
+                  name="endsAtTz"
+                  className="input"
+                  value={endsAtTz}
+                  onChange={(e) => {
+                    setEndsAtTz(e.target.value);
+                    clearFieldError("endsAtTz");
+                  }}
+                >
+                  <option value="">Pick a timezone…</option>
+                  {zones.map((z) => (
+                    <option key={z} value={z}>
+                      {z}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           )}
           {kind === "lodging" && (
             <p className="text-muted" style={{ margin: 0 }}>
@@ -1093,47 +1197,57 @@ export function BookingDialog({
               gap: 12,
             }}
           >
-            <div className="field">
-              <label htmlFor="bd-cancel-date">Free cancellation until</label>
-              <input
-                id="bd-cancel-date"
-                className="input"
-                type="date"
-                value={cancelDate}
-                onChange={(e) => {
-                  setCancelDate(e.target.value);
-                  if (!e.target.value) setCancelTime("");
-                }}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bd-cancel-time">Deadline time (optional)</label>
-              <input
-                id="bd-cancel-time"
-                className="input"
-                type="time"
-                value={cancelTime}
-                onChange={(e) => setCancelTime(e.target.value)}
-              />
-            </div>
+            <FormField id="bd-cancel-date" label="Free cancellation until" error={fieldErrors.cancelDate}>
+              {(props) => (
+                <input
+                  {...props}
+                  name="cancelDate"
+                  className="input"
+                  type="date"
+                  value={cancelDate}
+                  onChange={(e) => {
+                    setCancelDate(e.target.value);
+                    clearFieldError("cancelDate");
+                    if (!e.target.value) setCancelTime("");
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField id="bd-cancel-time" label="Deadline time (optional)">
+              {(props) => (
+                <input
+                  {...props}
+                  name="cancelTime"
+                  className="input"
+                  type="time"
+                  value={cancelTime}
+                  onChange={(e) => setCancelTime(e.target.value)}
+                />
+              )}
+            </FormField>
           </div>
           {cancelDate !== "" && (
-            <div className="field">
-              <label htmlFor="bd-cancel-tz">Deadline timezone</label>
-              <select
-                id="bd-cancel-tz"
-                className="input"
-                value={cancelTz || startsAtTz}
-                onChange={(e) => setCancelTz(e.target.value)}
-              >
-                <option value="">Pick a timezone…</option>
-                {zones.map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FormField id="bd-cancel-tz" label="Deadline timezone" error={fieldErrors.cancelTz}>
+              {(props) => (
+                <select
+                  {...props}
+                  name="cancelTz"
+                  className="input"
+                  value={cancelTz || startsAtTz}
+                  onChange={(e) => {
+                    setCancelTz(e.target.value);
+                    clearFieldError("cancelTz");
+                  }}
+                >
+                  <option value="">Pick a timezone…</option>
+                  {zones.map((z) => (
+                    <option key={z} value={z}>
+                      {z}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           )}
           <div className="field">
             <label htmlFor="bd-cancel-terms">Cancellation terms</label>
@@ -1213,21 +1327,27 @@ export function BookingDialog({
               ))}
             </div>
             {reminderMode === "custom" && (
-              <div className="field">
-                <label htmlFor="bd-reminder-lead">Minutes before it starts</label>
-                <input
-                  id="bd-reminder-lead"
-                  className="input"
-                  inputMode="numeric"
-                  placeholder="60"
-                  value={reminderLead}
-                  onChange={(e) => setReminderLead(e.target.value)}
-                />
-                <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-                  0 means right when it starts. Leave blank to use your default. To get no
-                  reminder at all, choose “No reminder” above.
-                </p>
-              </div>
+              <FormField
+                id="bd-reminder-lead"
+                label="Minutes before it starts"
+                error={fieldErrors.reminderLead}
+                hint="0 means right when it starts. Leave blank to use your default. To get no reminder at all, choose “No reminder” above."
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    name="reminderLead"
+                    className="input"
+                    inputMode="numeric"
+                    placeholder="60"
+                    value={reminderLead}
+                    onChange={(e) => {
+                      setReminderLead(e.target.value);
+                      clearFieldError("reminderLead");
+                    }}
+                  />
+                )}
+              </FormField>
             )}
             {reminderMode === "inherit" && (
               <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
@@ -1251,30 +1371,37 @@ export function BookingDialog({
           dismissing it rather than by a control in this form.
         */}
         {!editingDraft && (
-          <div className="field">
-            <label htmlFor="bd-who">Who's on it</label>
-            <div id="bd-who">
-              <TravelerToggles people={people} selected={selected} onToggle={toggle} />
-            </div>
-          </div>
+          <FieldGroup legend="Who's on it">
+            <TravelerToggles people={people} selected={selected} onToggle={toggle} />
+          </FieldGroup>
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="field">
-            <label htmlFor="bd-cost">Cost</label>
-            <input
-              id="bd-cost"
-              className="input"
-              inputMode="decimal"
-              placeholder="684.30"
-              value={cost}
-              onChange={(e) => setCost(e.target.value)}
-            />
-          </div>
+          <FormField id="bd-cost" label="Cost" error={fieldErrors.cost}>
+            {(props) => (
+              <input
+                {...props}
+                name="cost"
+                className="input"
+                inputMode="decimal"
+                placeholder="684.30"
+                value={cost}
+                onChange={(e) => {
+                  setCost(e.target.value);
+                  clearFieldError("cost");
+                }}
+              />
+            )}
+          </FormField>
           {!editingDraft && (
             <div className="field">
-              <label htmlFor="bd-status">Status</label>
-              <div className="seg" role="radiogroup" aria-label="Status" style={{ width: "100%" }}>
+              <span id={statusLabelId} className="field-label">Status</span>
+              <div
+                className="seg"
+                role="radiogroup"
+                aria-labelledby={statusLabelId}
+                style={{ width: "100%" }}
+              >
                 {statuses.map((s) => (
                   <label key={s} className="seg-opt" style={{ flex: 1, justifyContent: "center" }}>
                     <input
@@ -1293,10 +1420,9 @@ export function BookingDialog({
         </div>
 
         {showSharing && (
-          <div className="field">
-            <label>Who can see this</label>
+          <FieldGroup legend="Who can see this">
             <SharingSlider householdName={householdName} value={sharing} onChange={setSharing} />
-          </div>
+          </FieldGroup>
         )}
 
         <div className="dialog-actions">

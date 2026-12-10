@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import type { Card, CreateCardInput, RentalCdw, UpdateCardInput } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
+import { focusFirstInvalid, FormField } from "../components/FormField.js";
 
 /**
  * Create when `card` is absent, edit when present. Nothing here is sensitive
@@ -40,27 +41,44 @@ export function CardForm({
   const [baggageTerms, setBaggageTerms] = useState(card?.baggageTerms ?? "");
   const [benefitsPhone, setBenefitsPhone] = useState(card?.benefitsPhone ?? "");
 
+  const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const nextErrors: Record<string, string> = {};
     if (name.trim() === "") {
-      setError("A card name is required.");
-      return;
+      nextErrors.name = "A card name is required.";
     }
     const trimmedBalance = balance.trim();
     const parsedBalance = trimmedBalance === "" ? null : Number(trimmedBalance);
     if (parsedBalance !== null && (!Number.isInteger(parsedBalance) || parsedBalance < 0)) {
-      setError("Points balance must be a whole number.");
-      return;
+      nextErrors.balance = "Points balance must be a whole number.";
     }
     if (benefitsPhone.trim() !== "" && !/^[+0-9()\-.\s]{3,40}$/.test(benefitsPhone.trim())) {
-      setError("Benefits phone must be a phone number.");
+      nextErrors.benefitsPhone = "Benefits phone must be a phone number.";
+    }
+    const invalidFields = Object.keys(nextErrors);
+    if (invalidFields.length > 0) {
+      setFieldErrors(nextErrors);
+      setError(nextErrors[invalidFields[0]!]!);
+      focusFirstInvalid(formRef.current, invalidFields);
       return;
     }
     setBusy(true);
     setError(null);
+    setFieldErrors({});
     const blank = (value: string) => (value.trim() === "" ? null : value.trim());
     try {
       const saved = editing
@@ -97,7 +115,7 @@ export function CardForm({
 
   return (
     <Dialog title={editing ? `Edit ${card.name}` : "Add card"} onClose={onClose}>
-      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+      <form ref={formRef} noValidate onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (
           <p className="warning" role="alert" style={{ margin: 0 }}>
             {error}
@@ -105,103 +123,128 @@ export function CardForm({
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="field">
-            <label htmlFor="cf-name">Card name</label>
-            <input
-              id="cf-name"
-              className="input"
-              value={name}
-              placeholder="Sapphire Reserve"
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="cf-issuer">Issuer</label>
-            <input
-              id="cf-issuer"
-              className="input"
-              value={issuer}
-              placeholder="Chase"
-              onChange={(e) => setIssuer(e.target.value)}
-            />
-          </div>
+          <FormField id="cf-name" label="Card name" required error={fieldErrors.name}>
+            {(props) => (
+              <input
+                {...props}
+                name="name"
+                className="input"
+                value={name}
+                placeholder="Sapphire Reserve"
+                onChange={(e) => {
+                  setName(e.target.value);
+                  clearFieldError("name");
+                }}
+              />
+            )}
+          </FormField>
+          <FormField id="cf-issuer" label="Issuer">
+            {(props) => (
+              <input
+                {...props}
+                name="issuer"
+                className="input"
+                value={issuer}
+                placeholder="Chase"
+                onChange={(e) => setIssuer(e.target.value)}
+              />
+            )}
+          </FormField>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="field">
-            <label htmlFor="cf-program">Points program</label>
-            <input
-              id="cf-program"
-              className="input"
-              value={pointsProgram}
-              placeholder="Ultimate Rewards"
-              onChange={(e) => setPointsProgram(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="cf-balance">Points balance</label>
-            <input
-              id="cf-balance"
-              className="input"
-              inputMode="numeric"
-              value={balance}
-              placeholder="85000"
-              onChange={(e) => setBalance(e.target.value)}
-            />
-          </div>
+          <FormField id="cf-program" label="Points program">
+            {(props) => (
+              <input
+                {...props}
+                name="pointsProgram"
+                className="input"
+                value={pointsProgram}
+                placeholder="Ultimate Rewards"
+                onChange={(e) => setPointsProgram(e.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField id="cf-balance" label="Points balance" error={fieldErrors.balance}>
+            {(props) => (
+              <input
+                {...props}
+                name="balance"
+                className="input"
+                inputMode="numeric"
+                value={balance}
+                placeholder="85000"
+                onChange={(e) => {
+                  setBalance(e.target.value);
+                  clearFieldError("balance");
+                }}
+              />
+            )}
+          </FormField>
         </div>
 
         <fieldset className="card" style={{ display: "grid", gap: 12, padding: 12 }}>
           <legend style={{ padding: "0 6px", fontWeight: 650 }}>Travel protections</legend>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div className="field">
-              <label htmlFor="cf-cdw">Rental car CDW</label>
-              <select
-                id="cf-cdw"
+            <FormField id="cf-cdw" label="Rental car CDW">
+              {(props) => (
+                <select
+                  {...props}
+                  name="rentalCdw"
+                  className="input"
+                  value={rentalCdw}
+                  onChange={(e) => setRentalCdw(e.target.value as RentalCdw | "")}
+                >
+                  <option value="">Not recorded</option>
+                  <option value="primary">Primary</option>
+                  <option value="secondary">Secondary</option>
+                  <option value="none">No coverage</option>
+                </select>
+              )}
+            </FormField>
+            <FormField id="cf-phone" label="Benefits hotline" error={fieldErrors.benefitsPhone}>
+              {(props) => (
+                <input
+                  {...props}
+                  name="benefitsPhone"
+                  className="input"
+                  inputMode="tel"
+                  value={benefitsPhone}
+                  placeholder="+1 800 555 0100"
+                  onChange={(e) => {
+                    setBenefitsPhone(e.target.value);
+                    clearFieldError("benefitsPhone");
+                  }}
+                />
+              )}
+            </FormField>
+          </div>
+          <FormField id="cf-delay" label="Trip delay coverage">
+            {(props) => (
+              <textarea
+                {...props}
+                name="tripDelayTerms"
                 className="input"
-                value={rentalCdw}
-                onChange={(e) => setRentalCdw(e.target.value as RentalCdw | "")}
-              >
-                <option value="">Not recorded</option>
-                <option value="primary">Primary</option>
-                <option value="secondary">Secondary</option>
-                <option value="none">No coverage</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="cf-phone">Benefits hotline</label>
-              <input
-                id="cf-phone"
-                className="input"
-                inputMode="tel"
-                value={benefitsPhone}
-                placeholder="+1 800 555 0100"
-                onChange={(e) => setBenefitsPhone(e.target.value)}
+                rows={2}
+                value={tripDelayTerms}
+                placeholder="Up to $500 per ticket after a 6-hour delay"
+                onChange={(e) => setTripDelayTerms(e.target.value)}
               />
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="cf-delay">Trip delay coverage</label>
-            <textarea
-              id="cf-delay"
-              className="input"
-              rows={2}
-              value={tripDelayTerms}
-              placeholder="Up to $500 per ticket after a 6-hour delay"
-              onChange={(e) => setTripDelayTerms(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="cf-baggage">Baggage coverage</label>
-            <textarea
-              id="cf-baggage"
-              className="input"
-              rows={2}
-              value={baggageTerms}
-              placeholder="Delayed bags: $100/day for 5 days"
-              onChange={(e) => setBaggageTerms(e.target.value)}
-            />
-          </div>
+            )}
+          </FormField>
+          <FormField id="cf-baggage" label="Baggage coverage">
+            {(props) => (
+              <textarea
+                {...props}
+                name="baggageTerms"
+                className="input"
+                rows={2}
+                value={baggageTerms}
+                placeholder="Delayed bags: $100/day for 5 days"
+                onChange={(e) => setBaggageTerms(e.target.value)}
+              />
+            )}
+          </FormField>
         </fieldset>
 
         <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
