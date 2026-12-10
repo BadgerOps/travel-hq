@@ -87,7 +87,8 @@
   border-color: color-mix(in srgb, var(--color-text) 22%, transparent);
 }
 :root[data-theme-mode="light"] .card:not(.trip-linter):not(.metric-featured):not(.trip-warnings),
-:root[data-theme-mode="light"] .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
+:root[data-theme-mode="light"]
+  .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
   border: 1px solid color-mix(in srgb, var(--color-text) 9%, transparent);
 }
 :root[data-theme-mode="light"] .household-pill-btn {
@@ -125,7 +126,8 @@
   border-color: color-mix(in srgb, var(--color-text) 28%, transparent);
 }
 :root[data-theme-mode="dark"] .card:not(.trip-linter):not(.metric-featured):not(.trip-warnings),
-:root[data-theme-mode="dark"] .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
+:root[data-theme-mode="dark"]
+  .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
   border: 1px solid color-mix(in srgb, var(--color-text) 10%, transparent);
 }
 
@@ -176,7 +178,10 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .theme-swatch-card:hover {
   border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-divider));
@@ -240,7 +245,11 @@
   color: var(--color-neutral-300);
   cursor: pointer;
   flex: none;
-  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .theme-toggle-btn:hover {
   background: var(--color-surface-2);

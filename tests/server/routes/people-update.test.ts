@@ -6,18 +6,30 @@ import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
-const owner: Identity = { userId: "u1", email: "badger@example.com", householdId: "hh-a", role: "owner" };
+const owner: Identity = {
+  userId: "u1",
+  email: "badger@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
 const testEnv = { DB: env.DB } as unknown as AppBindings;
 
 function appAs(who: Identity) {
-  return createApp({ verify: (async () => who) as (req: Request, e: AppBindings) => Promise<Identity>, ring });
+  return createApp({
+    verify: (async () => who) as (req: Request, e: AppBindings) => Promise<Identity>,
+    ring,
+  });
 }
 let app: ReturnType<typeof createApp>;
 function request(a: ReturnType<typeof createApp>, path: string, init?: RequestInit) {
   return a.request(path, init, testEnv);
 }
 function jsonRequest(path: string, method: string, body: unknown) {
-  return request(app, path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return request(app, path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 const revealInit: RequestInit = {
   method: "POST",
@@ -25,14 +37,19 @@ const revealInit: RequestInit = {
   body: "{}",
 };
 async function createAva(): Promise<string> {
-  const res = await jsonRequest("/api/people", "POST", { displayName: "Ava", passportNumber: "C03X72119" });
+  const res = await jsonRequest("/api/people", "POST", {
+    displayName: "Ava",
+    passportNumber: "C03X72119",
+  });
   return ((await res.json()) as { id: string }).id;
 }
 
 beforeEach(async () => {
   await env.DB.exec("DELETE FROM person");
   await env.DB.exec("DELETE FROM household");
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-a", "Badger", new Date().toISOString()).run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-a", "Badger", new Date().toISOString())
+    .run();
   app = appAs(owner);
 });
 
@@ -52,7 +69,7 @@ describe("PUT /api/people/:id", () => {
       phone: "+1 208 555 0199",
     });
     expect(created.status).toBe(201);
-    const person = await created.json() as { id: string; email: string; phone: string };
+    const person = (await created.json()) as { id: string; email: string; phone: string };
     expect(person).toMatchObject({
       email: "finn@example.com",
       phone: "+1 208 555 0199",
@@ -67,10 +84,14 @@ describe("PUT /api/people/:id", () => {
     });
   });
   it("rejects an invalid contact email", async () => {
-    expect((await jsonRequest("/api/people", "POST", {
-      displayName: "Finn",
-      email: "not-an-email",
-    })).status).toBe(400);
+    expect(
+      (
+        await jsonRequest("/api/people", "POST", {
+          displayName: "Finn",
+          email: "not-an-email",
+        })
+      ).status,
+    ).toBe(400);
   });
   it("does not disturb the passport when the field is omitted", async () => {
     const id = await createAva();
@@ -93,7 +114,9 @@ describe("PUT /api/people/:id", () => {
     const id = await createAva();
     const res = await jsonRequest(`/api/people/${id}`, "PUT", { passportNumber: null });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { passportNumberMasked: string | null }).passportNumberMasked).toBe(null);
+    expect(
+      ((await res.json()) as { passportNumberMasked: string | null }).passportNumberMasked,
+    ).toBe(null);
   });
   it("encrypts, masks, and reveals a scanned driver's licence number", async () => {
     const created = await jsonRequest("/api/people", "POST", {
@@ -132,7 +155,11 @@ describe("PUT /api/people/:id", () => {
   });
   it("answers 400 for malformed JSON", async () => {
     const id = await createAva();
-    const res = await request(app, `/api/people/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{not json" });
+    const res = await request(app, `/api/people/${id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: "{not json",
+    });
     expect(res.status).toBe(400);
   });
   it("answers 400 for an empty display name", async () => {
@@ -142,7 +169,11 @@ describe("PUT /api/people/:id", () => {
   it("answers 403 for a viewer", async () => {
     const id = await createAva();
     const viewerApp = appAs({ ...owner, role: "viewer" });
-    const res = await request(viewerApp, `/api/people/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ displayName: "Nope" }) });
+    const res = await request(viewerApp, `/api/people/${id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ displayName: "Nope" }),
+    });
     expect(res.status).toBe(403);
   });
 });

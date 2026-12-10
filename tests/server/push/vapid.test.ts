@@ -139,10 +139,7 @@ describe("importVapidPrivateKey", () => {
 describe("createVapidAuthorization", () => {
   it("emits the RFC 8292 single-header form with the public key as k=", async () => {
     const cfg = await config();
-    const header = await createVapidAuthorization(
-      "https://fcm.googleapis.com/fcm/send/abc",
-      cfg,
-    );
+    const header = await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/abc", cfg);
     expect(header.startsWith("vapid t=")).toBe(true);
     const { t, k } = splitHeader(header);
     expect(k).toBe(cfg.publicKey);

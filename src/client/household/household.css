@@ -27,15 +27,23 @@
 }
 
 /* Here, and the row is theirs. */
-.member-row--onboarded { border-left-color: var(--color-accent); }
+.member-row--onboarded {
+  border-left-color: var(--color-accent);
+}
 /* THE STATE THIS SECTION EXISTS FOR: provisioned, never turned up. Warm rather
    than red — it is a thing to follow up, not a fault. */
-.member-row--invited { border-left-color: var(--color-warn); }
+.member-row--invited {
+  border-left-color: var(--color-warn);
+}
 /* Tracked but has no account: a child. Nothing to chase. */
-.member-row--unclaimed { border-left-color: var(--color-divider); }
+.member-row--unclaimed {
+  border-left-color: var(--color-divider);
+}
 /* Reached the household through one shared trip. Second accent, because it is
    a different KIND of row rather than a further stage of the same one. */
-.member-row--guest { border-left-color: var(--color-accent-2, var(--color-neutral-500)); }
+.member-row--guest {
+  border-left-color: var(--color-accent-2, var(--color-neutral-500));
+}
 
 .member-identity {
   display: flex;

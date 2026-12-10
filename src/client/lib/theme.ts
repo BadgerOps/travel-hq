@@ -20,12 +20,7 @@ function parseHex(hex: string): Rgb {
 
 function toHex([r, g, b]: Rgb): string {
   const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return (
-    "#" +
-    [clamp(r), clamp(g), clamp(b)]
-      .map((v) => v.toString(16).padStart(2, "0"))
-      .join("")
-  );
+  return "#" + [clamp(r), clamp(g), clamp(b)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
 /** Linear RGB blend: weight=1 returns `a`, weight=0 returns `b`. */
@@ -58,9 +53,9 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
           400: mix(color, theme.bg, 0.92),
           500: color,
           600: mix(color, theme.bg, 0.52),
-          700: mix(color, theme.bg, 0.30),
+          700: mix(color, theme.bg, 0.3),
           800: mix(color, theme.bg, 0.19),
-          900: mix(color, theme.bg, 0.10),
+          900: mix(color, theme.bg, 0.1),
         }
       : {
           100: mix(color, "#ffffff", 0.24),
@@ -83,7 +78,7 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
     300: mix(theme.text, theme.bg, 0.76),
     400: mix(theme.text, theme.bg, 0.64),
     500: mix(theme.text, theme.bg, 0.52),
-    600: mix(theme.text, theme.bg, 0.40),
+    600: mix(theme.text, theme.bg, 0.4),
     700: mix(theme.text, theme.bg, 0.28),
     800: mix(theme.text, theme.bg, 0.16),
     900: mix(theme.text, theme.bg, 0.08),
@@ -114,8 +109,8 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
   const shadows = isLight
     ? {
         sm: `0 0 0 1px ${rgba(theme.text, 0.13)}, 0 1px 2px ${rgba(theme.text, 0.05)}`,
-        md: `0 0 0 1px ${rgba(theme.text, 0.16)}, 0 8px 22px ${rgba(theme.text, 0.10)}`,
-        lg: `0 0 0 1px ${rgba(theme.text, 0.20)}, 0 18px 42px ${rgba(theme.text, 0.16)}`,
+        md: `0 0 0 1px ${rgba(theme.text, 0.16)}, 0 8px 22px ${rgba(theme.text, 0.1)}`,
+        lg: `0 0 0 1px ${rgba(theme.text, 0.2)}, 0 18px 42px ${rgba(theme.text, 0.16)}`,
       }
     : {
         sm: `0 0 0 1px ${neutral[800]}`,
@@ -164,7 +159,9 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
 
     "--color-section": theme.stops[1],
     "--color-section-glow": theme.stops[2],
-    "--color-section-ghost": isLight ? mix(theme.stops[3], theme.bg, 0.28) : mix(theme.stops[2], theme.bg, 0.55),
+    "--color-section-ghost": isLight
+      ? mix(theme.stops[3], theme.bg, 0.28)
+      : mix(theme.stops[2], theme.bg, 0.55),
 
     "--color-warn": status.warn,
     "--color-warn-bg": status.warnBg,

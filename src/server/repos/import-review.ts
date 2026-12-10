@@ -111,15 +111,26 @@ export class ImportReviewRepo extends TenantRepo {
    * it is opened with that, or it would look like "no confirmation" -- losing
    * both a match and the negative evidence of a different number.
    */
-  private async matchable(row: { id: string; trip_id: string; confirmation_number: string | null }): Promise<string | null> {
+  private async matchable(row: {
+    id: string;
+    trip_id: string;
+    confirmation_number: string | null;
+  }): Promise<string | null> {
     if (row.confirmation_number !== null && isTripEnvelope(row.confirmation_number)) {
       try {
-        return await (await this.tripCipher(this.ring, row.trip_id)).open(confirmationRef(row.id), row.confirmation_number);
+        return await (await this.tripCipher(this.ring, row.trip_id)).open(
+          confirmationRef(row.id),
+          row.confirmation_number,
+        );
       } catch {
         return null;
       }
     }
-    return await matchableConfirmation(this.householdCipher(this.ring), row.confirmation_number, row.id);
+    return await matchableConfirmation(
+      this.householdCipher(this.ring),
+      row.confirmation_number,
+      row.id,
+    );
   }
 
   private readonly drafts: DraftBookingRepo;
@@ -311,11 +322,13 @@ export class ImportReviewRepo extends TenantRepo {
     // household with years of bookings should not decrypt every one of them to
     // review one hotel confirmation.
     const kinds = new Set(drafts.map((draft) => draft.kind));
-    const rows = (await this.all<BookingCandidateRow>(
-      `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
+    const rows = (
+      await this.all<BookingCandidateRow>(
+        `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
          FROM booking
         WHERE {scope} AND status != 'cancelled' AND owner_household_id = household_id`,
-    )).filter((row) => kinds.has(row.kind as DraftBooking["kind"]) && liveTrips.has(row.trip_id));
+      )
+    ).filter((row) => kinds.has(row.kind as DraftBooking["kind"]) && liveTrips.has(row.trip_id));
 
     const bookings = await Promise.all(
       rows.map(async (row) => ({
@@ -405,23 +418,28 @@ export class ImportReviewRepo extends TenantRepo {
 
     const kinds = new Set(drafts.map((draft) => draft.kind));
     const rows = trip
-      ? (await this.all<BookingCandidateRow>(
-          `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
+      ? (
+          await this.all<BookingCandidateRow>(
+            `SELECT id, trip_id, kind, title, location, starts_at, starts_at_tz, confirmation_number
              FROM booking
             WHERE {scope} AND trip_id = ?2 AND status != 'cancelled' AND owner_household_id = household_id`,
-          trip.id,
-        )).filter((row) => kinds.has(row.kind as DraftBooking["kind"]))
+            trip.id,
+          )
+        ).filter((row) => kinds.has(row.kind as DraftBooking["kind"]))
       : [];
 
     const existing = await Promise.all(
-      rows.map(async (row) => ({
-        id: bookingKey(row.id),
-        kind: row.kind,
-        title: row.title,
-        location: row.location,
-        startsAt: row.starts_at,
-        confirmation: await this.matchable(row),
-      } satisfies DuplicateCandidate)),
+      rows.map(
+        async (row) =>
+          ({
+            id: bookingKey(row.id),
+            kind: row.kind,
+            title: row.title,
+            location: row.location,
+            startsAt: row.starts_at,
+            confirmation: await this.matchable(row),
+          }) satisfies DuplicateCandidate,
+      ),
     );
 
     const accepting = new Set(drafts.map((draft) => draftKey(draft.id)));
@@ -445,9 +463,8 @@ export class ImportReviewRepo extends TenantRepo {
 
     if (redundant === 0) return;
     const one = redundant === 1;
-    const where = againstExisting && trip
-      ? `already on ${trip.title}`
-      : "already in this selection";
+    const where =
+      againstExisting && trip ? `already on ${trip.title}` : "already in this selection";
     throw new ConflictError(
       `${redundant} of these imports ${one ? "looks" : "look"} like ` +
         `${one ? "a booking" : "bookings"} ${where}. Import anyway to keep both copies.`,
@@ -505,15 +522,15 @@ export class ImportReviewRepo extends TenantRepo {
           : null;
       const timing = bookableDraftTiming(draft);
       const cancellation = bookableCancellation(draft);
-      const personIds = matchedPersonIds(
-        extracted.travelerNames,
-        extracted.travelerEmails,
-        people,
-      );
+      const personIds = matchedPersonIds(extracted.travelerNames, extracted.travelerEmails, people);
 
       const bookingId = newId();
       const encryptedConfirmation = draft.confirmationNumber
-        ? await sealConfirmation(this.householdCipher(this.ring), bookingId, draft.confirmationNumber)
+        ? await sealConfirmation(
+            this.householdCipher(this.ring),
+            bookingId,
+            draft.confirmationNumber,
+          )
         : null;
 
       // The title scalar subquery is also the race guard. If another reviewer
@@ -568,11 +585,13 @@ export class ImportReviewRepo extends TenantRepo {
     return statements;
   }
 
-  private async peopleForMatching(): Promise<Array<{
-    id: string;
-    displayName: string;
-    email: string | null;
-  }>> {
+  private async peopleForMatching(): Promise<
+    Array<{
+      id: string;
+      displayName: string;
+      email: string | null;
+    }>
+  > {
     const rows = await this.all<{ id: string; display_name: string; email: string | null }>(
       `SELECT id, display_name, email FROM person WHERE {scope}`,
     );
@@ -629,9 +648,7 @@ function draftCandidate(draft: DraftBooking): DuplicateCandidate {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object"
-    ? value as Record<string, unknown>
-    : {};
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
 
 function matchedPersonIds(
@@ -699,10 +716,9 @@ function appendPersonStatements(
   }
 }
 
-function draftDateRange(draft: Pick<
-  DraftBooking,
-  "startsAt" | "startsAtTz" | "endsAt" | "endsAtTz" | "extracted"
->): DateRange | undefined {
+function draftDateRange(
+  draft: Pick<DraftBooking, "startsAt" | "startsAtTz" | "endsAt" | "endsAtTz" | "extracted">,
+): DateRange | undefined {
   const start = localDate(draft.startsAt, draft.startsAtTz);
   const end = localDate(draft.endsAt, draft.endsAtTz);
   const details = asRecord(asRecord(draft.extracted).details);
@@ -717,9 +733,7 @@ function draftDateRange(draft: Pick<
   if (!start && !end && !detailStart && !detailEnd) return undefined;
   const startsOn = start ?? detailStart ?? end ?? detailEnd!;
   const endsOn = end ?? detailEnd ?? start ?? detailStart!;
-  return startsOn <= endsOn
-    ? { startsOn, endsOn }
-    : { startsOn: endsOn, endsOn: startsOn };
+  return startsOn <= endsOn ? { startsOn, endsOn } : { startsOn: endsOn, endsOn: startsOn };
 }
 
 /**
@@ -745,8 +759,7 @@ function combinedDateRange(drafts: DraftBooking[]): DateRange | undefined {
  */
 function dateCompatibleTrips(trips: Trip[], range: DateRange): Trip[] {
   return trips.filter(
-    (trip) =>
-      trip.status !== "cancelled" && tripDateFit(trip, range).fit === "contains",
+    (trip) => trip.status !== "cancelled" && tripDateFit(trip, range).fit === "contains",
   );
 }
 

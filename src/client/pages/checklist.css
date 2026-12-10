@@ -28,14 +28,22 @@
   border: 0;
   border-radius: var(--radius-sm);
 }
-button.checklist-row { cursor: pointer; }
+button.checklist-row {
+  cursor: pointer;
+}
 button.checklist-row:hover {
   background: color-mix(in srgb, var(--color-text) 5%, transparent);
 }
 /* Done rows read muted (1b strikes the label and dims the whole row). */
-.checklist-row.is-done { color: var(--color-neutral-600); }
-.checklist-row > svg { flex: none; }
-.checklist-row .row-label { min-width: 0; }
+.checklist-row.is-done {
+  color: var(--color-neutral-600);
+}
+.checklist-row > svg {
+  flex: none;
+}
+.checklist-row .row-label {
+  min-width: 0;
+}
 
 /* Right-aligned meta: due date, then assignee chip (or "Everyone"). */
 .checklist-row .row-side {
@@ -51,4 +59,6 @@ button.checklist-row:hover {
 }
 /* Overdue keeps the warning amber even though .row-due above is more
    specific than the bare .warning utility in styles.css. */
-.checklist-row .row-due.warning { color: var(--color-warn); }
+.checklist-row .row-due.warning {
+  color: var(--color-warn);
+}

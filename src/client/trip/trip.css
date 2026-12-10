@@ -6,158 +6,362 @@
 /* ── Breadcrumb + banner ─────────────────────────────────────────────────── */
 
 .trip-breadcrumb {
-  display: flex; align-items: center; gap: 6px;
-  font-size: var(--text-xs); color: var(--color-neutral-500);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-neutral-500);
   margin-bottom: 12px;
 }
-.trip-breadcrumb a { color: inherit; text-decoration: none; }
-.trip-breadcrumb a:hover { color: var(--color-neutral-300); }
+.trip-breadcrumb a {
+  color: inherit;
+  text-decoration: none;
+}
+.trip-breadcrumb a:hover {
+  color: var(--color-neutral-300);
+}
 
-.detail-banner { margin-bottom: 18px; }
+.detail-banner {
+  margin-bottom: 18px;
+}
 
 .banner-title-block {
-  margin-right: auto; min-width: 0;
-  display: grid; gap: 7px; justify-items: start;
+  margin-right: auto;
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  justify-items: start;
 }
-.banner-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.banner-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .banner-title-row h2 {
-  margin: 0; font-size: clamp(1.375rem, 0.875rem + 2vw, 1.75rem); line-height: 1.15;
+  margin: 0;
+  font-size: clamp(1.375rem, 0.875rem + 2vw, 1.75rem);
+  line-height: 1.15;
   text-wrap: balance;
 }
 .banner-sub {
-  margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  font-size: var(--text-md); color: var(--color-neutral-300);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--text-md);
+  color: var(--color-neutral-300);
 }
-.banner-sub svg { flex: none; }
-.banner-sub .banner-sub-sep { color: var(--color-neutral-600); }
+.banner-sub svg {
+  flex: none;
+}
+.banner-sub .banner-sub-sep {
+  color: var(--color-neutral-600);
+}
 
 .banner-actions {
-  display: flex; align-items: center; gap: 10px; flex: 0 1 auto;
-  flex-wrap: wrap; max-width: 100%; min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
 }
 /* On phones the actions drop to their own full-width row at the bottom of
    the banner instead of squeezing beside the title. */
 @media (max-width: 640px) {
-  .banner-actions { flex-basis: 100%; justify-content: flex-start; }
+  .banner-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
   /* The row is left-aligned here, which puts the ⋯ at the page's left edge —
      and a right-anchored popup hangs 130-odd px off the left of the screen.
      Anchor it to the trigger's left instead, the side it has room on. */
-  .banner-actions .menu-pop { right: auto; left: 0; }
+  .banner-actions .menu-pop {
+    right: auto;
+    left: 0;
+  }
 }
 
-.trip-tabs { margin-bottom: 20px; }
+.trip-tabs {
+  margin-bottom: 20px;
+}
 
 /* ── Overview: main column ───────────────────────────────────────────────── */
 
-.overview-main { display: grid; gap: 22px; align-content: start; min-width: 0; }
+.overview-main {
+  display: grid;
+  gap: 22px;
+  align-content: start;
+  min-width: 0;
+}
 
 /* Day-by-day breakdown strip — one row per trip day, jumping into the
    Day by day tab. */
-.trip-days { gap: 2px; }
-.trip-days .section-kicker { margin-bottom: 6px; }
+.trip-days {
+  gap: 2px;
+}
+.trip-days .section-kicker {
+  margin-bottom: 6px;
+}
 .trip-day-row {
-  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; width: 100%; min-width: 0;
-  background: none; border: 0; padding: 6px 4px; margin: 0;
-  font: inherit; color: inherit; text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  width: 100%;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 6px 4px;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
   border-radius: var(--radius-sm);
 }
-button.trip-day-row { cursor: pointer; }
-button.trip-day-row:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+button.trip-day-row {
+  cursor: pointer;
+}
+button.trip-day-row:hover {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
 .trip-day-row .trip-day-label {
-  min-width: 3.5rem; flex: none; font-size: var(--text-xs); color: var(--color-neutral-600);
+  min-width: 3.5rem;
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--color-neutral-600);
 }
 .trip-day-items {
-  display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; flex: 1 1 10rem;
-  font-size: var(--text-sm); color: var(--color-neutral-300);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-width: 0;
+  flex: 1 1 10rem;
+  font-size: var(--text-sm);
+  color: var(--color-neutral-300);
   overflow-wrap: break-word;
 }
-.trip-day-item { display: inline-flex; align-items: flex-start; gap: 5px; min-width: 0; max-width: 100%; overflow-wrap: break-word; }
-.trip-day-item svg { flex: none; color: var(--color-neutral-500); }
-.trip-day-item.warning svg { color: inherit; }
-.trip-day-empty { font-size: var(--text-xs); color: var(--color-neutral-600); }
+.trip-day-item {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+.trip-day-item svg {
+  flex: none;
+  color: var(--color-neutral-500);
+}
+.trip-day-item.warning svg {
+  color: inherit;
+}
+.trip-day-empty {
+  font-size: var(--text-xs);
+  color: var(--color-neutral-600);
+}
 
 /* Booking rows — the shared .booking-row primitive plus hub-only bits. */
-.booking-row--click { cursor: pointer; }
-.booking-row--click:hover { box-shadow: var(--shadow-sm); }
-.booking-row > svg { color: var(--color-accent); }
-.booking-row--event > svg { color: var(--color-accent-2); }
-.booking-row--planned > svg { color: var(--color-neutral-500); }
+.booking-row--click {
+  cursor: pointer;
+}
+.booking-row--click:hover {
+  box-shadow: var(--shadow-sm);
+}
+.booking-row > svg {
+  color: var(--color-accent);
+}
+.booking-row--event > svg {
+  color: var(--color-accent-2);
+}
+.booking-row--planned > svg {
+  color: var(--color-neutral-500);
+}
 .booking-title-btn {
-  background: none; border: 0; padding: 0; margin: 0;
-  font: inherit; color: inherit; text-align: left; cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .booking-row .booking-sub {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
 }
-.booking-cost { font-size: var(--text-xs); color: var(--color-neutral-400); white-space: nowrap; }
-.booking-row .btn-ghost { font-size: var(--text-sm); padding-block: 2px; }
+.booking-cost {
+  font-size: var(--text-xs);
+  color: var(--color-neutral-400);
+  white-space: nowrap;
+}
+.booking-row .btn-ghost {
+  font-size: var(--text-sm);
+  padding-block: 2px;
+}
 @media (max-width: 640px) {
   /* The meta cluster drops under the text instead of crushing the title. */
-  .booking-row { flex-wrap: wrap; }
-  .booking-row .booking-main { flex-basis: calc(100% - 33px); }
-  .booking-row .booking-meta { margin-left: 33px; flex: 0 1 auto; min-width: 0; max-width: calc(100% - 33px); }
+  .booking-row {
+    flex-wrap: wrap;
+  }
+  .booking-row .booking-main {
+    flex-basis: calc(100% - 33px);
+  }
+  .booking-row .booking-meta {
+    margin-left: 33px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: calc(100% - 33px);
+  }
 }
 
 /* ── Overview: right rail cards ──────────────────────────────────────────── */
 
-.rail-person { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.rail-person + .rail-person { margin-top: 10px; }
-.rail-person .rail-person-name { font-size: var(--text-md); font-weight: 500; }
-.rail-person .card-meta { margin-top: 2px; }
-
-.rail-check-row { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-sm); min-width: 0; }
-.rail-check-row svg { flex: none; margin-top: 0.15em; color: var(--color-neutral-500); }
-.rail-check-row--done { opacity: 0.45; text-decoration: line-through; }
-.rail-check-row--done svg { color: var(--color-accent); }
-.rail-check-row .rail-check-label {
-  min-width: 0; overflow-wrap: break-word;
+.rail-person {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.rail-person + .rail-person {
+  margin-top: 10px;
+}
+.rail-person .rail-person-name {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.rail-person .card-meta {
+  margin-top: 2px;
 }
 
-.rail-card-link { align-self: flex-start; font-size: var(--text-sm); margin-top: 2px; }
+.rail-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+.rail-check-row svg {
+  flex: none;
+  margin-top: 0.15em;
+  color: var(--color-neutral-500);
+}
+.rail-check-row--done {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.rail-check-row--done svg {
+  color: var(--color-accent);
+}
+.rail-check-row .rail-check-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.rail-card-link {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+  margin-top: 2px;
+}
 
 /* ── Checklist tab ───────────────────────────────────────────────────────── */
 
-.trip-checklist { gap: 0; }
-.trip-checklist .hr { margin: 2px 0; }
+.trip-checklist {
+  gap: 0;
+}
+.trip-checklist .hr {
+  margin: 2px 0;
+}
 .checklist-row {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0;
-  background: none; border: 0; padding: 8px 2px; margin: 0;
-  font: inherit; color: inherit; text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 8px 2px;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
   border-radius: var(--radius-sm);
 }
-button.checklist-row { cursor: pointer; }
-button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
-.checklist-row .checklist-icon { flex: none; color: var(--color-neutral-500); }
-.checklist-row--done .checklist-icon { color: var(--color-accent); }
-.checklist-row .checklist-label { font-size: var(--text-sm); min-width: 0; overflow-wrap: break-word; }
-.checklist-row .checklist-right {
-  margin-left: auto; flex: none;
-  display: flex; align-items: center; gap: 8px;
+button.checklist-row {
+  cursor: pointer;
 }
-.checklist-row .checklist-due { font-size: var(--text-2xs); color: var(--color-neutral-500); }
+button.checklist-row:hover {
+  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+}
+.checklist-row .checklist-icon {
+  flex: none;
+  color: var(--color-neutral-500);
+}
+.checklist-row--done .checklist-icon {
+  color: var(--color-accent);
+}
+.checklist-row .checklist-label {
+  font-size: var(--text-sm);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.checklist-row .checklist-right {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checklist-row .checklist-due {
+  font-size: var(--text-2xs);
+  color: var(--color-neutral-500);
+}
 
 /* ── Travelers tab: inline remove-confirm block ──────────────────────────── */
 
 .confirm-strip {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
-  padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--color-warn) 55%, transparent); border-radius: var(--radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-warn) 55%, transparent);
+  border-radius: var(--radius-md);
 }
-.confirm-strip p { margin: 0; font-size: var(--text-sm); flex: 1 1 260px; }
+.confirm-strip p {
+  margin: 0;
+  font-size: var(--text-sm);
+  flex: 1 1 260px;
+}
 .confirm-strip .confirm-strip-actions {
-  display: flex; align-items: center; gap: 8px; flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 /* ── Costs tab ───────────────────────────────────────────────────────────── */
 
 /* Cards carry no border by default, so the featured metric's accent outline
    needs an explicit 1px border rather than a border-color override. */
-.metric-featured { border: 1px solid var(--color-accent); }
+.metric-featured {
+  border: 1px solid var(--color-accent);
+}
 
 /* ── Warnings banner ─────────────────────────────────────────────────────── */
 
 /* The low-confidence amber outline from the design bundle (2b draft card);
    the row text itself uses the .warning amber. */
-.trip-warnings { border: 1px solid color-mix(in srgb, var(--color-warn) 55%, transparent); margin-bottom: 20px; }
+.trip-warnings {
+  border: 1px solid color-mix(in srgb, var(--color-warn) 55%, transparent);
+  margin-bottom: 20px;
+}
 
 /* ── Duplicate imports ───────────────────────────────────────────────────── */
 
@@ -165,51 +369,112 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
    the same class of "this trip is telling you something is off" as a passport
    that expires too soon, and the two stack directly on top of each other. */
 .dup-card-row {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
 }
-.dup-card-row .card-meta { flex: 1 1 240px; margin: 0; }
+.dup-card-row .card-meta {
+  flex: 1 1 240px;
+  margin: 0;
+}
 
-.dup-groups { display: grid; gap: 18px; }
+.dup-groups {
+  display: grid;
+  gap: 18px;
+}
 
-.dup-group + .dup-group { border-top: 1px solid var(--color-divider); padding-top: 16px; }
+.dup-group + .dup-group {
+  border-top: 1px solid var(--color-divider);
+  padding-top: 16px;
+}
 .dup-group .section-kicker {
-  display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
 }
-.dup-tag { text-transform: none; letter-spacing: 0; }
+.dup-tag {
+  text-transform: none;
+  letter-spacing: 0;
+}
 
-.dup-options { display: grid; gap: 8px; }
+.dup-options {
+  display: grid;
+  gap: 8px;
+}
 
 /* The whole row is the radio's label, so the hit target is the booking rather
    than a 13px dot — this dialog is used on a phone as often as a laptop. */
 .dup-option {
-  display: flex; align-items: flex-start; gap: 10px;
-  padding: 10px 12px; cursor: pointer;
-  border: 1px solid var(--color-divider); border-radius: var(--radius-md);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
 }
-.dup-option:has(input:checked) { box-shadow: inset 0 0 0 1px var(--color-accent); }
-.dup-option:has(input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.dup-option input { margin-top: 3px; flex: none; }
-.dup-option-body { display: grid; gap: 3px; min-width: 0; }
-.dup-option-title { font-size: var(--text-md); font-weight: 500; }
-.dup-option-sub { font-size: var(--text-xs); color: var(--color-neutral-400); }
+.dup-option:has(input:checked) {
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.dup-option:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.dup-option input {
+  margin-top: 3px;
+  flex: none;
+}
+.dup-option-body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.dup-option-title {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.dup-option-sub {
+  font-size: var(--text-xs);
+  color: var(--color-neutral-400);
+}
 
 .dup-actions {
-  display: flex; flex-wrap: wrap; justify-content: flex-end;
-  gap: 8px; margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 /* ── Trip access dialog ──────────────────────────────────────────────────── */
 
-.trip-access-link { display: flex; gap: 8px; min-width: 0; }
-.trip-access-link input { min-width: 0; }
+.trip-access-link {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.trip-access-link input {
+  min-width: 0;
+}
 .trip-access-form {
-  display: grid; grid-template-columns: minmax(0, 1fr) 120px auto;
-  gap: 8px; align-items: end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px auto;
+  gap: 8px;
+  align-items: end;
 }
 @media (max-width: 640px) {
-  .trip-access-link { align-items: stretch; }
-  .trip-access-form { grid-template-columns: 1fr; }
-  .trip-access-form .btn-primary { width: 100%; justify-content: center; }
+  .trip-access-link {
+    align-items: stretch;
+  }
+  .trip-access-form {
+    grid-template-columns: 1fr;
+  }
+  .trip-access-form .btn-primary {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 /* ── Trip Linter (#86) ───────────────────────────────────────────────────── */
@@ -219,117 +484,294 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
   --lint-error: var(--color-danger);
   --lint-gap: var(--color-warn);
   --lint-tip: var(--color-accent);
-  display: grid; gap: 12px; margin-bottom: 20px;
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
   padding: 16px;
   background: color-mix(in srgb, var(--color-warn) 7%, var(--color-surface));
   border: 1px solid color-mix(in srgb, var(--color-warn) 28%, transparent);
 }
-.linter-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.linter-title-group { display: grid; gap: 1px; }
-.linter-kicker { color: var(--color-warn); font-weight: 600; }
-.linter-title { margin: 0; font-size: var(--text-base); }
-.linter-title:focus { outline: none; }
-.linter-title:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.linter-summary { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--text-sm); }
-.linter-toggle { margin-left: auto; }
-.trip-linter .btn-sm { font-size: var(--text-sm); padding: 5px 12px; min-height: 1.875rem; gap: 5px; }
-.trip-linter .btn-ghost.btn-sm { padding-inline: 10px; }
+.linter-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.linter-title-group {
+  display: grid;
+  gap: 1px;
+}
+.linter-kicker {
+  color: var(--color-warn);
+  font-weight: 600;
+}
+.linter-title {
+  margin: 0;
+  font-size: var(--text-base);
+}
+.linter-title:focus {
+  outline: none;
+}
+.linter-title:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.linter-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+.linter-toggle {
+  margin-left: auto;
+}
+.trip-linter .btn-sm {
+  font-size: var(--text-sm);
+  padding: 5px 12px;
+  min-height: 1.875rem;
+  gap: 5px;
+}
+.trip-linter .btn-ghost.btn-sm {
+  padding-inline: 10px;
+}
 
 .lint-tag-error {
-  background: var(--color-danger-bg); color: var(--lint-error);
+  background: var(--color-danger-bg);
+  color: var(--lint-error);
   border: 1px solid color-mix(in srgb, var(--lint-error) 32%, transparent);
 }
 .lint-tag-gap {
-  background: var(--color-warn-bg); color: var(--lint-gap);
+  background: var(--color-warn-bg);
+  color: var(--lint-gap);
   border: 1px solid color-mix(in srgb, var(--lint-gap) 32%, transparent);
 }
-.lint-tag-tip { background: var(--color-accent-800); color: var(--color-accent-100); }
-.trip-linter .tag { gap: 4px; }
+.lint-tag-tip {
+  background: var(--color-accent-800);
+  color: var(--color-accent-100);
+}
+.trip-linter .tag {
+  gap: 4px;
+}
 
-.linter-group { display: grid; gap: 6px; }
-.linter-group-head { display: flex; align-items: center; gap: 8px; }
+.linter-group {
+  display: grid;
+  gap: 6px;
+}
+.linter-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .linter-group-title {
-  margin: 0; font-size: var(--text-xs); font-weight: 500; letter-spacing: 0.01em;
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.01em;
   color: var(--color-neutral-400);
 }
-.linter-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.linter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
 .linter-row {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
-  padding: 9px 12px; border-radius: 6px; font-size: var(--text-sm);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
   background: color-mix(in srgb, var(--color-bg) 72%, transparent);
   border-left: 3px solid var(--color-divider);
-  transition: background .12s ease;
+  transition: background 0.12s ease;
 }
-.linter-row:hover { background: color-mix(in srgb, var(--color-text) 5%, var(--color-bg)); }
-.linter-row.sev-error { border-left-color: var(--lint-error); }
-.linter-row.sev-gap { border-left-color: var(--lint-gap); }
-.linter-row.sev-tip { border-left-color: var(--lint-tip); }
-.linter-row.is-dismissed { opacity: 0.6; border-left-color: var(--color-divider); }
-.linter-message { flex: 1 1 220px; min-width: 0; }
-.linter-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.linter-row:hover {
+  background: color-mix(in srgb, var(--color-text) 5%, var(--color-bg));
+}
+.linter-row.sev-error {
+  border-left-color: var(--lint-error);
+}
+.linter-row.sev-gap {
+  border-left-color: var(--lint-gap);
+}
+.linter-row.sev-tip {
+  border-left-color: var(--lint-tip);
+}
+.linter-row.is-dismissed {
+  opacity: 0.6;
+  border-left-color: var(--color-divider);
+}
+.linter-message {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.linter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
 @media (max-width: 640px) {
-  .linter-actions { margin-left: 0; width: 100%; }
+  .linter-actions {
+    margin-left: 0;
+    width: 100%;
+  }
 }
 
 /* Private <-> Shared slider (#96) — the mockup's two-segment pill. One
    button (role="switch"); the segments only paint the state. */
-.sharing-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.vis-slider {
-  display: inline-flex; align-items: center; gap: 2px; flex: none;
-  padding: 3px; border-radius: 999px;
-  background: var(--color-bg); border: 1px solid var(--color-neutral-700);
-  color: inherit; font: inherit; cursor: pointer; user-select: none;
+.sharing-slider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
 }
-.vis-slider:hover:not(:disabled) { border-color: var(--color-accent-600); }
-.vis-slider:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.vis-slider:disabled { opacity: .6; cursor: not-allowed; }
+.vis-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-neutral-700);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+.vis-slider:hover:not(:disabled) {
+  border-color: var(--color-accent-600);
+}
+.vis-slider:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.vis-slider:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .vis-seg {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 4px 11px; border-radius: 999px;
-  color: var(--color-neutral-500); font-size: var(--text-2xs); font-weight: 600;
-  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  color: var(--color-neutral-500);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 .vis-seg.is-private {
-  background: var(--color-neutral-800); color: var(--color-neutral-100);
+  background: var(--color-neutral-800);
+  color: var(--color-neutral-100);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 16%, transparent);
 }
 .vis-seg.is-shared {
-  background: var(--color-shared); color: #ffffff;
+  background: var(--color-shared);
+  color: #ffffff;
 }
 :root[data-theme-mode="dark"] .vis-seg.is-shared {
   color: #08130e;
 }
-.sharing-label { padding: 0 8px 0 6px; font-size: var(--text-sm); color: var(--color-neutral-300); overflow-wrap: break-word; }
-.sharing-options { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--text-sm); }
-.sharing-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.sharing-options input { accent-color: var(--color-shared); margin: 0; }
-.sharing-options .is-disabled { opacity: .5; cursor: not-allowed; }
-.shared-owner-tag { font-size: var(--text-2xs); }
+.sharing-label {
+  padding: 0 8px 0 6px;
+  font-size: var(--text-sm);
+  color: var(--color-neutral-300);
+  overflow-wrap: break-word;
+}
+.sharing-options {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: var(--text-sm);
+}
+.sharing-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sharing-options input {
+  accent-color: var(--color-shared);
+  margin: 0;
+}
+.sharing-options .is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.shared-owner-tag {
+  font-size: var(--text-2xs);
+}
 
 /* Booking cards on a collaborative trip: a left accent says who can see the
    item (blue shared, amber private), and a footer bar holds its controls. */
-.booking-row.is-shared, .booking-row.is-private { border-left: 3px solid var(--color-neutral-600); }
-.booking-row.is-shared { border-left-color: var(--color-shared); }
+.booking-row.is-shared,
+.booking-row.is-private {
+  border-left: 3px solid var(--color-neutral-600);
+}
+.booking-row.is-shared {
+  border-left-color: var(--color-shared);
+}
 .booking-row.is-private {
   border-left-color: var(--color-warn);
   background: color-mix(in srgb, var(--color-warn) 7%, var(--color-surface));
 }
-.booking-row--planned.is-private { background: transparent; }
-.booking-row--collab { flex-wrap: wrap; }
-.booking-row--collab > .booking-sharing,
-.booking-row--collab > .booking-subtoggles { flex-basis: 100%; }
-.booking-sharing { display: grid; gap: 4px; min-width: 0; cursor: default; }
-.booking-subtoggles {
-  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
-  padding-top: 9px; margin-top: 2px;
-  border-top: 1px solid var(--color-divider);
-  font-size: var(--text-xs); color: var(--color-neutral-400);
+.booking-row--planned.is-private {
+  background: transparent;
 }
-.sharing-private-note { display: inline-flex; align-items: center; gap: 5px; }
-.sharing-private-note strong { color: var(--color-neutral-200); font-weight: 500; }
-.booking-subtoggles.is-shared .sharing-options { color: var(--color-neutral-300); }
+.booking-row--collab {
+  flex-wrap: wrap;
+}
+.booking-row--collab > .booking-sharing,
+.booking-row--collab > .booking-subtoggles {
+  flex-basis: 100%;
+}
+.booking-sharing {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  cursor: default;
+}
+.booking-subtoggles {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding-top: 9px;
+  margin-top: 2px;
+  border-top: 1px solid var(--color-divider);
+  font-size: var(--text-xs);
+  color: var(--color-neutral-400);
+}
+.sharing-private-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sharing-private-note strong {
+  color: var(--color-neutral-200);
+  font-weight: 500;
+}
+.booking-subtoggles.is-shared .sharing-options {
+  color: var(--color-neutral-300);
+}
 /* The day view's lanes put the bar right under its card. */
 .timeline-lane > .booking-sharing,
-.timeline-lane > .booking-subtoggles { max-width: 760px; margin-top: 6px; }
-.timeline-lane .booking-subtoggles { border-top: 0; padding: 2px 16px 0; }
-.tag-paid-with { font-size: var(--text-2xs); }
+.timeline-lane > .booking-subtoggles {
+  max-width: 760px;
+  margin-top: 6px;
+}
+.timeline-lane .booking-subtoggles {
+  border-top: 0;
+  padding: 2px 16px 0;
+}
+.tag-paid-with {
+  font-size: var(--text-2xs);
+}

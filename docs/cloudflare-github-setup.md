@@ -195,7 +195,9 @@ Defined in `.github/workflows/ci.yml` (a single consolidated workflow for tests 
   the gate; nothing deploys if it is red.
 - **A PR from a branch in this repo opened and updated by `BadgerOps`** whose
   tests passed deploys automatically to the **testing** Worker. Dependabot PRs
-  and PRs from any other actor never deploy to testing.
+  and PRs from any other actor never deploy to testing. Pushing a new commit to
+  the same PR cancels any superseded in-progress run (`deploy-testing-<ref>`)
+  so the latest commit builds and deploys promptly.
 - **A PR from a fork** runs tests only, and only after the owner approves the
   workflow run (Actions setting: approval required for all external
   contributors). The deploy job is skipped and the Cloudflare token is never
@@ -203,7 +205,11 @@ Defined in `.github/workflows/ci.yml` (a single consolidated workflow for tests 
   fork's preview by hand after reviewing it.
 - **Merge to `master` by `BadgerOps`** re-runs the full suite, then deploys
   automatically to **production** (the `production` environment only accepts
-  deployments from `master`). A red suite blocks it.
+  deployments from `master`). A red suite blocks it. Overlapping merges to
+  `master` share a dedicated `deploy-production` concurrency group with
+  mid-flight cancellation disabled, so an active production rollout (including
+  remote D1 migrations and the Worker deploy) always finishes cleanly while the
+  next run queues behind it.
 
 `master` is protected by the **Protect master** ruleset (modelled on
 `BadgerOps/terraform-provider-unifi`): no direct pushes, force-pushes or
@@ -220,6 +226,35 @@ checkouts do not persist credentials, and the deploy jobs never restore a
 dependency cache (a PR run can write it, and the deploy jobs hold the
 Cloudflare token). `.github/dependabot.yml` groups weekly npm and
 GitHub Actions updates, so the pinned SHAs stay current.
+
+### Post-deploy `/healthz` smoke check and rollback
+
+Immediately after `wrangler deploy`, each deploy job verifies the live Worker
+with a bounded-retry `curl` probe against `GET /healthz` (10 attempts, 3-second
+delay, per-request timeouts):
+
+- **`deploy-testing`** extracts and validates the deployed `https://*.workers.dev`
+  origin from `wrangler deploy --env testing` output and probes
+  `<testing_url>/healthz`.
+- **`deploy-production`** probes `https://app.thetravelhq.app/healthz`.
+
+The job passes only if `/healthz` returns HTTP `200` with the exact response
+body `ok`. If the `testing` URL cannot be parsed or all retry attempts fail, the
+job prints the attempt count, last HTTP status, and response snippet and exits
+non-zero.
+
+To restore the previous Worker version manually after a failed smoke check or
+bad deploy, run:
+
+```bash
+npx wrangler rollback --env <env>
+```
+
+where `<env>` is `testing` or `production`. Note that D1 migrations applied
+before `wrangler deploy` are **forward-only** and do not auto-revert when
+rolling back the Worker — keep migrations additive so the previous Worker
+version remains compatible, and handle any schema or data fixes with a new
+forward migration.
 
 ## 5. Email ingest (Email Routing → Worker)
 

@@ -117,7 +117,10 @@ describe("BookingRepo.update", () => {
       repoFor(owner).update(id, { startsAt: "not a date", startsAtTz: "America/Denver" }),
     ).rejects.toThrow(ValidationError);
     await expect(
-      repoFor(owner).update(id, { startsAt: "2026-10-09T19:30:00.000Z", startsAtTz: "Mars/Olympus" }),
+      repoFor(owner).update(id, {
+        startsAt: "2026-10-09T19:30:00.000Z",
+        startsAtTz: "Mars/Olympus",
+      }),
     ).rejects.toThrow(ValidationError);
   });
 
@@ -158,7 +161,7 @@ describe("BookingRepo.update", () => {
     const updated = await repoFor(owner).update(legacy.id, {
       kind: "lodging",
       details: {
-        ...legacy.details as Record<string, unknown>,
+        ...(legacy.details as Record<string, unknown>),
         checkInDate: "2026-07-31",
         checkOutDate: "2026-08-05",
       },
@@ -176,9 +179,9 @@ describe("BookingRepo.update", () => {
 
   it("rejects a kind outside BOOKING_KINDS", async () => {
     const id = await excursion();
-    await expect(
-      repoFor(owner).update(id, { kind: "helicopter", details: {} }),
-    ).rejects.toThrow(ValidationError);
+    await expect(repoFor(owner).update(id, { kind: "helicopter", details: {} })).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it("re-encrypts a new confirmation number and refuses a masked one", async () => {
@@ -189,9 +192,9 @@ describe("BookingRepo.update", () => {
 
     // An edit form that PUTs back what it was shown must fail loudly rather
     // than encrypting the bullets over the real code.
-    await expect(
-      repoFor(owner).update(id, { confirmationNumber: "••••US88" }),
-    ).rejects.toThrow(ValidationError);
+    await expect(repoFor(owner).update(id, { confirmationNumber: "••••US88" })).rejects.toThrow(
+      ValidationError,
+    );
     expect(await repoFor(owner).revealConfirmation(id)).toBe("REDBUS88");
 
     const cleared = await repoFor(owner).update(id, { confirmationNumber: null });
@@ -201,9 +204,9 @@ describe("BookingRepo.update", () => {
   it("moves a booking through its statuses", async () => {
     const id = await excursion();
     expect((await repoFor(owner).update(id, { status: "booked" })).status).toBe("booked");
-    await expect(
-      repoFor(owner).update(id, { status: "gone" as never }),
-    ).rejects.toThrow(ValidationError);
+    await expect(repoFor(owner).update(id, { status: "gone" as never })).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it("rejects an empty title", async () => {

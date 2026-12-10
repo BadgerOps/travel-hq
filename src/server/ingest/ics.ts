@@ -62,9 +62,9 @@ function parseEvent(lines: string[]): IcsEvent | null {
   if (end && !parsedEnd) return null;
 
   return {
-    summary: valueOf(first("SUMMARY")),
-    location: valueOf(first("LOCATION")),
-    description: valueOf(first("DESCRIPTION")),
+    summary: propertyValue(first("SUMMARY")),
+    location: propertyValue(first("LOCATION")),
+    description: propertyValue(first("DESCRIPTION")),
     startsAt: parsedStart.at,
     startsAtTz: parsedStart.tz,
     endsAt: parsedEnd?.at ?? null,
@@ -91,7 +91,7 @@ function parseProperty(line: string): Property | null {
   };
 }
 
-function valueOf(property: Property | undefined): string | null {
+function propertyValue(property: Property | undefined): string | null {
   const value = property?.value.trim();
   return value ? value : null;
 }
@@ -149,7 +149,9 @@ function zonedToUtc(
     hourCycle: "h23",
   });
   for (let i = 0; i < 3; i++) {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+    const parts = Object.fromEntries(
+      formatter.formatToParts(new Date(guess)).map((p) => [p.type, p.value]),
+    );
     const rendered = Date.UTC(
       Number(parts.year),
       Number(parts.month) - 1,

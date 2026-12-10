@@ -55,7 +55,9 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
         // Append rather than replace when paging: `before === null` is the
         // first page and starts the list over, which is also what a retry
         // after an error does.
-        setEntries((current) => (before === null ? page.entries : [...(current ?? []), ...page.entries]));
+        setEntries((current) =>
+          before === null ? page.entries : [...(current ?? []), ...page.entries],
+        );
         setCursor(page.nextCursor);
       } catch (err) {
         setError(errorMessage(err));
@@ -130,9 +132,7 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
               data-self={entry.selfService ? "true" : "false"}
             >
               <span className="activity-what">
-                {sentence(entry)}
-                {" "}
-                <span className="activity-ref">{shortRef(entry.subjectId)}</span>
+                {sentence(entry)} <span className="activity-ref">{shortRef(entry.subjectId)}</span>
               </span>
               <span className="activity-meta">
                 {entry.selfService ? (
