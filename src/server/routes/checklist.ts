@@ -5,26 +5,28 @@ import { isValidCalendarDate } from "../time.js";
 import type { AppEnv } from "../index.js";
 import { authorizeTrip } from "../trip-authorization.js";
 
-const createSchema = z.object({
-  tripId: z.string().min(1),
-  label: z.string().min(1),
-  personId: z.string().optional(),
-  // Mirrors ChecklistRepo.create's own assertCalendarDate. A due date is sorted
-  // on and compared against today to render the urgency badge, neither of which
-  // survives a free-text date -- and this column has no update path, so a bad
-  // value written here can only be deleted, never corrected.
-  dueOn: z
-    .string()
-    .refine(isValidCalendarDate, { message: "dueOn must be a well-formed YYYY-MM-DD date" })
-    .optional(),
-  // The cancellation radar's reminder (#87): idempotent per booking deadline.
-  cancelReminderBookingId: z.string().min(1).optional(),
-  // The deadline the radar displayed; a mismatch with the stored one is 409.
-  expectedCancelBy: z.string().min(1).optional(),
-}).refine(
-  (v) => (v.cancelReminderBookingId === undefined) === (v.expectedCancelBy === undefined),
-  { message: "cancelReminderBookingId and expectedCancelBy must be sent together", path: ["expectedCancelBy"] },
-);
+const createSchema = z
+  .object({
+    tripId: z.string().min(1),
+    label: z.string().min(1),
+    personId: z.string().optional(),
+    // Mirrors ChecklistRepo.create's own assertCalendarDate. A due date is sorted
+    // on and compared against today to render the urgency badge, neither of which
+    // survives a free-text date -- and this column has no update path, so a bad
+    // value written here can only be deleted, never corrected.
+    dueOn: z
+      .string()
+      .refine(isValidCalendarDate, { message: "dueOn must be a well-formed YYYY-MM-DD date" })
+      .optional(),
+    // The cancellation radar's reminder (#87): idempotent per booking deadline.
+    cancelReminderBookingId: z.string().min(1).optional(),
+    // The deadline the radar displayed; a mismatch with the stored one is 409.
+    expectedCancelBy: z.string().min(1).optional(),
+  })
+  .refine((v) => (v.cancelReminderBookingId === undefined) === (v.expectedCancelBy === undefined), {
+    message: "cancelReminderBookingId and expectedCancelBy must be sent together",
+    path: ["expectedCancelBy"],
+  });
 
 const doneSchema = z.object({ done: z.boolean() });
 
@@ -84,6 +86,9 @@ checklist.put("/:id/done", async (c) => {
   if (!parsed.success) return c.json({ error: "Expected { done: boolean }" }, 400);
   // An unknown/cross-household item id throws NotFoundError -> 404 via
   // app.onError; a viewer throws ForbiddenError -> 403.
-  await new ChecklistRepo(c.get("db"), c.get("identity")).setDone(c.req.param("id"), parsed.data.done);
+  await new ChecklistRepo(c.get("db"), c.get("identity")).setDone(
+    c.req.param("id"),
+    parsed.data.done,
+  );
   return c.body(null, 204);
 });

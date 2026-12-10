@@ -41,9 +41,7 @@ export function MaskedValue({
   // affordance that can only fail. Plain text, no dotted underline, no hover:
   // nothing to click. Their own row skips this — see `own`.
   if (!own && !canReveal) {
-    return (
-      <span title="Only owners and admins can reveal stored numbers">{masked}</span>
-    );
+    return <span title="Only owners and admins can reveal stored numbers">{masked}</span>;
   }
 
   // The two failures are not the same failure, so they do not say the same
@@ -55,10 +53,7 @@ export function MaskedValue({
   // you asking an owner to fix something that is not broken.
   if (failed === "offline") {
     return (
-      <span
-        className="warning"
-        title="Connect to the internet to reveal this number"
-      >
+      <span className="warning" title="Connect to the internet to reveal this number">
         {masked} · unavailable offline
       </span>
     );
@@ -66,9 +61,7 @@ export function MaskedValue({
 
   if (failed === "denied") {
     return own ? (
-      <span className="warning">
-        {masked} · could not be revealed
-      </span>
+      <span className="warning">{masked} · could not be revealed</span>
     ) : (
       <span className="warning" title="The server refused this reveal">
         {masked} · not allowed to see this

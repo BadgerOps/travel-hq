@@ -80,6 +80,7 @@ export function DayView({
   // server answer from a stale in-flight one even when values match (#96).
   const [dataVersion, setDataVersion] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: requestedDate is read only for initial load fallback and handled on later updates by the effect below; reloadKey intentionally triggers refetch
   useEffect(() => {
     let cancelled = false;
     setLoadError(null);
@@ -131,7 +132,7 @@ export function DayView({
     return () => {
       cancelled = true;
     };
-  }, [api, tripId, personId, reloadKey]);
+  }, [api, tripId, personId, reloadKey, today]);
 
   // A date that arrives *after* the first load has settled — a hand-edited
   // hash, or a history entry that lands here without remounting — has to move
@@ -143,6 +144,7 @@ export function DayView({
   // filtering depends on. An unknown date is ignored rather than falling
   // back: a real day is already on screen, and yanking someone to day one
   // because a hash was mistyped is worse than doing nothing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on requestedDate alone so person-filter refetches do not snap away from nearestDate
   useEffect(() => {
     if (!requestedDate || days === null) return;
     if (days.some((d) => d.date === requestedDate)) setDate(requestedDate);
@@ -159,7 +161,12 @@ export function DayView({
   }
   if (days === null) return <p className="text-muted">Loading…</p>;
 
-  const index = date ? Math.max(0, days.findIndex((d) => d.date === date)) : 0;
+  const index = date
+    ? Math.max(
+        0,
+        days.findIndex((d) => d.date === date),
+      )
+    : 0;
   const current = days[index];
 
   return (

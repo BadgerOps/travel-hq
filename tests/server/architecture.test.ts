@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 // TypeScript 7: the default "typescript" export is only version metadata. The
 // checker lives behind the native tsgo process and is reached through the
 // synchronous API client; AST node guards come from the separate ast entry.
-import { API, SymbolFlags, type Checker, type Project, type Symbol as TsSymbol, type Type } from "typescript/unstable/sync";
+import {
+  API,
+  SymbolFlags,
+  type Checker,
+  type Project,
+  type Symbol as TsSymbol,
+  type Type,
+} from "typescript/unstable/sync";
 import type { FileSystem } from "typescript/unstable/fs";
 import {
   type ElementAccessExpression,
@@ -169,7 +176,9 @@ describe("architecture", () => {
     const offenders = withProject(join(REPO_ROOT, "tsconfig.server.json"), undefined, (project) => {
       const files = project.program.getSourceFileNames().filter((fileName) => {
         const rel = relative(SERVER_ROOT, fileName);
-        return !rel.startsWith("..") && !rel.startsWith(`storage${sep}`) && !rel.startsWith("storage/");
+        return (
+          !rel.startsWith("..") && !rel.startsWith(`storage${sep}`) && !rel.startsWith("storage/")
+        );
       });
       // Guard against a vacuous pass: a project that silently loaded none of
       // src/server would report no offenders.
@@ -177,7 +186,9 @@ describe("architecture", () => {
       return files.flatMap((fileName) => {
         const sf = project.program.getSourceFile(fileName);
         if (!sf) throw new Error(`TypeScript listed but did not return ${fileName}`);
-        return r2MemberAccesses({ project, checker: project.checker }, sf).map((hit) => `${relative(SERVER_ROOT, fileName)}: ${hit}`);
+        return r2MemberAccesses({ project, checker: project.checker }, sf).map(
+          (hit) => `${relative(SERVER_ROOT, fileName)}: ${hit}`,
+        );
       });
     });
 
@@ -194,7 +205,8 @@ describe("architecture", () => {
     const header = "declare const env: { BLOBS: R2Bucket; OTHER?: R2Bucket };\nexport {};\n";
     const bad: Record<string, string> = {
       direct: "env.BLOBS.put('k', 'plaintext');",
-      inferredAlias: "const b = env.BLOBS;\nexport async function f() { await b.put('k', 'plaintext'); }",
+      inferredAlias:
+        "const b = env.BLOBS;\nexport async function f() { await b.put('k', 'plaintext'); }",
       renamedDestructuring: "const { BLOBS: bucket } = env;\nbucket.get('k');",
       bracketBinding: "env['BLOBS'].delete('k');",
       bracketMethod: "const m = 'put' as const;\nenv.BLOBS[m]('k', 'v');",
@@ -211,7 +223,8 @@ describe("architecture", () => {
       extendedTwice:
         "interface A extends R2Bucket {}\ninterface B extends A { extra(): void }\ndeclare const y: B;\ny.delete('k');",
       readonlyWrapped: "const r: Readonly<R2Bucket> = env.BLOBS;\nr.head('k');",
-      pickDestructured: "const b: Pick<R2Bucket, 'put'> = env.BLOBS;\nconst { put } = b;\nput('k', 'v');",
+      pickDestructured:
+        "const b: Pick<R2Bucket, 'put'> = env.BLOBS;\nconst { put } = b;\nput('k', 'v');",
       // A union receiver reached by a computed key with no single name. When
       // the union can't be listed (the withUnlistableUnions pass below) no
       // member symbol resolves either, so only memberIsR2's fail-closed
@@ -287,10 +300,19 @@ describe("architecture", () => {
    * batches live. This pins that so a later "quick fix" cannot add them.
    */
   it("keeps oidc/ and the auth routes off the raw-SQL allowlist", () => {
-    for (const rel of [join("oidc", "google.ts"), join("oidc", "sign-in.ts"), join("oidc", "csrf.ts"), join("routes", "auth.ts"), join("routes", "households.ts")]) {
+    for (const rel of [
+      join("oidc", "google.ts"),
+      join("oidc", "sign-in.ts"),
+      join("oidc", "csrf.ts"),
+      join("routes", "auth.ts"),
+      join("routes", "households.ts"),
+    ]) {
       expect(isAllowed(rel), rel).toBe(false);
       const stripped = stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"));
-      expect(BANNED_CALLS.some((needle) => stripped.includes(needle)), rel).toBe(false);
+      expect(
+        BANNED_CALLS.some((needle) => stripped.includes(needle)),
+        rel,
+      ).toBe(false);
     }
   });
 
@@ -300,7 +322,10 @@ describe("architecture", () => {
    * login.
    */
   it("stores session and invite tokens only as hashes", () => {
-    const migration = readFileSync(join(REPO_ROOT, "migrations", "0023_oidc_sessions_invites.sql"), "utf8");
+    const migration = readFileSync(
+      join(REPO_ROOT, "migrations", "0023_oidc_sessions_invites.sql"),
+      "utf8",
+    );
     expect(migration).toMatch(/token_hash\s+TEXT NOT NULL UNIQUE/);
     expect(migration).not.toMatch(/^\s*token\s+TEXT/m);
     for (const rel of [join("repos", "session.ts"), join("repos", "invite.ts")]) {
@@ -333,12 +358,19 @@ describe("architecture", () => {
     const offenders = collectTsFiles(SERVER_ROOT)
       .map((abs) => relative(SERVER_ROOT, abs))
       .filter((rel) => crossing.test(stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"))))
-      .filter((rel) => !CROSS_HOUSEHOLD_REPOS.has(rel) && !COUNT_ONLY.has(rel) && !FENCE_ONLY.has(rel));
+      .filter(
+        (rel) => !CROSS_HOUSEHOLD_REPOS.has(rel) && !COUNT_ONLY.has(rel) && !FENCE_ONLY.has(rel),
+      );
     const base = stripComments(readFileSync(join(SERVER_ROOT, "repos", "base.ts"), "utf8"));
     for (const match of base.matchAll(/[^\n]*trip_collaborator_(household|invite)[^\n]*/g)) {
-      expect(match[0], "base.ts may reference collaboration tables only inside an EXISTS fence").toMatch(/EXISTS \(SELECT 1 FROM trip_collaborator_household fence_/);
+      expect(
+        match[0],
+        "base.ts may reference collaboration tables only inside an EXISTS fence",
+      ).toMatch(/EXISTS \(SELECT 1 FROM trip_collaborator_household fence_/);
     }
-    expect(offenders, "cross-household tables read outside the allowlisted repositories").toEqual([]);
+    expect(offenders, "cross-household tables read outside the allowlisted repositories").toEqual(
+      [],
+    );
     const trip = stripComments(readFileSync(join(SERVER_ROOT, "repos", "trip.ts"), "utf8"));
     for (const match of trip.matchAll(/trip_collaborator_household[^)]*/g)) {
       expect(match[0]).toMatch(/c\.trip_id = t\.id/);
@@ -359,8 +391,11 @@ describe("architecture", () => {
     const declared = collectTsFiles(join(SERVER_ROOT, "repos"))
       .flatMap((abs) => {
         const src = stripComments(readFileSync(abs, "utf8"));
-        return [...src.matchAll(/class (\w+)[^{]*\{[^]*?static (?:override )?readonly collaborationAware = true/g)]
-          .map(() => relative(SERVER_ROOT, abs));
+        return [
+          ...src.matchAll(
+            /class (\w+)[^{]*\{[^]*?static (?:override )?readonly collaborationAware = true/g,
+          ),
+        ].map(() => relative(SERVER_ROOT, abs));
       })
       .sort();
     expect(declared).toEqual(
@@ -379,17 +414,23 @@ describe("architecture", () => {
 
   /** Household trip invite links: hashed at rest, carried in a #fragment, never a path. */
   it("stores trip invite tokens only as hashes and keeps them out of URLs", () => {
-    const migration = readFileSync(join(REPO_ROOT, "migrations", "0026_cross_tenant_trip_collab.sql"), "utf8");
+    const migration = readFileSync(
+      join(REPO_ROOT, "migrations", "0026_cross_tenant_trip_collab.sql"),
+      "utf8",
+    );
     expect(migration).toMatch(/token_hash\s+TEXT NOT NULL UNIQUE/);
     expect(migration).not.toMatch(/^\s*token\s+TEXT/m);
-    const repo = stripComments(readFileSync(join(SERVER_ROOT, "repos", "collaborative-trip.ts"), "utf8"));
+    const repo = stripComments(
+      readFileSync(join(SERVER_ROOT, "repos", "collaborative-trip.ts"), "utf8"),
+    );
     expect(repo).toContain("sha256Hex(");
     expect(repo).toContain("claim_id");
     const routes = readFileSync(join(SERVER_ROOT, "routes", "trip-collaboration.ts"), "utf8");
     expect(routes).toMatch(/\/trip-invite#\$\{/);
     expect(stripComments(routes)).not.toMatch(/req\.(param|query)\(["']token/);
     const toml = readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8");
-    for (const m of toml.matchAll(/^run_worker_first\s*=\s*\[(.*)\]/gm)) expect(m[1]).not.toContain("trip-invite");
+    for (const m of toml.matchAll(/^run_worker_first\s*=\s*\[(.*)\]/gm))
+      expect(m[1]).not.toContain("trip-invite");
   });
 
   /**
@@ -405,9 +446,9 @@ describe("architecture", () => {
    * heading above the previous one.
    */
   it("ships the version CHANGELOG.md says is newest", () => {
-    const { version } = JSON.parse(
-      readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
-    ) as { version: string };
+    const { version } = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
+      version: string;
+    };
     const changelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
 
     expect(version).toMatch(/^\d+\.\d+\.\d+/);
@@ -451,7 +492,11 @@ function newestReleaseInChangelog(markdown: string): string | null {
  * The process is always closed, even when `fn` throws, so a failing
  * assertion cannot leave a tsgo child running.
  */
-function withProject<T>(configPath: string, fs: FileSystem | undefined, fn: (project: Project) => T): T {
+function withProject<T>(
+  configPath: string,
+  fs: FileSystem | undefined,
+  fn: (project: Project) => T,
+): T {
   const api = new API({ cwd: REPO_ROOT, fs });
   try {
     const snapshot = api.updateSnapshot({ openProjects: [configPath] });
@@ -527,7 +572,8 @@ function declaredOnR2Bucket(project: Project, symbol: TsSymbol | undefined): boo
     // An unresolvable handle must fail the test, not quietly read as "not
     // declared on R2Bucket" and weaken the detector.
     const decl = handle.resolve(project);
-    if (!decl) throw new Error(`could not resolve a declaration of ${symbol?.name} in ${handle.path}`);
+    if (!decl)
+      throw new Error(`could not resolve a declaration of ${symbol?.name} in ${handle.path}`);
     const owner = decl.parent;
     return (
       owner !== undefined &&
@@ -563,7 +609,9 @@ function r2MemberNames(project: Project): ReadonlySet<string> {
   if (!names) {
     const symbol = project.checker.resolveName(R2_NAME, SymbolFlags.Type);
     if (!symbol) throw new Error(`${R2_NAME} is not declared in this project`);
-    const props = project.checker.getPropertiesOfType(project.checker.getDeclaredTypeOfSymbol(symbol));
+    const props = project.checker.getPropertiesOfType(
+      project.checker.getDeclaredTypeOfSymbol(symbol),
+    );
     names = new Set(props.map((p) => p.name));
     if (!names.has("put")) throw new Error(`${R2_NAME} resolved without its members`);
     r2MemberNameCache.set(project, names);
@@ -586,7 +634,8 @@ function memberIsR2(ctx: Detector, receiver: Expression, name: string | undefine
   const { project, checker } = ctx;
   const verdict = r2Verdict(checker, receiver);
   if (verdict === true) return true;
-  if (verdict === "unknown" && (name === undefined || r2MemberNames(project).has(name))) return true;
+  if (verdict === "unknown" && (name === undefined || r2MemberNames(project).has(name)))
+    return true;
   if (name === undefined) return false;
   const type = nonNullableTypeAt(checker, receiver);
   const member = type && checker.getPropertyOfType(type, name);
@@ -627,13 +676,18 @@ function r2MemberAccesses(ctx: Detector, sf: SourceFile): string[] {
       memberIsR2(ctx, node.expression, accessedName(checker, node))
     ) {
       record(node);
-    } else if (isVariableDeclaration(node) && isObjectBindingPattern(node.name) && node.initializer) {
+    } else if (
+      isVariableDeclaration(node) &&
+      isObjectBindingPattern(node.name) &&
+      node.initializer
+    ) {
       const init = node.initializer;
       const names = node.name.elements.map((el) => {
         const key = el.propertyName ?? el.name;
         return key && (isIdentifier(key) || isStringLiteralLikeNode(key)) ? key.text : undefined;
       });
-      if (r2Verdict(checker, init) === true || names.some((n) => memberIsR2(ctx, init, n))) record(node);
+      if (r2Verdict(checker, init) === true || names.some((n) => memberIsR2(ctx, init, n)))
+        record(node);
     }
     node.forEachChild(visit);
   };
@@ -664,7 +718,13 @@ function r2FixtureHits(
   const pathOf = (name: string) => join(dir, `${name}.ts`);
   const configPath = join(dir, "tsconfig.json");
   const virtual = new Map<string, string>([
-    [configPath, JSON.stringify({ extends: relative(dir, join(REPO_ROOT, "tsconfig.server.json")), include: ["*.ts"] })],
+    [
+      configPath,
+      JSON.stringify({
+        extends: relative(dir, join(REPO_ROOT, "tsconfig.server.json")),
+        include: ["*.ts"],
+      }),
+    ],
     ...Object.entries(fixtures).map(([name, src]): [string, string] => [pathOf(name), src]),
   ]);
   const fs: FileSystem = {
@@ -672,7 +732,9 @@ function r2FixtureHits(
     fileExists: (f) => (virtual.has(f) ? true : undefined),
     directoryExists: (d) => (d === dir ? true : undefined),
     getAccessibleEntries: (d) =>
-      d === dir ? { files: [...virtual.keys()].map((f) => relative(dir, f)), directories: [] } : undefined,
+      d === dir
+        ? { files: [...virtual.keys()].map((f) => relative(dir, f)), directories: [] }
+        : undefined,
   };
   return withProject(configPath, fs, (project) => {
     const { program } = project;
@@ -685,7 +747,9 @@ function r2FixtureHits(
       const file = pathOf(name);
       const sf = program.getSourceFile(file);
       if (!sf) throw new Error(`fixture "${name}" was not loaded`);
-      const errors = program.getSemanticDiagnostics(file).concat(program.getSyntacticDiagnostics(file));
+      const errors = program
+        .getSemanticDiagnostics(file)
+        .concat(program.getSyntacticDiagnostics(file));
       expect(
         errors.map((d) => d.text),
         `fixture "${name}" must type-check`,
@@ -708,8 +772,12 @@ function r2FixtureHits(
 function withUnlistableUnions(checker: Checker): Checker {
   const isType = (v: unknown): v is Type =>
     typeof v === "object" && v !== null && typeof (v as Partial<Type>).isUnionType === "function";
-  const wrap = (v: unknown): unknown => (Array.isArray(v) ? v.map(wrap) : isType(v) ? degrade(v) : v);
-  const forwarding = <T extends object>(target: T, override: (prop: string | symbol) => unknown): T =>
+  const wrap = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(wrap) : isType(v) ? degrade(v) : v;
+  const forwarding = <T extends object>(
+    target: T,
+    override: (prop: string | symbol) => unknown,
+  ): T =>
     new Proxy(target, {
       get(t, prop) {
         const replaced = override(prop);

@@ -123,7 +123,10 @@ export function buildNotificationJson(payload: NotificationPayload): string {
   if (payload.timestamp !== undefined) {
     assertClean("timestamp", payload.timestamp, 40);
     if (Number.isNaN(Date.parse(payload.timestamp))) {
-      throw new PushError("invalid_payload", "notification timestamp is not a valid ISO 8601 instant");
+      throw new PushError(
+        "invalid_payload",
+        "notification timestamp is not a valid ISO 8601 instant",
+      );
     }
     out.timestamp = payload.timestamp;
   }

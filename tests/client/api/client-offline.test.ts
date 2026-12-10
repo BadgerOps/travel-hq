@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createApi } from "../../../src/client/api/client.js";
-import { createIndexedDbOfflineCache, RECORDS_STORE, CONFIRMATIONS_STORE } from "../../../src/client/lib/offlineCache.js";
+import {
+  createIndexedDbOfflineCache,
+  RECORDS_STORE,
+  CONFIRMATIONS_STORE,
+} from "../../../src/client/lib/offlineCache.js";
 import { resetConnectivityForTests } from "../../../src/client/lib/connectivity.js";
-import { prefetchUpcomingTrips, resetPrefetchState } from "../../../src/client/lib/offlinePrefetch.js";
-import { createMemoryIdb } from "../lib/offlineCache.test.js";
+import {
+  prefetchUpcomingTrips,
+  resetPrefetchState,
+} from "../../../src/client/lib/offlinePrefetch.js";
+import { createMemoryIdb } from "../lib/memoryIdb.js";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -93,7 +100,12 @@ describe("api client offline IndexedDB caching", () => {
       if (!online) throw new TypeError("Failed to fetch");
       const url = String(input);
       if (url === "/api/trips/t1") {
-        return jsonResponse({ id: "t1", title: "Tokyo", startsOn: "2099-10-08", endsOn: "2099-10-18" });
+        return jsonResponse({
+          id: "t1",
+          title: "Tokyo",
+          startsOn: "2099-10-08",
+          endsOn: "2099-10-18",
+        });
       }
       if (url === "/api/trips/t1/bookings/b1/reveal") {
         return jsonResponse({ value: "CONF-TOKYO-1" });
@@ -113,8 +125,12 @@ describe("api client offline IndexedDB caching", () => {
 
     // Owner reveals confirmation & passport online.
     await api.trips.get("t1");
-    await expect(api.trips.revealConfirmation("t1", "b1")).resolves.toEqual({ value: "CONF-TOKYO-1" });
-    await expect(api.people.reveal("p1", "passport_number")).resolves.toEqual({ value: "P12345678" });
+    await expect(api.trips.revealConfirmation("t1", "b1")).resolves.toEqual({
+      value: "CONF-TOKYO-1",
+    });
+    await expect(api.people.reveal("p1", "passport_number")).resolves.toEqual({
+      value: "P12345678",
+    });
 
     // Passport number must NEVER appear anywhere in IndexedDB.
     for (const store of stores.values()) {
@@ -123,7 +139,9 @@ describe("api client offline IndexedDB caching", () => {
 
     // Offline: owner gets cached confirmation; uncached booking & passport fail with offline error.
     online = false;
-    await expect(api.trips.revealConfirmation("t1", "b1")).resolves.toEqual({ value: "CONF-TOKYO-1" });
+    await expect(api.trips.revealConfirmation("t1", "b1")).resolves.toEqual({
+      value: "CONF-TOKYO-1",
+    });
     await expect(api.trips.revealConfirmation("t1", "b-uncached")).rejects.toMatchObject({
       status: 0,
       code: "offline",

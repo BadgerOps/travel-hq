@@ -78,7 +78,14 @@ describe("MaskedValue", () => {
       <MaskedValue
         masked="••••X4T2"
         onReveal={async () => {
-          throw new ApiError("/reveal failed: Offline", 0, "You are offline.", undefined, undefined, "offline");
+          throw new ApiError(
+            "/reveal failed: Offline",
+            0,
+            "You are offline.",
+            undefined,
+            undefined,
+            "offline",
+          );
         }}
       />,
     );

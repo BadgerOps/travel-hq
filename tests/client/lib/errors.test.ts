@@ -1,6 +1,10 @@
 import { afterEach, describe, it, expect } from "vitest";
 import { ApiError } from "../../../src/client/api/client.js";
-import { errorMessage, isOfflineError, isUpgradeRequiredError } from "../../../src/client/lib/errors.js";
+import {
+  errorMessage,
+  isOfflineError,
+  isUpgradeRequiredError,
+} from "../../../src/client/lib/errors.js";
 import { markOffline, resetConnectivityForTests } from "../../../src/client/lib/connectivity.js";
 
 afterEach(() => resetConnectivityForTests(true, null));
@@ -68,9 +72,12 @@ describe("errorMessage", () => {
   it("hides a schema rejection behind the generic bug sentence", () => {
     expect(
       errorMessage(
-        new ApiError("/api/imports/accept failed: Invalid import acceptance", 400,
+        new ApiError(
+          "/api/imports/accept failed: Invalid import acceptance",
+          400,
           "Invalid import acceptance",
-          [{ code: "invalid_type", path: ["tripId"], message: "Required" }]),
+          [{ code: "invalid_type", path: ["tripId"], message: "Required" }],
+        ),
       ),
     ).toMatch(/This is a bug/);
   });

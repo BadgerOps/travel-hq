@@ -65,23 +65,28 @@ const draftIdsSchema = z.array(z.string().min(1)).min(1).max(100);
 // `allowDuplicates` must be sent deliberately on the retry, never defaulted:
 // the 409 it answers exists because silently importing a second copy is what
 // filled the trip with duplicates to begin with.
-const acceptSchema = z.object({
-  draftIds: draftIdsSchema,
-  tripId: z.string().min(1),
-  allowDuplicates: z.boolean().optional(),
-}).strict();
+const acceptSchema = z
+  .object({
+    draftIds: draftIdsSchema,
+    tripId: z.string().min(1),
+    allowDuplicates: z.boolean().optional(),
+  })
+  .strict();
 const dismissSchema = z.object({ draftIds: draftIdsSchema }).strict();
-const createTripFromDraftsSchema = z.object({
-  draftIds: draftIdsSchema,
-  title: z.string().trim().min(1),
-  destination: z.string().trim().optional(),
-  startsOn: z.string().refine(isValidCalendarDate).optional(),
-  endsOn: z.string().refine(isValidCalendarDate).optional(),
-  allowDuplicates: z.boolean().optional(),
-}).strict().refine(
-  (value) => !value.startsOn || !value.endsOn || value.startsOn <= value.endsOn,
-  { message: "startsOn must be on or before endsOn", path: ["endsOn"] },
-);
+const createTripFromDraftsSchema = z
+  .object({
+    draftIds: draftIdsSchema,
+    title: z.string().trim().min(1),
+    destination: z.string().trim().optional(),
+    startsOn: z.string().refine(isValidCalendarDate).optional(),
+    endsOn: z.string().refine(isValidCalendarDate).optional(),
+    allowDuplicates: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => !value.startsOn || !value.endsOn || value.startsOn <= value.endsOn, {
+    message: "startsOn must be on or before endsOn",
+    path: ["endsOn"],
+  });
 
 /**
  * The correction form's body. Mirrors `UpdateDraftBookingInput`'s tri-state:
@@ -93,32 +98,28 @@ const createTripFromDraftsSchema = z.object({
  * details, the start-before-end ordering) can only be decided in the
  * repository, which is where they are enforced; see repos/validation.ts.
  */
-const updateDraftSchema = z.object({
-  kind: z.enum(BOOKING_KINDS).optional(),
-  title: z.string().trim().min(1).optional(),
-  location: z.string().nullable().optional(),
-  startsAt: z.string().nullable().optional(),
-  startsAtTz: z.string().nullable().optional(),
-  endsAt: z.string().nullable().optional(),
-  endsAtTz: z.string().nullable().optional(),
-  confirmationNumber: z.string().nullable().optional(),
-  // Cancellation facts (#87). Pairing is the repo's (it sees the stored half).
-  cancelBy: z.string().nullable().optional(),
-  cancelByTz: z.string().nullable().optional(),
-  refundability: z.enum(REFUNDABILITY_VALUES).nullable().optional(),
-  cancellationTerms: z.string().max(MAX_CANCELLATION_TERMS_CHARS).nullable().optional(),
-  costCents: z.number().int().nullable().optional(),
-  details: z.unknown().optional(),
-}).strict();
+const updateDraftSchema = z
+  .object({
+    kind: z.enum(BOOKING_KINDS).optional(),
+    title: z.string().trim().min(1).optional(),
+    location: z.string().nullable().optional(),
+    startsAt: z.string().nullable().optional(),
+    startsAtTz: z.string().nullable().optional(),
+    endsAt: z.string().nullable().optional(),
+    endsAtTz: z.string().nullable().optional(),
+    confirmationNumber: z.string().nullable().optional(),
+    // Cancellation facts (#87). Pairing is the repo's (it sees the stored half).
+    cancelBy: z.string().nullable().optional(),
+    cancelByTz: z.string().nullable().optional(),
+    refundability: z.enum(REFUNDABILITY_VALUES).nullable().optional(),
+    cancellationTerms: z.string().max(MAX_CANCELLATION_TERMS_CHARS).nullable().optional(),
+    costCents: z.number().int().nullable().optional(),
+    details: z.unknown().optional(),
+  })
+  .strict();
 
 imports.get("/pending", async (c) =>
-  c.json(
-    await new ImportReviewRepo(
-      c.get("db"),
-      c.get("identity"),
-      c.get("ring"),
-    ).listPending(),
-  ),
+  c.json(await new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring")).listPending()),
 );
 
 imports.post("/accept", async (c) => {
@@ -129,15 +130,16 @@ imports.post("/accept", async (c) => {
   // A draft that repeats a booking already on the trip throws ConflictError
   // (409) here, which app.onError surfaces with its message so the reviewer
   // can retry with allowDuplicates.
-  const result = await new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring"))
-    .acceptIntoTrip(
-      parsed.data.draftIds,
-      parsed.data.tripId,
-      parsed.data.allowDuplicates ?? false,
-    );
+  const result = await new ImportReviewRepo(
+    c.get("db"),
+    c.get("identity"),
+    c.get("ring"),
+  ).acceptIntoTrip(parsed.data.draftIds, parsed.data.tripId, parsed.data.allowDuplicates ?? false);
   // After the accept, never before: the sweep must not be able to delete the
   // message a failing accept would want re-read.
-  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
+  await sweepExpiredRaw(
+    new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS),
+  );
   return c.json(result);
 });
 
@@ -147,9 +149,14 @@ imports.post("/create-trip", async (c) => {
     return c.json({ error: "Invalid imported trip", details: parsed.error.issues }, 400);
   }
   await new BillingRepo(c.get("db"), c.get("identity")).requireTripSlot(c.env);
-  const created = await new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring"))
-    .createTripFromDrafts(parsed.data satisfies CreateTripFromDraftsInput);
-  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
+  const created = await new ImportReviewRepo(
+    c.get("db"),
+    c.get("identity"),
+    c.get("ring"),
+  ).createTripFromDrafts(parsed.data satisfies CreateTripFromDraftsInput);
+  await sweepExpiredRaw(
+    new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS),
+  );
   return c.json(created, 201);
 });
 
@@ -163,7 +170,9 @@ imports.post("/dismiss", async (c) => {
     c.get("identity"),
     c.get("ring"),
   ).dismiss(parsed.data.draftIds);
-  await sweepExpiredRaw(new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS));
+  await sweepExpiredRaw(
+    new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS),
+  );
   return c.json({ dismissedDraftIds });
 });
 
@@ -221,12 +230,15 @@ imports.post("/file", async (c) => {
   }
   const maxBytes = kind === "pdf" ? MAX_IMPORT_PDF_BYTES : MAX_IMPORT_EML_BYTES;
   if (file.size > maxBytes) {
-    return c.json({
-      error:
-        kind === "pdf"
-          ? "PDF files must be 10 MiB or smaller"
-          : "EML files must be 1 MB or smaller",
-    }, 413);
+    return c.json(
+      {
+        error:
+          kind === "pdf"
+            ? "PDF files must be 10 MiB or smaller"
+            : "EML files must be 1 MB or smaller",
+      },
+      413,
+    );
   }
 
   const identity = c.get("identity");
@@ -323,9 +335,7 @@ imports.post("/:inboundEmailId/reextract", async (c) => {
     email = await emails.resetForRetry(email.id);
   }
 
-  return c.json(
-    await runExtraction(c, emails, email, provider, configured.extractionInstructions),
-  );
+  return c.json(await runExtraction(c, emails, email, provider, configured.extractionInstructions));
 });
 
 /**
@@ -357,17 +367,17 @@ async function runExtraction(
   const drafts = await new DraftBookingRepo(c.get("db"), identity).listByEmail(email.id);
   return {
     inboundEmailId: email.id,
-    status:
-      finished.status === "rejected"
-        ? "failed"
-        : finished.status,
+    status: finished.status === "rejected" ? "failed" : finished.status,
     error: finished.error,
     bookings: drafts.map((draft) => normalizeExtractedBooking(draft.extracted)),
   };
 }
 
 function safeHeader(value: string): string {
-  return value.replace(/[\r\n]+/g, " ").trim().slice(0, 180);
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 180);
 }
 
 function importFileKind(file: File): ImportFileKind | undefined {
@@ -383,9 +393,7 @@ type PreparedImport = {
   raw: string;
 };
 
-type PreparationResult =
-  | { value: PreparedImport }
-  | { error: string; status: 413 | 422 | 502 };
+type PreparationResult = { value: PreparedImport } | { error: string; status: 413 | 422 | 502 };
 
 async function preparePdf(
   ai: Ai,

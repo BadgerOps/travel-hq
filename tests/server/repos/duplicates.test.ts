@@ -44,10 +44,22 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM trip");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t1", "hh-a", "Tokyo", now).run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)").bind("p-ava", "hh-a", "Ava", now).run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)").bind("p-sam", "hh-a", "Sam", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
+    .bind("t1", "hh-a", "Tokyo", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
+    .bind("p-ava", "hh-a", "Ava", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
+    .bind("p-sam", "hh-a", "Sam", now)
+    .run();
   await seedMembers(env.DB, [ctx]);
 });
 
@@ -93,9 +105,15 @@ describe("DuplicateRepo.forTrip", () => {
 
   it("does not reach across trips or households", async () => {
     const now = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t2", "hh-a", "Kyoto", now).run();
-    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
-    await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t-b", "hh-b", "Theirs", now).run();
+    await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
+      .bind("t2", "hh-a", "Kyoto", now)
+      .run();
+    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+      .bind("hh-b", "B", now)
+      .run();
+    await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
+      .bind("t-b", "hh-b", "Theirs", now)
+      .run();
 
     await bookings().create(flight({ confirmationNumber: "HX7T2Q" }));
     await bookings().create(flight({ tripId: "t2", confirmationNumber: "HX7T2Q" }));
@@ -105,8 +123,22 @@ describe("DuplicateRepo.forTrip", () => {
   });
 
   it("stops reporting a pair once it has been dismissed", async () => {
-    const a = await bookings().create(flight({ kind: "lodging", title: "Hotel Kabuki", location: "1625 Post St", details: { propertyName: "Hotel Kabuki" } }));
-    const b = await bookings().create(flight({ kind: "lodging", title: "Kabuki, room 2", location: "1625 Post St.", details: { propertyName: "Hotel Kabuki" } }));
+    const a = await bookings().create(
+      flight({
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "1625 Post St",
+        details: { propertyName: "Hotel Kabuki" },
+      }),
+    );
+    const b = await bookings().create(
+      flight({
+        kind: "lodging",
+        title: "Kabuki, room 2",
+        location: "1625 Post St.",
+        details: { propertyName: "Hotel Kabuki" },
+      }),
+    );
 
     expect((await duplicates().forTrip("t1"))[0]?.reason).toBe("same-slot");
     await duplicates().dismiss("t1", [a.id, b.id]);
@@ -118,7 +150,9 @@ describe("DuplicateRepo.forTrip", () => {
     const b = await bookings().create(flight({ confirmationNumber: "HX7T2Q" }));
     await duplicates().dismiss("t1", [a.id, b.id]);
     await duplicates().dismiss("t1", [b.id, a.id]);
-    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM booking_duplicate_dismissal").first<{ n: number }>();
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM booking_duplicate_dismissal",
+    ).first<{ n: number }>();
     expect(rows?.n).toBe(1);
   });
 
@@ -170,8 +204,12 @@ describe("DuplicateRepo.merge", () => {
   });
 
   it("never overwrites a value the keeper already had", async () => {
-    const keep = await bookings().create(flight({ confirmationNumber: "HX7T2Q", costCents: 41_200, location: "SEA" }));
-    const dup = await bookings().create(flight({ confirmationNumber: "HX7T2Q", costCents: 99_900, location: "Seattle-Tacoma" }));
+    const keep = await bookings().create(
+      flight({ confirmationNumber: "HX7T2Q", costCents: 41_200, location: "SEA" }),
+    );
+    const dup = await bookings().create(
+      flight({ confirmationNumber: "HX7T2Q", costCents: 99_900, location: "Seattle-Tacoma" }),
+    );
 
     const merged = await duplicates().merge("t1", keep.id, [dup.id]);
     expect(merged.costCents).toBe(41_200);
@@ -209,12 +247,26 @@ describe("DuplicateRepo.merge", () => {
 
   it("fills missing per-kind details and keeps the result valid for the kind", async () => {
     const keep = await bookings().create(
-      flight({ details: { carrier: "Delta", flightNumber: "1423", originIata: "SEA", destinationIata: "JFK" } }),
+      flight({
+        details: {
+          carrier: "Delta",
+          flightNumber: "1423",
+          originIata: "SEA",
+          destinationIata: "JFK",
+        },
+      }),
     );
     const dup = await bookings().create(
       flight({
         confirmationNumber: "HX7T2Q",
-        details: { carrier: "Delta", flightNumber: "1423", originIata: "SEA", destinationIata: "JFK", seat: "14C", cabin: "Main" },
+        details: {
+          carrier: "Delta",
+          flightNumber: "1423",
+          originIata: "SEA",
+          destinationIata: "JFK",
+          seat: "14C",
+          cabin: "Main",
+        },
       }),
     );
     const merged = await duplicates().merge("t1", keep.id, [dup.id]);
@@ -225,17 +277,25 @@ describe("DuplicateRepo.merge", () => {
     const now = new Date().toISOString();
     await env.DB.prepare(
       "INSERT INTO inbound_email (id,household_id,from_address,to_address,raw,status,received_at) VALUES (?,?,?,?,?,?,?)",
-    ).bind("mail-1", "hh-a", "delta@example.com", "trips@example.com", "raw", "extracted", now).run();
+    )
+      .bind("mail-1", "hh-a", "delta@example.com", "trips@example.com", "raw", "extracted", now)
+      .run();
 
     const keep = await bookings().create(flight({ confirmationNumber: "HX7T2Q" }));
-    const dup = await bookings().create(flight({ confirmationNumber: "HX7T2Q", sourceInboundEmailId: "mail-1" }));
+    const dup = await bookings().create(
+      flight({ confirmationNumber: "HX7T2Q", sourceInboundEmailId: "mail-1" }),
+    );
     await env.DB.prepare(
       `INSERT INTO draft_booking (id,household_id,inbound_email_id,ordinal,kind,title,source,status,booking_id,created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    ).bind("d1", "hh-a", "mail-1", 0, "flight", "Delta 1423", "ai", "accepted", dup.id, now).run();
+    )
+      .bind("d1", "hh-a", "mail-1", 0, "flight", "Delta 1423", "ai", "accepted", dup.id, now)
+      .run();
 
     const merged = await duplicates().merge("t1", keep.id, [dup.id]);
-    const draft = await env.DB.prepare("SELECT booking_id FROM draft_booking WHERE id = ?").bind("d1").first<{ booking_id: string }>();
+    const draft = await env.DB.prepare("SELECT booking_id FROM draft_booking WHERE id = ?")
+      .bind("d1")
+      .first<{ booking_id: string }>();
     expect(draft?.booking_id).toBe(keep.id);
     // Provenance moves with it: the keeper had no source email of its own.
     expect(merged.sourceInboundEmailId).toBe("mail-1");
@@ -246,7 +306,9 @@ describe("DuplicateRepo.merge", () => {
     const dup = await bookings().create(flight({ confirmationNumber: "HX7T2Q" }));
     await duplicates().dismiss("t1", [keep.id, dup.id]);
     await duplicates().merge("t1", keep.id, [dup.id]);
-    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM booking_duplicate_dismissal").first<{ n: number }>();
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM booking_duplicate_dismissal",
+    ).first<{ n: number }>();
     expect(rows?.n).toBe(0);
   });
 

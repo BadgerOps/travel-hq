@@ -3,10 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../src/client/api/client.js";
 import { InboundEmailDetailDialog } from "../../../src/client/components/InboundEmailDetailDialog.js";
-import type {
-  InboundEmailDetail,
-  InboundEmailMetadata,
-} from "../../../src/client/api/types.js";
+import type { InboundEmailDetail, InboundEmailMetadata } from "../../../src/client/api/types.js";
 
 const metadata: InboundEmailMetadata = {
   id: "ie-1",
@@ -36,33 +33,33 @@ describe("InboundEmailDetailDialog", () => {
       ...RETAINED,
       textBody: "Site A12, arriving July 30.",
       calendars: ["BEGIN:VCALENDAR\nEND:VCALENDAR"],
-      drafts: [{
-        id: "draft-1",
-        inboundEmailId: "ie-1",
-        ordinal: 0,
-        kind: "lodging",
-        title: "Silverwood RV Park",
-        location: "Athol, ID",
-        startsAt: "2026-07-30T22:00:00.000Z",
-        startsAtTz: "America/Boise",
-        endsAt: null,
-        endsAtTz: null,
-        confirmationNumber: "RV-4001",
-        source: "ai",
-        extracted: {
-          costCents: 12_500,
-          extractionProvider: "workers-ai",
-          details: { site: "1", type: "RV", waterParkOpen: true },
+      drafts: [
+        {
+          id: "draft-1",
+          inboundEmailId: "ie-1",
+          ordinal: 0,
+          kind: "lodging",
+          title: "Silverwood RV Park",
+          location: "Athol, ID",
+          startsAt: "2026-07-30T22:00:00.000Z",
+          startsAtTz: "America/Boise",
+          endsAt: null,
+          endsAtTz: null,
+          confirmationNumber: "RV-4001",
+          source: "ai",
+          extracted: {
+            costCents: 12_500,
+            extractionProvider: "workers-ai",
+            details: { site: "1", type: "RV", waterParkOpen: true },
+          },
+          status: "pending",
+          bookingId: null,
+          createdAt: "2026-07-27T14:37:20.000Z",
+          resolvedAt: null,
         },
-        status: "pending",
-        bookingId: null,
-        createdAt: "2026-07-27T14:37:20.000Z",
-        resolvedAt: null,
-      }],
+      ],
     });
-    render(
-      <InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />,
-    );
+    render(<InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />);
 
     expect(await screen.findByText("Silverwood RV Park")).toBeInTheDocument();
     expect(api.inboundEmails.get).toHaveBeenCalledWith("ie-1");
@@ -95,13 +92,9 @@ describe("InboundEmailDetailDialog", () => {
       rawExpiresAt: null,
       rawUnavailableReason: "No copy of the forwarded message was stored for this email.",
     });
-    render(
-      <InboundEmailDetailDialog email={rejected} api={api as never} onClose={vi.fn()} />,
-    );
+    render(<InboundEmailDetailDialog email={rejected} api={api as never} onClose={vi.fn()} />);
 
-    expect(
-      await screen.findByText(/rejected before extraction/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/rejected before extraction/i)).toBeInTheDocument();
     expect(screen.getByText("sender is not on the household allowlist")).toBeInTheDocument();
     expect(screen.getByText(/no copy of the forwarded message was stored/i)).toBeInTheDocument();
   });
@@ -114,12 +107,8 @@ describe("InboundEmailDetailDialog", () => {
       calendars: [],
       drafts: [],
     });
-    render(
-      <InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />,
-    );
-    expect(await screen.findByText(/kept until/i)).toHaveTextContent(
-      /then deleted automatically/i,
-    );
+    render(<InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />);
+    expect(await screen.findByText(/kept until/i)).toHaveTextContent(/then deleted automatically/i);
   });
 
   it("explains a purged message instead of implying none was ever stored", async () => {
@@ -136,9 +125,7 @@ describe("InboundEmailDetailDialog", () => {
       rawUnavailableReason:
         "The forwarded message is no longer retained — its retention window has passed, so only the extracted bookings and this summary remain.",
     });
-    render(
-      <InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />,
-    );
+    render(<InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />);
     expect(await screen.findByText(/no longer retained/i)).toBeInTheDocument();
     expect(screen.getByText(/only the message text is affected/i)).toBeInTheDocument();
     expect(screen.queryByText(/kept until/i)).not.toBeInTheDocument();
@@ -152,9 +139,7 @@ describe("InboundEmailDetailDialog", () => {
         }),
       },
     };
-    render(
-      <InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />,
-    );
+    render(<InboundEmailDetailDialog email={metadata} api={api as never} onClose={vi.fn()} />);
     // errorMessage() deliberately never interpolates server text.
     expect(await screen.findByRole("alert")).toHaveTextContent(/something went wrong/i);
   });
@@ -182,25 +167,27 @@ describe("InboundEmailDetailDialog", () => {
         ...RETAINED,
         textBody: "Hotel confirmation #TEST000123",
         calendars: [],
-        drafts: [{
-          id: "draft-99",
-          inboundEmailId: "ie-failed",
-          ordinal: 0,
-          kind: "lodging",
-          title: "Example Garden Inn",
-          location: "Boise, ID",
-          startsAt: "2030-06-01T22:00:00.000Z",
-          startsAtTz: "America/Boise",
-          endsAt: null,
-          endsAtTz: null,
-          confirmationNumber: "TEST000123",
-          source: "ai",
-          extracted: { extractionProvider: "workers-ai" },
-          status: "pending",
-          bookingId: null,
-          createdAt: "2026-12-06T20:00:00.000Z",
-          resolvedAt: null,
-        }],
+        drafts: [
+          {
+            id: "draft-99",
+            inboundEmailId: "ie-failed",
+            ordinal: 0,
+            kind: "lodging",
+            title: "Example Garden Inn",
+            location: "Boise, ID",
+            startsAt: "2030-06-01T22:00:00.000Z",
+            startsAtTz: "America/Boise",
+            endsAt: null,
+            endsAtTz: null,
+            confirmationNumber: "TEST000123",
+            source: "ai",
+            extracted: { extractionProvider: "workers-ai" },
+            status: "pending",
+            bookingId: null,
+            createdAt: "2026-12-06T20:00:00.000Z",
+            resolvedAt: null,
+          },
+        ],
       });
     const reextract = vi.fn(async () => ({
       inboundEmailId: "ie-failed",
@@ -251,9 +238,7 @@ describe("InboundEmailDetailDialog", () => {
       },
       imports: { reextract: vi.fn() },
     };
-    render(
-      <InboundEmailDetailDialog email={failedMeta} api={api as never} onClose={vi.fn()} />,
-    );
+    render(<InboundEmailDetailDialog email={failedMeta} api={api as never} onClose={vi.fn()} />);
     expect(await screen.findByText(/no longer retained/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry extraction/i })).not.toBeInTheDocument();
   });

@@ -1,9 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
-import {
-  buildDigest,
-  runNotificationSweep,
-} from "../../../src/server/notifications/sweep.js";
+import { buildDigest, runNotificationSweep } from "../../../src/server/notifications/sweep.js";
 import type { SweepStats } from "../../../src/server/notifications/sweep.js";
 import { runScheduledTasks } from "../../../src/server/notifications/cron.js";
 import { CATCH_UP_MINUTES } from "../../../src/server/notifications/window.js";
@@ -393,8 +390,9 @@ describe("runNotificationSweep — reminders", () => {
   it("finishes the sweep for everyone else when one account's send blows up", async () => {
     // Bo is on the same flight and has their own device. Ava's push service
     // throws outright; Bo's reminder must still go out.
-    await env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-bo')")
-      .run();
+    await env.DB.prepare(
+      "INSERT INTO booking_person (booking_id,person_id) VALUES ('b1','p-bo')",
+    ).run();
     await addSubscription("s-bo-phone", "u-bo", BO_PHONE);
     const { fetchImpl, posted } = stubPush({
       [AVA_PHONE]: () => {
@@ -595,10 +593,28 @@ describe("buildDigest — what a day actually contains", () => {
        VALUES (?,?,?,?,?,?,?,?)`,
     );
     await item
-      .bind("c1", "hh-a", "t1", null, "Print boarding passes", "2026-10-08", null, "2026-09-01T00:00:00.000Z")
+      .bind(
+        "c1",
+        "hh-a",
+        "t1",
+        null,
+        "Print boarding passes",
+        "2026-10-08",
+        null,
+        "2026-09-01T00:00:00.000Z",
+      )
       .run();
     await item
-      .bind("c2", "hh-a", "t1", null, "Book the shuttle", "2026-10-08", "2026-10-01T00:00:00.000Z", "2026-09-01T00:00:00.000Z")
+      .bind(
+        "c2",
+        "hh-a",
+        "t1",
+        null,
+        "Book the shuttle",
+        "2026-10-08",
+        "2026-10-01T00:00:00.000Z",
+        "2026-09-01T00:00:00.000Z",
+      )
       .run();
 
     const digest = await buildDigest(env.DB, dueDigest());

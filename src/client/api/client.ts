@@ -161,7 +161,12 @@ export type ApiConfig = {
   userRole?: () => Identity["role"] | null;
 };
 
-export type HouseholdEntry = { id: string; name: string; role: "owner" | "admin" | "viewer"; active: boolean };
+export type HouseholdEntry = {
+  id: string;
+  name: string;
+  role: "owner" | "admin" | "viewer";
+  active: boolean;
+};
 
 export type HouseholdInvite = {
   id: string;
@@ -213,7 +218,10 @@ export function createApi(config: ApiConfig = {}) {
     if (!id) return init;
     return {
       ...init,
-      headers: { ...((init?.headers as Record<string, string> | undefined) ?? {}), [HOUSEHOLD_HEADER]: id },
+      headers: {
+        ...((init?.headers as Record<string, string> | undefined) ?? {}),
+        [HOUSEHOLD_HEADER]: id,
+      },
     };
   }
 
@@ -334,9 +342,13 @@ export function createApi(config: ApiConfig = {}) {
 
   return {
     decisions: {
-      list: (tripId: string) =>
-        request<DecisionGroup[]>(`/api/trips/${seg(tripId)}/decisions`),
-      action: (tripId: string, path: string, method: "POST" | "PUT" | "DELETE", body: unknown = {}) =>
+      list: (tripId: string) => request<DecisionGroup[]>(`/api/trips/${seg(tripId)}/decisions`),
+      action: (
+        tripId: string,
+        path: string,
+        method: "POST" | "PUT" | "DELETE",
+        body: unknown = {},
+      ) =>
         request<void>(`/api/trips/${seg(tripId)}/decisions${path}`, {
           method,
           headers: { "content-type": "application/json" },
@@ -347,10 +359,11 @@ export function createApi(config: ApiConfig = {}) {
       list: () => request<CalendarFeed[]>("/api/calendar-feeds"),
       create: (body: { label: string; includeConfirmations: boolean }) =>
         request<{ id: string; token: string }>("/api/calendar-feeds", jsonBody("POST", body)),
-      revoke: (id: string) => request<void>(`/api/calendar-feeds/${seg(id)}`, {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-      }),
+      revoke: (id: string) =>
+        request<void>(`/api/calendar-feeds/${seg(id)}`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+        }),
     },
     me: () =>
       cachedRead("me", async () => {
@@ -364,19 +377,26 @@ export function createApi(config: ApiConfig = {}) {
      */
     households: {
       list: () =>
-        cachedRead("households:list", () => request<HouseholdEntry[]>("/api/households"), "__account__"),
+        cachedRead(
+          "households:list",
+          () => request<HouseholdEntry[]>("/api/households"),
+          "__account__",
+        ),
       /** Persists the switcher's choice on the server session. */
       select: (householdId: string) =>
         request<HouseholdEntry>("/api/households/active", jsonBody("PUT", { householdId })),
       /** Founds a new household (SIGNUP_MODE=open, or an Instance Admin). */
-      create: (name: string) => request<HouseholdEntry>("/api/households", jsonBody("POST", { name })),
+      create: (name: string) =>
+        request<HouseholdEntry>("/api/households", jsonBody("POST", { name })),
     },
     account: {
       update: (input: { displayName?: string | null; theme?: Identity["theme"] }) =>
-        request<{ userId: string; email: string; displayName: string | null; theme: Identity["theme"] }>(
-          "/api/account",
-          jsonBody("PATCH", input),
-        ),
+        request<{
+          userId: string;
+          email: string;
+          displayName: string | null;
+          theme: Identity["theme"];
+        }>("/api/account", jsonBody("PATCH", input)),
     },
     auth: {
       /** Revokes the server session (Google sign-in only). */
@@ -412,8 +432,7 @@ export function createApi(config: ApiConfig = {}) {
           `/api/people/${seg(id)}/reveal/${seg(field)}`,
           jsonBody("POST", {}),
         ),
-      create: (input: CreatePersonInput) =>
-        request<Person>("/api/people", jsonBody("POST", input)),
+      create: (input: CreatePersonInput) => request<Person>("/api/people", jsonBody("POST", input)),
       update: (id: string, input: UpdatePersonInput) =>
         request<Person>(`/api/people/${seg(id)}`, jsonBody("PUT", input)),
     },
@@ -513,18 +532,14 @@ export function createApi(config: ApiConfig = {}) {
           `/api/trips/${seg(tripId)}/duplicates/dismiss`,
           jsonBody("POST", { bookingIds }),
         ),
-      members: (tripId: string) =>
-        request<TripMember[]>(`/api/trips/${seg(tripId)}/members`),
+      members: (tripId: string) => request<TripMember[]>(`/api/trips/${seg(tripId)}/members`),
       invite: (tripId: string, email: string, role: TripMemberRole) =>
         request<InvitedTripMember>(
           `/api/trips/${seg(tripId)}/members`,
           jsonBody("POST", { email, role }),
         ),
       removeMember: (tripId: string, userId: string) =>
-        request<void>(
-          `/api/trips/${seg(tripId)}/members/${seg(userId)}`,
-          { method: "DELETE" },
-        ),
+        request<void>(`/api/trips/${seg(tripId)}/members/${seg(userId)}`, { method: "DELETE" }),
       /** Collaborating households (#96): trip-household owners/admins only. */
       collaborators: (tripId: string) =>
         request<TripCollaborators>(`/api/trips/${seg(tripId)}/collaborators`),
@@ -546,10 +561,9 @@ export function createApi(config: ApiConfig = {}) {
         ),
       /** Remove a collaborating household -- or, with your own household id, leave. */
       removeCollaborator: (tripId: string, householdId: string) =>
-        request<void>(
-          `/api/trips/${seg(tripId)}/collaborators/${seg(householdId)}`,
-          { method: "DELETE" },
-        ),
+        request<void>(`/api/trips/${seg(tripId)}/collaborators/${seg(householdId)}`, {
+          method: "DELETE",
+        }),
     },
     /**
      * Household trip invites (#96). The token rides ONLY in a JSON body --
@@ -559,7 +573,10 @@ export function createApi(config: ApiConfig = {}) {
       preview: (token: string) =>
         request<TripInvitePreview>("/api/trip-invites/preview", jsonBody("POST", { token })),
       redeem: (token: string) =>
-        request<{ tripId: string; role: CollaboratorRole }>("/api/trip-invites/redeem", jsonBody("POST", { token })),
+        request<{ tripId: string; role: CollaboratorRole }>(
+          "/api/trip-invites/redeem",
+          jsonBody("POST", { token }),
+        ),
     },
     bookings: {
       artifact: (bookingId: string) =>
@@ -567,15 +584,11 @@ export function createApi(config: ApiConfig = {}) {
           `/api/bookings/${seg(bookingId)}/artifact`,
         ),
       assignPerson: (bookingId: string, personId: string) =>
-        request<void>(
-          `/api/bookings/${seg(bookingId)}/people/${seg(personId)}`,
-          { method: "PUT" },
-        ),
+        request<void>(`/api/bookings/${seg(bookingId)}/people/${seg(personId)}`, { method: "PUT" }),
       unassignPerson: (bookingId: string, personId: string) =>
-        request<void>(
-          `/api/bookings/${seg(bookingId)}/people/${seg(personId)}`,
-          { method: "DELETE" },
-        ),
+        request<void>(`/api/bookings/${seg(bookingId)}/people/${seg(personId)}`, {
+          method: "DELETE",
+        }),
       /** The Private <-> Shared slider (#96). */
       setSharing: (bookingId: string, sharing: SharingInput) =>
         request<Booking>(`/api/bookings/${seg(bookingId)}/sharing`, jsonBody("PUT", sharing)),
@@ -616,9 +629,7 @@ export function createApi(config: ApiConfig = {}) {
     },
     checklist: {
       list: (tripId?: string) =>
-        request<ChecklistItem[]>(
-          `/api/checklist${tripId ? `?tripId=${seg(tripId)}` : ""}`,
-        ),
+        request<ChecklistItem[]>(`/api/checklist${tripId ? `?tripId=${seg(tripId)}` : ""}`),
       create: (input: {
         tripId: string;
         label: string;
@@ -642,8 +653,19 @@ export function createApi(config: ApiConfig = {}) {
         }),
     },
     settings: {
-      aiUsage: () => request<{ monthly: number; daily: number; month: string; monthlyLimit: number; dailyLimit: number }>("/api/settings/ai-usage"),
-      regenerateForwardAddress: () => request<HouseholdSettings>("/api/settings/forward-address/regenerate", jsonBody("POST", {})),
+      aiUsage: () =>
+        request<{
+          monthly: number;
+          daily: number;
+          month: string;
+          monthlyLimit: number;
+          dailyLimit: number;
+        }>("/api/settings/ai-usage"),
+      regenerateForwardAddress: () =>
+        request<HouseholdSettings>(
+          "/api/settings/forward-address/regenerate",
+          jsonBody("POST", {}),
+        ),
       get: () => request<HouseholdSettings>("/api/settings"),
       update: (input: UpdateHouseholdSettingsInput) =>
         request<HouseholdSettings>("/api/settings", jsonBody("PUT", input)),
@@ -667,8 +689,7 @@ export function createApi(config: ApiConfig = {}) {
      */
     notifications: {
       /** Preferences, stored timezone, and the VAPID applicationServerKey. */
-      preferences: () =>
-        request<NotificationSettingsResponse>("/api/notifications/preferences"),
+      preferences: () => request<NotificationSettingsResponse>("/api/notifications/preferences"),
       /** Partial: send only the keys being changed. Returns the whole state. */
       update: (input: UpdateNotificationPreferencesInput) =>
         request<NotificationSettingsResponse>(
@@ -687,8 +708,7 @@ export function createApi(config: ApiConfig = {}) {
           "/api/notifications/timezone",
           jsonBody("PUT", { timezone, source }),
         ),
-      devices: () =>
-        request<{ devices: PushDeviceView[] }>("/api/notifications/subscriptions"),
+      devices: () => request<{ devices: PushDeviceView[] }>("/api/notifications/subscriptions"),
       /** Takes `PushSubscription.toJSON()` verbatim. Upserted on the endpoint. */
       registerDevice: (subscription: unknown) =>
         request<{ device: PushDeviceView }>(
@@ -774,7 +794,8 @@ export function createApi(config: ApiConfig = {}) {
         request<void>(`/api/household/members/${seg(userId)}`, { method: "DELETE" }),
       current: () => request<{ id: string; name: string }>("/api/household"),
       /** Owner-only. */
-      rename: (name: string) => request<{ id: string; name: string }>("/api/household", jsonBody("PATCH", { name })),
+      rename: (name: string) =>
+        request<{ id: string; name: string }>("/api/household", jsonBody("PATCH", { name })),
       /** Owner-only and irreversible; `confirmName` must equal the current name. */
       remove: (confirmName: string) =>
         request<void>("/api/household", {
@@ -815,10 +836,7 @@ export function createApi(config: ApiConfig = {}) {
           }),
         ),
       createTrip: (input: CreateTripFromDraftsInput) =>
-        request<ImportReviewResult>(
-          "/api/imports/create-trip",
-          jsonBody("POST", input),
-        ),
+        request<ImportReviewResult>("/api/imports/create-trip", jsonBody("POST", input)),
       dismiss: (draftIds: string[]) =>
         request<{ dismissedDraftIds: string[] }>(
           "/api/imports/dismiss",
@@ -831,10 +849,7 @@ export function createApi(config: ApiConfig = {}) {
        * like a duplicate of — see the route's own note.
        */
       updateDraft: (draftId: string, patch: UpdateDraftBookingInput) =>
-        request<DraftBooking>(
-          `/api/imports/drafts/${seg(draftId)}`,
-          jsonBody("PATCH", patch),
-        ),
+        request<DraftBooking>(`/api/imports/drafts/${seg(draftId)}`, jsonBody("PATCH", patch)),
       file: (file: File) => {
         const form = new FormData();
         form.set("file", file);
@@ -853,10 +868,8 @@ export function createApi(config: ApiConfig = {}) {
     },
     billing: {
       get: () => request<BillingSummary>("/api/billing"),
-      checkout: () =>
-        request<{ url: string }>("/api/billing/checkout", jsonBody("POST", {})),
-      portal: () =>
-        request<{ url: string }>("/api/billing/portal", jsonBody("POST", {})),
+      checkout: () => request<{ url: string }>("/api/billing/checkout", jsonBody("POST", {})),
+      portal: () => request<{ url: string }>("/api/billing/portal", jsonBody("POST", {})),
     },
   };
 }
