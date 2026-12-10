@@ -55,9 +55,7 @@ export const DEFAULT_WORKERS_AI_MAX_TOKENS = 4_096;
 export const MIN_WORKERS_AI_MAX_TOKENS = 256;
 export const MAX_WORKERS_AI_MAX_TOKENS = 8_192;
 
-const SUPPORTED_MODEL_NAMES = new Set<string>(
-  SUPPORTED_WORKERS_AI_MODELS.map(({ name }) => name),
-);
+const SUPPORTED_MODEL_NAMES = new Set<string>(SUPPORTED_WORKERS_AI_MODELS.map(({ name }) => name));
 
 export function isSupportedWorkersAiModel(model: string): boolean {
   return SUPPORTED_MODEL_NAMES.has(model);

@@ -1,6 +1,5 @@
 import {
   TenantRepo,
-  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -415,7 +414,9 @@ export abstract class BookingAwareRepo extends TenantRepo {
     return this.ownerOf(row) === this.callerHouseholdId;
   }
 
-  protected rowSharing(row: Pick<BookingRow, "visibility" | "share_cost" | "share_confirmation">): Sharing {
+  protected rowSharing(
+    row: Pick<BookingRow, "visibility" | "share_cost" | "share_confirmation">,
+  ): Sharing {
     return normalizeSharing({
       visibility: row.visibility === "shared" ? "shared" : "private",
       shareCost: row.share_cost === 1,
@@ -432,7 +433,10 @@ export abstract class BookingAwareRepo extends TenantRepo {
    * The OR is parenthesised, so the tenancy guard (which refuses a bare OR at
    * the scope's depth) still holds.
    */
-  protected visibleSql(alias: string, first: number): { sql: string; params: unknown[]; next: number } {
+  protected visibleSql(
+    alias: string,
+    first: number,
+  ): { sql: string; params: unknown[]; next: number } {
     const p = alias ? `${alias}.` : "";
     const params: unknown[] = [this.callerHouseholdId];
     let sql = ` AND (${p}owner_household_id = ?${first} OR ${p}visibility = 'shared')`;
@@ -476,7 +480,10 @@ export abstract class BookingAwareRepo extends TenantRepo {
     const sharing = this.rowSharing(row);
     if (!owned && !sharing.shareConfirmation) return null;
     if (isTripEnvelope(stored)) {
-      return await (await this.tripCipher(this.ring, row.trip_id)).open(confirmationRef(row.id), stored);
+      return await (await this.tripCipher(this.ring, row.trip_id)).open(
+        confirmationRef(row.id),
+        stored,
+      );
     }
     if (!owned) return null;
     return await this.cipher().open(confirmationRef(row.id), stored);
@@ -494,7 +501,10 @@ export abstract class BookingAwareRepo extends TenantRepo {
     sharing: Sharing,
   ): Promise<string> {
     if (sharing.visibility === "shared" && sharing.shareConfirmation) {
-      return await (await this.tripCipher(this.ring, tripId)).seal(confirmationRef(bookingId), plaintext);
+      return await (await this.tripCipher(this.ring, tripId)).seal(
+        confirmationRef(bookingId),
+        plaintext,
+      );
     }
     return await sealConfirmation(this.cipher(), bookingId, plaintext);
   }
@@ -560,9 +570,7 @@ export abstract class BookingAwareRepo extends TenantRepo {
    * ceiling for unusually large trips without falling back to one query per
    * booking.
    */
-  protected async personIdsByBooking(
-    bookingIds: string[],
-  ): Promise<Map<string, string[]>> {
+  protected async personIdsByBooking(bookingIds: string[]): Promise<Map<string, string[]>> {
     const unique = [...new Set(bookingIds)];
     const byBooking = new Map(unique.map((id) => [id, [] as string[]]));
     const batchSize = 90;
@@ -615,7 +623,8 @@ export class BookingRepo extends BookingAwareRepo {
     if (input.sourceInboundEmailId !== undefined && input.sourceInboundEmailId !== null) {
       // Forwarded mail belongs to the caller household; on another
       // household's trip there is no inbound email this row could cite.
-      if (this.isCollaborator) throw new NotFoundError("Source inbound email not found in this household");
+      if (this.isCollaborator)
+        throw new NotFoundError("Source inbound email not found in this household");
       const source = await this.get<{ id: string }>(
         "SELECT id FROM inbound_email WHERE {scope} AND id = ?2",
         input.sourceInboundEmailId,
@@ -637,41 +646,45 @@ export class BookingRepo extends BookingAwareRepo {
 
     const details = parseDetails(input.kind, input.details);
     const id = newId();
-    const written = await this.fencedInsert("booking", {
-      id,
-      trip_id: input.tripId,
-      // #96: the row is OWNED by the caller's household. On another
-      // household's trip, household_id (from insert()) is the trip household
-      // so trip-scoped reads find it; ownership is what keeps it private.
-      owner_household_id: this.callerHouseholdId,
-      visibility: sharing.visibility,
-      share_cost: sharing.shareCost ? 1 : 0,
-      share_confirmation: sharing.shareConfirmation ? 1 : 0,
-      source_inbound_email_id: input.sourceInboundEmailId ?? null,
-      kind: input.kind,
-      title: input.title,
-      location: input.location ?? null,
-      starts_at: input.startsAt ?? null,
-      starts_at_tz: input.startsAtTz ?? null,
-      ends_at: input.endsAt ?? null,
-      ends_at_tz: input.endsAtTz ?? null,
-      confirmation_number: input.confirmationNumber
-        ? await this.sealOwnConfirmation(input.tripId, id, input.confirmationNumber, sharing)
-        : null,
-      cost_cents: input.costCents ?? null,
-      points_used: input.pointsUsed ?? null,
-      points_program: input.pointsProgram ?? null,
-      status: input.status ?? "planned",
-      reminder_mode: assertReminderMode(input.reminderMode ?? "inherit"),
-      reminder_lead_minutes: assertReminderLeadMinutes(input.reminderLeadMinutes ?? null),
-      cancel_by: input.cancelBy ?? null,
-      cancel_by_tz: input.cancelByTz ?? null,
-      refundability: input.refundability ?? null,
-      cancellation_terms: blankToNull(input.cancellationTerms),
-      paid_with_card_id: input.paidWithCardId ?? null,
-      details: JSON.stringify(details),
-      created_at: new Date().toISOString(),
-    }, input.tripId);
+    const written = await this.fencedInsert(
+      "booking",
+      {
+        id,
+        trip_id: input.tripId,
+        // #96: the row is OWNED by the caller's household. On another
+        // household's trip, household_id (from insert()) is the trip household
+        // so trip-scoped reads find it; ownership is what keeps it private.
+        owner_household_id: this.callerHouseholdId,
+        visibility: sharing.visibility,
+        share_cost: sharing.shareCost ? 1 : 0,
+        share_confirmation: sharing.shareConfirmation ? 1 : 0,
+        source_inbound_email_id: input.sourceInboundEmailId ?? null,
+        kind: input.kind,
+        title: input.title,
+        location: input.location ?? null,
+        starts_at: input.startsAt ?? null,
+        starts_at_tz: input.startsAtTz ?? null,
+        ends_at: input.endsAt ?? null,
+        ends_at_tz: input.endsAtTz ?? null,
+        confirmation_number: input.confirmationNumber
+          ? await this.sealOwnConfirmation(input.tripId, id, input.confirmationNumber, sharing)
+          : null,
+        cost_cents: input.costCents ?? null,
+        points_used: input.pointsUsed ?? null,
+        points_program: input.pointsProgram ?? null,
+        status: input.status ?? "planned",
+        reminder_mode: assertReminderMode(input.reminderMode ?? "inherit"),
+        reminder_lead_minutes: assertReminderLeadMinutes(input.reminderLeadMinutes ?? null),
+        cancel_by: input.cancelBy ?? null,
+        cancel_by_tz: input.cancelByTz ?? null,
+        refundability: input.refundability ?? null,
+        cancellation_terms: blankToNull(input.cancellationTerms),
+        paid_with_card_id: input.paidWithCardId ?? null,
+        details: JSON.stringify(details),
+        created_at: new Date().toISOString(),
+      },
+      input.tripId,
+    );
     if (!written) throw new ForbiddenError(ACCESS_CHANGED);
 
     const created = await this.findById(id);
@@ -688,7 +701,9 @@ export class BookingRepo extends BookingAwareRepo {
     this.requireWrite();
     const role = householdRoleOf(this.ctx);
     if ((role !== "owner" && role !== "admin") || (this.ctx.tripRole && !this.isCollaborator)) {
-      throw new ForbiddenError("Only household owners and admins may share bookings with other households");
+      throw new ForbiddenError(
+        "Only household owners and admins may share bookings with other households",
+      );
     }
   }
 
@@ -793,7 +808,9 @@ export class BookingRepo extends BookingAwareRepo {
         assertReminderLeadMinutes(value as number | null);
       }
       sets.push(`${column} = ?${next++}`);
-      params.push(key === "cancellationTerms" ? blankToNull(value as string | null) : value ?? null);
+      params.push(
+        key === "cancellationTerms" ? blankToNull(value as string | null) : (value ?? null),
+      );
     }
 
     if (details !== undefined) {
@@ -856,7 +873,11 @@ export class BookingRepo extends BookingAwareRepo {
     } else {
       this.requireTripModerator();
       next = normalizeSharing({ visibility: "private" });
-      if (input.visibility !== "private" || input.shareCost === true || input.shareConfirmation === true) {
+      if (
+        input.visibility !== "private" ||
+        input.shareCost === true ||
+        input.shareConfirmation === true
+      ) {
         throw new ForbiddenError("You can only stop sharing another household's booking");
       }
     }
@@ -878,7 +899,9 @@ export class BookingRepo extends BookingAwareRepo {
           // Back under the OWNER household's DEK -- the caller's own, or (for
           // a moderating trip household) the owner's, which the server seals
           // with and never hands to the caller.
-          const ownerCipher = owned ? this.cipher() : householdCipher(this.d1Handle, owner, this.ring);
+          const ownerCipher = owned
+            ? this.cipher()
+            : householdCipher(this.d1Handle, owner, this.ring);
           confirmation = await sealConfirmation(ownerCipher, row.id, plain);
         }
       }
@@ -906,7 +929,10 @@ export class BookingRepo extends BookingAwareRepo {
     if (changed === 0) await this.raiseLostWrite(row.trip_id);
     if (!owned) {
       // Moderated away: the caller can no longer see it.
-      return (await this.bookingFrom({ ...row, visibility: "private", share_cost: 0, share_confirmation: 0 }, []));
+      return await this.bookingFrom(
+        { ...row, visibility: "private", share_cost: 0, share_confirmation: 0 },
+        [],
+      );
     }
     const updated = await this.findById(id);
     if (!updated) throw new Error("Booking disappeared immediately after a sharing change");
@@ -952,7 +978,9 @@ export class BookingRepo extends BookingAwareRepo {
 
   async findById(id: string): Promise<Booking | undefined> {
     const row = await this.visibleRow(id);
-    return row ? this.bookingFrom(row, this.ownsRow(row) ? await this.personIdsFor(row.id) : []) : undefined;
+    return row
+      ? this.bookingFrom(row, this.ownsRow(row) ? await this.personIdsFor(row.id) : [])
+      : undefined;
   }
 
   /**
@@ -962,7 +990,10 @@ export class BookingRepo extends BookingAwareRepo {
    */
   async listByTrip(tripId: string): Promise<Booking[]> {
     this.assertCollaborationTrip(tripId);
-    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    const trip = await this.get<{ id: string }>(
+      "SELECT id FROM trip WHERE {scope} AND id = ?2",
+      tripId,
+    );
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
     const v = this.visibleSql("b", 3);
@@ -979,16 +1010,21 @@ export class BookingRepo extends BookingAwareRepo {
     const peopleByBooking = await this.personIdsByBooking(
       rows.filter((row) => this.ownsRow(row)).map((row) => row.id),
     );
-    const converted = await Promise.all(rows.map(async (row): Promise<Booking | null> => {
-      try {
-        return await this.bookingFrom(row, peopleByBooking.get(row.id) ?? []);
-      } catch (err) {
-        // A single row that can't be unmasked/formatted must not take down
-        // the whole list — degrade that one row and keep going.
-        console.error(`[BookingRepo] skipping booking ${row.id} in listByTrip: unreadable row`, err);
-        return null;
-      }
-    }));
+    const converted = await Promise.all(
+      rows.map(async (row): Promise<Booking | null> => {
+        try {
+          return await this.bookingFrom(row, peopleByBooking.get(row.id) ?? []);
+        } catch (err) {
+          // A single row that can't be unmasked/formatted must not take down
+          // the whole list — degrade that one row and keep going.
+          console.error(
+            `[BookingRepo] skipping booking ${row.id} in listByTrip: unreadable row`,
+            err,
+          );
+          return null;
+        }
+      }),
+    );
     return converted.filter((booking): booking is Booking => booking !== null);
   }
 
@@ -1000,7 +1036,9 @@ export class BookingRepo extends BookingAwareRepo {
    */
   private async requirePeopleEditable(bookingId: string): Promise<BookingRow> {
     if (this.isCollaborator) {
-      throw new ForbiddenError("Travelers can't be assigned to bookings on a trip shared with your household");
+      throw new ForbiddenError(
+        "Travelers can't be assigned to bookings on a trip shared with your household",
+      );
     }
     return await this.ownedRow(bookingId);
   }
@@ -1066,7 +1104,8 @@ export class BookingRepo extends BookingAwareRepo {
     if (!row) throw new NotFoundError("Booking not found in this household");
     if (!this.ownsRow(row)) {
       this.requireTripModerator();
-      if (row.visibility !== "shared") throw new NotFoundError("Booking not found in this household");
+      if (row.visibility !== "shared")
+        throw new NotFoundError("Booking not found in this household");
     }
     const fence = this.writerFence(row.trip_id, 5);
     const changed = await this.runChanges(
@@ -1078,7 +1117,8 @@ export class BookingRepo extends BookingAwareRepo {
       this.callerHouseholdId,
       ...fence.params,
     );
-    if (changed === 0) await this.raiseLostWrite(row.trip_id, "Booking not found in this household");
+    if (changed === 0)
+      await this.raiseLostWrite(row.trip_id, "Booking not found in this household");
   }
 
   async setStatus(bookingId: string, status: BookingStatus): Promise<void> {
@@ -1092,7 +1132,8 @@ export class BookingRepo extends BookingAwareRepo {
       this.callerHouseholdId,
       ...fence.params,
     );
-    if (changed === 0) await this.raiseLostWrite(row.trip_id, "Booking not found in this household");
+    if (changed === 0)
+      await this.raiseLostWrite(row.trip_id, "Booking not found in this household");
   }
 
   /**
@@ -1119,7 +1160,11 @@ export class BookingRepo extends BookingAwareRepo {
     if (!owned && !this.rowSharing(row).shareConfirmation) {
       throw new ForbiddenError("This household has not shared this confirmation number");
     }
-    return { value: await this.visibleConfirmation(row), ownerHouseholdId: this.ownerOf(row), tripId: row.trip_id };
+    return {
+      value: await this.visibleConfirmation(row),
+      ownerHouseholdId: this.ownerOf(row),
+      tripId: row.trip_id,
+    };
   }
 
   async revealConfirmation(bookingId: string, tripId?: string): Promise<string | null> {

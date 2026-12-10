@@ -19,6 +19,33 @@ one this file records.
 
 ## Unreleased
 
+- **Accessible shared widget primitives and focus-safe async controls**:
+  Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
+  hidden completion status text for read-only viewers across Checklist and
+  Trip Detail) and `Tabs` (`role="tablist"`, `role="tab"`, `role="tabpanel"`,
+  roving `tabIndex`, and ArrowLeft/ArrowRight/Home/End keyboard navigation on
+  Trip Detail and Import). Replaced the Account menu household radio list with
+  direct-activation buttons (`aria-current="true"` and a leading checkmark) so
+  keyboard browsing never switches households or navigates away. Added a
+  non-color checkmark, bolder text, and tinted fill to active `.chip-toggle`
+  filter chips in Day View and Activity. Replaced native `disabled={busy}`
+  with focus-safe `aria-disabled` / `aria-busy` guards in `MaskedValue` (with
+  a focusable `Hide` control and `aria-live="polite"` announcements),
+  `SharingSlider`, and scoped `DecisionBoard` actions.
+- **Screen-reader accessibility for icons, traveler chips, checklists, charts, and travel packet tables.**
+  Wrapped the client root in Phosphor's `IconContext.Provider` with
+  `aria-hidden="true"` and `focusable="false"` so decorative icon SVGs are
+  excluded from the accessibility tree by default while still allowing local
+  overrides. Updated `PersonChip` to expose full traveler names via `.sr-only`
+  when standalone and hide decorative chips adjacent to visible names
+  (`PersonFilter`, `TravelerToggles`, and `OverviewTab`). Converted the
+  `OverviewTab` rail checklist to a semantic `<ul>` with programmatic
+  "Completed" / "Not completed" status text, paired `DailyCostChart` with a
+  dynamic `aria-label` summary and an `aria-describedby`-linked visually hidden
+  data table, and added visually hidden `<caption>` elements to both
+  `TravelPacketTab` tables.
+- **Revoked trip guests and household viewers no longer receive notifications for unshared trips.** Scheduled reminder and morning digest queries now restrict household-wide reachability to `owner` and `admin` roles (matching `TripAccessRepo.roleForTrip`), so household `viewer` accounts only receive notifications for trips where they hold an active `trip_member` row. Removing a guest via `DELETE /api/trips/:tripId/members/:userId` also atomically deletes their `notification_subscription` rows for that trip and its bookings.
+
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

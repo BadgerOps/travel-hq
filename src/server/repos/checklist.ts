@@ -49,7 +49,11 @@ export const CANCEL_REMINDER_LEAD_HOURS = 48;
  * zone. Derived here rather than trusted from the client, so whatever the
  * client computed against a stale view cannot become the stored due date.
  */
-export function cancelReminderDueOn(cancelBy: string, cancelByTz: string | null, now = new Date()): string {
+export function cancelReminderDueOn(
+  cancelBy: string,
+  cancelByTz: string | null,
+  now = new Date(),
+): string {
   const localDate = (at: Date) => {
     try {
       return new Intl.DateTimeFormat("en-CA", {
@@ -219,10 +223,7 @@ export class ChecklistRepo extends TenantRepo {
             tripId,
             this.ctx.userId,
           )
-        : await this.get<{ id: string }>(
-            "SELECT id FROM trip WHERE {scope} AND id = ?2",
-            tripId,
-          );
+        : await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
     if (!trip) throw new NotFoundError("Trip not found in this household");
     const rows = await this.all<Row>(
       `SELECT * FROM checklist_item

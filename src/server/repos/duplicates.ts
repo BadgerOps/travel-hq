@@ -200,7 +200,9 @@ export class DuplicateRepo extends BookingAwareRepo {
     // write, whenever any booking involved carries a card link.
     if (
       !this.canSeeHouseholdCards() &&
-      [keeper, ...merged].some((row) => row.paid_with_card_id !== null && row.paid_with_card_id !== undefined)
+      [keeper, ...merged].some(
+        (row) => row.paid_with_card_id !== null && row.paid_with_card_id !== undefined,
+      )
     ) {
       throw new ForbiddenError(
         "Only household members may merge bookings that record which card paid for them",
@@ -218,7 +220,11 @@ export class DuplicateRepo extends BookingAwareRepo {
       ).map((c) => c.id),
     );
     const patch = mergePatch(keeper, merged, householdCards);
-    patch.confirmationNumber = await this.rebindConfirmation(keeper, merged, patch.confirmationNumber);
+    patch.confirmationNumber = await this.rebindConfirmation(
+      keeper,
+      merged,
+      patch.confirmationNumber,
+    );
     const householdId = this.ctx.householdId;
     const owner = this.callerHouseholdId;
 
@@ -245,7 +251,8 @@ export class DuplicateRepo extends BookingAwareRepo {
       (row as unknown as { merge_fingerprint?: string }).merge_fingerprint;
     const expected = [keeper, ...merged].map((row) => {
       const fingerprint = fingerprintOf(row);
-      if (typeof fingerprint !== "string") throw new Error("Merge snapshot is missing its fingerprint");
+      if (typeof fingerprint !== "string")
+        throw new Error("Merge snapshot is missing its fingerprint");
       return [row.id, fingerprint];
     });
     const expectedJson = JSON.stringify(expected);
@@ -258,13 +265,28 @@ export class DuplicateRepo extends BookingAwareRepo {
           WHERE g.household_id = ? AND g.trip_id = ? AND g.owner_household_id = ?
             AND ${fingerprintSql("g")} = json_extract(e.value, '$[1]')) = ?
       AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?`;
-    const rowParams = [expectedJson, householdId, tripId, owner, expected.length, expectedJson, expected.length];
+    const rowParams = [
+      expectedJson,
+      householdId,
+      tripId,
+      owner,
+      expected.length,
+      expectedJson,
+      expected.length,
+    ];
 
     const statements: { sql: string; params: unknown[] }[] = [
       {
         sql: `INSERT INTO write_claim (id, household_id, kind, subject_id, created_at)
               SELECT ?, ?, 'duplicate_merge', ?, ? WHERE ${rowGuard}${fence.sql}`,
-        params: [claimId, householdId, keepId, new Date().toISOString(), ...rowParams, ...fence.params],
+        params: [
+          claimId,
+          householdId,
+          keepId,
+          new Date().toISOString(),
+          ...rowParams,
+          ...fence.params,
+        ],
       },
       {
         sql: `UPDATE booking
@@ -372,7 +394,8 @@ export class DuplicateRepo extends BookingAwareRepo {
       return stored;
     }
     const keeperSharing = this.rowSharing(keeper);
-    const keeperWantsTrip = keeperSharing.visibility === "shared" && keeperSharing.shareConfirmation;
+    const keeperWantsTrip =
+      keeperSharing.visibility === "shared" && keeperSharing.shareConfirmation;
     // A legacy v1 envelope carries no AAD and may move as-is -- unless the
     // keeper is shared, where only a trip-key envelope may live (#96).
     if (!isV2Envelope(stored) && !isTripEnvelope(stored) && !keeperWantsTrip) {
@@ -382,7 +405,10 @@ export class DuplicateRepo extends BookingAwareRepo {
     try {
       if (!source) throw new Error("moved confirmation has no source row");
       const plaintext = isTripEnvelope(stored)
-        ? await (await this.tripCipher(this.ring, source.trip_id)).open(confirmationRef(source.id), stored)
+        ? await (await this.tripCipher(this.ring, source.trip_id)).open(
+            confirmationRef(source.id),
+            stored,
+          )
         : await this.cipher().open(confirmationRef(source.id), stored);
       return await this.sealOwnConfirmation(keeper.trip_id, keeper.id, plaintext, keeperSharing);
     } catch (err) {
@@ -580,7 +606,8 @@ function mergePatch(
     cancellationTerms: terms?.cancellation_terms ?? null,
     paidWithCardId:
       ordered.find(
-        (row) => typeof row.paid_with_card_id === "string" && householdCards.has(row.paid_with_card_id),
+        (row) =>
+          typeof row.paid_with_card_id === "string" && householdCards.has(row.paid_with_card_id),
       )?.paid_with_card_id ?? null,
   };
 }

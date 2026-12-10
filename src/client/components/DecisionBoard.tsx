@@ -1,9 +1,6 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api as defaultApi } from "../api/client.js";
-import type {
-  DecisionGroup,
-  DecisionOption,
-} from "../../server/repos/decision.js";
+import type { DecisionGroup, DecisionOption } from "../../server/repos/decision.js";
 import type { CardWithPerks } from "../../server/repos/card.js";
 import {
   ArrowCounterClockwise,
@@ -24,9 +21,7 @@ import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
 const money = (c: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    c / 100,
-  );
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
 export function DecisionBoard({
   tripId,
   api = defaultApi,
@@ -51,8 +46,9 @@ export function DecisionBoard({
   const [groups, setGroups] = useState<DecisionGroup[]>([]),
     [title, setTitle] = useState(""),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
+    [busyScopes, setBusyScopes] = useState<Set<string>>(() => new Set()),
     [cards, setCards] = useState<CardWithPerks[]>([]);
+  const busyScopesRef = useRef<Set<string>>(new Set());
   const viewerId = useIdentity()?.userId ?? null;
   const billing = useBilling(api);
   const decisionLocked = !collaborative && isFeatureLocked(billing, "decision_board");
@@ -67,12 +63,18 @@ export function DecisionBoard({
         .then(setCards)
         .catch(() => {});
   }, [api, tripId, canWrite, cardsEnabled]);
+  function isScopeBusy(scope: string): boolean {
+    return busyScopes.has(scope);
+  }
   async function act(
+    scope: string,
     path: string,
     method: "POST" | "PUT" | "DELETE",
     body: unknown = {},
   ) {
-    setBusy(true);
+    if (busyScopesRef.current.has(scope)) return;
+    busyScopesRef.current.add(scope);
+    setBusyScopes(new Set(busyScopesRef.current));
     setError("");
     try {
       await api.decisions.action(tripId, path, method, body);
@@ -81,9 +83,11 @@ export function DecisionBoard({
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      busyScopesRef.current.delete(scope);
+      setBusyScopes(new Set(busyScopesRef.current));
     }
   }
+  const createDecisionBusy = isScopeBusy("create-decision");
   return (
     <section className="decision-board" aria-labelledby="decision-board-title">
       <header className="decision-board-head">
@@ -114,7 +118,8 @@ export function DecisionBoard({
             className="decision-new-form"
             onSubmit={(e) => {
               e.preventDefault();
-              void act("", "POST", { title });
+              if (createDecisionBusy) return;
+              void act("create-decision", "", "POST", { title });
               setTitle("");
             }}
           >
@@ -129,7 +134,15 @@ export function DecisionBoard({
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
-            <button className="btn btn-primary" disabled={busy}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              aria-disabled={createDecisionBusy || undefined}
+              aria-busy={createDecisionBusy || undefined}
+              onClick={(e) => {
+                if (createDecisionBusy) e.preventDefault();
+              }}
+            >
               <Plus size={14} aria-hidden="true" /> Add decision
             </button>
           </form>
@@ -137,6 +150,10 @@ export function DecisionBoard({
       {groups.map((g) => {
         const decided = g.status === "decided";
         const openCount = g.options.filter((o) => o.status === "open").length;
+        const groupScope = `group:${g.id}`;
+        const addOptionScope = `group:${g.id}:add-option`;
+        const groupBusy = isScopeBusy(groupScope);
+        const addOptionBusy = isScopeBusy(addOptionScope);
         return (
           <section className="card decision-group" key={g.id} aria-label={g.title}>
             <div className="decision-group-head">
@@ -153,15 +170,18 @@ export function DecisionBoard({
               <div className="decision-group-actions">
                 {canWrite && decided && (
                   <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
-                    disabled={busy}
+                    aria-disabled={groupBusy || undefined}
+                    aria-busy={groupBusy || undefined}
                     onClick={() => {
+                      if (groupBusy) return;
                       if (
                         window.confirm(
                           "Reopen this decision and remove its promoted booking, including any later edits?",
                         )
                       )
-                        void act(`/${g.id}/reopen`, "POST");
+                        void act(groupScope, `/${g.id}/reopen`, "POST");
                     }}
                   >
                     <ArrowCounterClockwise size={13} aria-hidden="true" /> Reopen
@@ -169,9 +189,14 @@ export function DecisionBoard({
                 )}
                 {canWrite && g.status === "open" && (
                   <button
+                    type="button"
                     className="btn btn-danger btn-sm"
-                    disabled={busy}
-                    onClick={() => void act(`/${g.id}`, "DELETE")}
+                    aria-disabled={groupBusy || undefined}
+                    aria-busy={groupBusy || undefined}
+                    onClick={() => {
+                      if (groupBusy) return;
+                      void act(groupScope, `/${g.id}`, "DELETE");
+                    }}
                   >
                     <Trash size={13} aria-hidden="true" /> Delete decision
                   </button>
@@ -180,50 +205,57 @@ export function DecisionBoard({
             </div>
             {g.options.length === 0 ? (
               <p className="text-muted decision-empty">
-                No options yet{canWrite && g.status === "open" ? " — add the first one below." : "."}
+                No options yet
+                {canWrite && g.status === "open" ? " — add the first one below." : "."}
               </p>
             ) : (
               <div className="grid-3 decision-options">
-                {g.options.map((o) => (
-                  <OptionCard
-                    key={o.id}
-                    option={o}
-                    decided={decided}
-                    viewerId={viewerId}
-                    busy={busy}
-                    collaborative={collaborative}
-                    householdName={householdName}
-                    cardsEnabled={cardsEnabled}
-                    canWrite={canWrite}
-                    canManage={
-                      canWrite && g.status === "open" && (o.ownedByViewer !== false || moderator)
-                    }
-                    onSharing={(next) =>
-                      void act(`/${g.id}/options/${o.id}/sharing`, "PUT", {
-                        visibility: next.visibility,
-                        share_cost: next.shareCost,
-                      })
-                    }
-                    onVote={(vote, note) =>
-                      void act(`/${g.id}/options/${o.id}/vote`, "PUT", {
-                        vote,
-                        note,
-                      })
-                    }
-                    onChoose={() => void act(`/${g.id}/options/${o.id}/choose`, "POST")}
-                    onDelete={() => void act(`/${g.id}/options/${o.id}`, "DELETE")}
-                  />
-                ))}
+                {g.options.map((o) => {
+                  const optionScope = `option:${o.id}`;
+                  const optionBusy = isScopeBusy(optionScope) || groupBusy;
+                  return (
+                    <OptionCard
+                      key={o.id}
+                      option={o}
+                      decided={decided}
+                      viewerId={viewerId}
+                      busy={optionBusy}
+                      collaborative={collaborative}
+                      householdName={householdName}
+                      cardsEnabled={cardsEnabled}
+                      canWrite={canWrite}
+                      canManage={
+                        canWrite && g.status === "open" && (o.ownedByViewer !== false || moderator)
+                      }
+                      onSharing={(next) =>
+                        void act(optionScope, `/${g.id}/options/${o.id}/sharing`, "PUT", {
+                          visibility: next.visibility,
+                          share_cost: next.shareCost,
+                        })
+                      }
+                      onVote={(vote, note) =>
+                        void act(optionScope, `/${g.id}/options/${o.id}/vote`, "PUT", {
+                          vote,
+                          note,
+                        })
+                      }
+                      onChoose={() =>
+                        void act(optionScope, `/${g.id}/options/${o.id}/choose`, "POST")
+                      }
+                      onDelete={() => void act(optionScope, `/${g.id}/options/${o.id}`, "DELETE")}
+                    />
+                  );
+                })}
               </div>
             )}
             {canWrite && g.status === "open" && (
               <OptionForm
                 cards={cards}
                 cardsEnabled={cardsEnabled}
-                busy={busy}
+                busy={addOptionBusy}
                 collaborative={collaborative}
                 householdName={householdName}
-                save={(v) => act(`/${g.id}/options`, "POST", v)}
+                save={(v) => act(addOptionScope, `/${g.id}/options`, "POST", v)}
               />
             )}
           </section>
@@ -233,8 +265,8 @@ export function DecisionBoard({
         <div className="card decision-empty-card">
           <span className="card-title">No decisions yet.</span>
           <p className="card-body">
-            Start one to line up flights, stays or activities side by side and vote
-            on them together.
+            Start one to line up flights, stays or activities side by side and vote on them
+            together.
           </p>
         </div>
       )}
@@ -348,8 +380,7 @@ function OptionCard({
           )}
           {(o.starts_at || o.ends_at) && (
             <span className="option-when">
-              <CalendarBlank size={12} aria-hidden="true" />{" "}
-              <OptionTimes option={o} />
+              <CalendarBlank size={12} aria-hidden="true" /> <OptionTimes option={o} />
             </span>
           )}
         </div>
@@ -375,9 +406,7 @@ function OptionCard({
           </div>
         )}
         {cardsEnabled && (
-          <span
-            className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}
-          >
+          <span className={`tag option-cpp ${o.cpp === null ? "tag-neutral" : "tag-accent"}`}>
             {o.cost_cents === null
               ? "CPP hidden — cost not shared"
               : o.cpp === null
@@ -392,7 +421,7 @@ function OptionCard({
           compact
           showConfirmation={false}
           householdName={householdName}
-          disabled={busy}
+          busy={busy}
           value={{
             visibility: o.visibility ?? "private",
             shareCost: o.share_cost ?? false,
@@ -406,26 +435,41 @@ function OptionCard({
         <ul className="option-notes">
           {notes.map((v) => (
             <li key={v.user_id}>
-              <span className="option-note-vote">{VOTES.find((x) => x.value === v.vote)?.label ?? v.vote}</span>{" "}
+              <span className="option-note-vote">
+                {VOTES.find((x) => x.value === v.vote)?.label ?? v.vote}
+              </span>{" "}
               {v.note}
             </li>
           ))}
         </ul>
       )}
 
-      <Vote
-        option={o}
-        viewerId={viewerId}
-        disabled={busy}
-        save={onVote}
-      />
+      <Vote option={o} viewerId={viewerId} busy={busy} save={onVote} />
 
       {canManage && (
         <div className="option-actions">
-          <button className="btn btn-primary option-choose" disabled={busy} onClick={onChoose}>
+          <button
+            type="button"
+            className="btn btn-primary option-choose"
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              if (busy) return;
+              onChoose();
+            }}
+          >
             Choose {o.title}
           </button>
-          <button className="btn btn-ghost btn-sm option-delete" disabled={busy} onClick={onDelete}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm option-delete"
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              if (busy) return;
+              onDelete();
+            }}
+          >
             <Trash size={12} aria-hidden="true" /> Delete option
           </button>
         </div>
@@ -437,19 +481,20 @@ function OptionCard({
 function Vote({
   option,
   viewerId,
-  disabled,
+  busy,
   save,
 }: {
   option: DecisionOption;
   viewerId: string | null;
-  disabled: boolean;
+  busy: boolean;
   save: (vote: string | null, note: string) => void;
 }) {
   const [note, setNote] = useState("");
-  const mine = viewerId ? option.votes.find((v) => v.user_id === viewerId)?.vote ?? null : null;
+  const mine = viewerId ? (option.votes.find((v) => v.user_id === viewerId)?.vote ?? null) : null;
   const noteId = `vote-note-${option.id}`;
   return (
     <div className="vote-block">
+      {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
       <div className="vote-bar" role="group" aria-label={`Votes for ${option.title}`}>
         {VOTES.map(({ value, label, Icon }) => {
           const count = option.votes.filter((v) => v.vote === value).length;
@@ -460,8 +505,12 @@ function Vote({
               type="button"
               className={`vote-btn${active ? " active" : ""}`}
               aria-pressed={active}
-              disabled={disabled}
-              onClick={() => save(value, note)}
+              aria-disabled={busy || undefined}
+              aria-busy={busy || undefined}
+              onClick={() => {
+                if (busy) return;
+                save(value, note);
+              }}
             >
               <Icon size={13} weight={active ? "fill" : "regular"} aria-hidden="true" /> {label}{" "}
               <span className="vote-count">{count}</span>
@@ -471,8 +520,12 @@ function Vote({
         <button
           type="button"
           className="btn btn-ghost btn-sm vote-clear"
-          disabled={disabled}
-          onClick={() => save(null, note)}
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          onClick={() => {
+            if (busy) return;
+            save(null, note);
+          }}
         >
           Clear vote
         </button>
@@ -519,6 +572,7 @@ function OptionForm({
       aria-label="Add an option"
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy) return;
         const f = new FormData(e.currentTarget);
         void save({
           title: String(f.get("title")),
@@ -701,7 +755,15 @@ function OptionForm({
         />
       )}
       <div className="decision-form-actions">
-        <button className="btn btn-primary" disabled={busy}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          onClick={(e) => {
+            if (busy) e.preventDefault();
+          }}
+        >
           <Plus size={14} aria-hidden="true" /> Add option
         </button>
       </div>

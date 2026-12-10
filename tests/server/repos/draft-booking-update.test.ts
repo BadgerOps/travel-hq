@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
-import {
-  ForbiddenError,
-  NotFoundError,
-  ValidationError,
-} from "../../../src/server/repos/base.js";
+import { ForbiddenError, NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import { DraftBookingRepo } from "../../../src/server/repos/draft-booking.js";
 import type { CreateDraftBookingInput } from "../../../src/server/repos/draft-booking.js";
@@ -28,41 +24,40 @@ beforeEach(async () => {
   }
 });
 
-async function seedDraft(
-  householdId = "edit-a",
-  overrides: Partial<CreateDraftBookingInput> = {},
-) {
+async function seedDraft(householdId = "edit-a", overrides: Partial<CreateDraftBookingInput> = {}) {
   const source = await InboundEmailRepo.forIngest(env.DB, householdId, ring).create({
     from: "receipts@delta.example",
     to: "trips@example.com",
     subject: "Delta.com Trip Information",
     raw: "raw message",
   });
-  const [draft] = await DraftBookingRepo.forIngest(env.DB, householdId).createMany([{
-    inboundEmailId: source.id,
-    ordinal: 0,
-    kind: "flight",
-    title: "DL 2586",
-    location: "DEN → AMS",
-    startsAt: "2026-10-21T22:00:00.000Z",
-    startsAtTz: "America/Denver",
-    endsAt: "2026-10-22T08:00:00.000Z",
-    endsAtTz: "Europe/Amsterdam",
-    confirmationNumber: "TRIP90",
-    source: "ai",
-    extracted: {
-      costCents: 42_500,
-      travelerNames: ["Dana Guest"],
-      travelerEmails: ["dana.guest@example.com"],
-      details: {
-        carrier: "Delta",
-        flightNumber: "2586",
-        originIata: "DEN",
-        destinationIata: "AMS",
+  const [draft] = await DraftBookingRepo.forIngest(env.DB, householdId).createMany([
+    {
+      inboundEmailId: source.id,
+      ordinal: 0,
+      kind: "flight",
+      title: "DL 2586",
+      location: "DEN → AMS",
+      startsAt: "2026-10-21T22:00:00.000Z",
+      startsAtTz: "America/Denver",
+      endsAt: "2026-10-22T08:00:00.000Z",
+      endsAtTz: "Europe/Amsterdam",
+      confirmationNumber: "TRIP90",
+      source: "ai",
+      extracted: {
+        costCents: 42_500,
+        travelerNames: ["Dana Guest"],
+        travelerEmails: ["dana.guest@example.com"],
+        details: {
+          carrier: "Delta",
+          flightNumber: "2586",
+          originIata: "DEN",
+          destinationIata: "AMS",
+        },
       },
+      ...overrides,
     },
-    ...overrides,
-  }]);
+  ]);
   return draft!;
 }
 
@@ -120,7 +115,13 @@ describe("DraftBookingRepo.update", () => {
     const draft = await seedDraft();
     const updated = await repo().update(draft.id, {
       costCents: 51_000,
-      details: { carrier: "Delta", flightNumber: "2586", originIata: "den", destinationIata: "ams", seat: "14C" },
+      details: {
+        carrier: "Delta",
+        flightNumber: "2586",
+        originIata: "den",
+        destinationIata: "ams",
+        seat: "14C",
+      },
     });
 
     expect(updated.extracted).toEqual({
@@ -232,9 +233,9 @@ describe("DraftBookingRepo.update", () => {
       "costCents must not be negative",
     );
     await expect(edit.update(draft.id, { title: "   " })).rejects.toThrow(ValidationError);
-    await expect(
-      edit.update(draft.id, { kind: "spaceship" as never }),
-    ).rejects.toThrow(/kind must be one of/);
+    await expect(edit.update(draft.id, { kind: "spaceship" as never })).rejects.toThrow(
+      /kind must be one of/,
+    );
     // A flight's details are not a car rental's.
     await expect(edit.update(draft.id, { kind: "car" })).rejects.toThrow(
       "Changing this import to car needs details that match that kind",

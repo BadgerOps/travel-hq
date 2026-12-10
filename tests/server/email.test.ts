@@ -12,13 +12,9 @@ import { verifyAlignedDkim } from "../../src/server/ingest/dkim.js";
 import type { DnsTxtResolver } from "../../src/server/ingest/dkim.js";
 import { HouseholdSettingsRepo } from "../../src/server/repos/household-settings.js";
 import type { HouseholdContext } from "../../src/server/repos/base.js";
-import {
-  DELTA_BOOKINGS_90_DAYS,
-  DELTA_ITINERARY_90_DAYS,
-} from "../fixtures/delta-itinerary.js";
+import { DELTA_BOOKINGS_90_DAYS, DELTA_ITINERARY_90_DAYS } from "../fixtures/delta-itinerary.js";
 import { loadKeyring } from "../../src/server/crypto/envelope.js";
 import { InboundEmailRepo } from "../../src/server/repos/inbound-email.js";
-
 
 const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
 const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "owner" };
@@ -29,14 +25,18 @@ const AUTH_FAIL = "mx.cloudflare.net; spf=fail smtp.mailfrom=example.com; dmarc=
 
 const TEST_SELECTOR = "travel-hq-test";
 const TEST_KEYS = generateKeyPairSync("rsa", { modulusLength: 1024 });
-const TEST_PRIVATE_KEY = TEST_KEYS.privateKey.export({
-  type: "pkcs8",
-  format: "pem",
-}).toString();
-const TEST_PUBLIC_KEY = TEST_KEYS.publicKey.export({
-  type: "spki",
-  format: "der",
-}).toString("base64");
+const TEST_PRIVATE_KEY = TEST_KEYS.privateKey
+  .export({
+    type: "pkcs8",
+    format: "pem",
+  })
+  .toString();
+const TEST_PUBLIC_KEY = TEST_KEYS.publicKey
+  .export({
+    type: "spki",
+    format: "der",
+  })
+  .toString("base64");
 
 const testDkimResolver: DnsTxtResolver = async (name) => {
   if (name !== `${TEST_SELECTOR}._domainkey.example.com`) {
@@ -45,21 +45,19 @@ const testDkimResolver: DnsTxtResolver = async (name) => {
   return [[`v=DKIM1; k=rsa; p=${TEST_PUBLIC_KEY}`]];
 };
 
-async function signedMessage(
-  {
-    from = "Badger <badger@example.com>",
-    signingDomain = "example.com",
-    body = "Confirmation body",
-    maxBodyLength,
-    extraHeaders = "",
-  }: {
-    from?: string;
-    signingDomain?: string;
-    body?: string;
-    maxBodyLength?: number;
-    extraHeaders?: string;
-  } = {},
-): Promise<string> {
+async function signedMessage({
+  from = "Badger <badger@example.com>",
+  signingDomain = "example.com",
+  body = "Confirmation body",
+  maxBodyLength,
+  extraHeaders = "",
+}: {
+  from?: string;
+  signingDomain?: string;
+  body?: string;
+  maxBodyLength?: number;
+  extraHeaders?: string;
+} = {}): Promise<string> {
   const lines = [
     `From: ${from}`,
     "To: trips@example.foo",
@@ -84,9 +82,7 @@ async function signedMessage(
     "to:trips@example.foo\r\n" +
     "subject:Trip\r\n" +
     `dkim-signature:${tags}`;
-  const signature = createSign("RSA-SHA256")
-    .update(signingInput)
-    .sign(TEST_PRIVATE_KEY, "base64");
+  const signature = createSign("RSA-SHA256").update(signingInput).sign(TEST_PRIVATE_KEY, "base64");
   return `DKIM-Signature: ${tags}${signature}\r\n${unsigned}`;
 }
 
@@ -156,7 +152,9 @@ async function storedRows(): Promise<StoredRow[]> {
   const ingestRing = loadKeyring(env.ENCRYPTION_KEY);
   const rows: StoredRow[] = [];
   for (const { id, ...row } of results) {
-    const opened = await InboundEmailRepo.forIngest(env.DB, row.household_id, ingestRing).findById(id);
+    const opened = await InboundEmailRepo.forIngest(env.DB, row.household_id, ingestRing).findById(
+      id,
+    );
     expect(row.raw === "" || row.raw.startsWith("v2.")).toBe(true);
     rows.push({ ...row, raw: opened!.raw });
   }
@@ -168,8 +166,12 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-b", "B", now)
+    .run();
   await new HouseholdSettingsRepo(env.DB, ctxA).updateSettings({
     forwardAddress: "trips@example.foo",
     senderAllowlist: ["badger@example.com", "airline.com"],
@@ -185,18 +187,20 @@ describe("email() ingest", () => {
     const ai = {
       run: vi.fn(async () => ({
         response: {
-          bookings: [{
-            kind: "lodging",
-            title: "Pine Hollow",
-            location: null,
-            startsAt: null,
-            startsAtTz: null,
-            endsAt: null,
-            endsAtTz: null,
-            confirmationNumber: "ABC123",
-            costCents: null,
-            details: { propertyName: "Pine Hollow" },
-          }],
+          bookings: [
+            {
+              kind: "lodging",
+              title: "Pine Hollow",
+              location: null,
+              startsAt: null,
+              startsAtTz: null,
+              endsAt: null,
+              endsAtTz: null,
+              confirmationNumber: "ABC123",
+              costCents: null,
+              details: { propertyName: "Pine Hollow" },
+            },
+          ],
         },
       })),
     };
@@ -224,18 +228,20 @@ describe("email() ingest", () => {
     const ai = {
       run: vi.fn(async () => ({
         response: {
-          bookings: [{
-            kind: "lodging",
-            title: "Pine Hollow",
-            location: null,
-            startsAt: null,
-            startsAtTz: null,
-            endsAt: null,
-            endsAtTz: null,
-            confirmationNumber: "ABC123",
-            costCents: null,
-            details: { propertyName: "Pine Hollow" },
-          }],
+          bookings: [
+            {
+              kind: "lodging",
+              title: "Pine Hollow",
+              location: null,
+              startsAt: null,
+              startsAtTz: null,
+              endsAt: null,
+              endsAtTz: null,
+              confirmationNumber: "ABC123",
+              costCents: null,
+              details: { propertyName: "Pine Hollow" },
+            },
+          ],
         },
       })),
     };
@@ -256,21 +262,28 @@ describe("email() ingest", () => {
 
   it("extracts all three shifted Delta flights from a mocked authenticated email", async () => {
     const ai = {
-      run: vi.fn(async (_model: string, input: {
-        messages: Array<{ role: string; content: string }>;
-      }) => {
-        const prompt = input.messages.at(-1)?.content ?? "";
-        expect(prompt).toContain("TRIP90");
-        expect(prompt).toContain("10/21/2026");
-        expect(prompt).toContain("DL 9674");
-        return {
-          choices: [{
-            message: {
-              content: `Extraction result:\n${JSON.stringify({ bookings: DELTA_BOOKINGS_90_DAYS })}`,
-            },
-          }],
-        };
-      }),
+      run: vi.fn(
+        async (
+          _model: string,
+          input: {
+            messages: Array<{ role: string; content: string }>;
+          },
+        ) => {
+          const prompt = input.messages.at(-1)?.content ?? "";
+          expect(prompt).toContain("TRIP90");
+          expect(prompt).toContain("10/21/2026");
+          expect(prompt).toContain("DL 9674");
+          return {
+            choices: [
+              {
+                message: {
+                  content: `Extraction result:\n${JSON.stringify({ bookings: DELTA_BOOKINGS_90_DAYS })}`,
+                },
+              },
+            ],
+          };
+        },
+      ),
     };
     const rawText = [
       "From: Delta Air Lines <receipts@delta.example>",
@@ -300,16 +313,18 @@ describe("email() ingest", () => {
               confirmation_number, source
          FROM draft_booking ORDER BY ordinal`,
     ).all();
-    expect(results).toMatchObject(DELTA_BOOKINGS_90_DAYS.map((booking, ordinal) => ({
-      ordinal,
-      title: booking.title,
-      starts_at: booking.startsAt,
-      starts_at_tz: booking.startsAtTz,
-      ends_at: booking.endsAt,
-      ends_at_tz: booking.endsAtTz,
-      confirmation_number: "TRIP90",
-      source: "ai",
-    })));
+    expect(results).toMatchObject(
+      DELTA_BOOKINGS_90_DAYS.map((booking, ordinal) => ({
+        ordinal,
+        title: booking.title,
+        starts_at: booking.startsAt,
+        starts_at_tz: booking.startsAtTz,
+        ends_at: booking.endsAt,
+        ends_at_tz: booking.endsAtTz,
+        confirmation_number: "TRIP90",
+        source: "ai",
+      })),
+    );
   });
 
   it("stores a verified message as a received row scoped to the right household", async () => {
@@ -329,7 +344,11 @@ describe("email() ingest", () => {
           forward,
           setReject,
         }),
-        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
+        {
+          DB: env.DB,
+          ENCRYPTION_KEY: env.ENCRYPTION_KEY,
+          FALLBACK_FORWARD_TO: "owner@example.com",
+        },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -364,7 +383,10 @@ describe("email() ingest", () => {
 
   it("accepts a subdomain sender via a bare-domain allowlist entry", async () => {
     await worker.email(
-      fakeMessage({ from: "noreply@bounce.airline.com", headers: { "Authentication-Results": AUTH_PASS } }),
+      fakeMessage({
+        from: "noreply@bounce.airline.com",
+        headers: { "Authentication-Results": AUTH_PASS },
+      }),
       { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
       {} as ExecutionContext,
     );
@@ -432,7 +454,11 @@ describe("email() ingest", () => {
   });
 
   it("rejects a message with no Authentication-Results header at all (fail-safe)", async () => {
-    await worker.email(fakeMessage(), { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY }, {} as ExecutionContext);
+    await worker.email(
+      fakeMessage(),
+      { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY },
+      {} as ExecutionContext,
+    );
     const rows = await storedRows();
     expect(rows.map((r) => [r.status, r.error])).toEqual([
       [
@@ -456,9 +482,7 @@ describe("email() ingest", () => {
 
   it("accepts a valid aligned signature after an earlier malformed signature", async () => {
     const valid = await signedMessage();
-    const rawText =
-      "DKIM-Signature: v=1; v=1; a=rsa-sha256; d=broken.example; s=bad\r\n" +
-      valid;
+    const rawText = "DKIM-Signature: v=1; v=1; a=rsa-sha256; d=broken.example; s=bad\r\n" + valid;
     await worker.email(
       fakeMessage({ rawText }),
       { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
@@ -490,16 +514,12 @@ describe("email() ingest", () => {
       { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: testDkimResolver },
       {} as ExecutionContext,
     );
-    expect((await storedRows()).map((row) => [row.status, row.raw])).toEqual([
-      ["rejected", ""],
-    ]);
+    expect((await storedRows()).map((row) => [row.status, row.raw])).toEqual([["rejected", ""]]);
   });
 
   it("rejects an unaligned DKIM signer", async () => {
     const rawText = await signedMessage({ signingDomain: "evil.example" });
-    const resolver: DnsTxtResolver = async () => [
-      [`v=DKIM1; k=rsa; p=${TEST_PUBLIC_KEY}`],
-    ];
+    const resolver: DnsTxtResolver = async () => [[`v=DKIM1; k=rsa; p=${TEST_PUBLIC_KEY}`]];
     await worker.email(
       fakeMessage({ rawText }),
       { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, dkimResolver: resolver },
@@ -731,7 +751,11 @@ describe("email() ingest", () => {
           forward,
           setReject,
         }),
-        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
+        {
+          DB: env.DB,
+          ENCRYPTION_KEY: env.ENCRYPTION_KEY,
+          FALLBACK_FORWARD_TO: "owner@example.com",
+        },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -773,7 +797,11 @@ describe("email() ingest", () => {
     await expect(
       worker.email(
         fakeMessage({ to: "stranger@example.foo", forward }),
-        { DB: env.DB, ENCRYPTION_KEY: env.ENCRYPTION_KEY, FALLBACK_FORWARD_TO: "owner@example.com" },
+        {
+          DB: env.DB,
+          ENCRYPTION_KEY: env.ENCRYPTION_KEY,
+          FALLBACK_FORWARD_TO: "owner@example.com",
+        },
         {} as ExecutionContext,
       ),
     ).resolves.toBeUndefined();
@@ -808,9 +836,7 @@ describe("senderAuthenticated (trusted authentication-result parsing)", () => {
     expect(senderAuthenticated(h("mx.cloudflare.net; dmarc=fail"))).toBe(false);
     expect(cloudflareAuthentication(h("mx.cloudflare.net; dmarc=fail"))).toBe("fail");
     expect(
-      senderAuthenticated(
-        h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; dmarc=fail"),
-      ),
+      senderAuthenticated(h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; dmarc=fail")),
     ).toBe(false);
     expect(senderAuthenticated(h("mx.cloudflare.net; DMARC=PASS"))).toBe(true);
   });
@@ -850,56 +876,36 @@ describe("senderAuthenticated (trusted authentication-result parsing)", () => {
 
   it("treats a header with neither mechanism as unauthenticated", () => {
     expect(senderAuthenticated(h("mx.cloudflare.net; dkim=pass"))).toBe(false);
-    expect(cloudflareAuthentication(h("mx.cloudflare.net; dkim=pass"))).toBe(
-      "unavailable",
-    );
+    expect(cloudflareAuthentication(h("mx.cloudflare.net; dkim=pass"))).toBe("unavailable");
   });
 
   it("accepts Cloudflare's ARC form and rejects another ARC authority", () => {
     expect(
-      senderAuthenticated(
-        h("i=1; mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results"),
-      ),
+      senderAuthenticated(h("i=1; mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results")),
     ).toBe(true);
     expect(
-      senderAuthenticated(
-        h("i=1; mx.google.com; dmarc=pass", "ARC-Authentication-Results"),
-      ),
+      senderAuthenticated(h("i=1; mx.google.com; dmarc=pass", "ARC-Authentication-Results")),
     ).toBe(false);
   });
 
   it("does not let a forged DMARC pass hide a trusted SPF failure", () => {
-    expect(
-      senderAuthenticated(
-        h("forger.example; dmarc=pass, mx.cloudflare.net; spf=fail"),
-      ),
-    ).toBe(false);
+    expect(senderAuthenticated(h("forger.example; dmarc=pass, mx.cloudflare.net; spf=fail"))).toBe(
+      false,
+    );
   });
 
   it("does not let a DMARC pass in one mx.cloudflare.net record hide an SPF failure in another", () => {
     expect(
-      cloudflareAuthentication(
-        h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; spf=fail"),
-      ),
+      cloudflareAuthentication(h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; spf=fail")),
     ).toBe("fail");
     expect(
-      cloudflareAuthentication(
-        h("mx.cloudflare.net; spf=fail, mx.cloudflare.net; dmarc=pass"),
-      ),
+      cloudflareAuthentication(h("mx.cloudflare.net; spf=fail, mx.cloudflare.net; dmarc=pass")),
     ).toBe("fail");
   });
 
   it("preserves acceptance when a single authoritative record has dmarc=pass alongside spf=fail or spf=softfail", () => {
-    expect(
-      cloudflareAuthentication(
-        h("mx.cloudflare.net; spf=softfail; dmarc=pass"),
-      ),
-    ).toBe("pass");
-    expect(
-      cloudflareAuthentication(
-        h("mx.cloudflare.net; spf=fail; dmarc=pass"),
-      ),
-    ).toBe("pass");
+    expect(cloudflareAuthentication(h("mx.cloudflare.net; spf=softfail; dmarc=pass"))).toBe("pass");
+    expect(cloudflareAuthentication(h("mx.cloudflare.net; spf=fail; dmarc=pass"))).toBe("pass");
     expect(
       cloudflareAuthentication(
         h("i=1; mx.cloudflare.net; spf=softfail; dmarc=pass", "ARC-Authentication-Results"),
@@ -971,9 +977,7 @@ describe("senderAuthenticated (trusted authentication-result parsing)", () => {
       ),
     ).toBe("unavailable");
     expect(
-      cloudflareAuthentication(
-        h("mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results"),
-      ),
+      cloudflareAuthentication(h("mx.cloudflare.net; dmarc=pass", "ARC-Authentication-Results")),
     ).toBe("unavailable");
     expect(
       cloudflareAuthentication(
@@ -987,9 +991,7 @@ describe("senderAuthenticated (trusted authentication-result parsing)", () => {
 
   it("fails safe to unavailable on mixed pass and unavailable Authentication-Results records", () => {
     expect(
-      cloudflareAuthentication(
-        h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; dkim=pass"),
-      ),
+      cloudflareAuthentication(h("mx.cloudflare.net; dmarc=pass, mx.cloudflare.net; dkim=pass")),
     ).toBe("unavailable");
   });
 });

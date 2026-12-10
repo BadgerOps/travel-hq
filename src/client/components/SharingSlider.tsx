@@ -19,6 +19,7 @@ export function SharingSlider({
   onChange,
   householdName,
   disabled = false,
+  busy = false,
   showConfirmation = true,
   compact = false,
   layout = "inline",
@@ -27,6 +28,8 @@ export function SharingSlider({
   onChange: (next: Sharing) => void;
   householdName: string;
   disabled?: boolean;
+  /** Async save in flight: locks controls with aria-disabled without dropping focus. */
+  busy?: boolean;
   /** Decision options have no confirmation number. */
   showConfirmation?: boolean;
   compact?: boolean;
@@ -38,7 +41,9 @@ export function SharingSlider({
   layout?: "inline" | "card";
 }) {
   const shared = value.visibility === "shared";
+  const locked = disabled || busy;
   const set = (next: Partial<Sharing>) => {
+    if (locked) return;
     const merged = { ...value, ...next };
     onChange(
       merged.visibility === "private"
@@ -56,9 +61,12 @@ export function SharingSlider({
       role="switch"
       aria-checked={shared}
       aria-label={`Visibility: ${label}`}
-      title={shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`}
+      aria-disabled={locked || undefined}
+      aria-busy={busy || undefined}
+      title={
+        shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`
+      }
       className={`sharing-switch vis-slider${shared ? " is-shared" : " is-private"}`}
-      disabled={disabled}
       onClick={() => set({ visibility: shared ? "private" : "shared" })}
     >
       <span className={`vis-seg${shared ? "" : " is-private"}`} aria-hidden="true">
@@ -72,21 +80,31 @@ export function SharingSlider({
   );
   const boxes = (
     <>
-      <label className={!shared || disabled ? "is-disabled" : undefined}>
+      <label className={!shared || locked ? "is-disabled" : undefined}>
         <input
           type="checkbox"
           checked={shared && value.shareCost}
           disabled={!shared || disabled}
+          aria-disabled={shared && locked ? true : undefined}
+          aria-busy={shared && busy ? true : undefined}
+          onClick={(event) => {
+            if (locked) event.preventDefault();
+          }}
           onChange={(event) => set({ shareCost: event.target.checked })}
         />{" "}
         Share cost
       </label>
       {showConfirmation && (
-        <label className={!shared || disabled ? "is-disabled" : undefined}>
+        <label className={!shared || locked ? "is-disabled" : undefined}>
           <input
             type="checkbox"
             checked={shared && value.shareConfirmation}
             disabled={!shared || disabled}
+            aria-disabled={shared && locked ? true : undefined}
+            aria-busy={shared && busy ? true : undefined}
+            onClick={(event) => {
+              if (locked) event.preventDefault();
+            }}
             onChange={(event) => set({ shareConfirmation: event.target.checked })}
           />{" "}
           Share confirmation #
@@ -168,11 +186,14 @@ export function BookingSharingControl({
   const [local, setLocal] = useState<{ base: string; value: Sharing } | null>(null);
   const revision = useRef(0);
   useEffect(() => {
+    void booking.id;
+    void serverKey;
     revision.current += 1;
     setLocal(null);
   }, [booking.id, serverKey]);
   const value = local && local.base === serverKey ? local.value : server;
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   if (booking.ownedByViewer === false) {
@@ -188,6 +209,8 @@ export function BookingSharingControl({
   if (!canWrite) return null;
 
   async function save(next: Sharing) {
+    if (busy || busyRef.current) return;
+    busyRef.current = true;
     const startedAt = revision.current;
     const base = serverKey;
     setLocal({ base, value: next });
@@ -207,17 +230,20 @@ export function BookingSharingControl({
         setError(errorMessage(err));
       }
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: stops click bubbling to parent booking card without adding a separate interaction
+    // biome-ignore lint/a11y/useKeyWithClickEvents: inner controls handle keyboard interaction directly
     <span className="booking-sharing" onClick={(event) => event.stopPropagation()}>
       <SharingSlider
         layout="card"
         householdName={householdName}
         value={value}
-        disabled={busy}
+        busy={busy}
         onChange={(next) => void save(next)}
       />
       {error && (
@@ -229,7 +255,9 @@ export function BookingSharingControl({
   );
 }
 
-function sharingOf(booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">): Sharing {
+function sharingOf(
+  booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">,
+): Sharing {
   const visibility = booking.visibility ?? "private";
   return {
     visibility,
