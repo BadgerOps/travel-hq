@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BookingDetailDialog } from "../../../src/client/components/BookingDetailDialog.js";
-import { TripRoleBoundary } from "../../../src/client/api/identity.js";
+import { IdentityProvider, TripRoleBoundary } from "../../../src/client/api/identity.js";
 
 const booking = {
   id: "booking-1",
@@ -76,14 +76,51 @@ describe("BookingDetailDialog", () => {
   });
 
   it("explains when a manual booking has no email source", async () => {
+    const artifact = vi.fn(async () => ({ artifact: null }));
     render(
       <BookingDetailDialog
         booking={{ ...booking, sourceInboundEmailId: null }}
-        api={{ bookings: { artifact: vi.fn(async () => ({ artifact: null })) } } as never}
+        api={{ bookings: { artifact } } as never}
         onClose={vi.fn()}
       />,
     );
     expect(await screen.findByText(/entered manually/i)).toBeInTheDocument();
+    expect(artifact).not.toHaveBeenCalled();
+  });
+
+  it("hides the source artifact section and skips fetching for a household viewer elevated to trip editor", async () => {
+    const artifact = vi.fn(async () => {
+      throw new Error("403 Forbidden");
+    });
+    render(
+      <IdentityProvider
+        api={{
+          me: vi.fn(async () => ({
+            userId: "guest-1",
+            email: "guest@example.com",
+            householdId: "hh-a",
+            role: "viewer" as const,
+            displayName: "Guest",
+          })),
+        }}
+      >
+        <TripRoleBoundary role="editor">
+          <BookingDetailDialog
+            booking={{ ...booking, sourceInboundEmailId: null }}
+            api={{ bookings: { artifact } } as never}
+            onClose={vi.fn()}
+          />
+        </TripRoleBoundary>
+      </IdentityProvider>,
+    );
+
+    expect(await screen.findByRole("button", { name: /^Edit / })).toBeInTheDocument();
+    // Wait for /api/me to resolve so IdentityProvider marks the user as a household viewer.
+    await vi.waitFor(() => {
+      expect(screen.queryByText("Source artifact")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(artifact).not.toHaveBeenCalled();
   });
 
   it("manually links and unlinks a traveler when their profile email was absent", async () => {

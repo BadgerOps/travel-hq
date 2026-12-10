@@ -530,8 +530,9 @@ export abstract class BookingAwareRepo extends TenantRepo {
    * removed. Every list, itinerary and duplicate result goes through here, so
    * no read path can forget:
    *
-   *   - card id: only on the caller's own rows, and only for household
-   *     writers (canSeeHouseholdCards). Cards never cross households.
+   *   - card id and source email id: only on the caller's own rows, and only
+   *     for household writers (canSeeHouseholdCards). Cards and inbound emails
+   *     never cross households or leak to trip guests.
    *   - another household's row (#96): people, source email and card always
    *     stripped; cost/points unless that household shared its cost; the
    *     confirmation mask unless it shared its confirmation number.
@@ -542,9 +543,11 @@ export abstract class BookingAwareRepo extends TenantRepo {
     booking.ownerHouseholdId = this.ownerOf(row);
     booking.ownerHouseholdName = row.owner_household_name ?? null;
     booking.ownedByViewer = owned;
-    if (!owned || !this.canSeeHouseholdCards()) delete booking.paidWithCardId;
-    if (!owned) {
+    if (!owned || !this.canSeeHouseholdCards()) {
+      delete booking.paidWithCardId;
       booking.sourceInboundEmailId = null;
+    }
+    if (!owned) {
       if (!booking.shareCost) {
         booking.costCents = null;
         booking.pointsUsed = null;

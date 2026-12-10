@@ -11,7 +11,7 @@ import type {
 import { formatDeadline } from "../lib/cancellation.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { RefundabilityBadge } from "./RefundabilityBadge.js";
-import { useCanWrite } from "../api/identity.js";
+import { useCanWrite, useIdentity } from "../api/identity.js";
 import { formatBookingWhen } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { formatMoney } from "../lib/money.js";
@@ -83,6 +83,8 @@ export function BookingDetailDialog({
   const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const canWrite = useCanWrite();
+  const identity = useIdentity();
+  const isHouseholdViewer = identity?.role === "viewer";
 
   /**
    * Permanent server-side delete; the dialog's snapshot then describes a row
@@ -101,7 +103,19 @@ export function BookingDetailDialog({
   }
 
   useEffect(() => {
+    if (isHouseholdViewer) {
+      setArtifact(undefined);
+      setError(null);
+      return;
+    }
+    if (!booking.sourceInboundEmailId) {
+      setArtifact(null);
+      setError(null);
+      return;
+    }
     let cancelled = false;
+    setArtifact(undefined);
+    setError(null);
     api.bookings.artifact(booking.id).then(
       (result) => {
         if (!cancelled) setArtifact(result.artifact);
@@ -113,7 +127,7 @@ export function BookingDetailDialog({
     return () => {
       cancelled = true;
     };
-  }, [api, booking.id]);
+  }, [api, booking.id, booking.sourceInboundEmailId, isHouseholdViewer]);
 
   useEffect(() => {
     const forBooking = api.notifications?.forBooking;
@@ -416,46 +430,50 @@ export function BookingDetailDialog({
           </>
         )}
 
-        <hr className="hr" style={{ margin: "4px 0" }} />
-        <h5 style={{ margin: 0 }}>Source artifact</h5>
-        {error && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>
-            {error}
-          </p>
-        )}
-        {artifact === undefined && !error && (
-          <p className="text-muted" role="status" style={{ margin: 0 }}>
-            Loading parsed email…
-          </p>
-        )}
-        {artifact === null && (
-          <p className="text-muted" style={{ margin: 0 }}>
-            This booking was entered manually and has no source email.
-          </p>
-        )}
-        {artifact && (
-          <div style={{ display: "grid", gap: 8 }}>
-            <strong>{artifact.subject || "Untitled email"}</strong>
-            <div className="card-meta">
-              From {artifact.from} · {formatReceivedAt(artifact.receivedAt)}
-            </div>
-            {artifact.textBody ? (
-              <pre style={artifactTextStyle}>{artifact.textBody}</pre>
-            ) : (
-              <p className="text-muted" style={{ margin: 0 }}>
-                No readable message body was found.
+        {!isHouseholdViewer && (
+          <>
+            <hr className="hr" style={{ margin: "4px 0" }} />
+            <h5 style={{ margin: 0 }}>Source artifact</h5>
+            {error && (
+              <p className="warning" role="alert" style={{ margin: 0 }}>
+                {error}
               </p>
             )}
-            {artifact.calendars.map((calendar, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
-              <details key={index}>
-                <summary>
-                  Calendar artifact {artifact.calendars.length > 1 ? index + 1 : ""}
-                </summary>
-                <pre style={artifactTextStyle}>{calendar}</pre>
-              </details>
-            ))}
-          </div>
+            {artifact === undefined && !error && (
+              <p className="text-muted" role="status" style={{ margin: 0 }}>
+                Loading parsed email…
+              </p>
+            )}
+            {artifact === null && (
+              <p className="text-muted" style={{ margin: 0 }}>
+                This booking was entered manually and has no source email.
+              </p>
+            )}
+            {artifact && (
+              <div style={{ display: "grid", gap: 8 }}>
+                <strong>{artifact.subject || "Untitled email"}</strong>
+                <div className="card-meta">
+                  From {artifact.from} · {formatReceivedAt(artifact.receivedAt)}
+                </div>
+                {artifact.textBody ? (
+                  <pre style={artifactTextStyle}>{artifact.textBody}</pre>
+                ) : (
+                  <p className="text-muted" style={{ margin: 0 }}>
+                    No readable message body was found.
+                  </p>
+                )}
+                {artifact.calendars.map((calendar, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
+                  <details key={index}>
+                    <summary>
+                      Calendar artifact {artifact.calendars.length > 1 ? index + 1 : ""}
+                    </summary>
+                    <pre style={artifactTextStyle}>{calendar}</pre>
+                  </details>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </Dialog>

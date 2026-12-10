@@ -194,6 +194,24 @@ describe("InboundEmailRepo", () => {
     await expect(viewer.markExtracted(created.id)).rejects.toThrow(ForbiddenError);
   });
 
+  it("blocks household viewers and elevated trip guests from findById while keeping forIngest working", async () => {
+    const created = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create(baseInput());
+
+    const viewer = new InboundEmailRepo(env.DB, { ...ctxA, role: "viewer" }, ring);
+    await expect(viewer.findById(created.id)).rejects.toThrow(ForbiddenError);
+
+    const elevatedTripEditor = new InboundEmailRepo(
+      env.DB,
+      { ...ctxA, role: "admin", householdRole: "viewer", tripRole: "editor" },
+      ring,
+    );
+    await expect(elevatedTripEditor.findById(created.id)).rejects.toThrow(ForbiddenError);
+
+    const ingestRead = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).findById(created.id);
+    expect(ingestRead?.id).toBe(created.id);
+    expect(ingestRead?.raw).toContain("Body");
+  });
+
   it("keeps the exported status vocabulary in sync with the schema CHECK", async () => {
     expect(INBOUND_EMAIL_STATUSES).toEqual(["received", "extracted", "failed", "rejected"]);
     // The CHECK constraint rejects anything outside the vocabulary.

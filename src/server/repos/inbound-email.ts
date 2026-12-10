@@ -4,6 +4,7 @@ import {
   ForbiddenError,
   NotFoundError,
   ValidationError,
+  householdRoleOf,
 } from "./base.js";
 import type { HouseholdContext } from "./base.js";
 import type { HouseholdCipher, Keyring } from "../crypto/envelope.js";
@@ -377,6 +378,9 @@ export class InboundEmailRepo extends TenantRepo {
   }
 
   async findById(id: string): Promise<InboundEmail | undefined> {
+    if (householdRoleOf(this.ctx) === "viewer" || Boolean(this.ctx.tripRole)) {
+      throw new ForbiddenError("Viewers and trip guests may not access inbound emails");
+    }
     const row = await this.get<Row>("SELECT * FROM inbound_email WHERE {scope} AND id = ?2", id);
     return row ? await this.toInboundEmail(row) : undefined;
   }

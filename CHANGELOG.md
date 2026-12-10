@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+- **Restrict booking source email artifacts to household writers.**
+  `GET /api/bookings/:bookingId/artifact` now checks the caller's real
+  household role (`householdRoleOf`) and rejects household viewers and
+  invited trip guests (including trip editors) with `403`. `BookingRepo`
+  redacts `sourceInboundEmailId` for non-household-writers, `InboundEmailRepo.findById`
+  enforces the same household-writer gate in depth, and `BookingDetailDialog`
+  hides the source artifact section and skips fetching for household viewers
+  and manual bookings.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and
@@ -45,7 +53,6 @@ one this file records.
   data table, and added visually hidden `<caption>` elements to both
   `TravelPacketTab` tables.
 - **Revoked trip guests and household viewers no longer receive notifications for unshared trips.** Scheduled reminder and morning digest queries now restrict household-wide reachability to `owner` and `admin` roles (matching `TripAccessRepo.roleForTrip`), so household `viewer` accounts only receive notifications for trips where they hold an active `trip_member` row. Removing a guest via `DELETE /api/trips/:tripId/members/:userId` also atomically deletes their `notification_subscription` rows for that trip and its bookings.
-
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**
