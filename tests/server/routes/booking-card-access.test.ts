@@ -485,7 +485,9 @@ describe("rollup points balance visibility", () => {
       }),
       201,
     );
-    const rollup = await ok<TripRollup>(await send(householdViewer, `/api/trips/${trip.id}/rollup`));
+    const rollup = await ok<TripRollup>(
+      await send(householdViewer, `/api/trips/${trip.id}/rollup`),
+    );
     expect(rollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: null }]);
   });
 
@@ -493,7 +495,9 @@ describe("rollup points balance visibility", () => {
     const tripViewer = await guest("viewer", "v@example.com");
     const tripEditor = await guest("editor", "e@example.com");
 
-    const viewerRollup = await ok<TripRollup>(await send(tripViewer, `/api/trips/${trip.id}/rollup`));
+    const viewerRollup = await ok<TripRollup>(
+      await send(tripViewer, `/api/trips/${trip.id}/rollup`),
+    );
     expect(viewerRollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: null }]);
 
     await ok<Booking>(
@@ -508,13 +512,17 @@ describe("rollup points balance visibility", () => {
       201,
     );
 
-    const editorRollup = await ok<TripRollup>(await send(tripEditor, `/api/trips/${trip.id}/rollup`));
+    const editorRollup = await ok<TripRollup>(
+      await send(tripEditor, `/api/trips/${trip.id}/rollup`),
+    );
     expect(editorRollup.points).toEqual([
       { program: "INERT_PROGRAM", used: 500, balance: null },
       { program: "PROBE_PROGRAM", used: 1, balance: null },
     ]);
 
-    const viewerRollupAfter = await ok<TripRollup>(await send(tripViewer, `/api/trips/${trip.id}/rollup`));
+    const viewerRollupAfter = await ok<TripRollup>(
+      await send(tripViewer, `/api/trips/${trip.id}/rollup`),
+    );
     expect(viewerRollupAfter.points).toEqual([
       { program: "INERT_PROGRAM", used: 500, balance: null },
       { program: "PROBE_PROGRAM", used: 1, balance: null },

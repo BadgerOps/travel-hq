@@ -103,7 +103,8 @@ export class RollupRepo extends TenantRepo {
     // their own household's card portfolio (household writers only; household
     // viewers and individual trip guests receive balance: null). The join is
     // in JS because bookings know a program, never a card.
-    const canSeeCards = householdRoleOf(this.ctx) !== "viewer" && !(this.ctx.tripRole && !this.isCollaborator);
+    const canSeeCards =
+      householdRoleOf(this.ctx) !== "viewer" && !(this.ctx.tripRole && !this.isCollaborator);
     let balances = new Map<string, number>();
     if (used.length > 0 && canSeeCards) {
       // The CALLER household's card portfolio, never the trip household's:

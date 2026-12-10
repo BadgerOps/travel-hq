@@ -157,10 +157,22 @@ describe("RollupRepo", () => {
 
   it("gates card balances to household writers while keeping used totals for all readers", async () => {
     const bookings = new BookingRepo(env.DB, ctxA, ring);
-    await bookings.create({ tripId: "t1", kind: "other", title: "Flight", pointsUsed: 12_500, pointsProgram: "UR", status: "booked", details: {} });
+    await bookings.create({
+      tripId: "t1",
+      kind: "other",
+      title: "Flight",
+      pointsUsed: 12_500,
+      pointsProgram: "UR",
+      status: "booked",
+      details: {},
+    });
 
     const cardsA = new CardRepo(env.DB, ctxA);
-    await cardsA.createCard({ name: "Sapphire Reserve", pointsProgram: "UR", pointsBalance: 85_000 });
+    await cardsA.createCard({
+      name: "Sapphire Reserve",
+      pointsProgram: "UR",
+      pointsBalance: 85_000,
+    });
     await cardsA.createCard({ name: "Freedom", pointsProgram: "UR", pointsBalance: 15_000 });
 
     const adminCtx: HouseholdContext = { householdId: "hh-a", userId: "u-admin", role: "admin" };
@@ -192,7 +204,12 @@ describe("RollupRepo", () => {
     const adminRoll = await new RollupRepo(env.DB, adminCtx).forTrip("t1");
     expect(adminRoll.points).toEqual([{ program: "UR", used: 12_500, balance: 100_000 }]);
 
-    for (const restricted of [viewerCtx, tripViewerCtx, tripEditorCtx, tripEditorWithoutHouseholdRoleCtx]) {
+    for (const restricted of [
+      viewerCtx,
+      tripViewerCtx,
+      tripEditorCtx,
+      tripEditorWithoutHouseholdRoleCtx,
+    ]) {
       const roll = await new RollupRepo(env.DB, restricted).forTrip("t1");
       expect(roll.points).toEqual([{ program: "UR", used: 12_500, balance: null }]);
     }
@@ -254,7 +271,11 @@ describe("RollupRepo", () => {
       status: "booked",
       details: {},
     });
-    await new CardRepo(env.DB, ctxB).createCard({ name: "Amex Plat", pointsProgram: "MR", pointsBalance: 55_000 });
+    await new CardRepo(env.DB, ctxB).createCard({
+      name: "Amex Plat",
+      pointsProgram: "MR",
+      pointsBalance: 55_000,
+    });
 
     const ownerRoll = await new RollupRepo(env.DB, collabOwnerCtx).forTrip("t1");
     expect(ownerRoll.points).toEqual([{ program: "MR", used: 4_000, balance: 55_000 }]);
