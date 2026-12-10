@@ -42,7 +42,13 @@ const GROUP: Record<
   LintSeverity,
   { title: string; one: string; many: string; tag: string; Icon: typeof WarningCircle }
 > = {
-  error: { title: "Conflicts", one: "conflict", many: "conflicts", tag: "lint-tag-error", Icon: WarningOctagon },
+  error: {
+    title: "Conflicts",
+    one: "conflict",
+    many: "conflicts",
+    tag: "lint-tag-error",
+    Icon: WarningOctagon,
+  },
   gap: { title: "Gaps", one: "gap", many: "gaps", tag: "lint-tag-gap", Icon: WarningCircle },
   tip: { title: "Tips", one: "tip", many: "tips", tag: "lint-tag-tip", Icon: Lightbulb },
 };
@@ -179,6 +185,7 @@ export function TripWarnings({
       ))}
 
       {showDismissed && hidden.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
         <div className="linter-group linter-dismissed" role="group" aria-label="Dismissed checks">
           <div className="linter-group-head">
             <h4 className="linter-group-title">Dismissed</h4>
@@ -213,15 +220,10 @@ export function TripWarnings({
   );
 }
 
-function FindingGroup({
-  severity,
-  children,
-}: {
-  severity: LintSeverity;
-  children: ReactNode;
-}) {
+function FindingGroup({ severity, children }: { severity: LintSeverity; children: ReactNode }) {
   const id = useId();
   return (
+    // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
     <div className={`linter-group sev-${severity}`} role="group" aria-labelledby={id}>
       <h4 id={id} className="linter-group-title">
         {GROUP[severity].title}
@@ -290,7 +292,11 @@ function FindingAction({
     case "tab":
       if (!onOpenTab) return null;
       return (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenTab(action.tab)}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => onOpenTab(action.tab)}
+        >
           {action.label}
         </button>
       );

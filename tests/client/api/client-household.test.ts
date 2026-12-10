@@ -8,7 +8,9 @@ import {
 
 function okFetch(body: unknown = {}, status = 200) {
   return vi.fn(async (_url: string, _init: RequestInit) =>
-    status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body), { status }),
+    status === 204
+      ? new Response(null, { status })
+      : new Response(JSON.stringify(body), { status }),
   );
 }
 
@@ -30,14 +32,23 @@ describe("X-Travel-HQ-Household (#90)", () => {
 
   it("is attached to reads once a household is selected", async () => {
     const fetchMock = okFetch([]);
-    await createApi({ fetch: fetchMock as unknown as typeof fetch, household: () => "hh-b" }).trips.list();
+    await createApi({
+      fetch: fetchMock as unknown as typeof fetch,
+      household: () => "hh-b",
+    }).trips.list();
     expect(sentHeaders(fetchMock)[HOUSEHOLD_HEADER]).toBe("hh-b");
   });
 
   it("is merged into writes without dropping their content-type", async () => {
     const fetchMock = okFetch({ id: "hh-b", name: "B" });
-    await createApi({ fetch: fetchMock as unknown as typeof fetch, household: () => "hh-b" }).household.rename("B");
-    expect(sentHeaders(fetchMock)).toEqual({ "content-type": "application/json", [HOUSEHOLD_HEADER]: "hh-b" });
+    await createApi({
+      fetch: fetchMock as unknown as typeof fetch,
+      household: () => "hh-b",
+    }).household.rename("B");
+    expect(sentHeaders(fetchMock)).toEqual({
+      "content-type": "application/json",
+      [HOUSEHOLD_HEADER]: "hh-b",
+    });
   });
 
   it("follows the shared store by default, and persists the choice", async () => {
@@ -86,7 +97,13 @@ describe("account-level and owner endpoints", () => {
 
   it("logs out with a POST to /auth/logout", async () => {
     const fetchMock = okFetch(undefined, 204);
-    await createApi({ fetch: fetchMock as unknown as typeof fetch, household: () => null }).auth.logout();
-    expect(fetchMock).toHaveBeenCalledWith("/auth/logout", expect.objectContaining({ method: "POST", credentials: "same-origin" }));
+    await createApi({
+      fetch: fetchMock as unknown as typeof fetch,
+      household: () => null,
+    }).auth.logout();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/auth/logout",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" }),
+    );
   });
 });

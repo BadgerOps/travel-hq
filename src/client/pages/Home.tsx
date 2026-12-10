@@ -37,7 +37,10 @@ function todayHeading(): string {
  * -- #91) when there is one, its first word so "Ava Badger" reads "Ava";
  * otherwise a best guess from the email's local part.
  */
-export function displayNameFor(email: string | undefined, displayName?: string | null): string | null {
+export function displayNameFor(
+  email: string | undefined,
+  displayName?: string | null,
+): string | null {
   const given = displayName?.trim();
   if (given) return given.split(/\s+/)[0]!;
   if (!email) return null;
@@ -141,9 +144,7 @@ export function Home({
       api={api}
       existingTrips={trips}
       style={{ marginBottom: 24 }}
-      onTripCreated={(trip) =>
-        setTrips((current) => [...(current ?? []), trip])
-      }
+      onTripCreated={(trip) => setTrips((current) => [...(current ?? []), trip])}
     />
   );
 
@@ -169,8 +170,7 @@ export function Home({
       <>
         <h3>{todayHeading()}</h3>
         <p className="text-muted">
-          Every trip is cancelled. Restore one from its trip page, or create a new one
-          under Trips.
+          Every trip is cancelled. Restore one from its trip page, or create a new one under Trips.
         </p>
         {pendingImports}
       </>
@@ -194,9 +194,7 @@ export function Home({
           <h3>{todayHeading()}</h3>
           <p className="page-subline">
             {formatLongDate(today)}
-            {active
-              ? ` · travel day — ${active.title}`
-              : ` · no travel scheduled today`}
+            {active ? ` · travel day — ${active.title}` : ` · no travel scheduled today`}
           </p>
         </div>
         <span className="tag tag-accent">{countdownTagText(heroTrip, today)}</span>

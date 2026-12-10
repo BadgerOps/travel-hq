@@ -70,7 +70,9 @@ export function CreateImportedTripDialog({
     >
       <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>{error}</p>
+          <p className="warning" role="alert" style={{ margin: 0 }}>
+            {error}
+          </p>
         )}
         <div className="field">
           <label htmlFor="import-trip-title">Title</label>
@@ -130,12 +132,8 @@ export function CreateImportedTripDialog({
 }
 
 function combinedDates(drafts: PendingImportDraft[]) {
-  const starts = drafts.flatMap((draft) =>
-    draft.localStartsOn ? [draft.localStartsOn] : [],
-  );
-  const ends = drafts.flatMap((draft) =>
-    draft.localEndsOn ? [draft.localEndsOn] : [],
-  );
+  const starts = drafts.flatMap((draft) => (draft.localStartsOn ? [draft.localStartsOn] : []));
+  const ends = drafts.flatMap((draft) => (draft.localEndsOn ? [draft.localEndsOn] : []));
   return {
     startsOn: starts.sort()[0] ?? "",
     endsOn: ends.sort().at(-1) ?? starts.sort().at(-1) ?? "",
