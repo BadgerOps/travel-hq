@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClockCounterClockwise } from "@phosphor-icons/react";
+import { Check, ClockCounterClockwise } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { AuditEntry } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -56,7 +56,9 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
         // Append rather than replace when paging: `before === null` is the
         // first page and starts the list over, which is also what a retry
         // after an error does.
-        setEntries((current) => (before === null ? page.entries : [...(current ?? []), ...page.entries]));
+        setEntries((current) =>
+          before === null ? page.entries : [...(current ?? []), ...page.entries],
+        );
         setCursor(page.nextCursor);
       } catch (err) {
         setError(errorMessage(err));
@@ -95,6 +97,7 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
             aria-pressed={othersOnly}
             onClick={() => setOthersOnly((on) => !on)}
           >
+            {othersOnly && <Check size={12} weight="bold" aria-hidden="true" />}
             Only other people's records
           </button>
         </div>
@@ -131,9 +134,7 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
               data-self={entry.selfService ? "true" : "false"}
             >
               <span className="activity-what">
-                {sentence(entry)}
-                {" "}
-                <span className="activity-ref">{shortRef(entry.subjectId)}</span>
+                {sentence(entry)} <span className="activity-ref">{shortRef(entry.subjectId)}</span>
               </span>
               <span className="activity-meta">
                 {entry.selfService ? (

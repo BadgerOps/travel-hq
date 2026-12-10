@@ -5,33 +5,45 @@ const iata = z
   .length(3)
   .transform((s) => s.toUpperCase());
 
-export const flightDetails = z.object({
-  carrier: z.string().min(1),
-  flightNumber: z.string().min(1),
-  originIata: iata,
-  destinationIata: iata,
-  cabin: z.string().optional(),
-  seat: z.string().optional(),
-}).passthrough();
+export const flightDetails = z
+  .object({
+    carrier: z.string().min(1),
+    flightNumber: z.string().min(1),
+    originIata: iata,
+    destinationIata: iata,
+    cabin: z.string().optional(),
+    seat: z.string().optional(),
+  })
+  .passthrough();
 
-export const lodgingDetails = z.object({
-  propertyName: z.string().min(1),
-  address: z.string().optional(),
-  roomType: z.string().optional(),
-  nights: z.number().int().positive().optional(),
-  /** Date-only fallbacks when a confirmation states the stay dates but not a clock time. */
-  checkInDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  checkOutDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-}).passthrough();
+export const lodgingDetails = z
+  .object({
+    propertyName: z.string().min(1),
+    address: z.string().optional(),
+    roomType: z.string().optional(),
+    nights: z.number().int().positive().optional(),
+    /** Date-only fallbacks when a confirmation states the stay dates but not a clock time. */
+    checkInDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    checkOutDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .passthrough();
 
-export const carDetails = z.object({
-  vendor: z.string().min(1),
-  pickupLocation: z.string().optional(),
-  pickupTime: z.string().optional(),
-  dropoffLocation: z.string().optional(),
-  dropoffTime: z.string().optional(),
-  vehicleClass: z.string().optional(),
-}).passthrough();
+export const carDetails = z
+  .object({
+    vendor: z.string().min(1),
+    pickupLocation: z.string().optional(),
+    pickupTime: z.string().optional(),
+    dropoffLocation: z.string().optional(),
+    dropoffTime: z.string().optional(),
+    vehicleClass: z.string().optional(),
+  })
+  .passthrough();
 
 /**
  * An excursion is not a restaurant booking: what the family needs on the
@@ -49,21 +61,23 @@ export const carDetails = z.object({
  * `pickupTime`/`pickupLocation` are named to match `carDetails`, so the same
  * "where do I collect the thing" idea reads the same way in both.
  */
-export const activityDetails = z.object({
-  venue: z.string().optional(),
-  address: z.string().optional(),
-  partySize: z.number().int().positive().optional(),
-  operator: z.string().optional(),
-  pickupTime: z.string().optional(),
-  pickupLocation: z.string().optional(),
-  /** "Please arrive 15 minutes before departure" -> 15. */
-  arriveMinutesBefore: z.number().int().nonnegative().max(720).optional(),
-  returnTime: z.string().optional(),
-  dropoffLocation: z.string().optional(),
-  duration: z.string().optional(),
-  description: z.string().optional(),
-  notes: z.string().optional(),
-}).passthrough();
+export const activityDetails = z
+  .object({
+    venue: z.string().optional(),
+    address: z.string().optional(),
+    partySize: z.number().int().positive().optional(),
+    operator: z.string().optional(),
+    pickupTime: z.string().optional(),
+    pickupLocation: z.string().optional(),
+    /** "Please arrive 15 minutes before departure" -> 15. */
+    arriveMinutesBefore: z.number().int().nonnegative().max(720).optional(),
+    returnTime: z.string().optional(),
+    dropoffLocation: z.string().optional(),
+    duration: z.string().optional(),
+    description: z.string().optional(),
+    notes: z.string().optional(),
+  })
+  .passthrough();
 
 /** Anything not modeled yet. The escape hatch that makes the JSON column worth having. */
 export const freeformDetails = z.record(z.string(), z.unknown());
@@ -148,7 +162,8 @@ function withoutNullOptionals(details: unknown): unknown {
     return details;
   }
   return Object.fromEntries(
-    Object.entries(details as Record<string, unknown>)
-      .filter(([, value]) => value !== null && value !== undefined),
+    Object.entries(details as Record<string, unknown>).filter(
+      ([, value]) => value !== null && value !== undefined,
+    ),
   );
 }

@@ -8,6 +8,7 @@ import type { Card } from "../../../src/server/repos/card.js";
 import { cancelReminderDueOn } from "../../../src/server/repos/checklist.js";
 import type { ChecklistItem } from "../../../src/server/repos/checklist.js";
 import type { Trip } from "../../../src/server/repos/trip.js";
+import type { TripRollup } from "../../../src/server/repos/rollup.js";
 import type { TripMember } from "../../../src/server/repos/trip-access.js";
 
 /**
@@ -25,8 +26,18 @@ import type { TripMember } from "../../../src/server/repos/trip-access.js";
  */
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
-const owner: Identity = { userId: "u-owner", email: "sid@example.com", householdId: "hh-a", role: "owner" };
-const admin: Identity = { userId: "u-admin", email: "ada@example.com", householdId: "hh-a", role: "admin" };
+const owner: Identity = {
+  userId: "u-owner",
+  email: "sid@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
+const admin: Identity = {
+  userId: "u-admin",
+  email: "ada@example.com",
+  householdId: "hh-a",
+  role: "admin",
+};
 const householdViewer: Identity = {
   userId: "u-hhviewer",
   email: "vic@example.com",
@@ -89,7 +100,9 @@ beforeEach(async () => {
     await env.DB.prepare("INSERT INTO user (id, email, created_at) VALUES (?, ?, ?)")
       .bind(who.userId, who.email, now)
       .run();
-    await env.DB.prepare("INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)")
+    await env.DB.prepare(
+      "INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)",
+    )
       .bind("hh-a", who.userId, who.role)
       .run();
   }
@@ -157,7 +170,10 @@ describe("paidWithCardId visibility (#2)", () => {
   });
 
   it("is never shown to an invited trip viewer or trip editor", async () => {
-    for (const who of [await guest("viewer", "v@example.com"), await guest("editor", "e@example.com")]) {
+    for (const who of [
+      await guest("viewer", "v@example.com"),
+      await guest("editor", "e@example.com"),
+    ]) {
       const seen = await everyBookingSeenBy(who);
       for (const b of seen) expect(b).not.toHaveProperty("paidWithCardId");
       expect(JSON.stringify(seen)).not.toContain(card.id);
@@ -228,18 +244,24 @@ describe("radar reminder idempotency (#6)", () => {
 
   it("lets concurrent presses race without creating a duplicate", async () => {
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => send(owner, "/api/checklist", "POST", reminder(trip.id, booking.id))),
+      Array.from({ length: 5 }, () =>
+        send(owner, "/api/checklist", "POST", reminder(trip.id, booking.id)),
+      ),
     );
     const items = await Promise.all(responses.map((r) => r.json() as Promise<ChecklistItem>));
     expect(new Set(items.map((i) => i.id)).size).toBe(1);
     expect(responses.filter((r) => r.status === 201)).toHaveLength(1);
-    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM checklist_item WHERE dedupe_key IS NOT NULL")
-      .first<{ n: number }>();
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM checklist_item WHERE dedupe_key IS NOT NULL",
+    ).first<{ n: number }>();
     expect(rows!.n).toBe(1);
   });
 
   it("keeps identically labelled reminders for different bookings on different trips apart", async () => {
-    const other = await ok<Trip>(await send(owner, "/api/trips", "POST", { title: "Glacier again" }), 201);
+    const other = await ok<Trip>(
+      await send(owner, "/api/trips", "POST", { title: "Glacier again" }),
+      201,
+    );
     const twin = await ok<Booking>(
       await send(owner, `/api/trips/${other.id}/bookings`, "POST", {
         kind: "other",
@@ -259,7 +281,9 @@ describe("radar reminder idempotency (#6)", () => {
 
   it("gives a moved deadline a fresh reminder", async () => {
     await send(owner, "/api/checklist", "POST", reminder(trip.id, booking.id));
-    await send(owner, `/api/bookings/${booking.id}`, "PUT", { cancelBy: "2026-10-06T00:00:00.000Z" });
+    await send(owner, `/api/bookings/${booking.id}`, "PUT", {
+      cancelBy: "2026-10-06T00:00:00.000Z",
+    });
     const moved = await send(
       owner,
       "/api/checklist",
@@ -273,11 +297,15 @@ describe("radar reminder idempotency (#6)", () => {
   it("answers 409 to a tab that loaded the old deadline, and reserves nothing", async () => {
     // Tab A loads the dashboard while the deadline is Oct 15...
     await ok<Booking>(
-      await send(owner, `/api/bookings/${booking.id}`, "PUT", { cancelBy: "2026-10-15T00:00:00.000Z" }),
+      await send(owner, `/api/bookings/${booking.id}`, "PUT", {
+        cancelBy: "2026-10-15T00:00:00.000Z",
+      }),
     );
     // ...then another member moves it to Oct 7.
     await ok<Booking>(
-      await send(owner, `/api/bookings/${booking.id}`, "PUT", { cancelBy: "2026-10-07T00:00:00.000Z" }),
+      await send(owner, `/api/bookings/${booking.id}`, "PUT", {
+        cancelBy: "2026-10-07T00:00:00.000Z",
+      }),
     );
     const stale = await send(owner, "/api/checklist", "POST", {
       ...reminder(trip.id, booking.id, "2026-10-15T00:00:00.000Z"),
@@ -285,7 +313,9 @@ describe("radar reminder idempotency (#6)", () => {
       label: "Decide on Red Bus tour: free cancellation ends Wed, Oct 14",
     });
     expect(stale.status).toBe(409);
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM checklist_item").first<{ n: number }>();
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM checklist_item").first<{
+      n: number;
+    }>();
     expect(count!.n).toBe(0);
 
     // The fresh tab still gets its timely reminder.
@@ -309,13 +339,24 @@ describe("radar reminder idempotency (#6)", () => {
   });
 
   it("rejects a booking from another trip, and one with no deadline", async () => {
-    const other = await ok<Trip>(await send(owner, "/api/trips", "POST", { title: "Elsewhere" }), 201);
-    expect((await send(owner, "/api/checklist", "POST", reminder(other.id, booking.id))).status).toBe(404);
-    const plain = await ok<Booking>(
-      await send(owner, `/api/trips/${trip.id}/bookings`, "POST", { kind: "other", title: "Picnic", details: {} }),
+    const other = await ok<Trip>(
+      await send(owner, "/api/trips", "POST", { title: "Elsewhere" }),
       201,
     );
-    expect((await send(owner, "/api/checklist", "POST", reminder(trip.id, plain.id))).status).toBe(400);
+    expect(
+      (await send(owner, "/api/checklist", "POST", reminder(other.id, booking.id))).status,
+    ).toBe(404);
+    const plain = await ok<Booking>(
+      await send(owner, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "other",
+        title: "Picnic",
+        details: {},
+      }),
+      201,
+    );
+    expect((await send(owner, "/api/checklist", "POST", reminder(trip.id, plain.id))).status).toBe(
+      400,
+    );
   });
 });
 
@@ -360,9 +401,14 @@ describe("duplicate merge by a trip editor (#2 follow-up: card links)", () => {
 
   it("refuses to choose between two conflicting cards", async () => {
     const editor = await guest("editor", "e@example.com");
-    const second = await ok<Card>(await send(owner, "/api/cards", "POST", { name: "Venture X" }), 201);
+    const second = await ok<Card>(
+      await send(owner, "/api/cards", "POST", { name: "Venture X" }),
+      201,
+    );
     const other = await plain();
-    await ok<Booking>(await send(owner, `/api/bookings/${other.id}`, "PUT", { paidWithCardId: second.id }));
+    await ok<Booking>(
+      await send(owner, `/api/bookings/${other.id}`, "PUT", { paidWithCardId: second.id }),
+    );
     expect((await merge(editor, booking.id, [other.id])).status).toBe(403);
     expect(await cardOf(booking.id)).toBe(card.id);
     expect(await cardOf(other.id)).toBe(second.id);
@@ -385,11 +431,119 @@ describe("duplicate merge by a trip editor (#2 follow-up: card links)", () => {
   });
 });
 
+describe("rollup points balance visibility", () => {
+  beforeEach(async () => {
+    await ok<Card>(
+      await send(owner, "/api/cards", "POST", {
+        name: "Inert Primary",
+        pointsProgram: "INERT_PROGRAM",
+        pointsBalance: 10_000,
+      }),
+      201,
+    );
+    await ok<Card>(
+      await send(owner, "/api/cards", "POST", {
+        name: "Inert Secondary",
+        pointsProgram: "INERT_PROGRAM",
+        pointsBalance: 2_345,
+      }),
+      201,
+    );
+    await ok<Card>(
+      await send(owner, "/api/cards", "POST", {
+        name: "Probe Card",
+        pointsProgram: "PROBE_PROGRAM",
+        pointsBalance: 67_890,
+      }),
+      201,
+    );
+    await ok<Booking>(
+      await send(owner, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "other",
+        title: "Points Booking",
+        status: "booked",
+        pointsProgram: "INERT_PROGRAM",
+        pointsUsed: 500,
+        details: {},
+      }),
+      201,
+    );
+  });
+
+  it("returns summed points balances to household owners and admins", async () => {
+    for (const who of [owner, admin]) {
+      const rollup = await ok<TripRollup>(await send(who, `/api/trips/${trip.id}/rollup`));
+      expect(rollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: 12_345 }]);
+    }
+  });
+
+  it("returns balance: null to a household viewer", async () => {
+    await ok<TripMember>(
+      await send(owner, `/api/trips/${trip.id}/members`, "POST", {
+        email: householdViewer.email,
+        role: "viewer",
+      }),
+      201,
+    );
+    const rollup = await ok<TripRollup>(
+      await send(householdViewer, `/api/trips/${trip.id}/rollup`),
+    );
+    expect(rollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: null }]);
+  });
+
+  it("returns balance: null to trip viewers and trip editors, including when probing another program", async () => {
+    const tripViewer = await guest("viewer", "v@example.com");
+    const tripEditor = await guest("editor", "e@example.com");
+
+    const viewerRollup = await ok<TripRollup>(
+      await send(tripViewer, `/api/trips/${trip.id}/rollup`),
+    );
+    expect(viewerRollup.points).toEqual([{ program: "INERT_PROGRAM", used: 500, balance: null }]);
+
+    await ok<Booking>(
+      await send(tripEditor, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "other",
+        title: "Probe Booking",
+        status: "planned",
+        pointsProgram: "PROBE_PROGRAM",
+        pointsUsed: 1,
+        details: {},
+      }),
+      201,
+    );
+
+    const editorRollup = await ok<TripRollup>(
+      await send(tripEditor, `/api/trips/${trip.id}/rollup`),
+    );
+    expect(editorRollup.points).toEqual([
+      { program: "INERT_PROGRAM", used: 500, balance: null },
+      { program: "PROBE_PROGRAM", used: 1, balance: null },
+    ]);
+
+    const viewerRollupAfter = await ok<TripRollup>(
+      await send(tripViewer, `/api/trips/${trip.id}/rollup`),
+    );
+    expect(viewerRollupAfter.points).toEqual([
+      { program: "INERT_PROGRAM", used: 500, balance: null },
+      { program: "PROBE_PROGRAM", used: 1, balance: null },
+    ]);
+
+    // Household writers still see both balances.
+    const ownerRollup = await ok<TripRollup>(await send(owner, `/api/trips/${trip.id}/rollup`));
+    expect(ownerRollup.points).toEqual([
+      { program: "INERT_PROGRAM", used: 500, balance: 12_345 },
+      { program: "PROBE_PROGRAM", used: 1, balance: 67_890 },
+    ]);
+  });
+});
+
 describe("cancelReminderDueOn", () => {
   it("is 48 hours before the deadline, as a date in the deadline's zone", () => {
     const now = new Date("2026-10-01T12:00:00.000Z");
     // Oct 8 03:00Z is Oct 7 9 PM in Denver; 48h earlier is Oct 5 in Denver.
-    expect(cancelReminderDueOn("2026-10-08T03:00:00.000Z", "America/Denver", now)).toBe("2026-10-05");
+    expect(cancelReminderDueOn("2026-10-08T03:00:00.000Z", "America/Denver", now)).toBe(
+      "2026-10-05",
+    );
     // The same instant in Tokyo is Oct 8 noon; 48h earlier is Oct 6.
     expect(cancelReminderDueOn("2026-10-08T03:00:00.000Z", "Asia/Tokyo", now)).toBe("2026-10-06");
   });

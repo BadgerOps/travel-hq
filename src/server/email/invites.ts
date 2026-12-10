@@ -78,7 +78,9 @@ export type RenderedEmail = {
 const FROM_NAME = "Travel HQ";
 
 /** Resolve the sender address from EMAIL_FROM or invites@<INGEST_DOMAIN>. */
-export function resolveFromEmail(env: Pick<InviteEmailEnv, "EMAIL_FROM" | "INGEST_DOMAIN">): string | null {
+export function resolveFromEmail(
+  env: Pick<InviteEmailEnv, "EMAIL_FROM" | "INGEST_DOMAIN">,
+): string | null {
   const explicit = env.EMAIL_FROM?.trim();
   if (explicit) return explicit;
   const domain = env.INGEST_DOMAIN?.trim().replace(/^@+/, "");
@@ -152,7 +154,9 @@ export function renderInviteEmail(payload: InviteEmailPayload): RenderedEmail {
           : "Start your family Travel HQ",
         intro: `${inviter} invited you to create your own family workspace on Travel HQ — keep flights, hotels, forwarded confirmations, day-by-day itineraries, and checklists organized in one place.`,
         facts: [
-          ...(payload.householdName ? [{ label: "Family group", value: payload.householdName }] : []),
+          ...(payload.householdName
+            ? [{ label: "Family group", value: payload.householdName }]
+            : []),
           { label: "Your role", value: "Owner — manage your household, trips, and family members" },
           { label: "Invited by", value: inviter },
           { label: "Link expires", value: expires },
@@ -177,7 +181,9 @@ export function renderInviteEmail(payload: InviteEmailPayload): RenderedEmail {
         intro: `${inviter} invited you to collaborate on "${payload.tripTitle}" in Travel HQ.`,
         facts: [
           { label: "Trip", value: payload.tripTitle },
-          ...(payload.tripDestination ? [{ label: "Destination", value: payload.tripDestination }] : []),
+          ...(payload.tripDestination
+            ? [{ label: "Destination", value: payload.tripDestination }]
+            : []),
           ...(payload.tripDates ? [{ label: "Dates", value: payload.tripDates }] : []),
           { label: "Access", value: roleText },
           { label: "Invited by", value: inviter },
@@ -219,7 +225,10 @@ export async function sendInviteEmail(
       html: rendered.html,
     });
     const messageId =
-      result && typeof result === "object" && "messageId" in result && typeof (result as { messageId?: unknown }).messageId === "string"
+      result &&
+      typeof result === "object" &&
+      "messageId" in result &&
+      typeof (result as { messageId?: unknown }).messageId === "string"
         ? (result as { messageId: string }).messageId
         : undefined;
     return messageId ? { status: "sent", messageId } : { status: "sent" };
@@ -246,9 +255,7 @@ function householdRoleCopy(role: "admin" | "viewer" | "owner"): { label: string;
 
 function formatInviter(name: string | null, email: string): string {
   const trimmed = name?.trim();
-  return trimmed && trimmed.toLowerCase() !== email.toLowerCase()
-    ? `${trimmed} (${email})`
-    : email;
+  return trimmed && trimmed.toLowerCase() !== email.toLowerCase() ? `${trimmed} (${email})` : email;
 }
 
 function formatExpiryDate(iso: string): string {
@@ -264,11 +271,17 @@ function formatExpiryDate(iso: string): string {
 
 function friendlyDeliveryError(err: unknown): string {
   const code =
-    err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string"
+    err &&
+    typeof err === "object" &&
+    "code" in err &&
+    typeof (err as { code?: unknown }).code === "string"
       ? (err as { code: string }).code
       : "";
   const raw = err instanceof Error ? err.message : String(err);
-  if (code === "E_RECIPIENT_PLAN_RESTRICTED" || /E_RECIPIENT_PLAN_RESTRICTED|verified destination/i.test(raw)) {
+  if (
+    code === "E_RECIPIENT_PLAN_RESTRICTED" ||
+    /E_RECIPIENT_PLAN_RESTRICTED|verified destination/i.test(raw)
+  ) {
     return "Cloudflare Email Sending on the Free plan only delivers to verified destination addresses";
   }
   if (/not onboarded|domain.*not.*verified|sender.*not.*allowed/i.test(raw)) {

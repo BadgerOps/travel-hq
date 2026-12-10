@@ -70,7 +70,15 @@ export async function initialHouseholdSettingsStatement(
         `INSERT INTO household_settings (household_id, forward_address, sender_allowlist, ai_model, created_at, updated_at)
          SELECT ?, ?, ?, ?, ?, ? WHERE ${claim.sql}`,
       )
-      .bind(householdId, forwardAddress, allowlist, DEFAULT_WORKERS_AI_MODEL, at, at, ...claim.params);
+      .bind(
+        householdId,
+        forwardAddress,
+        allowlist,
+        DEFAULT_WORKERS_AI_MODEL,
+        at,
+        at,
+        ...claim.params,
+      );
   }
   return db
     .prepare(
@@ -281,7 +289,6 @@ export class HouseholdSettingsRepo extends TenantRepo {
     throw new Error("Unable to allocate a unique forward address");
   }
 
-
   /**
    * The household's settings, or the defaults when no row exists yet.
    * Owner/admin only — see requireOwnerOrAdmin below.
@@ -452,9 +459,10 @@ export class HouseholdSettingsRepo extends TenantRepo {
 
   /** Recipient denylist lookup before a tenant is known; tombstones never expire. */
   static async isRetiredForwardAddress(db: D1Database, to: string): Promise<boolean> {
-    const row = await db.prepare(
-      "SELECT forward_address FROM retired_forward_address WHERE forward_address = ?",
-    ).bind(to.trim().toLowerCase()).first();
+    const row = await db
+      .prepare("SELECT forward_address FROM retired_forward_address WHERE forward_address = ?")
+      .bind(to.trim().toLowerCase())
+      .first();
     return row !== null;
   }
 
@@ -668,7 +676,11 @@ const FORWARD_ADDRESS_UNIQUE_RE =
   /UNIQUE constraint failed:\s*household_settings\.forward_address/i;
 
 function isForwardAddressConflict(err: unknown): boolean {
-  for (let cursor: unknown = err, depth = 0; cursor !== null && cursor !== undefined && depth < 5; depth++) {
+  for (
+    let cursor: unknown = err, depth = 0;
+    cursor !== null && cursor !== undefined && depth < 5;
+    depth++
+  ) {
     if (cursor instanceof Error) {
       if (FORWARD_ADDRESS_UNIQUE_RE.test(cursor.message)) return true;
       cursor = cursor.cause;

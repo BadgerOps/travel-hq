@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FloppyDisk, UserCircle } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { Person } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
+import { focusFirstInvalid } from "../components/FormField.js";
 import {
   PersonDetailFields,
   PersonDocumentFields,
@@ -73,8 +74,8 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
         <div className="page-title-group">
           <h3>You</h3>
           <p className="page-subline">
-            Your own details and travel documents, and the notifications this account
-            receives. Only you and a household admin can edit this.
+            Your own details and travel documents, and the notifications this account receives. Only
+            you and a household admin can edit this.
           </p>
         </div>
       </header>
@@ -129,14 +130,13 @@ function NoProfile() {
         No profile yet
       </span>
       <p className="card-body" style={{ margin: 0 }}>
-        Nobody in this household has added you as a person yet, so there is nothing here
-        to edit. Ask a household owner to add you from Settings — once they do, this page
-        becomes yours to keep up to date.
+        Nobody in this household has added you as a person yet, so there is nothing here to edit.
+        Ask a household owner to add you from Settings — once they do, this page becomes yours to
+        keep up to date.
       </p>
       <p className="card-body text-muted" style={{ margin: 0 }}>
-        If you were invited to a single shared trip, this is expected: you can see that
-        trip without being part of the household. Your notification settings below still
-        work either way.
+        If you were invited to a single shared trip, this is expected: you can see that trip without
+        being part of the household. Your notification settings below still work either way.
       </p>
     </div>
   );
@@ -157,6 +157,7 @@ function MeProfile({
   onSaved: (person: Person) => void;
 }) {
   const fields = usePersonFields(person);
+  const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -167,6 +168,7 @@ function MeProfile({
     const invalid = fields.validate();
     if (invalid) {
       setError(invalid);
+      focusFirstInvalid(formRef.current, ["displayName"]);
       return;
     }
     setBusy(true);
@@ -190,7 +192,7 @@ function MeProfile({
   }
 
   return (
-    <form noValidate onSubmit={submit} className="me-form">
+    <form ref={formRef} noValidate onSubmit={submit} className="me-form">
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
           {error}
@@ -210,8 +212,8 @@ function MeProfile({
       <section className="card settings-form" aria-label="Your documents">
         <h4>Your documents</h4>
         <p className="text-muted" style={{ margin: 0 }}>
-          Numbers are stored encrypted and shown masked. Revealing one is recorded in the
-          household activity log, marked as your own.
+          Numbers are stored encrypted and shown masked. Revealing one is recorded in the household
+          activity log, marked as your own.
         </p>
         <PersonDocumentFields
           idPrefix="me"

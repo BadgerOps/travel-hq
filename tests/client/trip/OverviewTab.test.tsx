@@ -1,24 +1,38 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OverviewTab } from "../../../src/client/trip/OverviewTab.js";
 import type { Booking } from "../../../src/client/api/types.js";
 
 const TRIP = {
-  id: "t1", title: "Wedding", destination: "Guerneville, CA",
-  startsOn: "2026-10-09", endsOn: "2026-10-11",
-  status: "planning" as const, notes: null, photoUrl: null,
+  id: "t1",
+  title: "Wedding",
+  destination: "Guerneville, CA",
+  startsOn: "2026-10-09",
+  endsOn: "2026-10-11",
+  status: "planning" as const,
+  notes: null,
+  photoUrl: null,
 };
 
 function booking(over: Record<string, unknown> = {}) {
   return {
-    id: "b1", tripId: "t1", kind: "flight", title: "DL1422 BOI → ATL",
+    id: "b1",
+    tripId: "t1",
+    kind: "flight",
+    title: "DL1422 BOI → ATL",
     location: null,
-    startsAt: "2026-10-10T05:30:00Z", startsAtTz: "America/Boise",
-    endsAt: "2026-10-10T11:00:00Z", endsAtTz: "America/New_York",
-    confirmationNumberMasked: "••••X4T2", costCents: 42_000,
-    pointsUsed: null, pointsProgram: null,
-    status: "booked" as const, details: {}, personIds: ["p1"],
+    startsAt: "2026-10-10T05:30:00Z",
+    startsAtTz: "America/Boise",
+    endsAt: "2026-10-10T11:00:00Z",
+    endsAtTz: "America/New_York",
+    confirmationNumberMasked: "••••X4T2",
+    costCents: 42_000,
+    pointsUsed: null,
+    pointsProgram: null,
+    status: "booked" as const,
+    details: {},
+    personIds: ["p1"],
     ...over,
   };
 }
@@ -55,12 +69,14 @@ describe("OverviewTab", () => {
   });
 
   it("surfaces site details so separate RV reservations are distinguishable", () => {
-    renderTab([booking({
-      kind: "lodging",
-      title: "Silverwood RV Park Reservation",
-      location: "Silverwood RV Park",
-      details: { propertyName: "Silverwood RV Park", site: "11", type: "RV" },
-    })]);
+    renderTab([
+      booking({
+        kind: "lodging",
+        title: "Silverwood RV Park Reservation",
+        location: "Silverwood RV Park",
+        details: { propertyName: "Silverwood RV Park", site: "11", type: "RV" },
+      }),
+    ]);
 
     expect(screen.getByText("Stay & car")).toBeInTheDocument();
     expect(screen.getByText("Site 11")).toBeInTheDocument();
@@ -117,9 +133,11 @@ describe("OverviewTab", () => {
         trip={TRIP}
         bookings={[booking()] as never}
         people={PEOPLE as never}
-        api={{
-          trips: { revealConfirmation: vi.fn(), itinerary: vi.fn(async () => []) },
-        } as never}
+        api={
+          {
+            trips: { revealConfirmation: vi.fn(), itinerary: vi.fn(async () => []) },
+          } as never
+        }
         onOpenTab={onOpenTab}
       />,
     );
@@ -129,5 +147,62 @@ describe("OverviewTab", () => {
       }),
     );
     expect(onOpenTab).toHaveBeenCalledWith("days", "2026-10-11");
+  });
+
+  it("renders rail checklist items in a semantic list with programmatic completion status", async () => {
+    render(
+      <OverviewTab
+        trip={TRIP}
+        bookings={[booking()] as never}
+        people={PEOPLE as never}
+        api={
+          {
+            trips: { revealConfirmation: vi.fn() },
+            checklist: {
+              list: vi.fn(async () => [
+                {
+                  id: "c1",
+                  tripId: "t1",
+                  label: "Check passports",
+                  doneAt: "2026-10-01T00:00:00Z",
+                },
+                { id: "c2", tripId: "t1", label: "Book airport parking", doneAt: null },
+              ]),
+            },
+          } as never
+        }
+      />,
+    );
+
+    const checklist = await screen.findByRole("region", { name: "Checklist" });
+    const list = within(checklist).getByRole("list");
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+
+    expect(items[0]).toHaveTextContent("Completed: Check passports");
+    expect(items[0]!.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+    expect(items[1]).toHaveTextContent("Not completed: Book airport parking");
+    expect(items[1]!.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("marks rail traveler PersonChips decorative while keeping standalone booking chips accessible", () => {
+    render(
+      <OverviewTab
+        trip={TRIP}
+        bookings={[booking()] as never}
+        people={PEOPLE as never}
+        travelers={[{ id: "p1", displayName: "Badger", passportExpiry: null }] as never}
+        api={{ trips: { revealConfirmation: vi.fn() } } as never}
+      />,
+    );
+
+    const travelersRail = screen.getByRole("region", { name: "Travelers" });
+    const railChip = travelersRail.querySelector(".person-chip");
+    expect(railChip).toHaveAttribute("aria-hidden", "true");
+    expect(railChip).not.toHaveAttribute("title");
+
+    const bookingRow = screen.getByText("DL1422 BOI → ATL").closest(".booking-row") as HTMLElement;
+    expect(within(bookingRow).getByText("Badger")).toHaveClass("sr-only");
   });
 });

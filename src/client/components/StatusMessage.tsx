@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 export type StatusMessageVariant = "status" | "alert";
 
@@ -13,6 +13,8 @@ export function StatusMessage({
   className,
   style,
   title,
+  tabIndex,
+  ref,
   children,
 }: {
   variant?: StatusMessageVariant;
@@ -20,14 +22,50 @@ export function StatusMessage({
   className?: string;
   style?: CSSProperties;
   title?: string;
+  tabIndex?: number;
+  ref?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
-  const Tag = as;
   const resolvedClassName = className ?? (variant === "alert" ? "warning" : "text-muted");
+  if (as === "span") {
+    return (
+      <span
+        ref={ref as Ref<HTMLSpanElement>}
+        role={variant}
+        className={resolvedClassName}
+        style={style}
+        title={title}
+        tabIndex={tabIndex}
+      >
+        {children}
+      </span>
+    );
+  }
+  if (as === "div") {
+    return (
+      <div
+        ref={ref as Ref<HTMLDivElement>}
+        role={variant}
+        className={resolvedClassName}
+        style={style}
+        title={title}
+        tabIndex={tabIndex}
+      >
+        {children}
+      </div>
+    );
+  }
   return (
-    <Tag role={variant} className={resolvedClassName} style={style} title={title}>
+    <p
+      ref={ref as Ref<HTMLParagraphElement>}
+      role={variant}
+      className={resolvedClassName}
+      style={style}
+      title={title}
+      tabIndex={tabIndex}
+    >
       {children}
-    </Tag>
+    </p>
   );
 }
 

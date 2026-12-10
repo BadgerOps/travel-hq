@@ -36,7 +36,11 @@ describe("worker smoke", () => {
       .bind("hh-assets", "u-assets", "owner")
       .run();
 
-    const devEnv = { ...env, TRAVEL_HQ_ENV: "development", TRAVEL_HQ_DEV_EMAIL: "assets-check@example.com" };
+    const devEnv = {
+      ...env,
+      TRAVEL_HQ_ENV: "development",
+      TRAVEL_HQ_DEV_EMAIL: "assets-check@example.com",
+    };
     const res = await worker.fetch(new Request("http://x/api/me"), devEnv, {} as ExecutionContext);
 
     expect(res.status).toBe(200);

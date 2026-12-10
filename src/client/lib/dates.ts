@@ -157,11 +157,7 @@ export function formatDayLabel(isoDate: string): string {
  * current year's wedding "Oct 9–11" and next spring's Kauai "Mar 20–28, 2027".
  * A missing or equal `endsOn` collapses to the single day ("Oct 9").
  */
-export function formatDateRange(
-  startsOn: string,
-  endsOn: string | null,
-  today: string,
-): string {
+export function formatDateRange(startsOn: string, endsOn: string | null, today: string): string {
   const refYear = Number(today.slice(0, 4));
   const s = utcDate(startsOn);
   const sYear = s.getUTCFullYear();
@@ -226,17 +222,18 @@ export function formatBookingWhen(
   if (!b.startsAt) {
     const details =
       b.details !== null && typeof b.details === "object"
-        ? b.details as Record<string, unknown>
+        ? (b.details as Record<string, unknown>)
         : {};
     const start = typeof details.checkInDate === "string" ? details.checkInDate : null;
     const end = typeof details.checkOutDate === "string" ? details.checkOutDate : null;
     if (start) {
-      const format = (value: string) => new Intl.DateTimeFormat("en-US", {
-        timeZone: "UTC",
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }).format(new Date(`${value}T00:00:00Z`));
+      const format = (value: string) =>
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: "UTC",
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }).format(new Date(`${value}T00:00:00Z`));
       return end ? `${format(start)} → ${format(end)}` : format(start);
     }
     return emptyLabel;
@@ -281,8 +278,7 @@ function offsetAt(instant: number, timeZone: string): number {
     second: "2-digit",
   }).formatToParts(new Date(instant));
 
-  const read = (type: string): number =>
-    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const read = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? "0");
 
   const asUtc = Date.UTC(
     read("year"),

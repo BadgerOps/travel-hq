@@ -40,7 +40,7 @@
 
           # Regenerate after changing package-lock.json:
           #   nix run nixpkgs#prefetch-npm-deps -- package-lock.json
-          npmDepsHash = "sha256-jGQfxlcS3snjVrAUly0aW57sC2erL2kA9YFUBaNf/a0=";
+          npmDepsHash = "sha256-eS1ZrH+Guuuj/y+bi/7ggRM6xQTlmZ+zHPTPwrcKLxI=";
 
           nodejs = pkgs.nodejs_22;
 

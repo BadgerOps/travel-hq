@@ -28,7 +28,10 @@ export class ItineraryRepo extends BookingAwareRepo {
     // People are household records; a collaborating household has no view
     // of the trip household's people (#96).
     if (this.isCollaborator) throw new NotFoundError("Person not found in this household");
-    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    const trip = await this.get<{ id: string }>(
+      "SELECT id FROM trip WHERE {scope} AND id = ?2",
+      tripId,
+    );
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
     const person = await this.get<{ id: string }>(
@@ -66,7 +69,10 @@ export class ItineraryRepo extends BookingAwareRepo {
    */
   async forTrip(tripId: string): Promise<ItineraryDay[]> {
     this.assertCollaborationTrip(tripId);
-    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    const trip = await this.get<{ id: string }>(
+      "SELECT id FROM trip WHERE {scope} AND id = ?2",
+      tripId,
+    );
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
     const v = this.visibleSql("b", 3);
@@ -121,35 +127,41 @@ export class ItineraryRepo extends BookingAwareRepo {
       rows.filter((row) => this.ownsRow(row)).map((row) => row.id),
     );
 
-    const converted = await Promise.all(rows.map(async (r) => {
-      let dates: string[];
-      let booking: Booking;
-      try {
-        // starts_at is non-null by the query; its tz is guaranteed paired
-        // with it by BookingRepo.create() for any row written through the
-        // API -- but not for a row inserted directly by hand.
-        booking = await this.bookingFrom(r, peopleByBooking.get(r.id) ?? []);
-        dates = itineraryDates(booking);
-      } catch (err) {
-        console.error(
-          `[ItineraryRepo] skipping booking ${r.id} in day view: cannot format row`,
-          err,
-        );
-        return null;
-      }
-      return { dates, booking };
-    }));
+    const converted = await Promise.all(
+      rows.map(async (r) => {
+        let dates: string[];
+        let booking: Booking;
+        try {
+          // starts_at is non-null by the query; its tz is guaranteed paired
+          // with it by BookingRepo.create() for any row written through the
+          // API -- but not for a row inserted directly by hand.
+          booking = await this.bookingFrom(r, peopleByBooking.get(r.id) ?? []);
+          dates = itineraryDates(booking);
+        } catch (err) {
+          console.error(
+            `[ItineraryRepo] skipping booking ${r.id} in day view: cannot format row`,
+            err,
+          );
+          return null;
+        }
+        return { dates, booking };
+      }),
+    );
 
     for (const item of converted) {
       if (!item) continue;
       const { dates, booking } = item;
       for (const [index, date] of dates.entries()) {
         const list = byDate.get(date) ?? [];
-        list.push(dates.length === 1 ? booking : {
-          ...booking,
-          itineraryPosition:
-            index === 0 ? "start" : index === dates.length - 1 ? "end" : "ongoing",
-        });
+        list.push(
+          dates.length === 1
+            ? booking
+            : {
+                ...booking,
+                itineraryPosition:
+                  index === 0 ? "start" : index === dates.length - 1 ? "end" : "ongoing",
+              },
+        );
         byDate.set(date, list);
       }
     }
@@ -163,7 +175,7 @@ export class ItineraryRepo extends BookingAwareRepo {
 function itineraryDates(booking: Booking): string[] {
   const details =
     booking.details !== null && typeof booking.details === "object"
-      ? booking.details as Record<string, unknown>
+      ? (booking.details as Record<string, unknown>)
       : {};
   const start =
     booking.kind === "lodging" && typeof details.checkInDate === "string"

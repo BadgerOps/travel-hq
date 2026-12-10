@@ -4,10 +4,7 @@ import {
   LiveAnnouncerProvider,
   useAnnounce,
 } from "../../../src/client/components/LiveAnnouncer.js";
-import {
-  LoadingState,
-  StatusMessage,
-} from "../../../src/client/components/StatusMessage.js";
+import { LoadingState, StatusMessage } from "../../../src/client/components/StatusMessage.js";
 
 function Harness() {
   const announce = useAnnounce();

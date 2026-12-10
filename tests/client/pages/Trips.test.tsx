@@ -106,27 +106,29 @@ describe("Trips", () => {
 
   it("shows pending imports on the trips screen", async () => {
     const api = makeApi();
-    api.imports.pending.mockResolvedValueOnce([{
-      id: "draft-1",
-      inboundEmailId: "email-1",
-      title: "Silverwood RV Park Reservation",
-      kind: "other" as const,
-      location: null,
-      startsAt: "2026-07-29T13:00:00.000Z",
-      startsAtTz: "America/Boise",
-      endsAt: "2026-07-30T10:00:00.000Z",
-      endsAtTz: "America/Boise",
-      confirmationNumber: null,
-      extractionSource: "ai" as const,
-      localStartsOn: "2026-07-29",
-      localEndsOn: "2026-07-30",
-      source: {
-        from: "sid@example.com",
-        subject: "Fwd: Your Silverwood RV Park Reservation",
-        receivedAt: "2026-07-27T19:28:40.411Z",
+    api.imports.pending.mockResolvedValueOnce([
+      {
+        id: "draft-1",
+        inboundEmailId: "email-1",
+        title: "Silverwood RV Park Reservation",
+        kind: "other" as const,
+        location: null,
+        startsAt: "2026-07-29T13:00:00.000Z",
+        startsAtTz: "America/Boise",
+        endsAt: "2026-07-30T10:00:00.000Z",
+        endsAtTz: "America/Boise",
+        confirmationNumber: null,
+        extractionSource: "ai" as const,
+        localStartsOn: "2026-07-29",
+        localEndsOn: "2026-07-30",
+        source: {
+          from: "sid@example.com",
+          subject: "Fwd: Your Silverwood RV Park Reservation",
+          receivedAt: "2026-07-27T19:28:40.411Z",
+        },
+        suggestedTrip: null,
       },
-      suggestedTrip: null,
-    }] as never);
+    ] as never);
     renderTrips(api);
 
     expect(await screen.findByTestId("pending-import-card")).toHaveTextContent(
@@ -156,9 +158,7 @@ describe("Trips", () => {
     await userEvent.click(screen.getByRole("button", { name: /Badger/ }));
     await userEvent.click(screen.getByRole("button", { name: /save trip/i }));
 
-    expect(api.trips.create).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Kauai" }),
-    );
+    expect(api.trips.create).toHaveBeenCalledWith(expect.objectContaining({ title: "Kauai" }));
     // The trip and its roster are two calls; the second is what makes the
     // day view able to filter by person at all.
     expect(api.trips.addTraveler).toHaveBeenCalledWith("t2", "p1");

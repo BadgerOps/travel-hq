@@ -133,6 +133,10 @@ export async function initialHouseholdKeyStatement(
 }
 
 /** The HouseholdCipher for one household, backed by its `household_key` rows. */
-export function householdCipher(db: D1Database, householdId: string, kek: Keyring): HouseholdCipher {
+export function householdCipher(
+  db: D1Database,
+  householdId: string,
+  kek: Keyring,
+): HouseholdCipher {
   return new HouseholdCipher(householdId, kek, new HouseholdKeyStore(db, householdId, kek));
 }

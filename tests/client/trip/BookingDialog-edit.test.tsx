@@ -63,9 +63,7 @@ describe("BookingDialog in edit mode", () => {
   it("opens on the booking's own kind and values", () => {
     renderEdit();
     expect(screen.getByRole("radio", { name: "Activity" })).toBeChecked();
-    expect(screen.getByLabelText("Title")).toHaveValue(
-      "Going-to-the-Sun Road Red Bus tour",
-    );
+    expect(screen.getByLabelText("Title")).toHaveValue("Going-to-the-Sun Road Red Bus tour");
     expect(screen.getByLabelText(/Venue/)).toHaveValue("Glacier Red Bus Tours");
     expect(screen.getByLabelText("Pickup time")).toHaveValue("1:30 PM");
     expect(screen.getByLabelText("Cost")).toHaveValue("125.00");

@@ -11,6 +11,7 @@ import { initTheme } from "./lib/theme.js";
 
 initTheme();
 import { createRoot } from "react-dom/client";
+import { IconContext } from "@phosphor-icons/react";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
 import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
@@ -43,10 +44,15 @@ const inviteToken = onInvitePage ? takeInviteToken() : null;
 // A household trip invite (#96) is /trip-invite#<token>: same rule. Unlike an
 // account invite it renders INSIDE the signed-in app -- it is accepted for
 // the active household, by one of its owners.
-const tripInviteToken = window.location.pathname === TRIP_INVITE_PATH ? takeTripInviteToken() : null;
+const tripInviteToken =
+  window.location.pathname === TRIP_INVITE_PATH ? takeTripInviteToken() : null;
 
 createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>{onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}</React.StrictMode>,
+  <React.StrictMode>
+    <IconContext.Provider value={{ "aria-hidden": true, focusable: "false" }}>
+      {onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}
+    </IconContext.Provider>
+  </React.StrictMode>,
 );
 
 // PROD-only so dev HMR never fights a cached shell. The registration itself is

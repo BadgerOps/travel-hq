@@ -2,11 +2,12 @@ import { describe, it, expect, vi } from "vitest";
 import { createApi } from "../../../src/client/api/client.js";
 
 function mockFetch(body: unknown, status = 200) {
-  return vi.fn(async () =>
-    new Response(status === 204 ? null : JSON.stringify(body), {
-      status,
-      headers: { "content-type": "application/json" },
-    }),
+  return vi.fn(
+    async () =>
+      new Response(status === 204 ? null : JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
   );
 }
 
@@ -124,10 +125,7 @@ describe("api client writes", () => {
     const fetchMock = mockFetch(null, 204);
     const api = createApi({ fetch: fetchMock, baseUrl: "" });
     await api.trips.addTraveler("a/../b", "p1");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/trips/a%2F..%2Fb/people/p1",
-      expect.anything(),
-    );
+    expect(fetchMock).toHaveBeenCalledWith("/api/trips/a%2F..%2Fb/people/p1", expect.anything());
   });
 });
 

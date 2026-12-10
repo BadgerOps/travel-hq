@@ -20,9 +20,7 @@ async function makeSubscription(): Promise<WebPushSubscription> {
   const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
     "deriveBits",
   ])) as CryptoKeyPair;
-  const raw = new Uint8Array(
-    (await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer,
-  );
+  const raw = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
   return {
     endpoint: ENDPOINT,
     keys: {
@@ -385,9 +383,7 @@ describe("sendPush — what it logs", () => {
   it("does not echo a push service's error body into the log line", async () => {
     const subscription = await makeSubscription();
     const { lines, logger } = capturingLogger();
-    const { fetchImpl } = stubFetch(
-      new Response(`rejected for ${ENDPOINT}`, { status: 400 }),
-    );
+    const { fetchImpl } = stubFetch(new Response(`rejected for ${ENDPOINT}`, { status: 400 }));
 
     const result = await sendPush({
       subscription,

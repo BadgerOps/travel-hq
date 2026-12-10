@@ -15,7 +15,9 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM user");
   const now = new Date().toISOString();
   for (const id of ["hh-a", "hh-b"]) {
-    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(id, id, now).run();
+    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+      .bind(id, id, now)
+      .run();
   }
   // person.user_id is a real foreign key, so every account a test links a row
   // to has to exist first.
@@ -26,7 +28,8 @@ beforeEach(async () => {
     ["u-other", "someone@example.com"],
   ]) {
     await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES (?,?,?)")
-      .bind(id, email, now).run();
+      .bind(id, email, now)
+      .run();
   }
 });
 
@@ -66,12 +69,19 @@ describe("PersonRepo", () => {
     expect(first).toBeDefined();
     expect(second?.id).toBe(first?.id);
     expect(first).toMatchObject({ displayName: "Sid" });
-    expect(await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM person WHERE household_id = ? AND user_id = ?",
-    ).bind("hh-a", "u1").first()).toEqual({ count: 1 });
+    expect(
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM person WHERE household_id = ? AND user_id = ?",
+      )
+        .bind("hh-a", "u1")
+        .first(),
+    ).toEqual({ count: 1 });
     // And no second person row appeared alongside the adopted one.
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM person WHERE household_id = ?")
-      .bind("hh-a").first()).toEqual({ count: 1 });
+    expect(
+      await env.DB.prepare("SELECT COUNT(*) AS count FROM person WHERE household_id = ?")
+        .bind("hh-a")
+        .first(),
+    ).toEqual({ count: 1 });
   });
 
   /**
@@ -84,8 +94,11 @@ describe("PersonRepo", () => {
   it("returns nothing, and CREATES nothing, when no row matches the signed-in user", async () => {
     const repo = new PersonRepo(env.DB, ctxA, ring);
     expect(await repo.ensureCurrentUser("guest@example.com")).toBeUndefined();
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM person WHERE household_id = ?")
-      .bind("hh-a").first()).toEqual({ count: 0 });
+    expect(
+      await env.DB.prepare("SELECT COUNT(*) AS count FROM person WHERE household_id = ?")
+        .bind("hh-a")
+        .first(),
+    ).toEqual({ count: 0 });
   });
 
   it("does not adopt a row that another account has already claimed", async () => {
@@ -93,12 +106,16 @@ describe("PersonRepo", () => {
       displayName: "Ava",
       email: "ava@example.com",
     });
-    await env.DB.prepare("UPDATE person SET user_id = ? WHERE id = ?").bind("u-other", person.id).run();
+    await env.DB.prepare("UPDATE person SET user_id = ? WHERE id = ?")
+      .bind("u-other", person.id)
+      .run();
 
-    expect(await new PersonRepo(env.DB, ctxA, ring).ensureCurrentUser("ava@example.com"))
-      .toBeUndefined();
-    expect(await env.DB.prepare("SELECT user_id FROM person WHERE id = ?").bind(person.id).first())
-      .toMatchObject({ user_id: "u-other" });
+    expect(
+      await new PersonRepo(env.DB, ctxA, ring).ensureCurrentUser("ava@example.com"),
+    ).toBeUndefined();
+    expect(
+      await env.DB.prepare("SELECT user_id FROM person WHERE id = ?").bind(person.id).first(),
+    ).toMatchObject({ user_id: "u-other" });
   });
 
   /**
@@ -115,8 +132,9 @@ describe("PersonRepo", () => {
 
     const mine = await viewer.ensureCurrentUser("teen@example.com");
     expect(mine).toMatchObject({ displayName: "Teen" });
-    expect(await env.DB.prepare("SELECT user_id FROM person WHERE id = ?").bind(mine!.id).first())
-      .toMatchObject({ user_id: "u-teen" });
+    expect(
+      await env.DB.prepare("SELECT user_id FROM person WHERE id = ?").bind(mine!.id).first(),
+    ).toMatchObject({ user_id: "u-teen" });
   });
 
   it("never adopts a row belonging to another household", async () => {
@@ -124,14 +142,17 @@ describe("PersonRepo", () => {
       displayName: "Bo",
       email: "shared@example.com",
     });
-    expect(await new PersonRepo(env.DB, ctxA, ring).ensureCurrentUser("shared@example.com"))
-      .toBeUndefined();
+    expect(
+      await new PersonRepo(env.DB, ctxA, ring).ensureCurrentUser("shared@example.com"),
+    ).toBeUndefined();
   });
 
   it("isolates people by household", async () => {
     await new PersonRepo(env.DB, ctxA, ring).create({ displayName: "Ava" });
     await new PersonRepo(env.DB, ctxB, ring).create({ displayName: "Bo" });
-    expect((await new PersonRepo(env.DB, ctxA, ring).list()).map((p) => p.displayName)).toEqual(["Ava"]);
+    expect((await new PersonRepo(env.DB, ctxA, ring).list()).map((p) => p.displayName)).toEqual([
+      "Ava",
+    ]);
   });
 
   it("reveals a document only through revealDocument", async () => {
@@ -148,7 +169,9 @@ describe("PersonRepo", () => {
     const owner = new PersonRepo(env.DB, ctxA, ring);
     const person = await owner.create({ displayName: "Ava", passportNumber: "C03X72119" });
     const viewer = new PersonRepo(env.DB, { ...ctxA, role: "viewer" }, ring);
-    await expect(viewer.revealDocument(person.id, "passport_number")).rejects.toThrow(ForbiddenError);
+    await expect(viewer.revealDocument(person.id, "passport_number")).rejects.toThrow(
+      ForbiddenError,
+    );
   });
 
   it("revealDocument 404s for a person outside the household", async () => {
@@ -164,7 +187,11 @@ describe("PersonRepo", () => {
 
   it("update leaves an absent field unchanged, clears on null, replaces on string", async () => {
     const repo = new PersonRepo(env.DB, ctxA, ring);
-    const person = await repo.create({ displayName: "Ava", passportNumber: "C03X72119", notes: "keep" });
+    const person = await repo.create({
+      displayName: "Ava",
+      passportNumber: "C03X72119",
+      notes: "keep",
+    });
     await repo.update(person.id, { knownTravelerNumber: "KTN999999" });
     expect((await repo.revealDocument(person.id, "passport_number")).value).toBe("C03X72119"); // untouched
     expect((await repo.revealDocument(person.id, "known_traveler_number")).value).toBe("KTN999999");
@@ -179,10 +206,12 @@ describe("PersonRepo", () => {
       email: "old@example.com",
       phone: "+1 208 555 0100",
     });
-    expect(await repo.update(person.id, {
-      email: "ava@example.com",
-      phone: null,
-    })).toMatchObject({
+    expect(
+      await repo.update(person.id, {
+        email: "ava@example.com",
+        phone: null,
+      }),
+    ).toMatchObject({
       email: "ava@example.com",
       phone: null,
     });
@@ -191,7 +220,9 @@ describe("PersonRepo", () => {
   it("update rejects a masked value handed back as plaintext", async () => {
     const repo = new PersonRepo(env.DB, ctxA, ring);
     const person = await repo.create({ displayName: "Ava", passportNumber: "C03X72119" });
-    await expect(repo.update(person.id, { passportNumber: "••••2119" })).rejects.toThrow(ValidationError);
+    await expect(repo.update(person.id, { passportNumber: "••••2119" })).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it("update 404s for a person outside the household", async () => {

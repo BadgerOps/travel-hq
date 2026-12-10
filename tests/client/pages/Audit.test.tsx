@@ -66,9 +66,7 @@ describe("Audit", () => {
     expect(
       list.getByText(/owner@example\.com revealed the passport number on somebody else's record/),
     ).toBeInTheDocument();
-    expect(
-      list.getByText(/revealed the confirmation number on a booking/),
-    ).toBeInTheDocument();
+    expect(list.getByText(/revealed the confirmation number on a booking/)).toBeInTheDocument();
     expect(list.getByText(/added a person to the household/)).toBeInTheDocument();
     // The field NAMES, joined into prose — never a value.
     expect(
@@ -85,9 +83,9 @@ describe("Audit", () => {
     ]);
     render(<Audit api={api} />);
 
-    const items = within(await screen.findByRole("list", { name: "Household activity" })).getAllByRole(
-      "listitem",
-    );
+    const items = within(
+      await screen.findByRole("list", { name: "Household activity" }),
+    ).getAllByRole("listitem");
     const self = items.find((li) => li.dataset.self === "true")!;
     const other = items.find((li) => li.dataset.self === "false")!;
 
@@ -167,9 +165,7 @@ describe("Audit", () => {
   it("states that values are never stored, and never renders one", async () => {
     render(
       <Audit
-        api={onePage([
-          entry({ id: "a1", event: "document_reveal", field: "passport_number" }),
-        ])}
+        api={onePage([entry({ id: "a1", event: "document_reveal", field: "passport_number" })])}
       />,
     );
     await screen.findByRole("list", { name: "Household activity" });
@@ -177,7 +173,13 @@ describe("Audit", () => {
   });
 
   it("reports a failed load instead of sitting on Loading…", async () => {
-    const api = { audit: { activity: vi.fn(async () => { throw new Error("boom"); }) } } as never;
+    const api = {
+      audit: {
+        activity: vi.fn(async () => {
+          throw new Error("boom");
+        }),
+      },
+    } as never;
     render(<Audit api={api} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Something went wrong/);
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();

@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import {
-  Check,
-  Copy,
-  EnvelopeSimple,
-  FileArrowUp,
-  UploadSimple,
-} from "@phosphor-icons/react";
+import { Check, Copy, EnvelopeSimple, FileArrowUp, UploadSimple } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type { FileImportResult } from "../api/types.js";
 import { useCanWrite } from "../api/identity.js";
@@ -15,6 +9,7 @@ import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { useAnnounce } from "../components/LiveAnnouncer.js";
+import { Tab, TabList, TabPanel, Tabs } from "../components/Tabs.js";
 import { errorMessage } from "../lib/errors.js";
 import "./import.css";
 
@@ -48,29 +43,26 @@ export function Import({
   }, [initialTab]);
 
   useEffect(() => {
+    void queueRefresh;
     if (!canWrite) return;
     let cancelled = false;
     // The forward chip is informational. Reading settings can 403 for admins
     // (owner-only), and test harnesses stub a partial api — fall back to the
     // static chip in both cases.
-    api.settings
-      ?.get()
-      .then(
-        (settings) => {
-          if (!cancelled) setForwardAddress(settings.forwardAddress);
-        },
-        () => {},
-      );
-    api.inboundEmails
-      ?.list()
-      .then(
-        (rows) => {
-          if (!cancelled) {
-            setFailedCount(rows.filter((row) => row.status === "failed").length);
-          }
-        },
-        () => {},
-      );
+    api.settings?.get().then(
+      (settings) => {
+        if (!cancelled) setForwardAddress(settings.forwardAddress);
+      },
+      () => {},
+    );
+    api.inboundEmails?.list().then(
+      (rows) => {
+        if (!cancelled) {
+          setFailedCount(rows.filter((row) => row.status === "failed").length);
+        }
+      },
+      () => {},
+    );
     return () => {
       cancelled = true;
     };
@@ -133,9 +125,7 @@ export function Import({
       <header className="page-header">
         <div className="page-title-group">
           <h3>Import bookings</h3>
-          <p className="page-subline">
-            Three ways in — everything lands as a draft for review
-          </p>
+          <p className="page-subline">Three ways in — everything lands as a draft for review</p>
         </div>
         <div className="page-actions import-methods">
           <span className="tag tag-outline import-chip">
@@ -188,46 +178,32 @@ export function Import({
           </p>
         </div>
       ) : (
-        <>
-          <div
-            className="seg import-tabs"
-            role="radiogroup"
-            aria-label="Import views"
-          >
-            <label className="seg-opt">
-              <input
-                type="radio"
-                name="import-tab"
-                value="upload"
-                checked={tab === "upload"}
-                onChange={() => selectTab("upload")}
-              />
-              Upload &amp; review
-            </label>
-            <label className="seg-opt">
-              <input
-                type="radio"
-                name="import-tab"
-                value="extractions"
-                checked={tab === "extractions"}
-                onChange={() => selectTab("extractions")}
-              />
+        <Tabs value={tab} onChange={selectTab}>
+          <TabList className="seg import-tabs" aria-label="Import views">
+            <Tab value="upload">Upload &amp; review</Tab>
+            <Tab value="extractions">
               Email extractions
               {failedCount > 0 && (
-                <span className="import-tab-badge" aria-label={`${failedCount} failed`}>
+                <span
+                  className="import-tab-badge"
+                  role="status"
+                  aria-label={`${failedCount} failed`}
+                >
                   {failedCount} failed
                 </span>
               )}
-            </label>
-          </div>
+            </Tab>
+          </TabList>
 
-          {tab === "extractions" ? (
+          <TabPanel value="extractions">
             <EmailExtractionsView
               api={api}
               onExtracted={() => setQueueRefresh((value) => value + 1)}
               onReviewDrafts={() => selectTab("upload")}
             />
-          ) : (
+          </TabPanel>
+
+          <TabPanel value="upload">
             <div className="import-grid">
               <section className="import-pane">
                 <h6 className="section-kicker">Upload a confirmation</h6>
@@ -272,8 +248,8 @@ export function Import({
                     )}
                   </label>
                   <p className="import-note">
-                    Travel HQ reads the file with your configured extraction model. Nothing
-                    writes silently — every booking waits below as a draft.
+                    Travel HQ reads the file with your configured extraction model. Nothing writes
+                    silently — every booking waits below as a draft.
                   </p>
                   <button type="submit" className="btn btn-primary" disabled={busy}>
                     <UploadSimple size={14} />
@@ -293,13 +269,14 @@ export function Import({
                 {result?.status === "extracted" && (
                   <div className="import-fresh">
                     <h4>
-                      {result.bookings.length}{" "}
-                      {result.bookings.length === 1 ? "draft" : "drafts"} ready for review
+                      {result.bookings.length} {result.bookings.length === 1 ? "draft" : "drafts"}{" "}
+                      ready for review
                     </h4>
                     <p className="text-muted">Check each booking before adding it to a trip.</p>
                     <div className="import-draft-list">
                       {result.bookings.map((booking, index) => (
                         <DraftBookingCard
+                          // biome-ignore lint/suspicious/noArrayIndexKey: extracted preview bookings have no persistent ID
                           key={`${result.inboundEmailId}-${index}`}
                           booking={booking}
                         />
@@ -310,16 +287,16 @@ export function Import({
 
                 {result?.status === "received" && (
                   <p className="import-note" role="status">
-                    The import was saved and is waiting for extraction. It will appear in
-                    Email extractions while it is queued.
+                    The import was saved and is waiting for extraction. It will appear in Email
+                    extractions while it is queued.
                   </p>
                 )}
 
                 <ImportReviewQueue api={api} refreshToken={queueRefresh} />
               </section>
             </div>
-          )}
-        </>
+          </TabPanel>
+        </Tabs>
       )}
     </>
   );

@@ -16,9 +16,7 @@ import { IdentityProvider } from "../../../src/client/api/identity.js";
 import type { DecisionGroup } from "../../../src/server/repos/decision.js";
 
 function politeRegion(): HTMLElement {
-  const matches = screen
-    .getAllByRole("status")
-    .filter((el) => el.classList.contains("sr-only"));
+  const matches = screen.getAllByRole("status").filter((el) => el.classList.contains("sr-only"));
   expect(matches).toHaveLength(1);
   return matches[0]!;
 }
@@ -59,18 +57,14 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     expect(btn).toHaveFocus();
 
     fireEvent.click(btn);
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Forwarding address copied."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Forwarding address copied."));
     expect(btn).toHaveFocus();
     expect(btn).toHaveAccessibleName(/Forward to trip@thetravelhq\.app/i);
 
     // Clicking copy a second time still announces politely.
     fireEvent.click(btn);
     expect(copy).toHaveBeenCalledTimes(2);
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Forwarding address copied."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Forwarding address copied."));
     expect(btn).toHaveFocus();
   });
 
@@ -82,9 +76,7 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     });
     const api = createApi();
     api.calendarFeeds.list = vi.fn().mockResolvedValue([]);
-    api.calendarFeeds.create = vi
-      .fn()
-      .mockResolvedValue({ id: "f1", token: "secret-tok" });
+    api.calendarFeeds.create = vi.fn().mockResolvedValue({ id: "f1", token: "secret-tok" });
 
     render(
       <LiveAnnouncerProvider>
@@ -97,24 +89,18 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Create feed" }));
 
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Calendar feed Phone created."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Calendar feed Phone created."));
 
     const copyBtn = await screen.findByRole("button", { name: "Copy URL" });
     copyBtn.focus();
     fireEvent.click(copyBtn);
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Calendar feed URL copied."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Calendar feed URL copied."));
     expect(copyBtn).toHaveFocus();
     expect(copyBtn).toHaveAccessibleName("Copy URL");
 
     fireEvent.click(copyBtn);
     expect(copy).toHaveBeenCalledTimes(2);
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Calendar feed URL copied."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Calendar feed URL copied."));
     expect(copyBtn).toHaveFocus();
   });
 
@@ -212,21 +198,15 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     await screen.findByText("Hilton");
 
     fireEvent.click(screen.getByRole("button", { name: /^Top pick/ }));
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Vote saved for Hilton."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Vote saved for Hilton."));
 
     fireEvent.click(screen.getByRole("button", { name: "Choose Hilton" }));
     await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent(
-        "Hilton chosen and added to itinerary.",
-      ),
+      expect(politeRegion()).toHaveTextContent("Hilton chosen and added to itinerary."),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Delete decision" }));
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Deleted decision Hotel."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Deleted decision Hotel."));
   });
 
   it("BookingSharingControl announces when sharing settings are saved", async () => {
@@ -259,9 +239,7 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     );
 
     fireEvent.click(screen.getByRole("switch"));
-    await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent("Booking sharing saved: shared."),
-    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Booking sharing saved: shared."));
   });
 
   it("NotificationsCard renders loading state with role='status' and announces test notification results", async () => {
@@ -298,9 +276,7 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     );
 
     expect(
-      screen
-        .getAllByRole("status")
-        .some((el) => el.textContent === "Checking this device…"),
+      screen.getAllByRole("status").some((el) => el.textContent === "Checking this device…"),
     ).toBe(true);
 
     resolvePrefs!({
@@ -321,9 +297,7 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     fireEvent.click(sendBtn);
 
     await waitFor(() =>
-      expect(politeRegion()).toHaveTextContent(
-        "Test notification delivered to 1 device.",
-      ),
+      expect(politeRegion()).toHaveTextContent("Test notification delivered to 1 device."),
     );
   });
 
@@ -338,7 +312,11 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     unmount();
 
     const failingApi = {
-      trips: { list: vi.fn(async () => { throw new Error("Network down"); }) },
+      trips: {
+        list: vi.fn(async () => {
+          throw new Error("Network down");
+        }),
+      },
       people: { list: vi.fn(async () => []) },
       imports: { list: vi.fn(async () => []) },
     };
@@ -395,9 +373,7 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     );
     expect(screen.getByRole("status")).toHaveTextContent("Loading…");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /AI usage is unavailable/i,
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/AI usage is unavailable/i);
 
     fireEvent.click(await screen.findByRole("button", { name: /Remove/i }));
     expect(screen.getByRole("status")).toHaveTextContent(
