@@ -317,5 +317,12 @@ describe("DayView", () => {
     const flightCard = screen.getByText("Shared flight").closest(".booking-row") as HTMLElement;
     expect(within(flightCard).getByTitle("Badger")).toBeInTheDocument();
     expect(within(flightCard).getByTitle("Ava")).toBeInTheDocument();
+    expect(within(flightCard).getByText("Badger")).toHaveClass("sr-only");
+    expect(within(flightCard).getByText("Ava")).toHaveClass("sr-only");
+
+    const avaFilter = screen.getByRole("button", { name: "Ava" });
+    const filterChip = avaFilter.querySelector(".person-chip");
+    expect(filterChip).toHaveAttribute("aria-hidden", "true");
+    expect(filterChip).not.toHaveAttribute("title");
   });
 });

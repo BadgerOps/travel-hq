@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OverviewTab } from "../../../src/client/trip/OverviewTab.js";
 import type { Booking } from "../../../src/client/api/types.js";
@@ -129,5 +129,55 @@ describe("OverviewTab", () => {
       }),
     );
     expect(onOpenTab).toHaveBeenCalledWith("days", "2026-10-11");
+  });
+
+  it("renders rail checklist items in a semantic list with programmatic completion status", async () => {
+    render(
+      <OverviewTab
+        trip={TRIP}
+        bookings={[booking()] as never}
+        people={PEOPLE as never}
+        api={{
+          trips: { revealConfirmation: vi.fn() },
+          checklist: {
+            list: vi.fn(async () => [
+              { id: "c1", tripId: "t1", label: "Check passports", doneAt: "2026-10-01T00:00:00Z" },
+              { id: "c2", tripId: "t1", label: "Book airport parking", doneAt: null },
+            ]),
+          },
+        } as never}
+      />,
+    );
+
+    const checklist = await screen.findByRole("region", { name: "Checklist" });
+    const list = within(checklist).getByRole("list");
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+
+    expect(items[0]).toHaveTextContent("Completed: Check passports");
+    expect(items[0]!.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+    expect(items[1]).toHaveTextContent("Not completed: Book airport parking");
+    expect(items[1]!.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("marks rail traveler PersonChips decorative while keeping standalone booking chips accessible", () => {
+    render(
+      <OverviewTab
+        trip={TRIP}
+        bookings={[booking()] as never}
+        people={PEOPLE as never}
+        travelers={[{ id: "p1", displayName: "Badger", passportExpiry: null }] as never}
+        api={{ trips: { revealConfirmation: vi.fn() } } as never}
+      />,
+    );
+
+    const travelersRail = screen.getByRole("region", { name: "Travelers" });
+    const railChip = travelersRail.querySelector(".person-chip");
+    expect(railChip).toHaveAttribute("aria-hidden", "true");
+    expect(railChip).not.toHaveAttribute("title");
+
+    const bookingRow = screen.getByText("DL1422 BOI → ATL").closest(".booking-row") as HTMLElement;
+    expect(within(bookingRow).getByText("Badger")).toHaveClass("sr-only");
   });
 });

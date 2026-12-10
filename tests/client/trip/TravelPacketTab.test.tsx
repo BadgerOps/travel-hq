@@ -181,6 +181,17 @@ describe("TravelPacketTab", () => {
     expect(ava).toHaveTextContent("On file (••••4321)");
   });
 
+  it("names both packet tables via visually hidden captions", () => {
+    renderPacket([RESERVE], true);
+    const coverageTable = screen.getByRole("table", { name: "What is covered?" });
+    expect(coverageTable).toHaveClass("packet-table");
+    expect(coverageTable.querySelector("caption")).toHaveClass("sr-only");
+
+    const documentsTable = screen.getByRole("table", { name: "Travel documents" });
+    expect(documentsTable).toHaveClass("packet-table");
+    expect(documentsTable.querySelector("caption")).toHaveClass("sr-only");
+  });
+
   it("prints through the browser", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
     renderPacket([RESERVE]);

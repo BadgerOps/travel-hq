@@ -210,7 +210,7 @@ describe("TripDetail management", () => {
     expect(screen.queryByRole("button", { name: "Delete trip" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("radio", { name: "Travelers" }));
-    expect(await screen.findByText("Badger")).toBeInTheDocument();
+    expect(await screen.findByText("Badger", { selector: ".card-title" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Remove Badger from trip" }),
     ).not.toBeInTheDocument();
