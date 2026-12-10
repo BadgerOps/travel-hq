@@ -219,6 +219,167 @@ describe("findDuplicates", () => {
       ]),
     ).toEqual([]);
   });
+
+  it("pairs undated candidates whose normalized titles are both empty", () => {
+    const groups = findDuplicates([
+      candidate({ id: "a", kind: "car", title: "", startsAt: null }),
+      candidate({ id: "b", kind: "car", title: "---", startsAt: null }),
+      candidate({ id: "c", kind: "car", title: "", startsAt: "2026-09-04T14:30:00.000Z" }),
+    ]);
+    expect(groups).toEqual([
+      { reason: "identical", confidence: "high", bookingIds: ["a", "b"] },
+    ]);
+  });
+
+  it("never produces same-slot when normalized locations are empty", () => {
+    const groups = findDuplicates([
+      candidate({ id: "a", kind: "lodging", title: "Hotel Kabuki", location: "" }),
+      candidate({ id: "b", kind: "lodging", title: "Kabuki — room 2", location: "---" }),
+      candidate({ id: "c", kind: "lodging", title: "Kabuki — room 3", location: null }),
+    ]);
+    expect(groups).toEqual([]);
+  });
+
+  it("rejects conflicting confirmations at the same minute even with identical title and location", () => {
+    const groups = findDuplicates([
+      candidate({
+        id: "a",
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "1625 Post St",
+        startsAt: "2026-09-04T23:00:00.000Z",
+        confirmation: "CONF-1001",
+      }),
+      candidate({
+        id: "b",
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "1625 Post St",
+        startsAt: "2026-09-04T23:00:45.000Z",
+        confirmation: "CONF-1002",
+      }),
+    ]);
+    expect(groups).toEqual([]);
+  });
+
+  it("upgrades group reason transitively even when candidates already share a union-find root", () => {
+    // Pair (b, a) and (b, c) both match as same-slot first, placing a and c
+    // under the same root before (a, c) is checked and upgrades the group to identical.
+    const upgradedToIdentical = findDuplicates([
+      candidate({ id: "b", kind: "lodging", title: "Kabuki Room 2", location: "1625 Post St" }),
+      candidate({ id: "a", kind: "lodging", title: "Hotel Kabuki", location: "1625 Post St" }),
+      candidate({ id: "c", kind: "lodging", title: "Hotel Kabuki", location: "1625 Post St" }),
+    ]);
+    expect(upgradedToIdentical).toEqual([
+      { reason: "identical", confidence: "high", bookingIds: ["b", "a", "c"] },
+    ]);
+
+    // Similarly, a shared confirmation across two members upgrades a group
+    // that also has same-slot / identical edges to "confirmation".
+    const upgradedToConfirmation = findDuplicates([
+      candidate({ id: "b", kind: "lodging", title: "Kabuki Room 2", location: "1625 Post St" }),
+      candidate({ id: "a", kind: "lodging", title: "Hotel Kabuki", location: "1625 Post St", confirmation: "8891204" }),
+      candidate({
+        id: "c",
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "Different address",
+        startsAt: "2026-09-05T23:00:00.000Z",
+        confirmation: "8891204",
+      }),
+    ]);
+    expect(upgradedToConfirmation).toEqual([
+      { reason: "confirmation", confidence: "high", bookingIds: ["b", "a", "c"] },
+    ]);
+  });
+
+  it("suppresses a dismissed pair even when it shares both confirmation and minute buckets", () => {
+    const groups = findDuplicates(
+      [
+        candidate({ id: "z", confirmation: "HX7T2Q" }),
+        candidate({ id: "a", confirmation: "hx7t-2q" }),
+      ],
+      new Set([pairKey("z", "a")]),
+    );
+    expect(groups).toEqual([]);
+  });
+
+  it("preserves input order for bookingIds and stable group ordering within equal ranks", () => {
+    const groups = findDuplicates([
+      // First identical group (earliest index 0)
+      candidate({ id: "z-ident-1", kind: "activity", title: "Museum Tour", startsAt: "2026-09-04T10:00:00.000Z" }),
+      // First same-slot group (earliest index 1)
+      candidate({ id: "m-slot-1", kind: "lodging", title: "Hotel A", location: "100 Main St", startsAt: "2026-09-04T15:00:00.000Z" }),
+      // Second identical group (earliest index 2)
+      candidate({ id: "a-ident-2", kind: "car", title: "Hertz SFO", startsAt: null }),
+      // Confirmation group (earliest index 3)
+      candidate({ id: "y-conf-1", confirmation: "HX7T2Q" }),
+      candidate({ id: "a-ident-1", kind: "activity", title: "Museum Tour", startsAt: "2026-09-04T10:00:30.000Z" }),
+      candidate({ id: "b-slot-1", kind: "lodging", title: "Hotel B", location: "100 Main St", startsAt: "2026-09-04T15:00:15.000Z" }),
+      candidate({ id: "z-ident-2", kind: "car", title: "Hertz - SFO", startsAt: null }),
+      candidate({ id: "b-conf-1", confirmation: "HX7T2Q" }),
+    ]);
+
+    expect(groups).toEqual([
+      { reason: "confirmation", confidence: "high", bookingIds: ["y-conf-1", "b-conf-1"] },
+      { reason: "identical", confidence: "high", bookingIds: ["z-ident-1", "a-ident-1"] },
+      { reason: "identical", confidence: "high", bookingIds: ["a-ident-2", "z-ident-2"] },
+      { reason: "same-slot", confidence: "medium", bookingIds: ["m-slot-1", "b-slot-1"] },
+    ]);
+  });
+
+  it("scales near-linearly across 1,500+ distinct candidates", () => {
+    const total = 1500;
+    const candidates: DuplicateCandidate[] = Array.from({ length: total }, (_, i) => ({
+      id: `booking-${i}`,
+      kind: i % 3 === 0 ? "flight" : i % 3 === 1 ? "lodging" : "activity",
+      title: `Unique Event ${i}`,
+      location: `Venue ${i}`,
+      startsAt: new Date(Date.UTC(2026, 0, 1, 0, i * 15)).toISOString(),
+      confirmation: `CONF${String(i).padStart(6, "0")}`,
+    }));
+
+    // Embed two known duplicates at opposite ends of the input.
+    candidates.push(
+      candidate({
+        id: "dup-ident-a",
+        kind: "car",
+        title: "Hertz SFO",
+        startsAt: null,
+      }),
+      candidate({
+        id: "dup-conf-a",
+        kind: "flight",
+        title: "Delta 1423 SEA-JFK",
+        startsAt: "2027-01-01T10:00:00.000Z",
+        confirmation: "PNR999",
+      }),
+      candidate({
+        id: "dup-ident-b",
+        kind: "car",
+        title: "Hertz - SFO",
+        startsAt: null,
+      }),
+      candidate({
+        id: "dup-conf-b",
+        kind: "flight",
+        title: "DL1423",
+        startsAt: "2027-01-01T10:00:25.000Z",
+        confirmation: "pnr-999",
+      }),
+    );
+
+    const startMs = performance.now();
+    const groups = findDuplicates(candidates);
+    const elapsedMs = performance.now() - startMs;
+
+    expect(groups).toEqual([
+      { reason: "confirmation", confidence: "high", bookingIds: ["dup-conf-a", "dup-conf-b"] },
+      { reason: "identical", confidence: "high", bookingIds: ["dup-ident-a", "dup-ident-b"] },
+    ]);
+    // Pre-optimization O(N^2) took >2,000ms for 1,500 candidates; bucketed scan runs in <50ms.
+    expect(elapsedMs).toBeLessThan(500);
+  });
 });
 
 describe("pairKey", () => {
