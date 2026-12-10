@@ -364,11 +364,17 @@ function exactSenderAllowed(from: string, allowlist: string[]): boolean {
  * in ARC-Authentication-Results, while some deliveries/runtimes expose
  * Authentication-Results. Defensive on purpose:
  *
+ * - When ARC-Authentication-Results is present, ignore Authentication-Results
+ *   and inspect only the single highest-index ARC record. Duplicate or
+ *   malformed `i=` indices fail safe to unavailable.
  * - No DMARC/SPF result authored by mx.cloudflare.net → unavailable. A sender
  *   may plant either header in the RFC 5322 message, so verdict text from any
- *   other authserv-id is untrusted even when it says pass.
- * - DMARC verdicts in trusted records → EVERY one must be pass.
- * - No DMARC verdict → fall back to SPF, same all-must-pass rule.
+ *   other authserv-id or lower ARC hop is untrusted even when it says pass.
+ * - Each trusted record is evaluated independently: DMARC governs within a
+ *   record (allowing a single record with spf=fail/softfail and dmarc=pass),
+ *   falling back to SPF only when that record has no DMARC verdict. A failure
+ *   in any trusted record yields fail; mixed pass/unavailable records fail
+ *   safe to unavailable so exact-address allowlist entries fall back to DKIM.
  * - A reported non-pass is an explicit failure and never eligible for DKIM
  *   fallback.
  */
@@ -385,22 +391,46 @@ export function cloudflareAuthenticationDiagnostic(
   headers: Headers,
 ): CloudflareAuthDiagnostic {
   const results = trustedCloudflareResults(headers);
-  const verdicts = (mechanism: string): string[] =>
-    results.flatMap((result) =>
-      [
-        ...result.matchAll(
-          new RegExp(`(?:^|;)\\s*${mechanism}=([a-z0-9]+)`, "gi"),
-        ),
-      ].map((match) => match[1]!.toLowerCase()),
-    );
-  const dmarc = verdicts("dmarc");
-  const spf = verdicts("spf");
-  let verdict: CloudflareAuthVerdict = "unavailable";
-  if (dmarc.length > 0) {
-    verdict = dmarc.every((value) => value === "pass") ? "pass" : "fail";
-  } else if (spf.length > 0) {
-    verdict = spf.every((value) => value === "pass") ? "pass" : "fail";
+  const extractVerdicts = (result: string, mechanism: string): string[] =>
+    [
+      ...result.matchAll(
+        new RegExp(`(?:^|;)\\s*${mechanism}=([a-z0-9]+)`, "gi"),
+      ),
+    ].map((match) => match[1]!.toLowerCase());
+
+  const dmarc: string[] = [];
+  const spf: string[] = [];
+  const recordVerdicts: CloudflareAuthVerdict[] = [];
+
+  for (const result of results) {
+    const recordDmarc = extractVerdicts(result, "dmarc");
+    const recordSpf = extractVerdicts(result, "spf");
+    dmarc.push(...recordDmarc);
+    spf.push(...recordSpf);
+
+    if (recordDmarc.length > 0) {
+      recordVerdicts.push(
+        recordDmarc.every((value) => value === "pass") ? "pass" : "fail",
+      );
+    } else if (recordSpf.length > 0) {
+      recordVerdicts.push(
+        recordSpf.every((value) => value === "pass") ? "pass" : "fail",
+      );
+    } else {
+      recordVerdicts.push("unavailable");
+    }
   }
+
+  let verdict: CloudflareAuthVerdict = "unavailable";
+  if (recordVerdicts.some((value) => value === "fail")) {
+    verdict = "fail";
+  } else if (
+    recordVerdicts.length > 0 &&
+    recordVerdicts.every((value) => value === "pass")
+  ) {
+    verdict = "pass";
+  }
+
   return {
     verdict,
     trustedRecords: results.length,
@@ -422,23 +452,56 @@ const CLOUDFLARE_AUTHSERV_ID = "mx.cloudflare.net";
  * diagnostic comment is not mistaken for a record boundary.
  */
 function trustedCloudflareResults(headers: Headers): string[] {
+  const arcValue = headers.get("arc-authentication-results");
+  if (arcValue !== null && arcValue.trim() !== "") {
+    return highestTrustedArcResult(arcValue);
+  }
+
+  const authValue = headers.get("authentication-results");
+  if (!authValue) return [];
+
   const records: string[] = [];
-  for (const name of ["authentication-results", "arc-authentication-results"]) {
-    const value = headers.get(name);
-    if (!value) continue;
-    for (const rawRecord of value.split(
-      /,(?=\s*(?:i=\d+\s*;\s*)?[a-z0-9.-]+\s*;)/i,
-    )) {
-      const record = rawRecord.trim().replace(/^i=\d+\s*;\s*/i, "");
-      const separator = record.indexOf(";");
-      if (separator === -1) continue;
-      const authservId = record.slice(0, separator).trim().toLowerCase();
-      if (authservId === CLOUDFLARE_AUTHSERV_ID) {
-        records.push(record.slice(separator + 1));
-      }
+  for (const rawRecord of authValue.split(/,(?=\s*[a-z0-9.-]+\s*;)/i)) {
+    const record = rawRecord.trim();
+    const separator = record.indexOf(";");
+    if (separator === -1) continue;
+    const authservId = record.slice(0, separator).trim().toLowerCase();
+    if (authservId === CLOUDFLARE_AUTHSERV_ID) {
+      records.push(record.slice(separator + 1));
     }
   }
   return records;
+}
+
+function highestTrustedArcResult(value: string): string[] {
+  const seenIndices = new Set<number>();
+  let highest: { index: number; authservId: string; body: string } | null = null;
+
+  for (const rawRecord of value.split(
+    /,(?=\s*(?:i=[^\s,;]*\s*;\s*)?[a-z0-9.-]+\s*;)/i,
+  )) {
+    const record = rawRecord.trim();
+    const instanceMatch = record.match(/^i=([1-9]\d*)\s*;\s*/i);
+    if (!instanceMatch) return [];
+
+    const index = Number(instanceMatch[1]);
+    if (!Number.isSafeInteger(index) || seenIndices.has(index)) return [];
+    seenIndices.add(index);
+
+    const rest = record.slice(instanceMatch[0].length);
+    const separator = rest.indexOf(";");
+    if (separator === -1) return [];
+
+    const authservId = rest.slice(0, separator).trim().toLowerCase();
+    if (!highest || index > highest.index) {
+      highest = { index, authservId, body: rest.slice(separator + 1) };
+    }
+  }
+
+  if (!highest || highest.authservId !== CLOUDFLARE_AUTHSERV_ID) {
+    return [];
+  }
+  return [highest.body];
 }
 
 async function forwardToFallback(message: ForwardableEmailMessage, env: EmailIngestEnv): Promise<void> {
