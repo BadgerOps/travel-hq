@@ -232,8 +232,11 @@ describe("Shell account menu (#90, #91)", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
     const group = screen.getByRole("group", { name: "Switch Household" });
-    expect(within(group).getByRole("radio", { name: "Alpha" })).toBeChecked();
-    await userEvent.click(within(group).getByRole("radio", { name: "Bravo" }));
+    expect(within(group).getByRole("button", { name: "Alpha" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await userEvent.click(within(group).getByRole("button", { name: "Bravo" }));
     await waitFor(() => expect(providerApi.households.select).toHaveBeenCalledWith("hh-b"));
   });
 
@@ -249,8 +252,10 @@ describe("Shell account menu (#90, #91)", () => {
     const menu = within(screen.getByTestId("nav-user-menu"));
     expect(menu.getByText("Switch Household")).toBeInTheDocument();
     expect(menu.getByText("Account")).toBeInTheDocument();
-    expect(menu.getByRole("radio", { name: "Alpha" }).closest("label")).toHaveClass("active");
-    expect(menu.getByRole("radio", { name: "Bravo" }).closest("label")).not.toHaveClass("active");
+    expect(menu.getByRole("button", { name: "Alpha" })).toHaveClass("active");
+    expect(menu.getByRole("button", { name: "Alpha" })).toHaveAttribute("aria-current", "true");
+    expect(menu.getByRole("button", { name: "Bravo" })).not.toHaveClass("active");
+    expect(menu.getByRole("button", { name: "Bravo" })).not.toHaveAttribute("aria-current");
   });
 
   it("names a viewer's role on the pill", async () => {
