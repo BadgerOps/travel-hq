@@ -176,4 +176,15 @@ describe("Shell", () => {
     );
     expect(screen.queryByTestId("nav-user-menu")).not.toBeInTheDocument();
   });
+
+  it("mounts persistent visually hidden polite and assertive live regions", () => {
+    renderAt("/");
+    const status = screen.getByRole("status");
+    expect(status).toHaveClass("sr-only");
+    expect(status).toHaveAttribute("aria-live", "polite");
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveClass("sr-only");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+  });
 });

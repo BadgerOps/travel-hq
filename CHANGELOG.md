@@ -19,6 +19,16 @@ one this file records.
 
 ## Unreleased
 
+- **Screen-reader status announcements across loading states, errors, and
+  transient actions.** Added a persistent `LiveAnnouncerProvider` and
+  `useAnnounce` hook mounted in `Shell` alongside shared `StatusMessage` and
+  `LoadingState` primitives (`WCAG 2.2 SC 4.1.3`). Page and dialog loading
+  states now expose `role="status"`, inline load and unmask errors expose
+  `role="alert"`, `DuplicatesCard` scopes `role="status"` to its summary text
+  without wrapping the *Review duplicates* button, and copy, reminder,
+  decision-board, sharing, calendar-feed, and test-notification actions announce
+  concise polite confirmations without moving keyboard focus.
+
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

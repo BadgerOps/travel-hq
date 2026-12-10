@@ -8,6 +8,7 @@ import { useCanWrite } from "../api/identity.js";
 import { CardForm } from "../cards/CardForm.js";
 import { PerkForm } from "../cards/PerkForm.js";
 import { Dialog } from "../components/Dialog.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "./cards.css";
 
 const number = new Intl.NumberFormat("en-US");
@@ -258,7 +259,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
         </p>
       )}
 
-      {!error && cards === null && <p className="text-muted">Loading…</p>}
+      {!error && cards === null && <LoadingState />}
 
       {!error && cards !== null && cards.length === 0 && (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>

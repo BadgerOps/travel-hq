@@ -69,6 +69,20 @@ describe("MaskedValue", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button"));
-    expect(await screen.findByText(/not allowed to see this/i)).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/not allowed to see this/i);
+  });
+
+  it("reports a failed reveal of your own document with role='alert'", async () => {
+    render(
+      <MaskedValue
+        masked="••••X4T2"
+        own
+        onReveal={async () => null}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not be revealed/i);
   });
 });

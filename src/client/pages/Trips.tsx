@@ -8,6 +8,7 @@ import { TripCard } from "../home/TripCard.js";
 import { TripForm } from "../components/TripForm.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { UpgradePrompt, useBilling } from "../components/UpgradePrompt.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import { useCanWrite } from "../api/identity.js";
 import "../home/home.css";
 
@@ -119,7 +120,7 @@ export function Trips({
         }
       />
 
-      {!error && trips === null && <p className="text-muted">Loading…</p>}
+      {!error && trips === null && <LoadingState />}
 
       {!error && trips !== null && ordered.length === 0 && (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>

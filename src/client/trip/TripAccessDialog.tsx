@@ -10,6 +10,7 @@ import type {
   TripMemberRole,
 } from "../api/types.js";
 import { Dialog } from "../components/Dialog.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import { errorMessage } from "../lib/errors.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -164,7 +165,7 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
 
       <div style={{ display: "grid", gap: 6 }}>
         <strong style={{ fontSize: 13 }}>People with access</strong>
-        {members === null && !error && <span className="text-muted">Loading…</span>}
+        {members === null && !error && <LoadingState as="span" />}
         {members?.length === 0 && <span className="text-muted">Only household owners have access.</span>}
         {members?.map((member) => (
           <div
@@ -339,7 +340,7 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
 
       <div style={{ display: "grid", gap: 6 }}>
         <strong style={{ fontSize: 13 }}>Households on this trip</strong>
-        {households === null && !error && <span className="text-muted">Loading…</span>}
+        {households === null && !error && <LoadingState as="span" />}
         {households?.length === 0 && <span className="text-muted">No other households yet.</span>}
         {households?.map((household) => (
           <div

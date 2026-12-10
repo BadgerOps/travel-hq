@@ -18,6 +18,7 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
+import { useAnnounce } from "./LiveAnnouncer.js";
 import { useIdentity } from "../api/identity.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -54,6 +55,7 @@ export function DecisionBoard({
     [busy, setBusy] = useState(false),
     [cards, setCards] = useState<CardWithPerks[]>([]);
   const viewerId = useIdentity()?.userId ?? null;
+  const announce = useAnnounce();
   const billing = useBilling(api);
   const decisionLocked = !collaborative && isFeatureLocked(billing, "decision_board");
   useEffect(() => {
@@ -71,6 +73,7 @@ export function DecisionBoard({
     path: string,
     method: "POST" | "PUT" | "DELETE",
     body: unknown = {},
+    announcement?: string,
   ) {
     setBusy(true);
     setError("");
@@ -78,6 +81,7 @@ export function DecisionBoard({
       await api.decisions.action(tripId, path, method, body);
       setGroups(await api.decisions.list(tripId));
       onChanged();
+      if (announcement) announce(announcement);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -171,7 +175,7 @@ export function DecisionBoard({
                   <button
                     className="btn btn-danger btn-sm"
                     disabled={busy}
-                    onClick={() => void act(`/${g.id}`, "DELETE")}
+                    onClick={() => void act(`/${g.id}`, "DELETE", {}, `Deleted decision ${g.title}.`)}
                   >
                     <Trash size={13} aria-hidden="true" /> Delete decision
                   </button>
@@ -205,13 +209,34 @@ export function DecisionBoard({
                       })
                     }
                     onVote={(vote, note) =>
-                      void act(`/${g.id}/options/${o.id}/vote`, "PUT", {
-                        vote,
-                        note,
-                      })
+                      void act(
+                        `/${g.id}/options/${o.id}/vote`,
+                        "PUT",
+                        {
+                          vote,
+                          note,
+                        },
+                        vote
+                          ? `Vote saved for ${o.title}.`
+                          : `Vote removed for ${o.title}.`,
+                      )
                     }
-                    onChoose={() => void act(`/${g.id}/options/${o.id}/choose`, "POST")}
-                    onDelete={() => void act(`/${g.id}/options/${o.id}`, "DELETE")}
+                    onChoose={() =>
+                      void act(
+                        `/${g.id}/options/${o.id}/choose`,
+                        "POST",
+                        {},
+                        `${o.title} chosen and added to itinerary.`,
+                      )
+                    }
+                    onDelete={() =>
+                      void act(
+                        `/${g.id}/options/${o.id}`,
+                        "DELETE",
+                        {},
+                        `Deleted option ${o.title}.`,
+                      )
+                    }
                   />
                 ))}
               </div>

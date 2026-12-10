@@ -20,6 +20,7 @@ import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
 import { BillingCard } from "../settings/BillingCard.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
+import { LoadingState, StatusMessage } from "../components/StatusMessage.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
   MAX_WORKERS_AI_MAX_TOKENS,
@@ -322,7 +323,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   return (
     <>
       <SettingsHeader />
-      {settings === null && <p className="text-muted">Loading…</p>}
+      {settings === null && <LoadingState />}
       {settings !== null && (
         <div className="split-main-rail">
           <div className="settings-main">
@@ -402,7 +403,11 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               {(usage || byoAnthropic) && (
                 <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />
               )}
-              {usageError && <p className="text-muted">{usageError}</p>}
+              {usageError && (
+                <StatusMessage variant="alert" className="text-muted">
+                  {usageError}
+                </StatusMessage>
+              )}
               <div className="field">
                 <label htmlFor="st-provider">AI provider</label>
                 <select id="st-provider" className="input" value={aiProvider}
@@ -469,7 +474,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   </div>
                 ) : keyMode === "remove" ? (
                   <div>
-                    <span className="warning">Key will be removed when settings are saved.</span>
+                    <StatusMessage as="span" variant="status" className="warning">
+                      Key will be removed when settings are saved.
+                    </StatusMessage>
                     <button type="button" className="btn btn-ghost"
                       onClick={() => setKeyMode("unchanged")}>Keep configured key</button>
                   </div>

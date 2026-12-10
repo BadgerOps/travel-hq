@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useCanReveal } from "../api/identity.js";
+import { StatusMessage } from "./StatusMessage.js";
 
 export function MaskedValue({
   masked,
@@ -53,13 +54,13 @@ export function MaskedValue({
   // you asking an owner to fix something that is not broken.
   if (failed) {
     return own ? (
-      <span className="warning">
+      <StatusMessage as="span" variant="alert">
         {masked} · could not be revealed
-      </span>
+      </StatusMessage>
     ) : (
-      <span className="warning" title="The server refused this reveal">
+      <StatusMessage as="span" variant="alert" title="The server refused this reveal">
         {masked} · not allowed to see this
-      </span>
+      </StatusMessage>
     );
   }
 

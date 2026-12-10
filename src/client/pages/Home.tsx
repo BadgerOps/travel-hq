@@ -16,6 +16,7 @@ import { TripCard } from "../home/TripCard.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { CancellationRadar } from "../home/CancellationRadar.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { LoadingState, StatusMessage } from "../components/StatusMessage.js";
 import { radarEntries } from "../lib/cancellation.js";
 import "../home/home.css";
 
@@ -147,8 +148,8 @@ export function Home({
     />
   );
 
-  if (error) return <p className="warning">{error}</p>;
-  if (trips === null) return <p className="text-muted">Loading…</p>;
+  if (error) return <StatusMessage variant="alert">{error}</StatusMessage>;
+  if (trips === null) return <LoadingState />;
 
   if (trips.length === 0) {
     return (

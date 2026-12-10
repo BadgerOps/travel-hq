@@ -10,6 +10,7 @@ import {
 } from "../components/PersonFields.js";
 import { NotificationsCard } from "../settings/NotificationsCard.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "./settings.css";
 import "./me.css";
 
@@ -79,7 +80,7 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
       </header>
 
       <div className="me-main">
-        {load.status === "loading" && <p className="text-muted">Loading…</p>}
+        {load.status === "loading" && <LoadingState />}
         {load.status === "failed" && (
           <p className="warning" role="alert">
             {load.message}

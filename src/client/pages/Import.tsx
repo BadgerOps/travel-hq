@@ -14,6 +14,7 @@ import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { useAnnounce } from "../components/LiveAnnouncer.js";
 import { errorMessage } from "../lib/errors.js";
 import "./import.css";
 
@@ -27,6 +28,7 @@ export function Import({
   initialTab?: ImportTab;
 }) {
   const canWrite = useCanWrite();
+  const announce = useAnnounce();
   const billing = useBilling(api);
   const importLocked = isFeatureLocked(billing, "email_import");
   const [location, setLocation] = useLocation();
@@ -94,6 +96,7 @@ export function Import({
     try {
       await navigator.clipboard.writeText(forwardAddress);
       setCopied(true);
+      announce("Forwarding address copied.");
       setTimeout(() => setCopied(false), 2000);
     } catch {
       /* clipboard unavailable — the address is still visible to copy by hand */

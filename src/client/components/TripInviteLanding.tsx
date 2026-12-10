@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api as defaultApi } from "../api/client.js";
 import type { TripInvitePreview } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
+import { LoadingState } from "./StatusMessage.js";
 
 export const TRIP_INVITE_PATH = "/trip-invite";
 
@@ -173,7 +174,7 @@ export function TripInviteLanding({
     }
   }
 
-  if (!preview) return <p className="text-muted">Loading invite…</p>;
+  if (!preview) return <LoadingState label="Loading invite…" />;
 
   return (
     <main className="auth-gate">
