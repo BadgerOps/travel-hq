@@ -139,49 +139,51 @@ export function TravelPacketTab({
               Card protections are visible to household members only.
             </p>
           ) : (
-            <table className="packet-table">
-              <thead>
-                <tr>
-                  <th scope="col">Booking</th>
-                  <th scope="col">Paid with</th>
-                  <th scope="col">Rental car</th>
-                  <th scope="col">Trip delay</th>
-                  <th scope="col">Baggage</th>
-                  <th scope="col">Benefits hotline</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bookings
-                  .filter((b) => b.status !== "cancelled")
-                  .map((b) => {
-                    const card = b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined;
-                    return (
-                      <tr key={b.id} data-testid="coverage-row">
-                        <th scope="row">{b.title}</th>
-                        {card ? (
-                          <>
-                            <td>{card.name}</td>
-                            <td>{card.rentalCdw ? CDW_LABELS[card.rentalCdw] : NOT_RECORDED}</td>
-                            <td>{card.tripDelayTerms ?? NOT_RECORDED}</td>
-                            <td>{card.baggageTerms ?? NOT_RECORDED}</td>
-                            <td>
-                              {card.benefitsPhone ? (
-                                <a href={telHref(card.benefitsPhone)}>{card.benefitsPhone}</a>
-                              ) : (
-                                NOT_RECORDED
-                              )}
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Booking card coverage table">
+              <table className="packet-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Booking</th>
+                    <th scope="col">Paid with</th>
+                    <th scope="col">Rental car</th>
+                    <th scope="col">Trip delay</th>
+                    <th scope="col">Baggage</th>
+                    <th scope="col">Benefits hotline</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bookings
+                    .filter((b) => b.status !== "cancelled")
+                    .map((b) => {
+                      const card = b.paidWithCardId ? cardById.get(b.paidWithCardId) : undefined;
+                      return (
+                        <tr key={b.id} data-testid="coverage-row">
+                          <th scope="row">{b.title}</th>
+                          {card ? (
+                            <>
+                              <td>{card.name}</td>
+                              <td>{card.rentalCdw ? CDW_LABELS[card.rentalCdw] : NOT_RECORDED}</td>
+                              <td>{card.tripDelayTerms ?? NOT_RECORDED}</td>
+                              <td>{card.baggageTerms ?? NOT_RECORDED}</td>
+                              <td>
+                                {card.benefitsPhone ? (
+                                  <a href={telHref(card.benefitsPhone)}>{card.benefitsPhone}</a>
+                                ) : (
+                                  NOT_RECORDED
+                                )}
+                              </td>
+                            </>
+                          ) : (
+                            <td colSpan={5} className="packet-muted">
+                              No card recorded — coverage unknown
                             </td>
-                          </>
-                        ) : (
-                          <td colSpan={5} className="packet-muted">
-                            No card recorded — coverage unknown
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
+                          )}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}
@@ -218,44 +220,46 @@ export function TravelPacketTab({
 
       <section className="packet-section" aria-labelledby="packet-documents">
         <h4 id="packet-documents">Travel documents</h4>
-        <table className="packet-table">
-          <thead>
-            <tr>
-              <th scope="col">Traveler</th>
-              <th scope="col">Passport</th>
-              <th scope="col">Known Traveler Number</th>
-            </tr>
-          </thead>
-          <tbody>
-            {travelers.map((p) => (
-              <tr key={p.id} data-testid="document-row">
-                <th scope="row">{p.displayName}</th>
-                <td>
-                  {p.passportNumberMasked || p.passportExpiry ? (
-                    <>
-                      On file
-                      {showDocumentEndings && p.passportNumberMasked && ` (${p.passportNumberMasked})`}
-                      {p.passportCountry && ` · ${p.passportCountry}`}
-                      {p.passportExpiry && ` · expires ${p.passportExpiry}`}
-                    </>
-                  ) : (
-                    <span className="packet-muted">Not on file</span>
-                  )}
-                </td>
-                <td>
-                  {p.knownTravelerNumberMasked ? (
-                    <>
-                      On file
-                      {showDocumentEndings && ` (${p.knownTravelerNumberMasked})`}
-                    </>
-                  ) : (
-                    <span className="packet-muted">Not on file</span>
-                  )}
-                </td>
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Travel documents table">
+          <table className="packet-table">
+            <thead>
+              <tr>
+                <th scope="col">Traveler</th>
+                <th scope="col">Passport</th>
+                <th scope="col">Known Traveler Number</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {travelers.map((p) => (
+                <tr key={p.id} data-testid="document-row">
+                  <th scope="row">{p.displayName}</th>
+                  <td>
+                    {p.passportNumberMasked || p.passportExpiry ? (
+                      <>
+                        On file
+                        {showDocumentEndings && p.passportNumberMasked && ` (${p.passportNumberMasked})`}
+                        {p.passportCountry && ` · ${p.passportCountry}`}
+                        {p.passportExpiry && ` · expires ${p.passportExpiry}`}
+                      </>
+                    ) : (
+                      <span className="packet-muted">Not on file</span>
+                    )}
+                  </td>
+                  <td>
+                    {p.knownTravelerNumberMasked ? (
+                      <>
+                        On file
+                        {showDocumentEndings && ` (${p.knownTravelerNumberMasked})`}
+                      </>
+                    ) : (
+                      <span className="packet-muted">Not on file</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </article>
   );

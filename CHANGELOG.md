@@ -19,6 +19,17 @@ one this file records.
 
 ## Unreleased
 
+- **Relative `rem` typography and 320px/200%-zoom reflow across client views.**
+  Defined a semantic `rem` typography token scale (`--text-2xs` through
+  `--text-5xl`) in `src/client/styles.css` and replaced all 188 fixed `px`
+  `font-size` declarations across all 14 client stylesheets so text scales with
+  browser font preferences (WCAG 1.4.4). Replaced fixed-pixel avatar chips and
+  time/day gutters with relative `rem` sizing, allowed `.btn`, `.sharing-label`,
+  and `.seg` / `.seg-opt` segmented tabs to wrap cleanly on narrow viewports
+  instead of scrolling horizontally, removed ellipsis truncation from overview
+  checklist rows and trip card day teasers, and wrapped both Travel Packet
+  tables in keyboard-focusable (`.table-scroll`, `tabIndex={0}`) scroll regions
+  that remain `overflow: visible` in `@media print` (WCAG 1.4.10).
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

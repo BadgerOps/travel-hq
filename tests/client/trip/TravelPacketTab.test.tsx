@@ -188,6 +188,19 @@ describe("TravelPacketTab", () => {
     expect(print).toHaveBeenCalledTimes(1);
     print.mockRestore();
   });
+
+  it("wraps both packet tables in keyboard-focusable .table-scroll regions", () => {
+    renderPacket([RESERVE], true);
+    const coverageRegion = screen.getByRole("region", { name: "Booking card coverage table" });
+    expect(coverageRegion).toHaveClass("table-scroll");
+    expect(coverageRegion).toHaveAttribute("tabindex", "0");
+    expect(within(coverageRegion).getByRole("table")).toHaveClass("packet-table");
+
+    const documentsRegion = screen.getByRole("region", { name: "Travel documents table" });
+    expect(documentsRegion).toHaveClass("table-scroll");
+    expect(documentsRegion).toHaveAttribute("tabindex", "0");
+    expect(within(documentsRegion).getByRole("table")).toHaveClass("packet-table");
+  });
 });
 
 describe("packet helpers", () => {

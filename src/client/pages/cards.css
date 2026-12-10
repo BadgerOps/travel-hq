@@ -65,7 +65,7 @@
   gap: 2px;
 }
 .perk-name {
-  font-size: 13.5px;
+  font-size: var(--text-md);
   line-height: 1.35;
 }
 .perk-controls {
@@ -83,7 +83,7 @@
   align-items: center;
   gap: 7px;
   padding: 4px 11px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-400);
   cursor: pointer;
   border: 1px solid var(--color-divider);
@@ -148,7 +148,7 @@
   margin: 0;
   display: grid;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .card-protection-row {
   display: grid;
@@ -168,7 +168,7 @@
 .card-protection-hotline {
   display: inline-block;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   padding: 1px 7px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
@@ -215,7 +215,7 @@
 }
 .cards-coming-soon-item-head .card-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .cards-coming-soon-icon {
   display: inline-flex;

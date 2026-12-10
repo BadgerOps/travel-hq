@@ -14,7 +14,7 @@
   min-width: 0;
 }
 .dayview-kicker {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-500);
   margin-bottom: 4px;
 }
@@ -25,10 +25,16 @@
   margin-left: auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.date-pager .seg {
+  min-width: 0;
 }
 .date-pager-count {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-400);
 }
 
@@ -36,11 +42,12 @@
 .dayview > .chip-row {
   margin: 16px 0 22px;
 }
-/* 1c draws the avatar inside a pill at 15px, down from the 22px default. */
+/* Avatar inside a filter chip uses relative rem dimensions (WCAG C28). */
 .chip-toggle .person-chip {
-  width: 15px;
-  height: 15px;
-  font-size: 8px;
+  min-width: 1.25rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  font-size: var(--text-xs);
 }
 
 /* Timeline cards are <button>s when clickable; undo the UA button chrome so

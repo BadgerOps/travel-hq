@@ -29,7 +29,7 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .billing-banner--ok {
   background: color-mix(in srgb, var(--color-ok) 12%, transparent);
@@ -49,7 +49,7 @@
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-text) 4%, transparent);
   border: 1px solid var(--color-divider);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .billing-benefits {
   list-style: none;
@@ -57,7 +57,7 @@
   padding: 0;
   display: grid;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: var(--text-md);
 }
 .billing-benefits li {
   display: flex;
@@ -94,7 +94,7 @@
    n/2000 count sits under the textarea's trailing edge. */
 .field-hint {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .field-hint--end {
   text-align: right;
@@ -111,7 +111,7 @@
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-bg);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -157,7 +157,7 @@
   min-width: 0;
 }
 .ingest-subject {
-  font-size: 14.5px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 1.35;
   min-width: 0;
@@ -171,7 +171,7 @@
   letter-spacing: 0.06em;
 }
 .ingest-from {
-  font-size: 13px;
+  font-size: var(--text-sm);
   opacity: 0.8;
 }
 
@@ -210,7 +210,7 @@
   min-width: 0;
 }
 .reveal-what {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -221,7 +221,7 @@
   opacity: 0.7;
 }
 .reveal-who {
-  font-size: 13px;
+  font-size: var(--text-sm);
   opacity: 0.8;
   overflow-wrap: anywhere;
 }
@@ -246,7 +246,7 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .quota-meter { display: grid; gap: 5px; }
 .quota-row {
@@ -254,11 +254,11 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .quota-label { color: var(--color-neutral-400); }
 .quota-count { font-variant-numeric: tabular-nums; }
-.quota-note { margin: 0; font-size: 11.5px; }
+.quota-note { margin: 0; font-size: var(--text-2xs); }
 
 /* ── Private .ics calendar feeds ── */
 .calendar-feeds { gap: 10px; border: 1px solid var(--color-divider); }
@@ -273,19 +273,19 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 .calendar-feeds-title svg { color: var(--color-accent); }
 .calendar-feeds-body { flex: none; }
 .calendar-feed-form { display: grid; gap: 8px; }
 .calendar-feed-create { display: flex; gap: 8px; flex-wrap: wrap; }
 .calendar-feed-create .input { flex: 1 1 200px; min-width: 0; }
-.calendar-feed-create .btn { flex: none; min-height: 36px; }
+.calendar-feed-create .btn { flex: none; min-height: 2.25rem; }
 .calendar-feed-check {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-300);
   cursor: pointer;
 }
@@ -305,12 +305,12 @@
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-warn);
 }
 .calendar-feed-url.input {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   background: var(--color-bg);
 }
 .calendar-feed-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -325,7 +325,7 @@
   padding: 9px 10px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--color-text) 3%, transparent);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .calendar-feed-row.is-revoked { opacity: 0.55; }
 .calendar-feed-row-main {

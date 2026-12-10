@@ -37,7 +37,7 @@
 }
 
 .activity-what {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -67,7 +67,7 @@
 }
 .activity-foot p {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 @media (max-width: 560px) {

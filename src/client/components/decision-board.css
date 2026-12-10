@@ -6,8 +6,8 @@
 .decision-board { display: grid; gap: 18px; min-width: 0; }
 
 .decision-board-head { display: grid; gap: 3px; }
-.decision-board-title { margin: 0; font-size: 20px; }
-.decision-board-desc { margin: 0; font-size: 12.5px; max-width: 70ch; }
+.decision-board-title { margin: 0; font-size: var(--text-2xl); }
+.decision-board-desc { margin: 0; font-size: var(--text-sm); max-width: 70ch; }
 
 /* "Add decision": one inline row, framed but quiet. */
 .decision-new-form {
@@ -26,9 +26,9 @@
   gap: 10px; flex-wrap: wrap;
 }
 .decision-group-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.decision-group-title h4 { margin: 0; font-size: 18px; }
+.decision-group-title h4 { margin: 0; font-size: var(--text-xl); }
 .decision-group-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.decision-empty { margin: 0; font-size: 13px; }
+.decision-empty { margin: 0; font-size: var(--text-sm); }
 
 /* Option cards */
 .option-card {
@@ -47,15 +47,15 @@
 .option-card.is-archived:hover, .option-card.is-archived:focus-within { opacity: 0.8; }
 
 .option-card-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.option-kind { font-size: 11.5px; letter-spacing: 0.01em; text-transform: capitalize; }
+.option-kind { font-size: var(--text-2xs); letter-spacing: 0.01em; text-transform: capitalize; }
 .option-title { margin: 0; overflow-wrap: anywhere; }
 .option-meta {
   display: flex; flex-direction: column; gap: 3px;
-  font-size: 12px; color: var(--color-neutral-400);
+  font-size: var(--text-xs); color: var(--color-neutral-400);
 }
 .option-meta > span { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .option-when { display: inline; }
-.option-tz { color: var(--color-neutral-500); font-size: 11px; }
+.option-tz { color: var(--color-neutral-500); font-size: var(--text-2xs); }
 
 /* The cost summary — the number people compare across cards. */
 .option-cost {
@@ -65,14 +65,14 @@
   border: 1px solid color-mix(in srgb, var(--color-text) 6%, transparent);
 }
 .option-price {
-  font-size: 20px; font-weight: 600; letter-spacing: -0.01em;
+  font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums; line-height: 1.2;
 }
-.option-points { font-size: 13px; font-weight: 400; color: var(--color-accent-200); letter-spacing: 0; }
-.option-cost-hidden { margin: 0; font-size: 13px; }
+.option-points { font-size: var(--text-sm); font-weight: 400; color: var(--color-accent-200); letter-spacing: 0; }
+.option-cost-hidden { margin: 0; font-size: var(--text-sm); }
 .option-net {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: 12px; font-weight: 500; color: var(--color-ok);
+  font-size: var(--text-xs); font-weight: 500; color: var(--color-ok);
   padding: 2px 8px; border-radius: 6px; background: var(--color-ok-bg);
 }
 .option-cpp {
@@ -80,11 +80,11 @@
   max-width: 100%; white-space: normal; overflow-wrap: anywhere;
 }
 
-.option-card .sharing-slider { font-size: 12px; }
+.option-card .sharing-slider { font-size: var(--text-xs); }
 
 .option-notes {
   list-style: none; margin: 0; padding: 0; display: grid; gap: 4px;
-  font-size: 12px; color: var(--color-neutral-300);
+  font-size: var(--text-xs); color: var(--color-neutral-300);
 }
 .option-notes li {
   padding: 5px 8px; border-radius: 6px;
@@ -103,7 +103,7 @@
   display: inline-flex; align-items: center; gap: 5px;
   padding: 4px 10px; border-radius: 6px;
   border: 1px solid var(--color-divider); background: transparent;
-  color: var(--color-neutral-300); font: inherit; font-size: 12px; cursor: pointer;
+  color: var(--color-neutral-300); font: inherit; font-size: var(--text-xs); cursor: pointer;
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
 .vote-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
@@ -114,14 +114,14 @@
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
 }
 .vote-count {
-  min-width: 16px; padding: 0 4px; border-radius: 999px; text-align: center;
-  font-size: 10.5px; font-variant-numeric: tabular-nums;
+  min-width: 1.125rem; padding: 0 4px; border-radius: 999px; text-align: center;
+  font-size: var(--text-2xs); font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 .vote-btn.active .vote-count { background: var(--color-accent-800); }
-.vote-clear { margin-left: auto; font-size: 11.5px; }
+.vote-clear { margin-left: auto; font-size: var(--text-2xs); }
 .vote-note.input {
-  min-height: 30px; padding: 4px 9px; font-size: 12.5px;
+  min-height: 1.875rem; padding: 4px 9px; font-size: var(--text-sm);
   background: transparent; border-color: color-mix(in srgb, var(--color-text) 10%, transparent);
 }
 
@@ -137,7 +137,7 @@
   border: 1px dashed var(--color-divider);
   background: color-mix(in srgb, var(--color-text) 2%, transparent);
 }
-.decision-form-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.decision-form-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: var(--text-xs); }
 .decision-form-grid {
   display: grid; gap: 10px 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
