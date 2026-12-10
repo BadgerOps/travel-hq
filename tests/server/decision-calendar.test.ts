@@ -234,6 +234,219 @@ describe("decision validation and editing", () => {
   });
 });
 
+describe("decision list batching and visibility", () => {
+  it("runs a constant number of D1 queries across roles as groups and options scale", async () => {
+    await env.DB.prepare(
+      "INSERT INTO trip_member(trip_id,user_id,role,invited_by_user_id,created_at) VALUES('d-t','d-v','viewer','d-u','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO trip_collaborator_household(trip_id,household_id,role,invited_by_user_id,created_at) VALUES('d-t','other','viewer','d-u','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO user(id,email,created_at) VALUES('d-c','collab@example.com','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO household_member(household_id,user_id,role) VALUES('other','d-c','viewer')",
+    ).run();
+
+    const writer = new DecisionRepo(env.DB, ctx);
+    const householdViewer = new DecisionRepo(env.DB, {
+      ...ctx,
+      userId: "d-v",
+      role: "viewer",
+    });
+    const tripGuestEditor = new DecisionRepo(env.DB, {
+      ...ctx,
+      userId: "d-v",
+      role: "admin",
+      tripRole: "editor",
+      householdRole: "viewer",
+    });
+    const collabViewer = new DecisionRepo(env.DB, {
+      householdId: "d-h",
+      userId: "d-c",
+      role: "viewer",
+      householdRole: "viewer",
+      collaboration: {
+        tripId: "d-t",
+        callerHouseholdId: "other",
+        callerHouseholdRole: "viewer",
+        collaboratorRole: "viewer",
+      },
+    });
+
+    const countQueries = async (repo: DecisionRepo) => {
+      const spy = vi.spyOn(env.DB, "prepare");
+      try {
+        const result = await repo.list("d-t");
+        return { count: spy.mock.calls.length, result };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    try {
+      // Empty trip: returns [] immediately without fetching cards, options, or votes.
+      const emptyTrip = await countQueries(writer);
+      expect(emptyTrip.result).toEqual([]);
+      expect(emptyTrip.count).toBe(2);
+
+      // Seed initial groups (1 with shared options + votes, 1 empty).
+      const g1 = await writer.createGroup("d-t", "Flights");
+      const g2 = await writer.createGroup("d-t", "Empty group");
+      const o1 = await writer.saveOption("d-t", g1.id, {
+        title: "Morning flight",
+        cost_cents: 25000,
+        visibility: "shared",
+      });
+      const o2 = await writer.saveOption("d-t", g1.id, {
+        title: "Evening flight",
+        cost_cents: 30000,
+        visibility: "shared",
+      });
+      await writer.vote("d-t", g1.id, o1.id, "up", "great time");
+      await householdViewer.vote("d-t", g1.id, o1.id, "favorite", "works for me");
+
+      expect((await countQueries(writer)).count).toBe(6);
+      expect((await countQueries(householdViewer)).count).toBe(5);
+      expect((await countQueries(tripGuestEditor)).count).toBe(4);
+      expect((await countQueries(collabViewer)).count).toBe(4);
+
+      // Scale up G and O substantially and verify query counts stay constant.
+      for (let i = 0; i < 4; i++) {
+        const g = await writer.createGroup("d-t", `Scaled group ${i}`);
+        for (let j = 0; j < 2; j++) {
+          const opt = await writer.saveOption("d-t", g.id, {
+            title: `Scaled option ${i}-${j}`,
+            cost_cents: 10000 + i * 100 + j,
+            visibility: "shared",
+          });
+          await writer.vote("d-t", g.id, opt.id, "up", `note ${i}-${j}`);
+        }
+      }
+
+      const scaledWriter = await countQueries(writer);
+      expect(scaledWriter.count).toBe(6);
+      expect(scaledWriter.result).toHaveLength(6);
+      expect(scaledWriter.result.find((g) => g.id === g2.id)?.options).toEqual([]);
+      expect(
+        scaledWriter.result
+          .find((g) => g.id === g1.id)!
+          .options.find((o) => o.id === o2.id)!.votes,
+      ).toEqual([]);
+      expect((await countQueries(householdViewer)).count).toBe(5);
+      expect((await countQueries(tripGuestEditor)).count).toBe(4);
+      expect((await countQueries(collabViewer)).count).toBe(4);
+    } finally {
+      await env.DB.exec("DELETE FROM user WHERE id = 'd-c'");
+    }
+  });
+
+  it("preserves ordering, empty groups, unvoted options, and cross-household private option hiding", async () => {
+    await env.DB.prepare(
+      "INSERT INTO trip_collaborator_household(trip_id,household_id,role,invited_by_user_id,created_at) VALUES('d-t','other','contributor','d-u','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO user(id,email,created_at) VALUES('d-c','collab@example.com','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO household_member(household_id,user_id,role) VALUES('other','d-c','owner')",
+    ).run();
+
+    const owner = new DecisionRepo(env.DB, ctx);
+    const collab = new DecisionRepo(env.DB, {
+      householdId: "d-h",
+      userId: "d-c",
+      role: "owner",
+      householdRole: "owner",
+      collaboration: {
+        tripId: "d-t",
+        callerHouseholdId: "other",
+        callerHouseholdRole: "owner",
+        collaboratorRole: "contributor",
+      },
+    });
+
+    try {
+      // Deterministic timestamps for ordering assertions.
+      await env.DB.prepare(
+        "INSERT INTO decision_group(id,household_id,trip_id,title,status,created_at) VALUES('g-b','d-h','d-t','Group B','open','2026-01-01T00:00:00Z'),('g-a','d-h','d-t','Group A','open','2026-01-01T00:00:00Z'),('g-empty','d-h','d-t','Group Empty','open','2026-01-02T00:00:00Z')",
+      ).run();
+
+      // Group A: owner private (with vote), owner shared (with 2 votes), collab private (with vote), owner unvoted shared.
+      await env.DB.prepare(
+        `INSERT INTO decision_option(id,household_id,group_id,title,kind,details,cost_cents,status,created_at,owner_household_id,visibility,share_cost)
+         VALUES
+           ('o-2','d-h','g-a','Owner shared','other','{}',20000,'open','2026-01-01T00:00:00Z','d-h','shared',1),
+           ('o-1','d-h','g-a','Owner private','other','{}',10000,'open','2026-01-01T00:00:00Z','d-h','private',0),
+           ('o-3','d-h','g-a','Collab private','other','{}',30000,'open','2026-01-01T00:00:01Z','other','private',0),
+           ('o-4','d-h','g-a','Owner shared unvoted','other','{}',40000,'open','2026-01-01T00:00:02Z','d-h','shared',0)`,
+      ).run();
+
+      // Group B: only owner private option so collaborator sees an empty options list for Group B.
+      await env.DB.prepare(
+        `INSERT INTO decision_option(id,household_id,group_id,title,kind,details,cost_cents,status,created_at,owner_household_id,visibility,share_cost)
+         VALUES('o-b1','d-h','g-b','Hidden from collab','other','{}',5000,'open','2026-01-01T00:00:00Z','d-h','private',0)`,
+      ).run();
+
+      await owner.vote("d-t", "g-a", "o-1", "up", "owner secret vote");
+      await owner.vote("d-t", "g-a", "o-2", "up", "owner vote");
+      await collab.vote("d-t", "g-a", "o-2", "favorite", "collab vote");
+      await collab.vote("d-t", "g-a", "o-3", "up", "collab secret vote");
+      await owner.vote("d-t", "g-b", "o-b1", "down", "hidden vote");
+
+      const ownerGroups = await owner.list("d-t");
+      expect(ownerGroups.map((g) => g.id)).toEqual(["g-a", "g-b", "g-empty"]);
+      expect(ownerGroups[0]!.options.map((o) => o.id)).toEqual(["o-1", "o-2", "o-4"]);
+      expect(ownerGroups[0]!.options[0]!.votes).toEqual([
+        { user_id: "d-u", vote: "up", note: "owner secret vote" },
+      ]);
+      // Votes ordered by user_id ('d-c' < 'd-u') and do not include option_id.
+      expect(ownerGroups[0]!.options[1]!.votes).toEqual([
+        { user_id: "d-c", vote: "favorite", note: "collab vote" },
+        { user_id: "d-u", vote: "up", note: "owner vote" },
+      ]);
+      expect("option_id" in ownerGroups[0]!.options[1]!.votes[0]!).toBe(false);
+      expect(ownerGroups[0]!.options[2]!.votes).toEqual([]);
+      expect(ownerGroups[1]!.options.map((o) => o.id)).toEqual(["o-b1"]);
+      expect(ownerGroups[2]!.options).toEqual([]);
+
+      const collabGroups = await collab.list("d-t");
+      expect(collabGroups.map((g) => g.id)).toEqual(["g-a", "g-b", "g-empty"]);
+      // Collaborator sees shared options + its own private option, never owner's private options.
+      expect(collabGroups[0]!.options.map((o) => o.id)).toEqual(["o-2", "o-3", "o-4"]);
+      expect(collabGroups[0]!.options[0]!.votes).toEqual([
+        { user_id: "d-c", vote: "favorite", note: "collab vote" },
+        { user_id: "d-u", vote: "up", note: "owner vote" },
+      ]);
+      expect(collabGroups[0]!.options[1]!.votes).toEqual([
+        { user_id: "d-c", vote: "up", note: "collab secret vote" },
+      ]);
+      expect(collabGroups[0]!.options[2]!.votes).toEqual([]);
+      expect(collabGroups[1]!.options).toEqual([]);
+      expect(collabGroups[2]!.options).toEqual([]);
+
+      // When a trip has groups but zero visible options for the caller, the vote query is skipped.
+      await env.DB.prepare("DELETE FROM decision_option WHERE id IN ('o-2','o-3','o-4')").run();
+      const spy = vi.spyOn(env.DB, "prepare");
+      try {
+        const noVisible = await collab.list("d-t");
+        expect(noVisible.map((g) => ({ id: g.id, options: g.options }))).toEqual([
+          { id: "g-a", options: [] },
+          { id: "g-b", options: [] },
+          { id: "g-empty", options: [] },
+        ]);
+        // 1 access + 1 groups + 2 cards/perks (collab owner) + 1 options + 0 votes = 5
+        expect(spy.mock.calls.length).toBe(5);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await env.DB.exec("DELETE FROM user WHERE id = 'd-c'");
+    }
+  });
+});
+
 describe("private calendar feeds", () => {
   it("stores only hashes, returns no token on list, defaults to omitting confirmation and costs, revokes to 404", async () => {
     await new BookingRepo(env.DB, ctx, ring).create({
