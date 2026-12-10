@@ -19,6 +19,19 @@ one this file records.
 
 ## Unreleased
 
+- **Accessible shared widget primitives and focus-safe async controls**:
+  Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
+  hidden completion status text for read-only viewers across Checklist and
+  Trip Detail) and `Tabs` (`role="tablist"`, `role="tab"`, `role="tabpanel"`,
+  roving `tabIndex`, and ArrowLeft/ArrowRight/Home/End keyboard navigation on
+  Trip Detail and Import). Replaced the Account menu household radio list with
+  direct-activation buttons (`aria-current="true"` and a leading checkmark) so
+  keyboard browsing never switches households or navigates away. Added a
+  non-color checkmark, bolder text, and tinted fill to active `.chip-toggle`
+  filter chips in Day View and Activity. Replaced native `disabled={busy}`
+  with focus-safe `aria-disabled` / `aria-busy` guards in `MaskedValue` (with
+  a focusable `Hide` control and `aria-live="polite"` announcements),
+  `SharingSlider`, and scoped `DecisionBoard` actions.
 - **Screen-reader accessibility for icons, traveler chips, checklists, charts, and travel packet tables.**
   Wrapped the client root in Phosphor's `IconContext.Provider` with
   `aria-hidden="true"` and `focusable="false"` so decorative icon SVGs are
