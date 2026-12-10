@@ -7,9 +7,26 @@ import {
   THEME_BOOT_KEY,
   THEME_STORAGE_KEY,
   applyTheme,
+  buildThemeVars,
   getActiveThemeId,
 } from "../../src/client/lib/theme.js";
 import { DEFAULT_THEME_ID, THEMES } from "../../src/shared/themes.js";
+
+function relativeLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const n = parseInt(clean, 16);
+  const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
 
 describe("theme engine & AppearanceCard", () => {
   beforeEach(() => {
@@ -89,5 +106,22 @@ describe("theme engine & AppearanceCard", () => {
     });
     expect(document.documentElement.dataset.themeMode).toBe("dark");
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+  });
+
+  it("emits --color-control-border with at least 3.0:1 contrast on all surfaces while preserving --color-divider", () => {
+    for (const theme of THEMES) {
+      const vars = buildThemeVars(theme);
+      const border = vars["--color-control-border"];
+      expect(border).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(vars["--color-divider"]).toMatch(/^rgba\(/);
+      expect(contrastRatio(border, vars["--color-bg"])).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(border, vars["--color-surface"])).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(border, vars["--color-surface-2"])).toBeGreaterThanOrEqual(3.0);
+
+      applyTheme(theme.id, { persist: false });
+      expect(document.documentElement.style.getPropertyValue("--color-control-border")).toBe(
+        border,
+      );
+    }
   });
 });

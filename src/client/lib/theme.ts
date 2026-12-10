@@ -126,6 +126,7 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
     "--color-accent": theme.accent,
     "--color-accent-2": theme.accent2,
     "--color-divider": rgba(theme.text, isLight ? 0.15 : 0.16),
+    "--color-control-border": mix(theme.text, theme.bg, 0.52),
 
     "--color-neutral-100": neutral[100],
     "--color-neutral-200": neutral[200],

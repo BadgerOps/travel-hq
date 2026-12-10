@@ -27,6 +27,7 @@ one this file records.
   enforces the same household-writer gate in depth, and `BookingDetailDialog`
   hides the source artifact section and skips fetching for household viewers
   and manual bookings.
+- **Interactive control borders, focus outlines, and mobile focus scrolling now meet WCAG 2.2 AA.** Added a dedicated `--color-control-border` semantic token with at least 3.0:1 contrast against `--color-bg`, `--color-surface`, and `--color-surface-2` in both Light and Dark modes (keeping `--color-divider` subtle for decorative rules), applied it to secondary buttons, form fields, radio buttons, segmented controls, filter/traveler chips, header controls, the Private/Shared switch, and card perk checkboxes; restored native `2px solid var(--color-accent)` focus outlines on form controls for keyboard and Windows Forced Colors Mode visibility; and added mobile `scroll-padding-bottom` so keyboard focus clears `.bottom-tabs`.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and
