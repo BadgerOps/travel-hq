@@ -106,7 +106,7 @@ button.trip-day-row:hover { background: color-mix(in srgb, var(--color-text) 6%,
 
 .rail-check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .rail-check-row svg { flex: none; color: var(--color-neutral-500); }
-.rail-check-row--done { opacity: 0.45; text-decoration: line-through; }
+.rail-check-row--done { color: var(--color-text-muted); text-decoration: line-through; }
 .rail-check-row--done svg { color: var(--color-accent); }
 .rail-check-row .rail-check-label {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -263,7 +263,7 @@ button.checklist-row:hover { background: color-mix(in srgb, var(--color-text) 5%
 .linter-row.sev-error { border-left-color: var(--lint-error); }
 .linter-row.sev-gap { border-left-color: var(--lint-gap); }
 .linter-row.sev-tip { border-left-color: var(--lint-tip); }
-.linter-row.is-dismissed { opacity: 0.6; border-left-color: var(--color-divider); }
+.linter-row.is-dismissed { color: var(--color-text-muted); border-left-color: var(--color-divider); }
 .linter-message { flex: 1 1 220px; min-width: 0; }
 .linter-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 @media (max-width: 640px) {

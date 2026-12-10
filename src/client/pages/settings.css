@@ -172,7 +172,7 @@
 }
 .ingest-from {
   font-size: 13px;
-  opacity: 0.8;
+  color: var(--color-text-secondary);
 }
 
 /* The rail stacks two independent panels (ingest activity, reveal activity);
@@ -218,11 +218,11 @@
 .reveal-ref {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
+  color: var(--color-text-muted);
 }
 .reveal-who {
   font-size: 13px;
-  opacity: 0.8;
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -327,7 +327,7 @@
   background: color-mix(in srgb, var(--color-text) 3%, transparent);
   font-size: 12.5px;
 }
-.calendar-feed-row.is-revoked { opacity: 0.55; }
+.calendar-feed-row.is-revoked { color: var(--color-text-muted); }
 .calendar-feed-row-main {
   display: flex;
   align-items: center;

@@ -5,17 +5,17 @@ import type { Person } from "../api/types.js";
  * id, so a given person keeps the same colour across every screen without
  * storing a colour on the row.
  */
-const PALETTE = [
+export const PERSON_CHIP_PALETTE = [
   { bg: "var(--color-accent-700)", fg: "var(--color-accent-100)" },
   { bg: "var(--color-accent-2-800)", fg: "var(--color-accent-2-200)" },
   { bg: "var(--color-neutral-700)", fg: "var(--color-neutral-100)" },
   { bg: "var(--color-section-ghost)", fg: "var(--color-accent-200)" },
-];
+] as const;
 
 export function personColor(personId: string): { bg: string; fg: string } {
   let hash = 0;
   for (const ch of personId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return PALETTE[hash % PALETTE.length]!;
+  return PERSON_CHIP_PALETTE[hash % PERSON_CHIP_PALETTE.length]!;
 }
 
 export function PersonChip({ person }: { person: Pick<Person, "id" | "displayName"> }) {

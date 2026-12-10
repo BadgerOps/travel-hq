@@ -40,6 +40,8 @@
   --color-bg: #161826;
   --color-surface: #232532;
   --color-text: #e9e9ed;
+  --color-text-secondary: #c4c7d6;
+  --color-text-muted: #9fa3b5;
   --color-accent: #9184d9; /* review round 7 (Barron): the accent moves to
      the product's blurple — OKLCH hue 289.2, the hue of the app's own Pro
      accent (#9a8fe0, --om-accent-pro) — at the same lightness the steel
@@ -162,9 +164,9 @@ img { display: block; max-width: 100%; }
 figure { margin: 0; }
 figcaption {
   font-size: 11px; margin-top: var(--space-1);
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
-.text-muted { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+.text-muted { color: var(--color-text-muted); }
 /* Read by screen readers, invisible on screen. */
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -225,7 +227,7 @@ label.field {
 .field > label,
 label.field > span {
   display: block; font-size: 12px; font-weight: 500;
-  color: color-mix(in srgb, var(--color-text) 72%, transparent);
+  color: var(--color-text-secondary);
 }
 .field > label { margin-bottom: 5px; }
 .input,
@@ -355,10 +357,11 @@ select.member-role option {
   font-family: var(--font-heading); font-weight: var(--font-heading-weight);
   font-size: 17px; line-height: 1.2;
 }
-.card-body { margin: 0; font-size: 13px; opacity: 0.8; flex: 1; }
+.card-body { margin: 0; font-size: 13px; color: var(--color-text-secondary); flex: 1; }
+.card-body.text-muted { color: var(--color-text-muted); }
 .card-meta {
   display: flex; align-items: center; gap: 6px; font-size: 11px;
-  color: color-mix(in srgb, var(--color-text) 50%, transparent);
+  color: var(--color-text-muted);
 }
 .elev-sm { box-shadow: var(--shadow-sm); }
 .elev-md { box-shadow: var(--shadow-md); }
@@ -408,7 +411,7 @@ select.member-role option {
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th {
   text-align: left; font-size: 12px; font-weight: 500; letter-spacing: 0.01em;
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  color: var(--color-text-muted);
   padding: var(--space-2); border-bottom: 1px solid transparent; /* keeps layout; the row paints the fading rule */
 }
 .table td {
@@ -481,7 +484,8 @@ select.member-role option {
   font-family: var(--font-heading); font-weight: var(--font-heading-weight);
   font-size: 20px;
 }
-.dialog-body { font-size: 14px; opacity: 0.85; }
+.dialog-body { font-size: 14px; color: var(--color-text-secondary); }
+.dialog-body.text-muted { color: var(--color-text-muted); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
 /* Pickup/return logistics in the booking detail dialog. Tinted and set above
@@ -500,7 +504,7 @@ select.member-role option {
 .booking-logistics-row--note {
   padding-left: 21px;
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  color: var(--color-text-muted);
 }
 
 /* ── App-specific, built on the Nocturne tokens ─────────────────────────── */
@@ -554,7 +558,7 @@ select.member-role option {
   text-align: right;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 
 .warning { color: var(--color-warn); }
@@ -716,7 +720,7 @@ select.member-role option {
 .nav-user-email {
   padding: 2px 12px 4px;
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   max-width: 240px;
 }
