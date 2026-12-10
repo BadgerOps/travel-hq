@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClockCounterClockwise } from "@phosphor-icons/react";
+import { Check, ClockCounterClockwise } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { AuditEntry } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -96,6 +96,7 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
             aria-pressed={othersOnly}
             onClick={() => setOthersOnly((on) => !on)}
           >
+            {othersOnly && <Check size={12} weight="bold" aria-hidden="true" />}
             Only other people's records
           </button>
         </div>

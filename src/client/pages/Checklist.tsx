@@ -1,11 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
-import { CheckSquare, Plus, Square } from "@phosphor-icons/react";
+import { Plus } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { ChecklistItem, Person, Trip } from "../api/types.js";
-import { formatDateRange } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { useCanWrite } from "../api/identity.js";
-import { PersonChip } from "../components/PersonChip.js";
+import { ChecklistItemRow } from "../components/ChecklistItemRow.js";
 import { Dialog } from "../components/Dialog.js";
 import "./checklist.css";
 
@@ -260,56 +259,20 @@ function TripGroup({
       <div className="checklist-rows">
         {ordered.map((item, index) => {
           const assignee = people.find((p) => p.id === item.personId);
-          const done = item.doneAt !== null;
-          const overdue = !done && item.dueOn !== null && item.dueOn < today;
-          const rowClass = done ? "checklist-row is-done" : "checklist-row";
-          const content = (
-            <>
-              {done ? (
-                <CheckSquare size={17} weight="fill" color="var(--color-accent-600)" aria-hidden />
-              ) : (
-                <Square size={17} color="var(--color-neutral-500)" aria-hidden />
-              )}
-              <span
-                className="row-label"
-                style={done ? { textDecoration: "line-through" } : undefined}
-              >
-                {item.label}
-              </span>
-              <span className="row-side">
-                {item.dueOn && (
-                  <span className={overdue ? "row-due warning" : "row-due"}>
-                    due {formatDateRange(item.dueOn, null, today)}
-                  </span>
-                )}
-                {assignee ? (
-                  <PersonChip person={assignee} />
-                ) : (
-                  <span className="card-meta">Everyone</span>
-                )}
-              </span>
-            </>
-          );
           // The fading rule sits between rows, never after the last one.
           const rule = index > 0 && <hr className="hr" style={{ margin: 0 }} />;
-
-          // A viewer's write is a guaranteed 403, so no clickable affordance
-          // — same rule as ChecklistTab and MaskedValue.
-          if (!canWrite) {
-            return (
-              <Fragment key={item.id}>
-                {rule}
-                <div className={rowClass}>{content}</div>
-              </Fragment>
-            );
-          }
 
           return (
             <Fragment key={item.id}>
               {rule}
-              <button type="button" onClick={() => onToggle(item)} className={rowClass}>
-                {content}
-              </button>
+              <ChecklistItemRow
+                item={item}
+                assignee={assignee}
+                canWrite={canWrite}
+                today={today}
+                onToggle={onToggle}
+                showEveryoneFallback
+              />
             </Fragment>
           );
         })}

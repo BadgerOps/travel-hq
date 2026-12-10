@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import { useHouseholds } from "../api/identity.js";
 import {
+  Check,
   CheckSquare,
   House,
   HouseLine,
@@ -167,6 +168,7 @@ function AccountMenu({
   const [, setLocation] = useLocation();
   const { households, activeHouseholdId, switchHousehold } = useHouseholds();
   const [switching, setSwitching] = useState(false);
+  const switcherHeadingId = useId();
   const label = displayName ?? email;
   const active = households.find((h) => h.id === activeHouseholdId) ?? null;
 
@@ -255,33 +257,47 @@ function AccountMenu({
             {displayName && <span className="nav-user-name">{displayName}</span>}
             <span className="nav-user-email">{email}</span>
           </div>
-          {/* Only with two or more: a switcher with one option is noise. A
-              radio group rather than links, because choosing one changes
-              which household EVERY page acts on, not where you are. */}
+          {/* Only with two or more: a switcher with one option is noise. Uses
+              direct-activation buttons rather than radio inputs so keyboard
+              browsing never switches households or navigates away on focus. */}
           {households.length > 1 && (
-            <fieldset className="nav-household-switcher" disabled={switching}>
-              <legend className="nav-menu-section">Switch Household</legend>
-              {households.map((h) => (
-                <label
-                  key={h.id}
-                  className={`nav-household-option${h.id === activeHouseholdId ? " active" : ""}`}
-                >
-                  <input
-                    type="radio"
-                    name="active-household"
-                    value={h.id}
-                    checked={h.id === activeHouseholdId}
-                    onChange={() => void choose(h.id)}
-                  />
-                  <span className="nav-household-name">{h.name}</span>
-                  {/* Hidden from the radio's name ("Alpha", not "Alpha
-                      owner"); the role is still in the title. */}
-                  <span className="tag tag-neutral tag-sm" aria-hidden="true" title={h.role}>
-                    {h.role}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+            // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
+            <div
+              className="nav-household-switcher"
+              role="group"
+              aria-labelledby={switcherHeadingId}
+            >
+              <span id={switcherHeadingId} className="nav-menu-section">
+                Switch Household
+              </span>
+              {households.map((h) => {
+                const isActive = h.id === activeHouseholdId;
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    className={`nav-household-option${isActive ? " active" : ""}`}
+                    aria-current={isActive ? "true" : undefined}
+                    aria-disabled={switching || undefined}
+                    aria-busy={switching || undefined}
+                    onClick={() => {
+                      if (switching) return;
+                      void choose(h.id);
+                    }}
+                  >
+                    <span className="nav-household-check" aria-hidden="true">
+                      {isActive && <Check size={14} weight="bold" />}
+                    </span>
+                    <span className="nav-household-name">{h.name}</span>
+                    {/* Hidden from the button's accessible name ("Alpha", not
+                        "Alpha owner"); the role is still in the title. */}
+                    <span className="tag tag-neutral tag-sm" aria-hidden="true" title={h.role}>
+                      {h.role}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
           <span className="nav-menu-section" aria-hidden="true">
             Account

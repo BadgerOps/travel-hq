@@ -21,7 +21,19 @@ one this file records.
 
 - **Accessibility: shell landmarks, skip link, per-route page titles, and semantic heading hierarchy.**
   Added a keyboard-focusable "Skip to main content" link at the top of `Shell`, wrapped the top bar in a `<header>` banner landmark with only primary navigation links inside `<nav aria-label="Primary">`, added `id="main-content"` and `tabIndex={-1}` to `<main>`, and removed nested `<main>` landmarks on `/trip-invite`. Added a `usePageTitle` hook so every route updates `document.title` (including dynamic trip titles on `/trips/:id` and `/trip-invite`). Decoupled heading font sizes from HTML tag levels via `.heading-*` classes, promoted each view's primary heading to `<h1>`, and leveled child headings sequentially across all routes without changing visual styling.
-
+- **Accessible shared widget primitives and focus-safe async controls**:
+  Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
+  hidden completion status text for read-only viewers across Checklist and
+  Trip Detail) and `Tabs` (`role="tablist"`, `role="tab"`, `role="tabpanel"`,
+  roving `tabIndex`, and ArrowLeft/ArrowRight/Home/End keyboard navigation on
+  Trip Detail and Import). Replaced the Account menu household radio list with
+  direct-activation buttons (`aria-current="true"` and a leading checkmark) so
+  keyboard browsing never switches households or navigates away. Added a
+  non-color checkmark, bolder text, and tinted fill to active `.chip-toggle`
+  filter chips in Day View and Activity. Replaced native `disabled={busy}`
+  with focus-safe `aria-disabled` / `aria-busy` guards in `MaskedValue` (with
+  a focusable `Hide` control and `aria-live="polite"` announcements),
+  `SharingSlider`, and scoped `DecisionBoard` actions.
 - **Screen-reader accessibility for icons, traveler chips, checklists, charts, and travel packet tables.**
   Wrapped the client root in Phosphor's `IconContext.Provider` with
   `aria-hidden="true"` and `focusable="false"` so decorative icon SVGs are

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCanReveal } from "../api/identity.js";
 
 export function MaskedValue({
@@ -30,9 +30,26 @@ export function MaskedValue({
   const [revealed, setRevealed] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const revealButtonRef = useRef<HTMLButtonElement>(null);
+  const hideButtonRef = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLSpanElement>(null);
+  const focusTargetRef = useRef<"hide" | "reveal" | "error" | null>(null);
+
+  useEffect(() => {
+    const target = focusTargetRef.current;
+    if (!target) return;
+    focusTargetRef.current = null;
+    if (target === "hide" && revealed !== null) {
+      hideButtonRef.current?.focus();
+    } else if (target === "reveal" && revealed === null) {
+      revealButtonRef.current?.focus();
+    } else if (target === "error" && failed) {
+      errorRef.current?.focus();
+    }
+  }, [revealed, failed]);
 
   if (masked === null) return null;
-  if (revealed !== null) return <span>{revealed}</span>;
 
   // A viewer's reveal of SOMEBODY ELSE'S number is a guaranteed 403 (the repos
   // throw ForbiddenError for that role), so rendering a button would be an
@@ -42,52 +59,95 @@ export function MaskedValue({
     return <span title="Only owners and admins can reveal stored numbers">{masked}</span>;
   }
 
-  // The two failures are not the same failure, so they do not say the same
-  // thing. On somebody else's row a refusal is the expected outcome and
-  // "not allowed" is the honest word. On your own row the server does not
-  // refuse — you are permitted at any role — so a failure here means the
-  // reveal did not happen for some other reason (the row changed under you,
-  // the request did not land), and claiming a permission problem would send
-  // you asking an owner to fix something that is not broken.
-  if (failed) {
-    return own ? (
-      <span className="warning">{masked} · could not be revealed</span>
-    ) : (
-      <span className="warning" title="The server refused this reveal">
-        {masked} · not allowed to see this
-      </span>
-    );
+  async function handleReveal() {
+    if (busy || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const value = await onReveal();
+      // A stored mask implies a stored value, so null here means the row
+      // changed under us. Treated as a failure rather than rendered as an
+      // empty string, which would read as "your passport number is blank".
+      if (value === null) {
+        focusTargetRef.current = "error";
+        setFailed(true);
+      } else {
+        focusTargetRef.current = "hide";
+        setRevealed(value);
+      }
+    } catch {
+      // The reveal endpoints return a deliberately generic body (403
+      // "Forbidden", 500 "Internal error"), so there is no detail worth
+      // surfacing -- only the fact that it did not happen. Swallowing
+      // this without setting state is what left a viewer with a button
+      // that visibly did nothing.
+      focusTargetRef.current = "error";
+      setFailed(true);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
 
   return (
-    <button
-      type="button"
-      className="masked"
-      disabled={busy}
-      aria-label={label ? `Reveal ${label}` : undefined}
-      title="Click to reveal — access is logged"
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const value = await onReveal();
-          // A stored mask implies a stored value, so null here means the row
-          // changed under us. Treated as a failure rather than rendered as an
-          // empty string, which would read as "your passport number is blank".
-          if (value === null) setFailed(true);
-          else setRevealed(value);
-        } catch {
-          // The reveal endpoints return a deliberately generic body (403
-          // "Forbidden", 500 "Internal error"), so there is no detail worth
-          // surfacing -- only the fact that it did not happen. Swallowing
-          // this without setting state is what left a viewer with a button
-          // that visibly did nothing.
-          setFailed(true);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {masked}
-    </button>
+    <span className="masked-wrap">
+      {revealed !== null ? (
+        <span className="masked-revealed">
+          <span>{revealed}</span>
+          <button
+            ref={hideButtonRef}
+            type="button"
+            className="masked-hide"
+            aria-label={label ? `Hide ${label}` : "Hide value"}
+            onClick={() => {
+              focusTargetRef.current = "reveal";
+              setRevealed(null);
+            }}
+          >
+            Hide
+          </button>
+        </span>
+      ) : !failed ? (
+        <button
+          ref={revealButtonRef}
+          type="button"
+          className="masked"
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          aria-label={label ? `Reveal ${label}` : undefined}
+          title="Click to reveal — access is logged"
+          onClick={() => void handleReveal()}
+        >
+          {masked}
+        </button>
+      ) : null}
+      <span aria-live="polite">
+        {revealed !== null ? (
+          <span className="sr-only">{label ? `${label} revealed` : "Value revealed"}</span>
+        ) : failed ? (
+          // The two failures are not the same failure, so they do not say the same
+          // thing. On somebody else's row a refusal is the expected outcome and
+          // "not allowed" is the honest word. On your own row the server does not
+          // refuse — you are permitted at any role — so a failure here means the
+          // reveal did not happen for some other reason (the row changed under you,
+          // the request did not land), and claiming a permission problem would send
+          // you asking an owner to fix something that is not broken.
+          own ? (
+            <span ref={errorRef} tabIndex={-1} className="warning">
+              {masked} · could not be revealed
+            </span>
+          ) : (
+            <span
+              ref={errorRef}
+              tabIndex={-1}
+              className="warning"
+              title="The server refused this reveal"
+            >
+              {masked} · not allowed to see this
+            </span>
+          )
+        ) : null}
+      </span>
+    </span>
   );
 }
