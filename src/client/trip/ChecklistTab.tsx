@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import type { api as defaultApi } from "../api/client.js";
 import type { ChecklistItem, Person } from "../api/types.js";
-import { PersonChip } from "../components/PersonChip.js";
-import { formatDateRange } from "../lib/dates.js";
+import { ChecklistItemRow } from "../components/ChecklistItemRow.js";
 import { useCanWrite } from "../api/identity.js";
 
 export function ChecklistTab({
@@ -103,49 +102,16 @@ export function ChecklistTab({
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {items.map((item) => {
           const assignee = people.find((p) => p.id === item.personId);
-          const done = item.doneAt !== null;
-          const content = (
-            <>
-              <span style={{ fontSize: 13 }}>{item.label}</span>
-              {item.dueOn && (
-                <span className="card-meta">due {formatDateRange(item.dueOn, null, today)}</span>
-              )}
-              <span style={{ marginLeft: "auto" }}>
-                {assignee && <PersonChip person={assignee} />}
-              </span>
-            </>
-          );
-          const style = {
-            flexDirection: "row" as const,
-            alignItems: "center" as const,
-            gap: 10,
-            textAlign: "left" as const,
-            color: done ? "var(--color-text-muted)" : undefined,
-            textDecoration: done ? "line-through" : "none",
-          };
-
-          // A viewer's write is a guaranteed 403 (ChecklistRepo.setDone goes
-          // through requireWrite()), so offering a clickable affordance would
-          // be a control that can only fail — same rule MaskedValue applies
-          // to reveal buttons. Static text, no cursor, nothing to click.
-          if (!canWrite) {
-            return (
-              <div key={item.id} className="card" style={style}>
-                {content}
-              </div>
-            );
-          }
-
           return (
-            <button
+            <ChecklistItemRow
               key={item.id}
-              type="button"
-              onClick={() => toggle(item)}
-              className="card"
-              style={{ ...style, cursor: "pointer" }}
-            >
-              {content}
-            </button>
+              item={item}
+              assignee={assignee}
+              canWrite={canWrite}
+              today={today}
+              onToggle={toggle}
+              variant="card"
+            />
           );
         })}
       </div>

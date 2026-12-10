@@ -243,13 +243,14 @@
     border-color 0.12s ease,
     color 0.12s ease;
 }
-.vote-btn:hover:not(:disabled) {
+.vote-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
 }
-.vote-btn:active:not(:disabled) {
+.vote-btn:active:not(:disabled):not([aria-disabled="true"]) {
   transform: translateY(1px);
 }
-.vote-btn:disabled {
+.vote-btn:disabled,
+.vote-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -294,7 +295,7 @@
   justify-self: center;
   color: var(--color-danger);
 }
-.option-delete:hover:not(:disabled) {
+.option-delete:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--color-danger-bg);
 }
 
