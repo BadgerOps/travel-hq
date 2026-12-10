@@ -18,11 +18,26 @@ export function personColor(personId: string): { bg: string; fg: string } {
   return PALETTE[hash % PALETTE.length]!;
 }
 
-export function PersonChip({ person }: { person: Pick<Person, "id" | "displayName"> }) {
+export function PersonChip({
+  person,
+  decorative = false,
+}: {
+  person: Pick<Person, "id" | "displayName">;
+  decorative?: boolean;
+}) {
   const { bg, fg } = personColor(person.id);
+  const initial = person.displayName.slice(0, 1).toUpperCase();
+  if (decorative) {
+    return (
+      <span className="person-chip" style={{ background: bg, color: fg }} aria-hidden="true">
+        {initial}
+      </span>
+    );
+  }
   return (
     <span className="person-chip" style={{ background: bg, color: fg }} title={person.displayName}>
-      {person.displayName.slice(0, 1).toUpperCase()}
+      <span aria-hidden="true">{initial}</span>
+      <span className="sr-only">{person.displayName}</span>
     </span>
   );
 }
