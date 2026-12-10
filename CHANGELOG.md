@@ -77,6 +77,16 @@ one this file records.
   `color-mix(..., transparent)` muted text utilities and text-dimming `opacity`
   rules across `styles.css`, `trip.css`, `audit.css`, `settings.css`, and
   component styles with semantic text tokens.
+- **Web Push endpoints are now validated against trusted push service hosts and
+  redirects are blocked.** `POST /api/notifications/subscriptions`,
+  `NotificationRepo.registerPushSubscription`, `vapidAudience`, and `sendPush`
+  now require `https:` endpoints on the default port with no embedded
+  credentials and an allowlisted Web Push host (`fcm.googleapis.com`,
+  `updates.push.services.mozilla.com`, `push.services.mozilla.com`,
+  `web.push.apple.com`, `notify.windows.com`). `sendPush` passes
+  `redirect: "error"` to `fetch`, and `POST /api/notifications/test` returns
+  safe status-derived diagnostic messages instead of raw upstream response
+  bodies.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

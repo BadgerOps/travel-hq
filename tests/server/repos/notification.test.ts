@@ -408,7 +408,7 @@ describe("NotificationRepo timezone", () => {
 
 describe("NotificationRepo push subscriptions", () => {
   const device = {
-    endpoint: "https://push.example/ava-phone",
+    endpoint: "https://fcm.googleapis.com/fcm/send/ava-phone",
     p256dh: "phone-key",
     auth: "phone-auth",
   };
@@ -428,7 +428,7 @@ describe("NotificationRepo push subscriptions", () => {
     const repo = new NotificationRepo(env.DB, ctxAva);
     await repo.registerPushSubscription(device);
     await repo.registerPushSubscription({
-      endpoint: "https://push.example/ava-laptop",
+      endpoint: "https://updates.push.services.mozilla.com/wpush/v2/ava-laptop",
       p256dh: "laptop-key",
       auth: "laptop-auth",
     });
@@ -441,7 +441,7 @@ describe("NotificationRepo push subscriptions", () => {
     const bo = new NotificationRepo(env.DB, ctxBo);
     const mine = await ava.registerPushSubscription(device);
     await bo.registerPushSubscription({
-      endpoint: "https://push.example/bo-phone",
+      endpoint: "https://web.push.apple.com/bo-phone",
       p256dh: "k",
       auth: "a",
     });
@@ -473,6 +473,24 @@ describe("NotificationRepo push subscriptions", () => {
     await expect(repo.registerPushSubscription({ ...device, auth: "" })).rejects.toThrow(
       ValidationError,
     );
+  });
+
+  it("rejects http, loopback/IP, and non-allowlisted endpoints with ValidationError", async () => {
+    const repo = new NotificationRepo(env.DB, ctxAva);
+    for (const badEndpoint of [
+      "http://127.0.0.1:8788/inert-marker",
+      "http://fcm.googleapis.com/fcm/send/ava",
+      "https://127.0.0.1/push/ava",
+      "https://localhost/push/ava",
+      "https://push.example/ava",
+      "https://user:pass@fcm.googleapis.com/fcm/send/ava",
+      "https://fcm.googleapis.com:8443/fcm/send/ava",
+    ]) {
+      await expect(
+        repo.registerPushSubscription({ ...device, endpoint: badEndpoint }),
+      ).rejects.toThrow(ValidationError);
+    }
+    expect(await repo.listPushSubscriptions()).toHaveLength(0);
   });
 });
 

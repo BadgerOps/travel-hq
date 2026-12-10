@@ -11,7 +11,8 @@ import type {
   UpdateNotificationPreferencesInput,
   UserTimezone,
 } from "../repos/notification.js";
-import { sendPush } from "../push/index.js";
+import { sendPush, validatePushEndpoint } from "../push/index.js";
+import type { PushResult } from "../push/index.js";
 import { BillingRepo } from "../repos/billing.js";
 import type { AppEnv } from "../index.js";
 import type { AppBindings } from "../index.js";
@@ -82,7 +83,19 @@ const setTimezoneSchema = z
  */
 const registerSubscriptionSchema = z
   .object({
-    endpoint: z.string().min(1),
+    endpoint: z
+      .string()
+      .min(1)
+      .superRefine((value, ctx) => {
+        try {
+          validatePushEndpoint(value);
+        } catch (error) {
+          ctx.addIssue({
+            code: "custom",
+            message: error instanceof Error ? error.message : "Invalid push subscription endpoint",
+          });
+        }
+      }),
     expirationTime: z.unknown().optional(),
     keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }).strict(),
   })
@@ -148,6 +161,35 @@ export type NotificationSettingsResponse = {
 };
 
 const NOT_CONFIGURED = "Push notifications are not configured on this server";
+
+/**
+ * Derive a client-safe diagnostic message for POST /api/notifications/test.
+ * Raw upstream HTTP response bodies and transport error strings stay
+ * server-side so an upstream host cannot reflect arbitrary text to callers.
+ */
+function safeTestNotificationReason(result: PushResult): string | null {
+  switch (result.outcome) {
+    case "sent":
+    case "gone":
+      return null;
+    case "invalid":
+      return result.reason;
+    case "retryable":
+      if (result.status === 429) return "Push service rate-limited the request (HTTP 429)";
+      if (result.status !== null) {
+        return `Push service temporarily unavailable (HTTP ${result.status})`;
+      }
+      return "Could not reach the push service";
+    case "failed":
+      if (result.status !== null) {
+        if (result.status >= 300 && result.status < 400) {
+          return `Push service attempted a redirect (HTTP ${result.status})`;
+        }
+        return `Push service rejected the request (HTTP ${result.status})`;
+      }
+      return "Push notification could not be prepared";
+  }
+}
 
 function hostOf(endpoint: string): string {
   try {
@@ -350,12 +392,7 @@ notifications.post("/test", async (c) => {
       host: hostOf(device.endpoint),
       outcome: result.outcome,
       status: "status" in result ? result.status : null,
-      reason:
-        result.outcome === "retryable" ||
-        result.outcome === "failed" ||
-        result.outcome === "invalid"
-          ? result.reason
-          : null,
+      reason: safeTestNotificationReason(result),
       pruned,
     });
   }

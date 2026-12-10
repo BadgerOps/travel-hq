@@ -37,7 +37,7 @@ import { encryptPushPayload } from "./encrypt.js";
 import type { SubscriptionKeys } from "./encrypt.js";
 import { buildNotificationJson } from "./payload.js";
 import type { NotificationPayload } from "./payload.js";
-import { createVapidAuthorization } from "./vapid.js";
+import { createVapidAuthorization, validatePushEndpoint } from "./vapid.js";
 import type { VapidConfig } from "./vapid.js";
 
 /** A stored browser subscription, in the shape `PushSubscription.toJSON()` gives. */
@@ -201,6 +201,7 @@ export async function sendPush(options: SendPushOptions): Promise<PushResult> {
   let body: Uint8Array<ArrayBuffer>;
   let authorization: string;
   try {
+    validatePushEndpoint(options.subscription.endpoint);
     const plaintext =
       typeof options.payload === "string"
         ? options.payload
@@ -240,11 +241,12 @@ export async function sendPush(options: SendPushOptions): Promise<PushResult> {
       method: "POST",
       headers,
       body,
+      redirect: "error",
       signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   } catch (error) {
-    // DNS failure, TLS failure, timeout: no HTTP answer at all. Always worth
-    // another attempt later; never a reason to prune a subscription.
+    // DNS failure, TLS failure, timeout, redirect: no HTTP answer at all.
+    // Always worth another attempt later; never a reason to prune a subscription.
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : "network error";
     logger.warn("push_send_failed", { endpointHost, ...options.logFields, reason });
     return { outcome: "retryable", status: null, retryAfterSeconds: null, reason };
@@ -258,6 +260,11 @@ export async function sendPush(options: SendPushOptions): Promise<PushResult> {
     // Note what is NOT here: no endpoint, no payload, no title.
     logger.info("push_sent", { endpointHost, status, bytes, ...options.logFields });
     return { outcome: "sent", status };
+  }
+
+  if (status >= 300 && status < 400) {
+    logger.error("push_rejected", { endpointHost, status, ...options.logFields });
+    return { outcome: "failed", status, reason: "push service attempted a redirect" };
   }
 
   const reason = await readReason(response);
