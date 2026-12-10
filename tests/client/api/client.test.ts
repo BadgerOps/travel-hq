@@ -2,11 +2,12 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { createApi, ApiError } from "../../../src/client/api/client.js";
 
 function mockFetch(status: number, body: unknown) {
-  return vi.fn(async () =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "content-type": "application/json" },
-    }),
+  return vi.fn(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
   );
 }
 
@@ -17,9 +18,14 @@ describe("api client", () => {
     const fetchMock = mockFetch(200, {});
     const api = createApi({ fetch: fetchMock, baseUrl: "" });
     await api.settings.regenerateForwardAddress();
-    expect(fetchMock).toHaveBeenCalledWith("/api/settings/forward-address/regenerate",
-      expect.objectContaining({ method: "POST", body: "{}",
-        headers: expect.objectContaining({ "content-type": "application/json" }) }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/settings/forward-address/regenerate",
+      expect.objectContaining({
+        method: "POST",
+        body: "{}",
+        headers: expect.objectContaining({ "content-type": "application/json" }),
+      }),
+    );
   });
 
   it("lists trips", async () => {
@@ -136,10 +142,7 @@ describe("api client", () => {
     const fetchMock = mockFetch(200, []);
     const api = createApi({ fetch: fetchMock, baseUrl: "" });
     await api.trips.bookings("a/../b");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/trips/a%2F..%2Fb/bookings",
-      expect.anything(),
-    );
+    expect(fetchMock).toHaveBeenCalledWith("/api/trips/a%2F..%2Fb/bookings", expect.anything());
   });
 
   it("posts extraction tests and lists safe inbound activity", async () => {
@@ -151,10 +154,12 @@ describe("api client", () => {
       expect.objectContaining({ method: "POST" }),
     );
 
-    fetchMock.mockResolvedValueOnce(new Response("[]", {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    }));
+    fetchMock.mockResolvedValueOnce(
+      new Response("[]", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
     await api.inboundEmails.list();
     expect(fetchMock).toHaveBeenCalledWith("/api/inbound-emails", expect.anything());
   });
@@ -165,10 +170,15 @@ describe("api client", () => {
     await api.imports.pending();
     expect(fetchMock).toHaveBeenLastCalledWith("/api/imports/pending", expect.anything());
 
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-      trip: { id: "trip-1" },
-      acceptedDraftIds: ["draft-1"],
-    }), { status: 200, headers: { "content-type": "application/json" } }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          trip: { id: "trip-1" },
+          acceptedDraftIds: ["draft-1"],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
     await api.imports.accept(["draft-1"], "trip-1");
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/imports/accept",
@@ -178,10 +188,15 @@ describe("api client", () => {
       }),
     );
 
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-      trip: { id: "trip-new" },
-      acceptedDraftIds: ["draft-1", "draft-2"],
-    }), { status: 201, headers: { "content-type": "application/json" } }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          trip: { id: "trip-new" },
+          acceptedDraftIds: ["draft-1", "draft-2"],
+        }),
+        { status: 201, headers: { "content-type": "application/json" } },
+      ),
+    );
     await api.imports.createTrip({
       draftIds: ["draft-1", "draft-2"],
       title: "Europe",
@@ -201,9 +216,14 @@ describe("api client", () => {
       }),
     );
 
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-      dismissedDraftIds: ["draft-2"],
-    }), { status: 200, headers: { "content-type": "application/json" } }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          dismissedDraftIds: ["draft-2"],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
     await api.imports.dismiss(["draft-2"]);
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/imports/dismiss",

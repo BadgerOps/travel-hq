@@ -61,11 +61,14 @@ describe("readCancellationFacts", () => {
   it("reads a fixed abbreviation, keeping the earlier of offset and region", () => {
     // MST is UTC-7 (Arizona) but a Denver property writing "MST" in October
     // probably means MDT (UTC-6). The earlier instant wins: never late.
-    const facts = readCancellationFacts(
-      "Free cancellation until Oct 7, 2026 6:00 PM MST.",
-      { startsAt: null, zone: "America/New_York" },
-    );
-    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", cancelByTz: "America/Denver" });
+    const facts = readCancellationFacts("Free cancellation until Oct 7, 2026 6:00 PM MST.", {
+      startsAt: null,
+      zone: "America/New_York",
+    });
+    expect(facts).toMatchObject({
+      cancelBy: "2026-10-08T00:00:00.000Z",
+      cancelByTz: "America/Denver",
+    });
     // An abbreviation with no region alternative is just its offset.
     const tokyo = readCancellationFacts("Free cancellation until Oct 7, 2026 6:00 PM JST.", DENVER);
     expect(tokyo).toMatchObject({ cancelBy: "2026-10-07T09:00:00.000Z", cancelByTz: "Etc/GMT-9" });
@@ -139,16 +142,23 @@ describe("readCancellationFacts", () => {
     // The wording is kept so a human can read what the deadline buys.
     expect(facts.cancellationTerms).toContain("50% refund");
     expect(
-      readCancellationFacts("Free cancellation is not available for this rate.", DENVER).refundability,
+      readCancellationFacts("Free cancellation is not available for this rate.", DENVER)
+        .refundability,
     ).toBeNull();
     expect(
-      readCancellationFacts("This booking is not fully refundable after Oct 7, 2026 at 6 PM.", DENVER),
+      readCancellationFacts(
+        "This booking is not fully refundable after Oct 7, 2026 at 6 PM.",
+        DENVER,
+      ),
     ).toMatchObject({ cancelBy: null, refundability: null });
   });
 
   it("keeps a partial refund or a cancellation fee from advertising a free window", () => {
     expect(
-      readCancellationFacts("Cancel by Oct 7, 2026 at 6 PM for a full refund minus a $25 fee.", DENVER),
+      readCancellationFacts(
+        "Cancel by Oct 7, 2026 at 6 PM for a full refund minus a $25 fee.",
+        DENVER,
+      ),
     ).toMatchObject({ cancelBy: null, refundability: null });
     expect(
       readCancellationFacts("A cancellation fee of $50 applies until Oct 7, 2026 at 6 PM.", DENVER),
@@ -191,7 +201,10 @@ describe("readCancellationFacts", () => {
     ["Free cancellation until 6 PM EDT on October 7, 2026.", "2026-10-07T22:00:00.000Z"],
     ["Free cancellation until 18:00 UTC+02:00 on October 7, 2026.", "2026-10-07T16:00:00.000Z"],
     ["Free cancellation until 6 PM on October 7, 2026 EDT.", "2026-10-07T22:00:00.000Z"],
-    ["Free cancellation until 6 PM (America/New_York) on October 7, 2026.", "2026-10-07T22:00:00.000Z"],
+    [
+      "Free cancellation until 6 PM (America/New_York) on October 7, 2026.",
+      "2026-10-07T22:00:00.000Z",
+    ],
   ])("reads a zone stated before or after the date: %s", (text, expected) => {
     expect(readCancellationFacts(text, DENVER).cancelBy).toBe(expected);
   });
@@ -208,15 +221,27 @@ describe("readCancellationFacts", () => {
 
   // Re-review #3, finding 2: a retention sentence with no cancel/refund word.
   it.each([
-    ["Free cancellation until October 7, 2026 at 18:00. We retain your deposit.", "We retain your deposit."],
-    ["Free cancellation until October 7, 2026 at 18:00. The deposit will be kept.", "The deposit will be kept."],
-    ["Free cancellation until October 7, 2026 at 18:00. Deposits are forfeited.", "Deposits are forfeited."],
-  ])("keeps a separate deposit-retention sentence and withholds refundable: %s", (text, warning) => {
-    const facts = readCancellationFacts(text, DENVER);
-    expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: null });
-    expect(facts.cancellationTerms).toContain(warning);
-    expect(facts.cancellationTerms).toContain("Free cancellation until October 7, 2026");
-  });
+    [
+      "Free cancellation until October 7, 2026 at 18:00. We retain your deposit.",
+      "We retain your deposit.",
+    ],
+    [
+      "Free cancellation until October 7, 2026 at 18:00. The deposit will be kept.",
+      "The deposit will be kept.",
+    ],
+    [
+      "Free cancellation until October 7, 2026 at 18:00. Deposits are forfeited.",
+      "Deposits are forfeited.",
+    ],
+  ])(
+    "keeps a separate deposit-retention sentence and withholds refundable: %s",
+    (text, warning) => {
+      const facts = readCancellationFacts(text, DENVER);
+      expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: null });
+      expect(facts.cancellationTerms).toContain(warning);
+      expect(facts.cancellationTerms).toContain("Free cancellation until October 7, 2026");
+    },
+  );
 
   it.each([
     "We retain your deposit after booking.",
@@ -226,17 +251,14 @@ describe("readCancellationFacts", () => {
     "We retain your deposit past that point.",
     "We retain your deposit after the date of purchase.",
     "After check-in instructions are sent, we retain your deposit; refunds thereafter are not possible.",
-  ])(
-    "treats retention 'after' something other than the window as retention: %s",
-    (warning) => {
-      const facts = readCancellationFacts(
-        `Free cancellation until October 7, 2026 at 18:00. ${warning}`,
-        DENVER,
-      );
-      expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: null });
-      expect(facts.cancellationTerms).toContain(warning);
-    },
-  );
+  ])("treats retention 'after' something other than the window as retention: %s", (warning) => {
+    const facts = readCancellationFacts(
+      `Free cancellation until October 7, 2026 at 18:00. ${warning}`,
+      DENVER,
+    );
+    expect(facts).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: null });
+    expect(facts.cancellationTerms).toContain(warning);
+  });
 
   it.each([
     "After the deadline we retain your deposit.",
@@ -249,7 +271,10 @@ describe("readCancellationFacts", () => {
       `Free cancellation until October 7, 2026 at 18:00. ${warning}`,
       DENVER,
     );
-    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", refundability: "refundable" });
+    expect(facts).toMatchObject({
+      cancelBy: "2026-10-08T00:00:00.000Z",
+      refundability: "refundable",
+    });
     expect(facts.cancellationTerms).toContain(warning);
   });
 
@@ -258,7 +283,10 @@ describe("readCancellationFacts", () => {
       "Free cancellation until October 7, 2026 at 18:00. After that we retain your deposit.",
       DENVER,
     );
-    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", refundability: "refundable" });
+    expect(facts).toMatchObject({
+      cancelBy: "2026-10-08T00:00:00.000Z",
+      refundability: "refundable",
+    });
     expect(facts.cancellationTerms).toContain("After that we retain your deposit.");
   });
 
@@ -281,7 +309,10 @@ describe("readCancellationFacts", () => {
       "Free cancellation until Oct 7, 2026 at 6 PM; after that a $50 fee applies.",
       DENVER,
     );
-    expect(facts).toMatchObject({ cancelBy: "2026-10-08T00:00:00.000Z", refundability: "refundable" });
+    expect(facts).toMatchObject({
+      cancelBy: "2026-10-08T00:00:00.000Z",
+      refundability: "refundable",
+    });
   });
 
   // Review finding #7: abbreviations are not sentence ends.
@@ -357,7 +388,11 @@ describe("normalizeExtractedBooking — cancellation fields", () => {
   });
 
   it("drops an unusable deadline as a pair, never half", () => {
-    const value = normalizeExtractedBooking({ ...base, cancelBy: "next week", cancelByTz: "America/Denver" });
+    const value = normalizeExtractedBooking({
+      ...base,
+      cancelBy: "next week",
+      cancelByTz: "America/Denver",
+    });
     expect(value).toMatchObject({ cancelBy: null, cancelByTz: null });
     const noZone = normalizeExtractedBooking({ ...base, cancelBy: "2026-10-07T18:00:00" });
     expect(noZone).toMatchObject({ cancelBy: null, cancelByTz: null });
@@ -383,7 +418,12 @@ describe("normalizeExtractedBooking — cancellation fields", () => {
       expect.arrayContaining(["cancelBy", "cancelByTz", "refundability", "cancellationTerms"]),
     );
     expect(item.properties.cancelBy.type).toEqual(["string", "null"]);
-    const prompt = buildExtractionPrompt({ from: null, subject: null, textBody: "x", calendars: [] });
+    const prompt = buildExtractionPrompt({
+      from: null,
+      subject: null,
+      textBody: "x",
+      calendars: [],
+    });
     expect(prompt.system).toContain("cancelBy");
   });
 });
@@ -404,7 +444,12 @@ const STAY = {
 };
 
 describe("extractBookings — deterministic cancellation backfill", () => {
-  const email = (textBody: string) => ({ from: null, subject: "Your stay", textBody, calendars: [] });
+  const email = (textBody: string) => ({
+    from: null,
+    subject: "Your stay",
+    textBody,
+    calendars: [],
+  });
 
   it("fills a deadline the model left blank on a single-booking email", async () => {
     const [booking] = await extractBookings(
@@ -421,7 +466,12 @@ describe("extractBookings — deterministic cancellation backfill", () => {
   it("never overwrites what the model extracted", async () => {
     const [booking] = await extractBookings(
       fakeProvider([
-        { ...STAY, cancelBy: "2026-10-05T12:00:00", cancelByTz: "America/Denver", refundability: "credit_only" },
+        {
+          ...STAY,
+          cancelBy: "2026-10-05T12:00:00",
+          cancelByTz: "America/Denver",
+          refundability: "credit_only",
+        },
       ]),
       email("Free cancellation until October 7, 2026 at 6:00 PM."),
     );
@@ -442,7 +492,9 @@ describe("extractBookings — deterministic cancellation backfill", () => {
 
 describe("extractInboundEmail — cancellation facts reach the draft", () => {
   it("writes the deadline, refundability and terms onto the staged draft", async () => {
-    const ring = new Keyring("test-seed", { "test-seed": crypto.getRandomValues(new Uint8Array(32)) });
+    const ring = new Keyring("test-seed", {
+      "test-seed": crypto.getRandomValues(new Uint8Array(32)),
+    });
     const household = "cancel-ingest";
     await env.DB.exec("DELETE FROM draft_booking");
     await env.DB.exec("DELETE FROM inbound_email");

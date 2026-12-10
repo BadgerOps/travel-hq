@@ -12,15 +12,10 @@ decisions.use("/:tripId/decisions/*", async (c, next) => {
   await next();
 });
 decisions.get("/:tripId/decisions", async (c) =>
-  c.json(
-    await new DecisionRepo(c.get("db"), tripScopeOf(c)).list(
-      c.req.param("tripId"),
-    ),
-  ),
+  c.json(await new DecisionRepo(c.get("db"), tripScopeOf(c)).list(c.req.param("tripId"))),
 );
 decisions.post("/:tripId/decisions", async (c) => {
-  if (!isJsonAction(c.req.raw))
-    return c.json({ error: "Expected application/json" }, 415);
+  if (!isJsonAction(c.req.raw)) return c.json({ error: "Expected application/json" }, 415);
   const b = z
     .object({ title: z.string() })
     .strict()
@@ -30,10 +25,7 @@ decisions.post("/:tripId/decisions", async (c) => {
     await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "decision_board");
   }
   return c.json(
-    await new DecisionRepo(c.get("db"), scope).createGroup(
-      c.req.param("tripId"),
-      b.title,
-    ),
+    await new DecisionRepo(c.get("db"), scope).createGroup(c.req.param("tripId"), b.title),
     201,
   );
 });
@@ -84,49 +76,41 @@ decisions.delete("/:tripId/decisions/:groupId/options/:optionId", async (c) => {
   );
   return c.body(null, 204);
 });
-decisions.put(
-  "/:tripId/decisions/:groupId/options/:optionId/vote",
-  async (c) => {
-    const b = z
-      .object({
-        vote: z.enum(["up", "down", "favorite"]).nullable(),
-        note: z.string().default(""),
-      })
-      .strict()
-      .parse(await readJsonBody(c.req.raw));
-    await new DecisionRepo(c.get("db"), tripScopeOf(c)).vote(
+decisions.put("/:tripId/decisions/:groupId/options/:optionId/vote", async (c) => {
+  const b = z
+    .object({
+      vote: z.enum(["up", "down", "favorite"]).nullable(),
+      note: z.string().default(""),
+    })
+    .strict()
+    .parse(await readJsonBody(c.req.raw));
+  await new DecisionRepo(c.get("db"), tripScopeOf(c)).vote(
+    c.req.param("tripId"),
+    c.req.param("groupId"),
+    c.req.param("optionId"),
+    b.vote,
+    b.note,
+  );
+  return c.body(null, 204);
+});
+decisions.post("/:tripId/decisions/:groupId/options/:optionId/choose", async (c) =>
+  c.json(
+    await new DecisionRepo(c.get("db"), tripScopeOf(c)).chooseOption(
       c.req.param("tripId"),
       c.req.param("groupId"),
       c.req.param("optionId"),
-      b.vote,
-      b.note,
-    );
-    return c.body(null, 204);
-  },
-);
-decisions.post(
-  "/:tripId/decisions/:groupId/options/:optionId/choose",
-  async (c) =>
-    c.json(
-      await new DecisionRepo(c.get("db"), tripScopeOf(c)).chooseOption(
-        c.req.param("tripId"),
-        c.req.param("groupId"),
-        c.req.param("optionId"),
-      ),
     ),
+  ),
 );
-decisions.put(
-  "/:tripId/decisions/:groupId/options/:optionId/sharing",
-  async (c) => {
-    await new DecisionRepo(c.get("db"), tripScopeOf(c)).setOptionSharing(
-      c.req.param("tripId"),
-      c.req.param("groupId"),
-      c.req.param("optionId"),
-      await readJsonBody(c.req.raw),
-    );
-    return c.body(null, 204);
-  },
-);
+decisions.put("/:tripId/decisions/:groupId/options/:optionId/sharing", async (c) => {
+  await new DecisionRepo(c.get("db"), tripScopeOf(c)).setOptionSharing(
+    c.req.param("tripId"),
+    c.req.param("groupId"),
+    c.req.param("optionId"),
+    await readJsonBody(c.req.raw),
+  );
+  return c.body(null, 204);
+});
 decisions.post("/:tripId/decisions/:groupId/reopen", async (c) => {
   await new DecisionRepo(c.get("db"), tripScopeOf(c)).reopenGroup(
     c.req.param("tripId"),

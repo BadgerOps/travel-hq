@@ -61,7 +61,9 @@ function walk(headers: string, body: string, out: Collector, depth = 0): void {
     const metadata = [
       subject ? `Forwarded subject: ${subject}` : "",
       from ? `Forwarded from: ${from}` : "",
-    ].filter(Boolean).join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
     if (metadata) out.plain.push(metadata);
     walk(nested.headers, nested.body, out, depth + 1);
     return;

@@ -18,11 +18,7 @@ const BOOKING = {
   endsAtTz: null,
   confirmationNumber: "ABC123",
   costCents: null,
-  travelerEmails: [
-    " DAVID@example.com ",
-    "david@example.com",
-    "not an email",
-  ],
+  travelerEmails: [" DAVID@example.com ", "david@example.com", "not an email"],
   details: {},
 };
 const PROMPT = { system: "fixed rules", user: "confirmation" };
@@ -31,10 +27,12 @@ describe("extraction providers", () => {
   it("uses Workers AI JSON schema mode and validates the complete result", async () => {
     const run = vi.fn(async () => ({ response: { bookings: [BOOKING] } }));
     const provider = new WorkersAiProvider({ run }, "@cf/test", 2_048);
-    expect(await provider.extract(PROMPT)).toMatchObject([{
-      title: "Pine Hollow",
-      travelerEmails: ["david@example.com"],
-    }]);
+    expect(await provider.extract(PROMPT)).toMatchObject([
+      {
+        title: "Pine Hollow",
+        travelerEmails: ["david@example.com"],
+      },
+    ]);
     expect(run).toHaveBeenCalledWith("@cf/test", {
       messages: [
         { role: "system", content: "fixed rules" },
@@ -78,12 +76,14 @@ describe("extraction providers", () => {
 
   it("accepts the OpenAI-compatible response envelope used by current models", async () => {
     const run = vi.fn(async () => ({
-      choices: [{
-        message: {
-          role: "assistant",
-          content: JSON.stringify({ bookings: [BOOKING] }),
+      choices: [
+        {
+          message: {
+            role: "assistant",
+            content: JSON.stringify({ bookings: [BOOKING] }),
+          },
         },
-      }],
+      ],
     }));
     const provider = new WorkersAiProvider({ run }, "@cf/openai/gpt-oss-20b");
     expect(await provider.extract(PROMPT)).toMatchObject([{ title: "Pine Hollow" }]);
@@ -93,56 +93,78 @@ describe("extraction providers", () => {
     const json = JSON.stringify({
       bookings: [{ ...BOOKING, details: { note: "gate {A12}" } }],
     });
-    const fenced = new WorkersAiProvider({
-      run: vi.fn(async () => ({ response: `\`\`\`json\n${json}\n\`\`\`` })),
-    }, "@cf/test");
+    const fenced = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({ response: `\`\`\`json\n${json}\n\`\`\`` })),
+      },
+      "@cf/test",
+    );
     await expect(fenced.extract(PROMPT)).resolves.toMatchObject([
       { title: "Pine Hollow", details: { note: "gate {A12}" } },
     ]);
 
-    const prose = new WorkersAiProvider({
-      run: vi.fn(async () => ({
-        choices: [{
-          message: { content: `<think>extraction complete</think>\nHere is the result:\n${json}\nDone.` },
-        }],
-      })),
-    }, "@cf/test");
-    await expect(prose.extract(PROMPT)).resolves.toMatchObject([
-      { confirmationNumber: "ABC123" },
-    ]);
+    const prose = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({
+          choices: [
+            {
+              message: {
+                content: `<think>extraction complete</think>\nHere is the result:\n${json}\nDone.`,
+              },
+            },
+          ],
+        })),
+      },
+      "@cf/test",
+    );
+    await expect(prose.extract(PROMPT)).resolves.toMatchObject([{ confirmationNumber: "ABC123" }]);
 
-    const invalid = new WorkersAiProvider({
-      run: vi.fn(async () => ({
-        response: "Result: {'bookings': [],}",
-      })),
-    }, "@cf/test");
+    const invalid = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({
+          response: "Result: {'bookings': [],}",
+        })),
+      },
+      "@cf/test",
+    );
     await expect(invalid.extract(PROMPT)).rejects.toThrow(/not valid JSON/);
   });
 
   it("reports malformed, empty, and refused Workers AI responses clearly", async () => {
-    const malformed = new WorkersAiProvider({
-      run: vi.fn(async () => ({ choices: [{ message: { content: "not json" } }] })),
-    }, "@cf/test");
+    const malformed = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({ choices: [{ message: { content: "not json" } }] })),
+      },
+      "@cf/test",
+    );
     await expect(malformed.extract(PROMPT)).rejects.toThrow(/not valid JSON/);
 
-    const empty = new WorkersAiProvider({
-      run: vi.fn(async () => ({
-        choices: [{
-          finish_reason: "length",
-          message: { content: "", reasoning: "used the available budget" },
-        }],
-        usage: { completion_tokens: 256, total_tokens: 1_024 },
-      })),
-    }, "@cf/test");
+    const empty = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({
+          choices: [
+            {
+              finish_reason: "length",
+              message: { content: "", reasoning: "used the available budget" },
+            },
+          ],
+          usage: { completion_tokens: 256, total_tokens: 1_024 },
+        })),
+      },
+      "@cf/test",
+    );
     await expect(empty.extract(PROMPT)).rejects.toThrow(
       /model=@cf\/test, finish_reason=length, reasoning_chars=25, output_tokens=256, total_tokens=1024/,
     );
 
-    const refused = new WorkersAiProvider({
-      run: vi.fn(async () => ({
-        choices: [{ message: { content: "", refusal: "cannot comply" } }],
-      })),
-    }, "@cf/test");
+    const refused = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({
+          choices: [{ message: { content: "", refusal: "cannot comply" } }],
+        })),
+      },
+      "@cf/test",
+    );
     await expect(refused.extract(PROMPT)).rejects.toThrow(/refused/);
   });
 
@@ -153,10 +175,12 @@ describe("extraction providers", () => {
     // and validated as the response envelope.
     const truncated = `{"bookings": [${JSON.stringify(BOOKING)}, {"confirmationNumber": "254`;
     const run = vi.fn(async () => ({
-      choices: [{
-        finish_reason: "length",
-        message: { content: truncated, reasoning: "long deliberation" },
-      }],
+      choices: [
+        {
+          finish_reason: "length",
+          message: { content: truncated, reasoning: "long deliberation" },
+        },
+      ],
       usage: { completion_tokens: 2_048, total_tokens: 7_837 },
     }));
     const provider = new WorkersAiProvider({ run }, "@cf/qwen/qwen3-30b-a3b-fp8", 2_048);
@@ -173,10 +197,12 @@ describe("extraction providers", () => {
     const truncated = `{"bookings": [${JSON.stringify(BOOKING)}, {"confirmationNumber": "254`;
     const run = vi.fn(async () => ({
       response: truncated,
-      choices: [{
-        finish_reason: "length",
-        message: { content: truncated, reasoning: "long deliberation" },
-      }],
+      choices: [
+        {
+          finish_reason: "length",
+          message: { content: truncated, reasoning: "long deliberation" },
+        },
+      ],
       usage: { completion_tokens: 4_096, total_tokens: 7_837 },
     }));
     const provider = new WorkersAiProvider({ run }, "@cf/qwen/qwen3-30b-a3b-fp8", 4_096);
@@ -190,9 +216,12 @@ describe("extraction providers", () => {
     // whose only balanced object is an inner booking must read as invalid
     // JSON, not as a wrong-shaped response.
     const truncated = `Result: {"bookings": [${JSON.stringify(BOOKING)}, {"title": "cut off`;
-    const provider = new WorkersAiProvider({
-      run: vi.fn(async () => ({ response: truncated })),
-    }, "@cf/test");
+    const provider = new WorkersAiProvider(
+      {
+        run: vi.fn(async () => ({ response: truncated })),
+      },
+      "@cf/test",
+    );
     await expect(provider.extract(PROMPT)).rejects.toThrow(/not valid JSON/);
   });
 
@@ -208,18 +237,22 @@ describe("extraction providers", () => {
     const provider = new AnthropicProvider("sk-ant-test", "claude-sonnet-5", factory);
 
     expect(await provider.extract(PROMPT)).toMatchObject([{ confirmationNumber: "ABC123" }]);
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      model: "claude-sonnet-5",
-      system: "fixed rules",
-      output_config: {
-        format: { type: "json_schema", schema: EXTRACTED_JSON_SCHEMA },
-      },
-    }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "claude-sonnet-5",
+        system: "fixed rules",
+        output_config: {
+          format: { type: "json_schema", schema: EXTRACTED_JSON_SCHEMA },
+        },
+      }),
+    );
   });
 
   it("surfaces Anthropic API and malformed-output failures as ExtractionError", async () => {
     const apiFailure = new AnthropicProvider("key", "model", () => ({
-      create: vi.fn(async () => { throw new Error("rate limited"); }),
+      create: vi.fn(async () => {
+        throw new Error("rate limited");
+      }),
     }));
     await expect(apiFailure.extract(PROMPT)).rejects.toThrow(ExtractionError);
     await expect(apiFailure.extract(PROMPT)).rejects.toThrow(/rate limited/);

@@ -33,7 +33,10 @@ describe("passportStatus", () => {
 
   it("returns no warning text for ok or none", () => {
     expect(
-      passportWarningText(person("2027-06-01"), passportStatus(person("2027-06-01"), "2026-10-09", "2026-07-21")),
+      passportWarningText(
+        person("2027-06-01"),
+        passportStatus(person("2027-06-01"), "2026-10-09", "2026-07-21"),
+      ),
     ).toBe(null);
     expect(
       passportWarningText(person(null), passportStatus(person(null), "2026-10-09", "2026-07-21")),
