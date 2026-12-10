@@ -58,7 +58,10 @@ export class RollupRepo extends TenantRepo {
   async forTrip(tripId: string): Promise<TripRollup> {
     this.assertCollaborationTrip(tripId);
     const caller = this.callerHouseholdId;
-    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    const trip = await this.get<{ id: string }>(
+      "SELECT id FROM trip WHERE {scope} AND id = ?2",
+      tripId,
+    );
     if (!trip) throw new NotFoundError("Trip not found in this household");
 
     const costs = await this.all<{ status: string; total: number }>(
@@ -115,7 +118,12 @@ export class RollupRepo extends TenantRepo {
       balances = new Map(rows.map((r) => [r.program, r.balance]));
     }
 
-    const sharedRows = await this.all<{ household_id: string; name: string | null; status: string; total: number }>(
+    const sharedRows = await this.all<{
+      household_id: string;
+      name: string | null;
+      status: string;
+      total: number;
+    }>(
       `SELECT owner_household_id AS household_id,
               (SELECT name FROM household h WHERE h.id = booking.owner_household_id) AS name,
               status, COALESCE(SUM(cost_cents), 0) AS total
@@ -128,13 +136,20 @@ export class RollupRepo extends TenantRepo {
       tripId,
       caller,
     );
-    const byHousehold = new Map<string, { householdId: string; householdName: string | null; totalCents: number }>();
+    const byHousehold = new Map<
+      string,
+      { householdId: string; householdName: string | null; totalCents: number }
+    >();
     let sharedBooked = 0;
     let sharedPlanned = 0;
     for (const r of sharedRows) {
       if (r.status === "booked") sharedBooked += r.total;
       else sharedPlanned += r.total;
-      const entry = byHousehold.get(r.household_id) ?? { householdId: r.household_id, householdName: r.name, totalCents: 0 };
+      const entry = byHousehold.get(r.household_id) ?? {
+        householdId: r.household_id,
+        householdName: r.name,
+        totalCents: 0,
+      };
       entry.totalCents += r.total;
       byHousehold.set(r.household_id, entry);
     }

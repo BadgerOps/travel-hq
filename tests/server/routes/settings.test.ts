@@ -4,7 +4,10 @@ import { Keyring } from "../../../src/server/crypto/envelope.js";
 import { createApp } from "../../../src/server/index.js";
 import type { AppBindings } from "../../../src/server/index.js";
 import type { Identity } from "../../../src/server/auth.js";
-import { DEFAULT_AI_MODEL, HouseholdSettingsRepo } from "../../../src/server/repos/household-settings.js";
+import {
+  DEFAULT_AI_MODEL,
+  HouseholdSettingsRepo,
+} from "../../../src/server/repos/household-settings.js";
 
 const SAFE_DEFAULTS = {
   forwardAddress: null,
@@ -18,7 +21,12 @@ const SAFE_DEFAULTS = {
 };
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
-const identity: Identity = { userId: "u1", email: "badger@example.com", householdId: "hh-a", role: "owner" };
+const identity: Identity = {
+  userId: "u1",
+  email: "badger@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
 const testEnv = { DB: env.DB } as unknown as AppBindings;
 
 function appAs(who: Identity) {
@@ -42,8 +50,12 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-a", "Badger", now).run();
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-b", "Other", now).run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-a", "Badger", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-b", "Other", now)
+    .run();
   app = appAs(identity);
 });
 
@@ -55,7 +67,9 @@ describe("/api/settings", () => {
   });
 
   it("PUT round-trips the allowlist and model, and GET reflects them", async () => {
-    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({ forwardAddress: "trips@example.foo" });
+    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({
+      forwardAddress: "trips@example.foo",
+    });
     const put = await putJson(
       app,
       JSON.stringify({
@@ -76,7 +90,9 @@ describe("/api/settings", () => {
   });
 
   it("PUT supports partial updates: an absent field keeps its stored value", async () => {
-    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({ forwardAddress: "trips@example.foo" });
+    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({
+      forwardAddress: "trips@example.foo",
+    });
     await putJson(app, JSON.stringify({ senderAllowlist: ["badger@example.com"] }));
     const body = (await (await request(app, "/api/settings")).json()) as Record<string, unknown>;
     expect(body.forwardAddress).toBe("trips@example.foo");
@@ -101,7 +117,9 @@ describe("/api/settings", () => {
   it("allows an admin (not just the owner) to read and write", async () => {
     const adminApp = appAs({ ...identity, userId: "u2", role: "admin" });
     expect((await request(adminApp, "/api/settings")).status).toBe(200);
-    expect((await putJson(adminApp, JSON.stringify({ senderAllowlist: ["a@b.com"] }))).status).toBe(200);
+    expect((await putJson(adminApp, JSON.stringify({ senderAllowlist: ["a@b.com"] }))).status).toBe(
+      200,
+    );
   });
 
   it("rejects a malformed JSON body with 400", async () => {
@@ -126,10 +144,7 @@ describe("/api/settings", () => {
   });
 
   it("rejects a Workers AI model that cannot satisfy the extraction schema", async () => {
-    const res = await putJson(
-      app,
-      JSON.stringify({ aiModel: "@cf/google/gemma-4-26b-a4b-it" }),
-    );
+    const res = await putJson(app, JSON.stringify({ aiModel: "@cf/google/gemma-4-26b-a4b-it" }));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({
       error: "aiModel must be a supported Workers AI extraction model",
@@ -144,7 +159,9 @@ describe("/api/settings", () => {
   });
 
   it("rejects a forward address already claimed by another household with 400", async () => {
-    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({ forwardAddress: "trips@example.foo" });
+    await new HouseholdSettingsRepo(env.DB, identity).updateSettings({
+      forwardAddress: "trips@example.foo",
+    });
     const otherApp = appAs({ ...identity, userId: "u2", householdId: "hh-b" });
     const res = await putJson(otherApp, JSON.stringify({ forwardAddress: "trips@example.foo" }));
     expect(res.status).toBe(400);
@@ -153,19 +170,25 @@ describe("/api/settings", () => {
   it("is tenant-scoped: another household still reads the defaults", async () => {
     expect((await putJson(app, JSON.stringify({ senderAllowlist: ["a@b.com"] }))).status).toBe(200);
     const otherApp = appAs({ ...identity, userId: "u2", householdId: "hh-b" });
-    const body = (await (await request(otherApp, "/api/settings")).json()) as Record<string, unknown>;
+    const body = (await (await request(otherApp, "/api/settings")).json()) as Record<
+      string,
+      unknown
+    >;
     expect(body).toEqual(SAFE_DEFAULTS);
   });
 
   it("stores an Anthropic key write-only and rejects masked replacement without mutation", async () => {
-    const put = await putJson(app, JSON.stringify({
-      aiProvider: "anthropic",
-      anthropicModel: "claude-sonnet-5",
-      anthropicApiKey: "sk-ant-route-secret",
-      extractionInstructions: "Use Boise as the usual origin.",
-    }));
+    const put = await putJson(
+      app,
+      JSON.stringify({
+        aiProvider: "anthropic",
+        anthropicModel: "claude-sonnet-5",
+        anthropicApiKey: "sk-ant-route-secret",
+        extractionInstructions: "Use Boise as the usual origin.",
+      }),
+    );
     expect(put.status).toBe(200);
-    const safe = await put.json() as Record<string, unknown>;
+    const safe = (await put.json()) as Record<string, unknown>;
     expect(safe).toMatchObject({
       aiProvider: "anthropic",
       anthropicModel: "claude-sonnet-5",
@@ -176,12 +199,16 @@ describe("/api/settings", () => {
 
     const before = await env.DB.prepare(
       "SELECT anthropic_api_key FROM household_settings WHERE household_id = ?",
-    ).bind("hh-a").first<{ anthropic_api_key: string }>();
+    )
+      .bind("hh-a")
+      .first<{ anthropic_api_key: string }>();
     const rejected = await putJson(app, JSON.stringify({ anthropicApiKey: "Configured ••••" }));
     expect(rejected.status).toBe(400);
     const after = await env.DB.prepare(
       "SELECT anthropic_api_key FROM household_settings WHERE household_id = ?",
-    ).bind("hh-a").first<{ anthropic_api_key: string }>();
+    )
+      .bind("hh-a")
+      .first<{ anthropic_api_key: string }>();
     expect(after).toEqual(before);
   });
 });

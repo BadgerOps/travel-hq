@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
-import {
-  ArrowClockwise,
-  EnvelopeSimple,
-  Eye,
-  GearSix,
-  Robot,
-} from "@phosphor-icons/react";
+import { ArrowClockwise, EnvelopeSimple, Eye, GearSix, Robot } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type { FileImportResult, InboundEmailMetadata } from "../api/types.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
@@ -130,6 +124,7 @@ export function EmailExtractionsView({
   return (
     <section className="extractions-view" aria-label="Email extractions">
       <div className="extractions-toolbar">
+        {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
         <div className="extractions-filters" role="group" aria-label="Filter by status">
           {FILTERS.map(({ id, label }) => (
             <button
@@ -180,8 +175,8 @@ export function EmailExtractionsView({
             No email extractions yet
           </span>
           <p className="card-body" style={{ margin: 0 }}>
-            Forward a flight, hotel, or car rental confirmation to your household ingest address
-            (or upload a PDF / EML file) and every extraction attempt will appear here.
+            Forward a flight, hotel, or car rental confirmation to your household ingest address (or
+            upload a PDF / EML file) and every extraction attempt will appear here.
           </p>
         </div>
       )}
@@ -241,11 +236,7 @@ export function EmailExtractionsView({
                   <div className="extraction-card-success" role="status">
                     <span>{rowFeedback.message}</span>
                     {onReviewDrafts && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={onReviewDrafts}
-                      >
+                      <button type="button" className="btn btn-secondary" onClick={onReviewDrafts}>
                         Review drafts
                       </button>
                     )}

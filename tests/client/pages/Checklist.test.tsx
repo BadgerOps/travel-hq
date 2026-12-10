@@ -112,7 +112,11 @@ describe("Checklist page", () => {
 
   it("reports a failed load rather than spinning forever", async () => {
     const api = makeApi({
-      trips: { list: vi.fn(async () => { throw new Error("500"); }) },
+      trips: {
+        list: vi.fn(async () => {
+          throw new Error("500");
+        }),
+      },
     });
     renderChecklist(api);
     expect(await screen.findByRole("alert")).toBeInTheDocument();

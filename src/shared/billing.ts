@@ -84,18 +84,11 @@ export function entitlementsForPlan(plan: PlanTier): BillingEntitlements {
 export const PRO_FEATURE_MESSAGES: Record<ProFeature, string> = {
   unlimited_trips:
     "Free Starter includes 1 active trip. Upgrade to Family Pro for unlimited trips.",
-  email_import:
-    "Automatic email forwarding and AI booking imports require Family Pro.",
-  calendar_feeds:
-    "Private calendar (.ics) feeds require Family Pro.",
-  push_notifications:
-    "Daily trip digests and pre-event push reminders require Family Pro.",
-  trip_collaboration_host:
-    "Inviting another household onto a trip you host requires Family Pro.",
-  decision_board:
-    "Creating trip Decision Boards requires Family Pro.",
-  cancellation_radar:
-    "Free-Cancellation Radar requires Family Pro.",
-  trip_linter:
-    "Automated Trip Check warnings require Family Pro.",
+  email_import: "Automatic email forwarding and AI booking imports require Family Pro.",
+  calendar_feeds: "Private calendar (.ics) feeds require Family Pro.",
+  push_notifications: "Daily trip digests and pre-event push reminders require Family Pro.",
+  trip_collaboration_host: "Inviting another household onto a trip you host requires Family Pro.",
+  decision_board: "Creating trip Decision Boards requires Family Pro.",
+  cancellation_radar: "Free-Cancellation Radar requires Family Pro.",
+  trip_linter: "Automated Trip Check warnings require Family Pro.",
 };

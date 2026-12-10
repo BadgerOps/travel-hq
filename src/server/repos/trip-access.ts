@@ -1,11 +1,5 @@
 import { newId } from "../ids.js";
-import {
-  ForbiddenError,
-  NotFoundError,
-  TenantRepo,
-  ValidationError,
-  type HouseholdContext,
-} from "./base.js";
+import { NotFoundError, TenantRepo, ValidationError, type HouseholdContext } from "./base.js";
 
 export const TRIP_MEMBER_ROLES = ["viewer", "editor"] as const;
 export type TripMemberRole = (typeof TRIP_MEMBER_ROLES)[number];
@@ -28,10 +22,7 @@ type MemberRow = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class TripAccessRepo extends TenantRepo {
-  constructor(
-    db: D1Database,
-    ctx: HouseholdContext,
-  ) {
+  constructor(db: D1Database, ctx: HouseholdContext) {
     super(db, ctx);
   }
 
@@ -169,5 +160,4 @@ export class TripAccessRepo extends TenantRepo {
       userId,
     );
   }
-
 }

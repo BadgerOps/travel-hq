@@ -41,8 +41,10 @@ function renderCard(
     })),
     billing: {
       get: vi.fn(async () => summary),
-      checkout: overrides.checkout ?? vi.fn(async () => ({ url: "https://checkout.stripe.com/pay/1" })),
-      portal: overrides.portal ?? vi.fn(async () => ({ url: "https://billing.stripe.com/portal/1" })),
+      checkout:
+        overrides.checkout ?? vi.fn(async () => ({ url: "https://checkout.stripe.com/pay/1" })),
+      portal:
+        overrides.portal ?? vi.fn(async () => ({ url: "https://billing.stripe.com/portal/1" })),
     },
   };
   const navigate = overrides.navigate ?? vi.fn();

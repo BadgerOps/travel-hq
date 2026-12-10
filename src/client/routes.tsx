@@ -15,7 +15,8 @@ import { useHouseholds } from "./api/identity.js";
 
 function TripInviteRoute({ token }: { token: string | null }) {
   const { households, activeHouseholdId } = useHouseholds();
-  const active = households.find((h) => h.id === activeHouseholdId) ?? households.find((h) => h.active);
+  const active =
+    households.find((h) => h.id === activeHouseholdId) ?? households.find((h) => h.active);
   return <TripInviteLanding token={token} householdName={active?.name ?? null} />;
 }
 
