@@ -43,18 +43,20 @@ describe("parseMime", () => {
   });
 
   it("turns an HTML-only airline confirmation into readable prompt text", () => {
-    const parsed = parseMime([
-      "From: Delta <receipts@delta.com>",
-      "Subject: Your flight is confirmed",
-      "Content-Type: text/html; charset=utf-8",
-      "",
-      "<html><head><style>.hidden{display:none}</style></head><body>",
-      "<h1>Flight DL 2214</h1>",
-      "<table><tr><td>BOI</td><td>&rarr;</td><td>STS</td></tr></table>",
-      "<p>Confirmation: <strong>QX7K22</strong> &amp; total &#36;412.50</p>",
-      "<script>stealSecrets()</script>",
-      "</body></html>",
-    ].join("\r\n"));
+    const parsed = parseMime(
+      [
+        "From: Delta <receipts@delta.com>",
+        "Subject: Your flight is confirmed",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        "<html><head><style>.hidden{display:none}</style></head><body>",
+        "<h1>Flight DL 2214</h1>",
+        "<table><tr><td>BOI</td><td>&rarr;</td><td>STS</td></tr></table>",
+        "<p>Confirmation: <strong>QX7K22</strong> &amp; total &#36;412.50</p>",
+        "<script>stealSecrets()</script>",
+        "</body></html>",
+      ].join("\r\n"),
+    );
 
     expect(parsed.textBody).toContain("Flight DL 2214");
     expect(parsed.textBody).toContain("BOI");
@@ -65,24 +67,26 @@ describe("parseMime", () => {
   });
 
   it("recurses into an attached forwarded hotel confirmation", () => {
-    const parsed = parseMime([
-      "Subject: Fwd: hotel",
-      'Content-Type: multipart/mixed; boundary="ForwardB"',
-      "",
-      "--ForwardB",
-      "Content-Type: text/plain",
-      "",
-      "Please import this trip.",
-      "--ForwardB",
-      "Content-Type: message/rfc822",
-      "",
-      "From: reservations@hotel.example",
-      "Subject: Pine Hollow reservation confirmed",
-      "Content-Type: text/html",
-      "",
-      "<p>Check-in: October 9</p><p>Confirmation H0TEL42</p>",
-      "--ForwardB--",
-    ].join("\r\n"));
+    const parsed = parseMime(
+      [
+        "Subject: Fwd: hotel",
+        'Content-Type: multipart/mixed; boundary="ForwardB"',
+        "",
+        "--ForwardB",
+        "Content-Type: text/plain",
+        "",
+        "Please import this trip.",
+        "--ForwardB",
+        "Content-Type: message/rfc822",
+        "",
+        "From: reservations@hotel.example",
+        "Subject: Pine Hollow reservation confirmed",
+        "Content-Type: text/html",
+        "",
+        "<p>Check-in: October 9</p><p>Confirmation H0TEL42</p>",
+        "--ForwardB--",
+      ].join("\r\n"),
+    );
 
     expect(parsed.textBody).toContain("Please import this trip.");
     expect(parsed.textBody).toContain("Forwarded subject: Pine Hollow reservation confirmed");
@@ -102,14 +106,18 @@ describe("parseMime", () => {
 
 describe("parseIcs", () => {
   it("unfolds values and accepts UTC events", () => {
-    expect(parseIcs([
-      "BEGIN:VEVENT",
-      "DTSTART:20261009T154000Z",
-      "SUMMARY:Long ",
-      " title",
-      "LOCATION:Boise\\, ID",
-      "END:VEVENT",
-    ].join("\r\n"))).toEqual([
+    expect(
+      parseIcs(
+        [
+          "BEGIN:VEVENT",
+          "DTSTART:20261009T154000Z",
+          "SUMMARY:Long ",
+          " title",
+          "LOCATION:Boise\\, ID",
+          "END:VEVENT",
+        ].join("\r\n"),
+      ),
+    ).toEqual([
       {
         summary: "Long title",
         location: "Boise, ID",
@@ -123,28 +131,32 @@ describe("parseIcs", () => {
   });
 
   it("rejects floating local times and invalid zones", () => {
-    expect(() => parseIcs([
-      "BEGIN:VEVENT",
-      "DTSTART:20261009T154000",
-      "SUMMARY:Floating",
-      "END:VEVENT",
-      "BEGIN:VEVENT",
-      "DTSTART;TZID=Mars/Olympus:20261009T154000",
-      "SUMMARY:Bad zone",
-      "END:VEVENT",
-    ].join("\r\n"))).toThrow("invalid or missing date/time");
+    expect(() =>
+      parseIcs(
+        [
+          "BEGIN:VEVENT",
+          "DTSTART:20261009T154000",
+          "SUMMARY:Floating",
+          "END:VEVENT",
+          "BEGIN:VEVENT",
+          "DTSTART;TZID=Mars/Olympus:20261009T154000",
+          "SUMMARY:Bad zone",
+          "END:VEVENT",
+        ].join("\r\n"),
+      ),
+    ).toThrow("invalid or missing date/time");
   });
 
   it("rejects impossible and nonexistent DST wall times", () => {
-    expect(() => parseIcs([
-      "BEGIN:VEVENT",
-      "DTSTART;TZID=America/Boise:20260230T120000",
-      "END:VEVENT",
-    ].join("\r\n"))).toThrow();
-    expect(() => parseIcs([
-      "BEGIN:VEVENT",
-      "DTSTART;TZID=America/Boise:20260308T023000",
-      "END:VEVENT",
-    ].join("\r\n"))).toThrow();
+    expect(() =>
+      parseIcs(
+        ["BEGIN:VEVENT", "DTSTART;TZID=America/Boise:20260230T120000", "END:VEVENT"].join("\r\n"),
+      ),
+    ).toThrow();
+    expect(() =>
+      parseIcs(
+        ["BEGIN:VEVENT", "DTSTART;TZID=America/Boise:20260308T023000", "END:VEVENT"].join("\r\n"),
+      ),
+    ).toThrow();
   });
 });

@@ -520,7 +520,10 @@ function checkLodging(
       const lastNight = addDays(a.checkOut < b.checkOut ? a.checkOut : b.checkOut, -1);
       const span = lastNight === null ? null : daysBetween(first, lastNight);
       if (lastNight === null || span === null) continue;
-      const [x, y] = [a, b].sort((p, q) => p.booking.id.localeCompare(q.booking.id)) as [Stay, Stay];
+      const [x, y] = [a, b].sort((p, q) => p.booking.id.localeCompare(q.booking.id)) as [
+        Stay,
+        Stay,
+      ];
       push({
         id: `lodging_overlap:${x.booking.id}+${y.booking.id}:${fingerprint(x.checkIn, x.checkOut, y.checkIn, y.checkOut)}`,
         code: "lodging_overlap",
@@ -644,7 +647,10 @@ function checkBookingOverlaps(bookings: LintBooking[], party: Party, push: Push)
       const who = party.shared(a.booking, b.booking);
       if (who.length === 0) continue;
       const overlap = Math.min(a.end, b.end) - b.start;
-      const [x, y] = [a, b].sort((p, q) => p.booking.id.localeCompare(q.booking.id)) as [Timed, Timed];
+      const [x, y] = [a, b].sort((p, q) => p.booking.id.localeCompare(q.booking.id)) as [
+        Timed,
+        Timed,
+      ];
       push({
         id: `booking_overlap:${x.booking.id}+${y.booking.id}:${fingerprint(x.start, x.end, y.start, y.end)}`,
         code: "booking_overlap",
@@ -728,9 +734,7 @@ function checkCarsAgainstFlights(
   push: Push,
 ): void {
   const windowMs = opts.carFlightWindowMinutes * MINUTE;
-  const cars = bookings
-    .filter((b) => b.kind === "car")
-    .sort((a, b) => a.id.localeCompare(b.id));
+  const cars = bookings.filter((b) => b.kind === "car").sort((a, b) => a.id.localeCompare(b.id));
 
   for (const car of cars) {
     const d = record(car.details);
@@ -909,7 +913,9 @@ function checkCoverage(
   };
 
   for (const { journey: j, riders } of [...unique.values()].sort(
-    (a, b) => a.journey.legs[0]!.start - b.journey.legs[0]!.start || a.journey.key.localeCompare(b.journey.key),
+    (a, b) =>
+      a.journey.legs[0]!.start - b.journey.legs[0]!.start ||
+      a.journey.key.localeCompare(b.journey.key),
   )) {
     if (!j.origin || !j.destination) continue;
     const missing = flown.filter(
@@ -925,7 +931,11 @@ function checkCoverage(
       message: `${listNames(missing.map(nameOf))} ${missing.length === 1 ? "is" : "are"} on other flights this trip but not on ${label} (${j.origin}→${j.destination}).`,
       bookingIds: j.legs.map((l) => l.booking.id),
       personIds: missing,
-      action: { type: "booking", bookingId: j.legs[0]!.booking.id, label: `Check ${j.legs[0]!.label}` },
+      action: {
+        type: "booking",
+        bookingId: j.legs[0]!.booking.id,
+        label: `Check ${j.legs[0]!.label}`,
+      },
     });
   }
 }
@@ -943,7 +953,8 @@ function perkKinds(perk: LintPerk): Set<string> {
   if (/\b(hotels?|lodging|stays?|resorts?|nights?)\b/.test(text)) kinds.add("lodging");
   if (/\b(air(line|fare)?s?|flights?|fly)\b/.test(text)) kinds.add("flight");
   if (/\b(cars?|rentals?|auto)\b/.test(text)) kinds.add("car");
-  if (/\b(dining|restaurants?|activit(y|ies)|tours?|experiences?)\b/.test(text)) kinds.add("activity");
+  if (/\b(dining|restaurants?|activit(y|ies)|tours?|experiences?)\b/.test(text))
+    kinds.add("activity");
   if (/\btravel\b/.test(text)) {
     for (const k of ["flight", "lodging", "car", "activity"]) kinds.add(k);
   }
@@ -967,7 +978,9 @@ function checkPerks(input: LintInput, bookings: LintBooking[], push: Push): void
     );
   if (planned.length === 0) return;
 
-  const cards = [...input.cards].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const cards = [...input.cards].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  );
   for (const card of cards) {
     const perks = [...card.perks].sort((a, b) => a.id.localeCompare(b.id));
     for (const perk of perks) {

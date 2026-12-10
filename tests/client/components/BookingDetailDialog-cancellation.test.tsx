@@ -30,7 +30,12 @@ const booking = {
 
 const api = {
   bookings: { artifact: vi.fn(async () => ({ artifact: null })) },
-  notifications: { forBooking: vi.fn(async () => { throw new Error("n/a"); }), setBooking: vi.fn() },
+  notifications: {
+    forBooking: vi.fn(async () => {
+      throw new Error("n/a");
+    }),
+    setBooking: vi.fn(),
+  },
 };
 
 describe("refundability on the booking detail dialog", () => {
@@ -43,8 +48,13 @@ describe("refundability on the booking detail dialog", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(await screen.findByText("Credit only")).toHaveAttribute("data-refundability", "credit_only");
-    expect(screen.getByText(/Free cancellation until Wed, Oct 7, 6:00\s?PM MDT/)).toBeInTheDocument();
+    expect(await screen.findByText("Credit only")).toHaveAttribute(
+      "data-refundability",
+      "credit_only",
+    );
+    expect(
+      screen.getByText(/Free cancellation until Wed, Oct 7, 6:00\s?PM MDT/),
+    ).toBeInTheDocument();
     expect(screen.getByText("Cancellations receive a future credit.")).toBeInTheDocument();
     expect(screen.queryByText("Paid with Sapphire Reserve")).not.toBeInTheDocument();
   });
@@ -78,23 +88,41 @@ describe("refundability on the booking detail dialog", () => {
 describe("refundability on Overview rows", () => {
   it("badges each booking row", async () => {
     const trip = {
-      id: "trip-1", title: "Glacier", destination: null, startsOn: "2026-10-09",
-      endsOn: "2026-10-12", status: "planning" as const, notes: null, photoUrl: null,
+      id: "trip-1",
+      title: "Glacier",
+      destination: null,
+      startsOn: "2026-10-09",
+      endsOn: "2026-10-12",
+      status: "planning" as const,
+      notes: null,
+      photoUrl: null,
     };
     render(
       <OverviewTab
         trip={trip as never}
-        bookings={[booking, { ...booking, id: "b2", title: "Red Bus", refundability: "non_refundable" }] as never}
+        bookings={
+          [
+            booking,
+            { ...booking, id: "b2", title: "Red Bus", refundability: "non_refundable" },
+          ] as never
+        }
         people={[]}
         travelers={[]}
-        api={{ checklist: { list: vi.fn(async () => []) }, trips: { itinerary: vi.fn(async () => []) } } as never}
+        api={
+          {
+            checklist: { list: vi.fn(async () => []) },
+            trips: { itinerary: vi.fn(async () => []) },
+          } as never
+        }
         onStatusChanged={vi.fn()}
         rollup={null}
         onOpenTab={vi.fn()}
         today="2026-10-01"
       />,
     );
-    const lodge = (await screen.findByText("Lake McDonald Lodge")).closest(".booking-row") as HTMLElement;
+    const lodge = (await screen.findByText("Lake McDonald Lodge")).closest(
+      ".booking-row",
+    ) as HTMLElement;
     expect(within(lodge).getByText("Credit only")).toBeInTheDocument();
     const tour = screen.getByText("Red Bus").closest(".booking-row") as HTMLElement;
     expect(within(tour).getByText("Non-refundable")).toBeInTheDocument();

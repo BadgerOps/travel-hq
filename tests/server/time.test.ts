@@ -17,18 +17,14 @@ describe("server timestamp normalization", () => {
   });
 
   it("converts a reservation's local wall time with its named timezone", () => {
-    expect(
-      zonedTimestampToUtc("2026-08-05T12:00:00", "America/Denver"),
-    ).toBe("2026-08-05T18:00:00.000Z");
+    expect(zonedTimestampToUtc("2026-08-05T12:00:00", "America/Denver")).toBe(
+      "2026-08-05T18:00:00.000Z",
+    );
   });
 
   it("rejects impossible and nonexistent local wall times", () => {
-    expect(() =>
-      zonedTimestampToUtc("2026-02-30T12:00:00", "America/Denver")
-    ).toThrow(RangeError);
-    expect(() =>
-      zonedTimestampToUtc("2026-03-08T02:30:00", "America/Denver")
-    ).toThrow(RangeError);
+    expect(() => zonedTimestampToUtc("2026-02-30T12:00:00", "America/Denver")).toThrow(RangeError);
+    expect(() => zonedTimestampToUtc("2026-03-08T02:30:00", "America/Denver")).toThrow(RangeError);
   });
 });
 

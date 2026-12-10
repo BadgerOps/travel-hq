@@ -1,12 +1,5 @@
 import { Link } from "wouter";
-import {
-  AirplaneTakeoff,
-  ArrowRight,
-  Bed,
-  Car,
-  Confetti,
-  Ticket,
-} from "@phosphor-icons/react";
+import { AirplaneTakeoff, ArrowRight, Bed, Car, Confetti, Ticket } from "@phosphor-icons/react";
 import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
 import { formatTimeInZone } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
@@ -105,11 +98,7 @@ export function ActiveTripHero({
         <h6 style={{ color: "var(--color-accent-300)" }}>
           Next up · {untilLabel(minutesUntil(next.startsAt!, now))}
         </h6>
-        {rest.length > 0 && (
-          <span className="hero-more">
-            then {rest.length} more today
-          </span>
-        )}
+        {rest.length > 0 && <span className="hero-more">then {rest.length} more today</span>}
       </div>
 
       <div className="hero-next">

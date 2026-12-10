@@ -352,7 +352,8 @@ export class HouseholdMemberRepo extends TenantRepo {
     if (!membership) throw new NotFoundError("Member not found in this household");
 
     const hh = this.ctx.householdId;
-    const gone = "NOT EXISTS (SELECT 1 FROM household_member WHERE household_id = ? AND user_id = ?)";
+    const gone =
+      "NOT EXISTS (SELECT 1 FROM household_member WHERE household_id = ? AND user_id = ?)";
     const results = await this.unscopedBatchRun(
       "household_member/trip_member/session/notification_subscription carry no {scope}-able household of their own; every statement below is pinned to the caller's household by explicit predicate",
       [
@@ -512,7 +513,6 @@ export class HouseholdMemberRepo extends TenantRepo {
       throw new ForbiddenError("Only household members may view the household roster");
     }
   }
-
 }
 
 function toMember(person: PersonRow | undefined, account: AccountRow | undefined): HouseholdMember {
@@ -541,7 +541,10 @@ function normalizeEmail(email: string): string {
  * edits the person afterwards, and nothing keys off this string.
  */
 function displayNameFromEmail(email: string): string {
-  const words = email.split("@")[0]!.split(/[._+-]+/).filter(Boolean);
+  const words = email
+    .split("@")[0]!
+    .split(/[._+-]+/)
+    .filter(Boolean);
   const value = words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");
   return value || email;
 }

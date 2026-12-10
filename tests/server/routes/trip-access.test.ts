@@ -25,11 +25,7 @@ function appAs(identity: Identity) {
   });
 }
 
-function request(
-  app: ReturnType<typeof createApp>,
-  path: string,
-  init?: RequestInit,
-) {
+function request(app: ReturnType<typeof createApp>, path: string, init?: RequestInit) {
   return app.request(path, init, testEnv);
 }
 
@@ -64,15 +60,17 @@ beforeEach(async () => {
     await env.DB.exec(`DELETE FROM ${table}`);
   }
   const now = new Date().toISOString();
-  await env.DB.prepare(
-    "INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)",
-  ).bind("hh-a", "Badger", now).run();
-  await env.DB.prepare(
-    "INSERT INTO user (id, email, created_at) VALUES (?, ?, ?)",
-  ).bind(owner.userId, owner.email, now).run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-a", "Badger", now)
+    .run();
+  await env.DB.prepare("INSERT INTO user (id, email, created_at) VALUES (?, ?, ?)")
+    .bind(owner.userId, owner.email, now)
+    .run();
   await env.DB.prepare(
     "INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, 'owner')",
-  ).bind(owner.householdId, owner.userId).run();
+  )
+    .bind(owner.householdId, owner.userId)
+    .run();
   ownerApp = appAs(owner);
 });
 
@@ -87,12 +85,7 @@ async function invite(
   email: string,
   role: "viewer" | "editor",
 ): Promise<TripMember> {
-  const response = await json(
-    ownerApp,
-    `/api/trips/${tripId}/members`,
-    "POST",
-    { email, role },
-  );
+  const response = await json(ownerApp, `/api/trips/${tripId}/members`, "POST", { email, role });
   expect(response.status).toBe(201);
   return response.json<TripMember>();
 }
@@ -123,29 +116,31 @@ describe("trip invitations", () => {
 
     expect(
       (
-        await request(
-          ownerApp,
-          `/api/trips/${trip.id}/members/${first.userId}`,
-          { method: "DELETE" },
-        )
+        await request(ownerApp, `/api/trips/${trip.id}/members/${first.userId}`, {
+          method: "DELETE",
+        })
       ).status,
     ).toBe(204);
   });
 
   it("rejects malformed email addresses", async () => {
     const trip = await createTrip("Glacier");
-    expect((await json(ownerApp, `/api/trips/${trip.id}/members`, "POST", {
-      email: "not-an-email",
-      role: "viewer",
-    })).status).toBe(400);
+    expect(
+      (
+        await json(ownerApp, `/api/trips/${trip.id}/members`, "POST", {
+          email: "not-an-email",
+          role: "viewer",
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it("reuses an existing account regardless of email casing", async () => {
     const trip = await createTrip("Glacier");
     const now = new Date().toISOString();
-    await env.DB.prepare(
-      "INSERT INTO user (id, email, created_at) VALUES (?, ?, ?)",
-    ).bind("u-existing", "David@Example.com", now).run();
+    await env.DB.prepare("INSERT INTO user (id, email, created_at) VALUES (?, ?, ?)")
+      .bind("u-existing", "David@Example.com", now)
+      .run();
 
     const member = await invite(trip.id, "david@example.com", "viewer");
     expect(member.userId).toBe("u-existing");
@@ -192,10 +187,10 @@ describe("server-enforced trip scope", () => {
     expect(await sharedResponse.json()).toEqual([
       expect.objectContaining({ tripId: shared.id, label: "Pack boots" }),
     ]);
-    expect((await request(
-      viewerApp,
-      `/api/checklist?tripId=${encodeURIComponent(privateTrip.id)}`,
-    )).status).toBe(404);
+    expect(
+      (await request(viewerApp, `/api/checklist?tripId=${encodeURIComponent(privateTrip.id)}`))
+        .status,
+    ).toBe(404);
   });
 
   it("lets viewers read a shared trip but not change it", async () => {
@@ -204,9 +199,13 @@ describe("server-enforced trip scope", () => {
     const viewerApp = appAs(invitedIdentity(member));
 
     expect((await request(viewerApp, `/api/trips/${trip.id}/bookings`)).status).toBe(200);
-    expect((await json(viewerApp, `/api/trips/${trip.id}`, "PUT", {
-      title: "Changed",
-    })).status).toBe(403);
+    expect(
+      (
+        await json(viewerApp, `/api/trips/${trip.id}`, "PUT", {
+          title: "Changed",
+        })
+      ).status,
+    ).toBe(403);
     expect((await request(viewerApp, "/api/settings")).status).toBe(403);
   });
 
@@ -221,9 +220,13 @@ describe("server-enforced trip scope", () => {
     });
     expect(changed.status).toBe(200);
     expect(((await changed.json()) as Trip).accessRole).toBe("editor");
-    expect((await json(editorApp, `/api/trips/${privateTrip.id}`, "PUT", {
-      title: "Nope",
-    })).status).toBe(404);
+    expect(
+      (
+        await json(editorApp, `/api/trips/${privateTrip.id}`, "PUT", {
+          title: "Nope",
+        })
+      ).status,
+    ).toBe(404);
     expect((await request(editorApp, `/api/trips/${shared.id}/members`)).status).toBe(403);
   });
 
@@ -236,29 +239,50 @@ describe("server-enforced trip scope", () => {
       details: {},
     });
     const sharedBooking = (await sharedBookingResponse.json()) as { id: string };
-    const privateBookingResponse = await json(ownerApp, `/api/trips/${privateTrip.id}/bookings`, "POST", {
-      kind: "other",
-      title: "Private activity",
-      details: {},
-    });
+    const privateBookingResponse = await json(
+      ownerApp,
+      `/api/trips/${privateTrip.id}/bookings`,
+      "POST",
+      {
+        kind: "other",
+        title: "Private activity",
+        details: {},
+      },
+    );
     const privateBooking = (await privateBookingResponse.json()) as { id: string };
     const member = await invite(shared.id, "david@example.com", "editor");
     const editorApp = appAs(invitedIdentity(member));
 
-    expect((await json(editorApp, `/api/bookings/${sharedBooking.id}`, "PUT", {
-      title: "Updated",
-    })).status).toBe(200);
-    expect((await json(editorApp, `/api/bookings/${privateBooking.id}`, "PUT", {
-      title: "Nope",
-    })).status).toBe(404);
-    expect((await json(editorApp, "/api/checklist", "POST", {
-      tripId: shared.id,
-      label: "Pack boots",
-    })).status).toBe(201);
-    expect((await json(editorApp, "/api/checklist", "POST", {
-      tripId: privateTrip.id,
-      label: "Leak",
-    })).status).toBe(404);
+    expect(
+      (
+        await json(editorApp, `/api/bookings/${sharedBooking.id}`, "PUT", {
+          title: "Updated",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await json(editorApp, `/api/bookings/${privateBooking.id}`, "PUT", {
+          title: "Nope",
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await json(editorApp, "/api/checklist", "POST", {
+          tripId: shared.id,
+          label: "Pack boots",
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await json(editorApp, "/api/checklist", "POST", {
+          tripId: privateTrip.id,
+          label: "Leak",
+        })
+      ).status,
+    ).toBe(404);
   });
 
   it("limits the people directory to travelers on accessible trips", async () => {
@@ -267,10 +291,14 @@ describe("server-enforced trip scope", () => {
     const now = new Date().toISOString();
     await env.DB.prepare(
       "INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)",
-    ).bind("p-shared", owner.householdId, "Shared Person", now).run();
+    )
+      .bind("p-shared", owner.householdId, "Shared Person", now)
+      .run();
     await env.DB.prepare(
       "INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)",
-    ).bind("p-private", owner.householdId, "Private Person", now).run();
+    )
+      .bind("p-private", owner.householdId, "Private Person", now)
+      .run();
     await request(ownerApp, `/api/trips/${shared.id}/people/p-shared`, { method: "PUT" });
     await request(ownerApp, `/api/trips/${privateTrip.id}/people/p-private`, { method: "PUT" });
     const member = await invite(shared.id, "david@example.com", "viewer");
@@ -286,20 +314,23 @@ describe("server-enforced trip scope", () => {
     const now = new Date().toISOString();
     await env.DB.prepare(
       "INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)",
-    ).bind("p-shared", owner.householdId, "Shared Person", now).run();
+    )
+      .bind("p-shared", owner.householdId, "Shared Person", now)
+      .run();
     await env.DB.prepare(
       "INSERT INTO person (id, household_id, display_name, created_at) VALUES (?, ?, ?, ?)",
-    ).bind("p-private", owner.householdId, "Private Person", now).run();
+    )
+      .bind("p-private", owner.householdId, "Private Person", now)
+      .run();
     await request(ownerApp, `/api/trips/${shared.id}/people/p-shared`, { method: "PUT" });
     await request(ownerApp, `/api/trips/${privateTrip.id}/people/p-private`, { method: "PUT" });
     const member = await invite(shared.id, "david@example.com", "editor");
     const editorApp = appAs(invitedIdentity(member));
 
-    expect((await request(
-      editorApp,
-      `/api/trips/${shared.id}/people/p-private`,
-      { method: "PUT" },
-    )).status).toBe(404);
+    expect(
+      (await request(editorApp, `/api/trips/${shared.id}/people/p-private`, { method: "PUT" }))
+        .status,
+    ).toBe(404);
     const travelers = (await (
       await request(ownerApp, `/api/trips/${shared.id}/travelers`)
     ).json()) as Person[];

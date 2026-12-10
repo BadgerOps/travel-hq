@@ -1,8 +1,18 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { Check, Copy, Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
+import {
+  Check,
+  Copy,
+  Eye,
+  FloppyDisk,
+  Flask,
+  Info,
+  Key,
+  Robot,
+  Trash,
+} from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type {
   AiProvider,
@@ -15,6 +25,7 @@ import type {
 import { errorMessage } from "../lib/errors.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
+import { focusFirstInvalid, FormField } from "../components/FormField.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
@@ -37,11 +48,7 @@ import "./settings.css";
    Cloudflare catalog). These cover an unreachable catalog: offline, or
    Workers AI itself down. */
 const FALLBACK_WORKERS_MODELS: CatalogModel[] = [...SUPPORTED_WORKERS_AI_MODELS];
-const ANTHROPIC_MODELS = [
-  "claude-opus-4-8",
-  "claude-sonnet-5",
-  "claude-haiku-4-5",
-] as const;
+const ANTHROPIC_MODELS = ["claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5"] as const;
 const MAX_INSTRUCTIONS = 2_000;
 
 type KeyMode = "unchanged" | "replace" | "remove";
@@ -68,8 +75,20 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [revealLog, setRevealLog] = useState<AuditEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const regenerateHintId = useId();
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testSubject, setTestSubject] = useState("");
@@ -85,28 +104,40 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   // extraction is actually billed to right now.
   const byoAnthropic =
     settings?.aiProvider === "anthropic" && (settings?.anthropicKeyConfigured ?? false);
-  const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
+  const [usage, setUsage] = useState<{
+    monthly: number;
+    monthlyLimit: number;
+    daily: number;
+    dailyLimit: number;
+  } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   /** Loads the ingest feed; `isStale` lets the mount effect drop late results after unmount. */
-  async function refreshActivity(isStale: () => boolean = () => false) {
-    const listActivity = api.inboundEmails?.list;
-    if (!listActivity) return;
-    try {
-      const rows = await listActivity();
-      if (isStale()) return;
-      setActivity(rows);
-      setActivityError(null);
-    } catch (err: unknown) {
-      if (!isStale() && !(err instanceof ApiError && err.status === 403)) {
-        setActivityError(errorMessage(err));
+  const refreshActivity = useCallback(
+    async (isStale: () => boolean = () => false) => {
+      const listActivity = api.inboundEmails?.list;
+      if (!listActivity) return;
+      try {
+        const rows = await listActivity();
+        if (isStale()) return;
+        setActivity(rows);
+        setActivityError(null);
+      } catch (err: unknown) {
+        if (!isStale() && !(err instanceof ApiError && err.status === 403)) {
+          setActivityError(errorMessage(err));
+        }
       }
-    }
-  }
-  async function refreshUsage() {
+    },
+    [api],
+  );
+  const refreshUsage = useCallback(async () => {
     if (!api.settings.aiUsage) return;
-    try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
-    catch { setUsageError("AI usage is unavailable"); }
-  }
+    try {
+      setUsage(await api.settings.aiUsage());
+      setUsageError(null);
+    } catch {
+      setUsageError("AI usage is unavailable");
+    }
+  }, [api]);
   async function copyAddress() {
     if (!forwardAddress) return;
     try {
@@ -126,10 +157,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       const next = await api.settings.regenerateForwardAddress();
       setSettings(next);
       setForwardAddress(next.forwardAddress ?? "");
-    } catch (err) { setSaveError(errorMessage(err)); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
-
 
   useEffect(() => {
     let cancelled = false;
@@ -185,7 +218,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, refreshActivity, refreshUsage]);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -199,9 +232,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       .split(/[\n,]/)
       .map((entry) => entry.trim())
       .filter(Boolean);
+    const nextErrors: Record<string, string> = {};
     if (aiProvider === "workers-ai" && aiModel.trim() === "") {
-      setSaveError("A Workers AI model id is required.");
-      return;
+      nextErrors.aiModel = "A Workers AI model id is required.";
     }
     const parsedAiMaxTokens = Number(aiMaxTokens);
     if (
@@ -210,16 +243,19 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
         parsedAiMaxTokens < MIN_WORKERS_AI_MAX_TOKENS ||
         parsedAiMaxTokens > MAX_WORKERS_AI_MAX_TOKENS)
     ) {
-      setSaveError(
-        `Maximum output tokens must be an integer from ${MIN_WORKERS_AI_MAX_TOKENS} to ${MAX_WORKERS_AI_MAX_TOKENS}.`,
-      );
-      return;
+      nextErrors.aiMaxTokens = `Maximum output tokens must be an integer from ${MIN_WORKERS_AI_MAX_TOKENS} to ${MAX_WORKERS_AI_MAX_TOKENS}.`;
     }
     if (
       aiProvider === "anthropic" &&
       (keyMode === "remove" || (!anthropicKeyConfigured && anthropicApiKey.trim() === ""))
     ) {
-      setSaveError("Configure an Anthropic API key before selecting Anthropic.");
+      nextErrors.anthropicApiKey = "Configure an Anthropic API key before selecting Anthropic.";
+    }
+    const invalidFields = Object.keys(nextErrors);
+    if (invalidFields.length > 0) {
+      setFieldErrors(nextErrors);
+      setSaveError(nextErrors[invalidFields[0]!]!);
+      focusFirstInvalid(formRef.current, invalidFields);
       return;
     }
 
@@ -239,6 +275,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
     setBusy(true);
     setSaveError(null);
+    setFieldErrors({});
     try {
       const next = await api.settings.update(input);
       setSettings(next);
@@ -290,12 +327,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
           <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
             <span className="card-title">Owners and admins only</span>
             <p className="card-body" style={{ margin: 0 }}>
-              Household settings control who is in this household and whose email can write
-              into it, so viewing and editing them is limited to owners and admins.
+              Household settings control who is in this household and whose email can write into it,
+              so viewing and editing them is limited to owners and admins.
             </p>
             <p className="card-body" style={{ margin: 0 }}>
-              Your own details, documents and notification settings are yours whatever your
-              role — they live on your profile page.
+              Your own details, documents and notification settings are yours whatever your role —
+              they live on your profile page.
             </p>
           </div>
           {/* A viewer's own, person-scoped feeds still live here. */}
@@ -312,7 +349,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       <>
         <SettingsHeader />
         <div className="settings-main settings-main--narrow">
-          <p className="warning" role="alert">{loadFailed}</p>
+          <p className="warning" role="alert">
+            {loadFailed}
+          </p>
           <CalendarFeeds api={api} canWrite={canWrite} />
         </div>
       </>
@@ -335,44 +374,91 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             {isInstanceAdmin && <InstanceInvitesCard api={api} />}
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />
-            <form noValidate onSubmit={save} className="card settings-form">
+            <form ref={formRef} noValidate onSubmit={save} className="card settings-form">
               <h4>Extraction agent</h4>
-              {saveError && <p className="warning" role="alert" style={{ margin: 0 }}>{saveError}</p>}
-              {saved && <p className="text-muted" role="status" style={{ margin: 0 }}>Settings saved.</p>}
+              {saveError && (
+                <p className="warning" role="alert" style={{ margin: 0 }}>
+                  {saveError}
+                </p>
+              )}
+              {saved && (
+                <p className="text-muted" role="status" style={{ margin: 0 }}>
+                  Settings saved.
+                </p>
+              )}
 
               <h6 className="section-kicker">Email ingest</h6>
-              <div className="field">
-                <label htmlFor="st-forward">Forward address</label>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input id="st-forward" className="input" placeholder="amber-otter-swiftly-7k4m9@thetravelhq.app"
-                    value={forwardAddress} readOnly style={{ flex: 1, minWidth: 0 }} />
-                  {forwardAddress && (
-                    <button type="button" className="btn btn-secondary" onClick={copyAddress}>
-                      {copiedAddress ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
-                    </button>
-                  )}
+              <FormField
+                id="st-forward"
+                label="Forward address"
+                hint={
+                  <>
+                    Forward flight, hotel, or rental confirmations here from any allowlisted email.
+                    In Gmail, you can also add this address under{" "}
+                    <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
+                  </>
+                }
+              >
+                {(props) => (
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input
+                      {...props}
+                      className="input"
+                      placeholder="amber-otter-swiftly-7k4m9@thetravelhq.app"
+                      value={forwardAddress}
+                      readOnly
+                      style={{ flex: 1, minWidth: 0 }}
+                    />
+                    {forwardAddress && (
+                      <button type="button" className="btn btn-secondary" onClick={copyAddress}>
+                        {copiedAddress ? (
+                          <>
+                            <Check size={14} /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} /> Copy
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </FormField>
+              {isOwner && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    aria-describedby={regenerateHintId}
+                    onClick={regenerateAddress}
+                  >
+                    Regenerate forward address
+                  </button>
+                  <p id={regenerateHintId} className="text-muted field-hint">
+                    Regenerating permanently retires the previous address (up to 5 rotations per
+                    day). Update your forwarding rules afterward.
+                  </p>
                 </div>
-                <p className="text-muted field-hint">
-                  Forward flight, hotel, or rental confirmations here from any allowlisted email.
-                  In Gmail, you can also add this address under <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
-                </p>
-              </div>
-              {isOwner && <div>
-                <button type="button" className="btn btn-secondary" disabled={busy}
-                  onClick={regenerateAddress}>Regenerate forward address</button>
-                <p className="text-muted field-hint">Regenerating permanently retires the previous address (up to 5 rotations per day). Update your forwarding rules afterward.</p>
-              </div>}
-              <div className="field">
-                <label htmlFor="st-allowlist">Sender allowlist</label>
-                <textarea id="st-allowlist" className="input" rows={4}
-                  placeholder={"you@example.com\nairline.com"} value={allowlistText}
-                  onChange={(e) => setAllowlistText(e.target.value)} readOnly={!canWrite} />
-                <p className="text-muted field-hint">
-                  One address or domain per line. Exact addresses can use verified DKIM
-                  when Cloudflare omits its authentication verdict; domain entries require
-                  Cloudflare verification. An empty list disables email ingest.
-                </p>
-              </div>
+              )}
+              <FormField
+                id="st-allowlist"
+                label="Sender allowlist"
+                hint="One address or domain per line. Exact addresses can use verified DKIM when Cloudflare omits its authentication verdict; domain entries require Cloudflare verification. An empty list disables email ingest."
+              >
+                {(props) => (
+                  <textarea
+                    {...props}
+                    className="input"
+                    rows={4}
+                    placeholder={"you@example.com\nairline.com"}
+                    value={allowlistText}
+                    onChange={(e) => setAllowlistText(e.target.value)}
+                    readOnly={!canWrite}
+                  />
+                )}
+              </FormField>
 
               {/* The retention promise, in the place the forwarding address is
                   configured — the moment someone decides to send their mail
@@ -380,152 +466,287 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   day counts come from the same constants the purge enforces,
                   so this paragraph cannot drift away from the behaviour. */}
               <div className="settings-retention">
-                <h6 className="section-kicker" style={{ margin: 0 }}>What is kept, and for how long</h6>
+                <h6 className="section-kicker" style={{ margin: 0 }}>
+                  What is kept, and for how long
+                </h6>
                 <p className="text-muted" style={{ margin: 0 }}>
-                  Forwarded mail is stored encrypted, with the same key ring that protects
-                  passport and confirmation numbers. The full message is kept for{" "}
+                  Forwarded mail is stored encrypted, with the same key ring that protects passport
+                  and confirmation numbers. The full message is kept for{" "}
                   <strong>{RAW_RETENTION_EXTRACTED_DAYS} days</strong> after it is extracted
-                  successfully, and for up to{" "}
-                  <strong>{RAW_RETENTION_UNRESOLVED_DAYS} days</strong> while it is still
-                  queued or after extraction failed — long enough to retry a bad extraction
-                  or diagnose it.
+                  successfully, and for up to <strong>{RAW_RETENTION_UNRESOLVED_DAYS} days</strong>{" "}
+                  while it is still queued or after extraction failed — long enough to retry a bad
+                  extraction or diagnose it.
                 </p>
                 <p className="text-muted" style={{ margin: 0 }}>
-                  After that the message text is deleted automatically. The sender, subject,
-                  status and the bookings extracted from it are kept, so your trips are
-                  unaffected; the original message simply stops being readable here.
+                  After that the message text is deleted automatically. The sender, subject, status
+                  and the bookings extracted from it are kept, so your trips are unaffected; the
+                  original message simply stops being readable here.
                 </p>
               </div>
 
               <hr className="hr" />
               <h6 className="section-kicker">Extraction model</h6>
-              {(usage || byoAnthropic) && (
-                <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />
-              )}
+              {(usage || byoAnthropic) && <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />}
               {usageError && <p className="text-muted">{usageError}</p>}
-              <div className="field">
-                <label htmlFor="st-provider">AI provider</label>
-                <select id="st-provider" className="input" value={aiProvider}
-                  onChange={(e) => setAiProvider(e.target.value as AiProvider)}
-                  disabled={!canWrite}>
-                  <option value="workers-ai">Workers AI</option>
-                  <option value="anthropic">Anthropic</option>
-                </select>
-              </div>
+              <FormField id="st-provider" label="AI provider">
+                {(props) => (
+                  <select
+                    {...props}
+                    className="input"
+                    value={aiProvider}
+                    onChange={(e) => {
+                      setAiProvider(e.target.value as AiProvider);
+                      setFieldErrors({});
+                    }}
+                    disabled={!canWrite}
+                  >
+                    <option value="workers-ai">Workers AI</option>
+                    <option value="anthropic">Anthropic</option>
+                  </select>
+                )}
+              </FormField>
 
               {aiProvider === "workers-ai" ? (
                 <>
-                  <div className="field">
-                    <label htmlFor="st-model-preset">Extraction model</label>
-                    <select id="st-model-preset" className="input" value={aiModel}
-                      onChange={(e) => setAiModel(e.target.value)} disabled={!canWrite}>
-                      {workersModels.map(({ name, description }) => (
-                        <option value={name} key={name} title={description || undefined}>{name}</option>
-                      ))}
-                    </select>
-                    <p className="text-muted field-hint">
-                      Only current extraction-compatible models are listed. If strict schema mode
-                      fails, Travel HQ retries with validated JSON mode.
-                    </p>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="st-ai-max-tokens">Maximum output tokens</label>
-                    <input
-                      id="st-ai-max-tokens"
-                      className="input"
-                      type="number"
-                      min={MIN_WORKERS_AI_MAX_TOKENS}
-                      max={MAX_WORKERS_AI_MAX_TOKENS}
-                      step={256}
-                      value={aiMaxTokens}
-                      onChange={(e) => setAiMaxTokens(e.target.value)}
-                      readOnly={!canWrite}
-                    />
-                    <p className="text-muted field-hint">
-                      Includes reasoning and the structured result. Use 4096 for forwarded
-                      itineraries; lower values cost less but can truncate extraction.
-                    </p>
-                  </div>
+                  <FormField
+                    id="st-model-preset"
+                    label="Extraction model"
+                    error={fieldErrors.aiModel}
+                    hint="Only current extraction-compatible models are listed. If strict schema mode fails, Travel HQ retries with validated JSON mode."
+                  >
+                    {(props) => (
+                      <select
+                        {...props}
+                        name="aiModel"
+                        className="input"
+                        value={aiModel}
+                        onChange={(e) => {
+                          setAiModel(e.target.value);
+                          clearFieldError("aiModel");
+                        }}
+                        disabled={!canWrite}
+                      >
+                        {workersModels.map(({ name, description }) => (
+                          <option value={name} key={name} title={description || undefined}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </FormField>
+                  <FormField
+                    id="st-ai-max-tokens"
+                    label="Maximum output tokens"
+                    error={fieldErrors.aiMaxTokens}
+                    hint="Includes reasoning and the structured result. Use 4096 for forwarded itineraries; lower values cost less but can truncate extraction."
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        name="aiMaxTokens"
+                        className="input"
+                        type="number"
+                        min={MIN_WORKERS_AI_MAX_TOKENS}
+                        max={MAX_WORKERS_AI_MAX_TOKENS}
+                        step={256}
+                        value={aiMaxTokens}
+                        onChange={(e) => {
+                          setAiMaxTokens(e.target.value);
+                          clearFieldError("aiMaxTokens");
+                        }}
+                        readOnly={!canWrite}
+                      />
+                    )}
+                  </FormField>
                 </>
               ) : (
-                <div className="field">
-                  <label htmlFor="st-anthropic-model">Anthropic model</label>
-                  <select id="st-anthropic-model" className="input" value={anthropicModel}
-                    onChange={(e) => setAnthropicModel(e.target.value)} disabled={!canWrite}>
-                    {ANTHROPIC_MODELS.map((model) => <option value={model} key={model}>{model}</option>)}
-                  </select>
-                </div>
+                <FormField id="st-anthropic-model" label="Anthropic model">
+                  {(props) => (
+                    <select
+                      {...props}
+                      className="input"
+                      value={anthropicModel}
+                      onChange={(e) => setAnthropicModel(e.target.value)}
+                      disabled={!canWrite}
+                    >
+                      {ANTHROPIC_MODELS.map((model) => (
+                        <option value={model} key={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </FormField>
               )}
 
-              <div className="field">
-                <label htmlFor="st-anthropic-key">Anthropic API key</label>
-                {anthropicKeyConfigured && keyMode === "unchanged" ? (
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <span><Key size={14} /> Configured ••••</span>
-                    {isOwner && <button type="button" className="btn btn-secondary"
-                      onClick={() => setKeyMode("replace")}>Replace</button>}
-                    {isOwner && <button type="button" className="btn btn-secondary"
-                      onClick={() => setKeyMode("remove")}><Trash size={14} /> Remove</button>}
-                  </div>
-                ) : keyMode === "remove" ? (
-                  <div>
-                    <span className="warning">Key will be removed when settings are saved.</span>
-                    <button type="button" className="btn btn-ghost"
-                      onClick={() => setKeyMode("unchanged")}>Keep configured key</button>
-                  </div>
-                ) : (
-                  <>
-                    <input id="st-anthropic-key" className="input" type="password"
-                      autoComplete="new-password" placeholder="sk-ant-…"
-                      value={anthropicApiKey} onChange={(e) => setAnthropicApiKey(e.target.value)}
-                      readOnly={!isOwner} />
-                    {anthropicKeyConfigured && <button type="button" className="btn btn-ghost"
-                      onClick={() => { setKeyMode("unchanged"); setAnthropicApiKey(""); }}>Cancel replace</button>}
-                  </>
-                )}
-                {/* Owner-only on the server too (#92): the key bills the
-                    household's own Anthropic account. */}
-                {!isOwner && <p className="text-muted field-hint">Only household owners can change the API key.</p>}
-              </div>
+              {(anthropicKeyConfigured && keyMode === "unchanged") || keyMode === "remove" ? (
+                <div className="field">
+                  <span className="field-label">Anthropic API key</span>
+                  {anthropicKeyConfigured && keyMode === "unchanged" ? (
+                    <div
+                      style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+                    >
+                      <span>
+                        <Key size={14} /> Configured ••••
+                      </span>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setKeyMode("replace")}
+                        >
+                          Replace
+                        </button>
+                      )}
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setKeyMode("remove")}
+                        >
+                          <Trash size={14} /> Remove
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <span className="warning">Key will be removed when settings are saved.</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => {
+                          setKeyMode("unchanged");
+                          clearFieldError("anthropicApiKey");
+                        }}
+                      >
+                        Keep configured key
+                      </button>
+                    </div>
+                  )}
+                  {fieldErrors.anthropicApiKey && (
+                    <p className="field-error">{fieldErrors.anthropicApiKey}</p>
+                  )}
+                  {/* Owner-only on the server too (#92): the key bills the
+                      household's own Anthropic account. */}
+                  {!isOwner && (
+                    <p className="text-muted field-hint">
+                      Only household owners can change the API key.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <FormField
+                  id="st-anthropic-key"
+                  label="Anthropic API key"
+                  error={fieldErrors.anthropicApiKey}
+                  hint={!isOwner ? "Only household owners can change the API key." : undefined}
+                >
+                  {(props) => (
+                    <>
+                      <input
+                        {...props}
+                        name="anthropicApiKey"
+                        className="input"
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="sk-ant-…"
+                        value={anthropicApiKey}
+                        onChange={(e) => {
+                          setAnthropicApiKey(e.target.value);
+                          clearFieldError("anthropicApiKey");
+                        }}
+                        readOnly={!isOwner}
+                      />
+                      {anthropicKeyConfigured && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => {
+                            setKeyMode("unchanged");
+                            setAnthropicApiKey("");
+                            clearFieldError("anthropicApiKey");
+                          }}
+                        >
+                          Cancel replace
+                        </button>
+                      )}
+                    </>
+                  )}
+                </FormField>
+              )}
 
               <hr className="hr" />
               <h6 className="section-kicker">Household guidance</h6>
-              <div className="field">
-                <label htmlFor="st-instructions">Household extraction instructions</label>
-                <textarea id="st-instructions" className="input" rows={5}
-                  maxLength={MAX_INSTRUCTIONS} value={extractionInstructions}
-                  onChange={(e) => setExtractionInstructions(e.target.value)} readOnly={!canWrite} />
-                <p className="text-muted field-hint field-hint--end">
-                  Guidance is appended after fixed safety/schema rules. {extractionInstructions.length}/{MAX_INSTRUCTIONS}
-                </p>
-              </div>
-              {canWrite && <div><button type="submit" className="btn btn-primary" disabled={busy}>
-                <FloppyDisk size={14} /> Save settings
-              </button></div>}
+              <FormField
+                id="st-instructions"
+                label="Household extraction instructions"
+                hint={`Guidance is appended after fixed safety/schema rules. ${extractionInstructions.length}/${MAX_INSTRUCTIONS}`}
+                hintClassName="field-hint--end"
+              >
+                {(props) => (
+                  <textarea
+                    {...props}
+                    className="input"
+                    rows={5}
+                    maxLength={MAX_INSTRUCTIONS}
+                    value={extractionInstructions}
+                    onChange={(e) => setExtractionInstructions(e.target.value)}
+                    readOnly={!canWrite}
+                  />
+                )}
+              </FormField>
+              {canWrite && (
+                <div>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    <FloppyDisk size={14} /> Save settings
+                  </button>
+                </div>
+              )}
             </form>
 
             <form onSubmit={runTest} className="card settings-form">
-              <h4><Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction</h4>
+              <h4>
+                <Flask size={18} style={{ verticalAlign: "-2px" }} /> Test extraction
+              </h4>
               <p className="text-muted" style={{ margin: 0 }}>
-                Paste a confirmation to preview extraction. No bookings are saved.
-                Workers AI tests count toward your household limits.
+                Paste a confirmation to preview extraction. No bookings are saved. Workers AI tests
+                count toward your household limits.
               </p>
               <div className="field">
                 <label htmlFor="test-subject">Subject</label>
-                <input id="test-subject" className="input" value={testSubject}
-                  onChange={(e) => setTestSubject(e.target.value)} />
+                <input
+                  id="test-subject"
+                  className="input"
+                  value={testSubject}
+                  onChange={(e) => setTestSubject(e.target.value)}
+                />
               </div>
               <div className="field">
                 <label htmlFor="test-body">Email body</label>
-                <textarea id="test-body" className="input" rows={8} value={testText}
-                  onChange={(e) => setTestText(e.target.value)} />
+                <textarea
+                  id="test-body"
+                  className="input"
+                  rows={8}
+                  value={testText}
+                  onChange={(e) => setTestText(e.target.value)}
+                />
               </div>
-              <div><button type="submit" className="btn btn-primary"
-                disabled={testBusy || testText.length === 0}>
-                <Flask size={14} /> Run test
-              </button></div>
-              {testError && <p className="warning" role="alert">{testError}</p>}
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={testBusy || testText.length === 0}
+                >
+                  <Flask size={14} /> Run test
+                </button>
+              </div>
+              {testError && (
+                <p className="warning" role="alert">
+                  {testError}
+                </p>
+              )}
               {testBookings.map((booking, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: preview bookings have no persistent ID
                 <DraftBookingCard booking={booking} key={`${booking.title}-${index}`} />
               ))}
             </form>
@@ -533,16 +754,32 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
           <div className="rail settings-rail">
             <section aria-label="Recent ingest activity">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <h4 className="section-kicker" style={{ margin: 0 }}>Recent ingest activity</h4>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <h4 className="section-kicker" style={{ margin: 0 }}>
+                  Recent ingest activity
+                </h4>
                 <Link href="/extractions" style={{ fontSize: 12, textDecoration: "none" }}>
                   View all →
                 </Link>
               </div>
-              {activityError && <p className="warning" role="alert" style={{ margin: 0 }}>{activityError}</p>}
+              {activityError && (
+                <p className="warning" role="alert" style={{ margin: 0 }}>
+                  {activityError}
+                </p>
+              )}
               {activity.length === 0 && !activityError ? (
                 <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
-                  <span className="card-title"><Robot size={16} style={{ marginRight: 6 }} />Nothing ingested yet</span>
+                  <span className="card-title">
+                    <Robot size={16} style={{ marginRight: 6 }} />
+                    Nothing ingested yet
+                  </span>
                   <p className="card-body" style={{ margin: 0 }}>
                     Recent extraction results and failures will appear here.
                   </p>
@@ -552,9 +789,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                   {activity.map((email) => (
                     // One interactive element per row: the button IS the card.
                     <article className="ingest-item" key={email.id}>
-                      <button type="button" className="ingest-row"
+                      <button
+                        type="button"
+                        className="ingest-row"
                         aria-label={`View parsed data for ${email.subject || "(no subject)"}`}
-                        onClick={() => setViewingEmail(email)}>
+                        onClick={() => setViewingEmail(email)}
+                      >
                         <span className="ingest-row-top">
                           <span className="ingest-subject">{email.subject || "(no subject)"}</span>
                           <StatusChip status={email.status} />
@@ -624,22 +864,26 @@ function shortRef(id: string): string {
  * audit trail deserves to know what it does and does not retain.
  */
 function RevealLog({ entries }: { entries: AuditEntry[] }) {
+  const revealNoteId = useId();
   return (
     <section aria-label="Reveal activity">
-      <h4 className="section-kicker" style={{ margin: 0 }}>Reveal activity</h4>
+      <h4 className="section-kicker" style={{ margin: 0 }}>
+        Reveal activity
+      </h4>
       {entries.length === 0 ? (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
           <span className="card-title">
-            <Eye size={16} style={{ marginRight: 6 }} />No reveals yet
+            <Eye size={16} style={{ marginRight: 6 }} />
+            No reveals yet
           </span>
           <p className="card-body" style={{ margin: 0 }}>
-            Unmasking a passport, Known Traveler, redress or confirmation number is recorded
-            here — who did it and when, never the number itself.
+            Unmasking a passport, Known Traveler, redress or confirmation number is recorded here —
+            who did it and when, never the number itself.
           </p>
         </div>
       ) : (
         <>
-          <ul className="reveal-list">
+          <ul className="reveal-list" aria-describedby={revealNoteId}>
             {entries.map((entry) => (
               <li className="reveal-item" key={entry.id}>
                 <span className="reveal-what">
@@ -656,7 +900,7 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
               </li>
             ))}
           </ul>
-          <p className="text-muted field-hint" style={{ margin: 0 }}>
+          <p id={revealNoteId} className="text-muted field-hint" style={{ margin: 0 }}>
             Revealed values are never stored in this log.
           </p>
         </>
@@ -681,16 +925,17 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
 function AboutBuild() {
   return (
     <section aria-label="About this build">
-      <h4 className="section-kicker" style={{ margin: 0 }}>About this build</h4>
+      <h4 className="section-kicker" style={{ margin: 0 }}>
+        About this build
+      </h4>
       <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
         <span className="card-title">
           <Info size={16} style={{ marginRight: 6 }} />
           Travel HQ <span className="build-version">v{__APP_VERSION__}</span>
         </span>
         <p className="card-body text-muted" style={{ margin: 0 }}>
-          Quote this version when reporting a problem — it identifies the exact
-          build you were using. What changed in each release is recorded in
-          CHANGELOG.md.
+          Quote this version when reporting a problem — it identifies the exact build you were
+          using. What changed in each release is recorded in CHANGELOG.md.
         </p>
       </div>
     </section>
@@ -732,6 +977,7 @@ function QuotaMeter({
   byoAnthropic: boolean;
 }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
     <div className="quota-card" role="group" aria-label="Workers AI quota">
       <div className="quota-head">
         <strong>Workers AI quota</strong>
@@ -743,14 +989,22 @@ function QuotaMeter({
             label="This month"
             used={usage.monthly}
             limit={usage.monthlyLimit}
-            text={<>{usage.monthly} / {usage.monthlyLimit} extractions this month</>}
+            text={
+              <>
+                {usage.monthly} / {usage.monthlyLimit} extractions this month
+              </>
+            }
             uncapped={byoAnthropic}
           />
           <Meter
             label="Today"
             used={usage.daily}
             limit={usage.dailyLimit}
-            text={<>{usage.daily} / {usage.dailyLimit} today</>}
+            text={
+              <>
+                {usage.daily} / {usage.dailyLimit} today
+              </>
+            }
             uncapped={byoAnthropic}
           />
         </>
