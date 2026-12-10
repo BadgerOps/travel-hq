@@ -1,14 +1,33 @@
-name: CI
+name: CI & Deploy
 
-# The test gate. Runs on every PR (including forks) and on push to master.
-# This job needs NO secrets, so it is safe to run for fork PRs -- it is also
-# invoked as a reusable workflow (`workflow_call`) by deploy.yml, so the
-# deploy workflow's own test job doesn't duplicate these steps.
+# Unified test gate and fork-safe deploy workflow. Runs the test gate once on
+# every PR (including forks) and on push to master, then deploys -- ONLY for
+# same-repo PRs (testing) and pushes to master (production).
+#
+# SECURITY: this is a PUBLIC repo. `CLOUDFLARE_API_TOKEN` /
+# `CLOUDFLARE_ACCOUNT_ID` are referenced ONLY inside the deploy-testing and
+# deploy-production jobs below -- never in the `test` job, and never at
+# workflow/env level. A pull_request from a fork always runs `test` only:
+# the `if:` on deploy-testing requires
+# `github.event.pull_request.head.repo.full_name == github.repository`,
+# which is false for a fork, so the job (and the secrets it references) is
+# skipped entirely for fork PRs.
+#
+# APPROVAL: both deploy jobs auto-deploy without manual clicks when triggered
+# by the repo owner (`BadgerOps`). Fork PRs, Dependabot PRs, and any other
+# actor are skipped by the `if:` guards below, and the `production` GitHub
+# environment still restricts deployments strictly to `master`.
 on:
   pull_request:
   push:
     branches: [master]
-  workflow_call:
+
+# Queue production deploys on master so remote D1 migrations and Worker deploys
+# finish cleanly without mid-flight cancellation; cancel superseded runs for
+# the same pull request so the latest commit builds and deploys promptly.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/master' && 'deploy-production' || format('deploy-testing-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
@@ -16,6 +35,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,3 +69,182 @@ jobs:
       - run: npm run test:client
 
       - run: npm run build
+
+  deploy-testing:
+    needs: test
+    # Only auto-deploy same-repo PRs opened and updated by BadgerOps. Fork PRs
+    # and Dependabot PRs never run next to the Cloudflare deploy token.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'BadgerOps' &&
+      github.actor == 'BadgerOps'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: testing
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          # No dependency cache in a job that holds deploy secrets: PR runs
+          # can write the cache, so restoring it here would let a PR plant
+          # code that runs with the Cloudflare token.
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # Migrations apply BEFORE deploy so the Worker never runs against an
+      # unmigrated D1.
+      - run: npx wrangler d1 migrations apply travel-hq-testing --env testing --remote
+
+      - name: Deploy testing Worker
+        id: deploy
+        run: |
+          set -euo pipefail
+          deploy_log="$(mktemp)"
+          trap 'rm -f "$deploy_log"' EXIT
+
+          npx wrangler deploy --env testing 2>&1 | tee "$deploy_log"
+
+          testing_url="$(
+            sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' "$deploy_log" \
+              | tr -d '\r' \
+              | grep -Eo 'https://[^[:space:]]+' \
+              | grep -E '^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+workers\.dev/?$' \
+              | tail -n 1 \
+              | sed 's#/$##' || true
+          )"
+
+          if [[ ! "$testing_url" =~ ^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+workers\.dev$ ]]; then
+            echo "ERROR: Could not extract a valid https://*.workers.dev URL from wrangler deploy output." >&2
+            exit 1
+          fi
+
+          echo "url=${testing_url}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke check testing /healthz
+        env:
+          PROBE_URL: ${{ steps.deploy.outputs.url }}/healthz
+        run: |
+          set -euo pipefail
+          if [[ ! "$PROBE_URL" =~ ^https://([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+workers\.dev/healthz$ ]]; then
+            echo "ERROR: Invalid testing healthz probe URL." >&2
+            exit 1
+          fi
+
+          max_attempts=10
+          sleep_seconds=3
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+
+          http_code="000"
+          snippet=""
+          for attempt in $(seq 1 "$max_attempts"); do
+            : > "$body_file"
+            http_code="$(curl \
+              --silent \
+              --show-error \
+              --output "$body_file" \
+              --write-out '%{http_code}' \
+              --connect-timeout 5 \
+              --max-time 10 \
+              --proto '=https' \
+              -- "$PROBE_URL" || true)"
+            http_code="${http_code:-000}"
+
+            if [ "$http_code" = "200" ] && printf 'ok' | cmp -s - "$body_file"; then
+              echo "Smoke check passed on attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP 200 with body 'ok'."
+              exit 0
+            fi
+
+            snippet="$(head -c 200 "$body_file" | tr -d '\0' | tr '\r\n' ' ')"
+            echo "Attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP ${http_code} (body: '${snippet}')" >&2
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              sleep "$sleep_seconds"
+            fi
+          done
+
+          echo "Smoke check failed after ${max_attempts} attempts: ${PROBE_URL} last returned HTTP ${http_code} (body: '${snippet}')" >&2
+          exit 1
+
+  deploy-production:
+    needs: test
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      github.actor == 'BadgerOps'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          # No dependency cache in a job that holds deploy secrets: PR runs
+          # can write the cache, so restoring it here would let a PR plant
+          # code that runs with the Cloudflare token.
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npx wrangler d1 migrations apply travel-hq-production --env production --remote
+
+      - run: npx wrangler deploy --env production
+
+      - name: Smoke check production /healthz
+        env:
+          PROBE_URL: https://app.thetravelhq.app/healthz
+        run: |
+          set -euo pipefail
+          max_attempts=10
+          sleep_seconds=3
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+
+          http_code="000"
+          snippet=""
+          for attempt in $(seq 1 "$max_attempts"); do
+            : > "$body_file"
+            http_code="$(curl \
+              --silent \
+              --show-error \
+              --output "$body_file" \
+              --write-out '%{http_code}' \
+              --connect-timeout 5 \
+              --max-time 10 \
+              --proto '=https' \
+              -- "$PROBE_URL" || true)"
+            http_code="${http_code:-000}"
+
+            if [ "$http_code" = "200" ] && printf 'ok' | cmp -s - "$body_file"; then
+              echo "Smoke check passed on attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP 200 with body 'ok'."
+              exit 0
+            fi
+
+            snippet="$(head -c 200 "$body_file" | tr -d '\0' | tr '\r\n' ' ')"
+            echo "Attempt ${attempt}/${max_attempts}: ${PROBE_URL} returned HTTP ${http_code} (body: '${snippet}')" >&2
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              sleep "$sleep_seconds"
+            fi
+          done
+
+          echo "Smoke check failed after ${max_attempts} attempts: ${PROBE_URL} last returned HTTP ${http_code} (body: '${snippet}')" >&2
+          exit 1

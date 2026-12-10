@@ -83,6 +83,7 @@ export type DecisionGroup = {
 
 type OptionRow = Omit<DecisionOption, "share_cost" | "visibility" | "ownedByViewer"> & {
   household_id: string;
+  group_id: string;
   owner_household_id: string;
   owner_household_name: string | null;
   visibility: string;
@@ -146,24 +147,13 @@ export class DecisionRepo extends TenantRepo {
     return g;
   }
 
-  /** Options of a group the caller may see: its own, and other households' shared ones. */
-  private async visibleOptions(groupId: string): Promise<OptionRow[]> {
-    return await this.all<OptionRow>(
-      `SELECT o.*, (SELECT name FROM household h WHERE h.id = o.owner_household_id) AS owner_household_name
-         FROM decision_option o
-        WHERE o.{scope} AND o.group_id=?2 AND (o.owner_household_id = ?3 OR o.visibility = 'shared')
-        ORDER BY o.created_at, o.id`,
-      groupId,
-      this.callerHouseholdId,
-    );
-  }
-
   async list(tripId: string): Promise<DecisionGroup[]> {
     await this.access(tripId);
     const groups = await this.all<DecisionGroup>(
       "SELECT * FROM decision_group WHERE {scope} AND trip_id=?2 ORDER BY created_at,id",
       tripId,
     );
+    if (groups.length === 0) return [];
     // Credits come from the CALLER household's own card portfolio (#96), and
     // only for a household writer: an individual trip guest, or a household
     // viewer, never sees the portfolio.
@@ -178,8 +168,43 @@ export class DecisionRepo extends TenantRepo {
             userId: this.ctx.userId,
             role: householdRole,
           }).listWithPerks();
+    const optionRows = await this.all<OptionRow>(
+      `SELECT o.*, (SELECT name FROM household h WHERE h.id = o.owner_household_id) AS owner_household_name
+         FROM decision_option o
+         JOIN decision_group g ON g.id = o.group_id AND g.household_id = o.household_id
+        WHERE o.{scope} AND g.trip_id = ?2 AND (o.owner_household_id = ?3 OR o.visibility = 'shared')
+        ORDER BY o.created_at, o.id`,
+      tripId,
+      this.callerHouseholdId,
+    );
+    const voteRows =
+      optionRows.length === 0
+        ? []
+        : await this.all<{ option_id: string; user_id: string; vote: string; note: string }>(
+            `SELECT v.option_id, v.user_id, v.vote, v.note
+               FROM decision_vote v
+               JOIN decision_option o ON o.id = v.option_id AND o.household_id = v.household_id
+               JOIN decision_group g ON g.id = o.group_id AND g.household_id = o.household_id
+              WHERE v.{scope} AND g.trip_id = ?2 AND (o.owner_household_id = ?3 OR o.visibility = 'shared')
+              ORDER BY v.option_id, v.user_id`,
+            tripId,
+            this.callerHouseholdId,
+          );
+    const optionsByGroup = new Map<string, OptionRow[]>();
+    for (const row of optionRows) {
+      const list = optionsByGroup.get(row.group_id);
+      if (list) list.push(row);
+      else optionsByGroup.set(row.group_id, [row]);
+    }
+    const votesByOption = new Map<string, { user_id: string; vote: string; note: string }[]>();
+    for (const { option_id, user_id, vote, note } of voteRows) {
+      const list = votesByOption.get(option_id);
+      const entry = { user_id, vote, note };
+      if (list) list.push(entry);
+      else votesByOption.set(option_id, [entry]);
+    }
     for (const g of groups) {
-      const rows = await this.visibleOptions(g.id);
+      const rows = optionsByGroup.get(g.id) ?? [];
       g.options = [];
       for (const row of rows) {
         const owned = row.owner_household_id === this.callerHouseholdId;
@@ -195,7 +220,7 @@ export class DecisionRepo extends TenantRepo {
           ownedByViewer: owned,
           netCents: null,
           cpp: null,
-          votes: [],
+          votes: votesByOption.get(row.id) ?? [],
         };
         if (owned) {
           const perk = cards
@@ -227,10 +252,6 @@ export class DecisionRepo extends TenantRepo {
             o.cash_comparable_cents = null;
           }
         }
-        o.votes = await this.all(
-          "SELECT user_id,vote,note FROM decision_vote WHERE {scope} AND option_id=?2",
-          row.id,
-        );
         g.options.push(o);
       }
     }

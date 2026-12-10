@@ -169,7 +169,7 @@ npm run deploy:production  # builds, then wrangler deploy --env production
 `dist/` is the static frontend, served by the Worker alongside the API from a
 single deployment. Two environments are declared in `wrangler.toml`: `testing`
 (PR previews) and `production` (deployed from `master`), each with its own D1
-database, R2 bucket, and secrets. `.github/workflows/deploy.yml` applies
+database, R2 bucket, and secrets. `.github/workflows/ci.yml` applies
 migrations with `wrangler d1 migrations apply --remote` before each deploy.
 
 After changing dependencies, refresh the vendored-dependency hash:
