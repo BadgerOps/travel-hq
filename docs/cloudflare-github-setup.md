@@ -188,7 +188,7 @@ and nothing else.
 
 ## 4. How CI/CD behaves
 
-Defined in `.github/workflows/` (added by the CI/CD plan):
+Defined in `.github/workflows/ci.yml` (a single consolidated workflow for tests and deploys):
 
 - **Every PR** runs the full suite — server tests on `@cloudflare/vitest-plugin`
   (local D1), client tests on jsdom, typecheck, and the client build. This is
