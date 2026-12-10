@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { AuditRepo } from "../../../src/server/repos/audit.js";
 import { ValidationError, ForbiddenError } from "../../../src/server/repos/base.js";
@@ -199,5 +199,169 @@ describe("AuditRepo.listActivity", () => {
         before: { at: "9999-01-01T00:00:00.000Z", id: "zzz" },
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("AuditRepo.recordCalendarFeedReveals", () => {
+  const feedId = "feed-1";
+  const otherUserFeedId = "feed-u2";
+  const otherHouseholdFeedId = "feed-hh-b";
+
+  beforeEach(async () => {
+    await env.DB.exec("DROP TRIGGER IF EXISTS fail_batch_audit");
+    await env.DB.exec("DELETE FROM user WHERE id IN ('u1', 'u2', 'u-viewer')");
+    const now = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+      .bind("hh-b", "Other", now)
+      .run();
+    for (const [id, email] of [
+      ["u1", "owner@example.com"],
+      ["u2", "other@example.com"],
+      ["u-viewer", "viewer@example.com"],
+    ]) {
+      await env.DB.prepare("INSERT INTO user (id, email, created_at) VALUES (?, ?, ?)")
+        .bind(id, email, now)
+        .run();
+    }
+    await env.DB.prepare(
+      "INSERT INTO calendar_feed_token (id, household_id, user_id, label, token_hash, include_confirmations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(feedId, "hh-a", "u1", "Owner feed", "a".repeat(64), 1, now)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO calendar_feed_token (id, household_id, user_id, label, token_hash, include_confirmations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(otherUserFeedId, "hh-a", "u2", "Other user feed", "b".repeat(64), 1, now)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO calendar_feed_token (id, household_id, user_id, label, token_hash, include_confirmations, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(otherHouseholdFeedId, "hh-b", "u1", "Other household feed", "c".repeat(64), 1, now)
+      .run();
+  });
+
+  it("chunks > 10 rows into a single atomic D1 batch and writes exact audit rows", async () => {
+    const repo = new AuditRepo(env.DB, {
+      ...owner,
+      email: "owner@example.com",
+    } as HouseholdContext);
+    const reveals = Array.from({ length: 25 }, (_, i) => ({
+      subjectId: `b-${i}`,
+      tripId: `t-${i % 3}`,
+    }));
+
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    const batchSpy = vi.spyOn(env.DB, "batch");
+    try {
+      const entries = await repo.recordCalendarFeedReveals(feedId, reveals);
+      expect(entries).toHaveLength(25);
+      expect(entries[0]).toMatchObject({
+        event: "confirmation_reveal",
+        actorUserId: "u1",
+        actorEmail: "owner@example.com",
+        calendarFeedId: feedId,
+        subjectType: "booking",
+        subjectId: "b-0",
+        field: "confirmation_number",
+        tripId: "t-0",
+        selfService: false,
+        fields: null,
+      });
+
+      // 1 token validation SELECT + ceil(25 / 10) = 3 chunked INSERT statements in 1 batch.
+      expect(batchSpy).toHaveBeenCalledTimes(1);
+      expect(batchSpy.mock.calls[0]![0]).toHaveLength(3);
+      expect(prepareSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      prepareSpy.mockRestore();
+      batchSpy.mockRestore();
+    }
+
+    const stored = await env.DB.prepare(
+      "SELECT household_id, event, actor_user_id, actor_email, calendar_feed_id, subject_type, subject_id, field, trip_id, self_service, detail FROM audit_log ORDER BY subject_id",
+    ).all();
+    expect(stored.results).toHaveLength(25);
+    expect(stored.results[0]).toEqual({
+      household_id: "hh-a",
+      event: "confirmation_reveal",
+      actor_user_id: "u1",
+      actor_email: "owner@example.com",
+      calendar_feed_id: feedId,
+      subject_type: "booking",
+      subject_id: "b-0",
+      field: "confirmation_number",
+      trip_id: "t-0",
+      self_service: 0,
+      detail: null,
+    });
+  });
+
+  it("returns [] on an empty list without running SQL", async () => {
+    const repo = new AuditRepo(env.DB, owner);
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    const batchSpy = vi.spyOn(env.DB, "batch");
+    try {
+      expect(await repo.recordCalendarFeedReveals(feedId, [])).toEqual([]);
+      expect(prepareSpy).not.toHaveBeenCalled();
+      expect(batchSpy).not.toHaveBeenCalled();
+    } finally {
+      prepareSpy.mockRestore();
+      batchSpy.mockRestore();
+    }
+  });
+
+  it("rejects viewers with ForbiddenError for both non-empty and empty lists", async () => {
+    const repo = new AuditRepo(env.DB, viewer);
+    await expect(
+      repo.recordCalendarFeedReveals(feedId, [{ subjectId: "b-1", tripId: "t-1" }]),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(repo.recordCalendarFeedReveals(feedId, [])).rejects.toThrow(ForbiddenError);
+  });
+
+  it("rejects unknown, empty, other-user, or cross-household feed ids", async () => {
+    const repo = new AuditRepo(env.DB, owner);
+    for (const badFeed of ["", "   ", "nonexistent", otherUserFeedId, otherHouseholdFeedId]) {
+      await expect(
+        repo.recordCalendarFeedReveals(badFeed, [{ subjectId: "b-1", tripId: "t-1" }]),
+      ).rejects.toThrow(ValidationError);
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log").first()).toEqual({ n: 0 });
+  });
+
+  it("validates every subjectId and tripId before running any SQL", async () => {
+    const repo = new AuditRepo(env.DB, owner);
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    try {
+      await expect(
+        repo.recordCalendarFeedReveals(feedId, [
+          { subjectId: "b-1", tripId: "t-1" },
+          { subjectId: "   ", tripId: "t-1" },
+        ]),
+      ).rejects.toThrow(ValidationError);
+      await expect(
+        repo.recordCalendarFeedReveals(feedId, [
+          { subjectId: "b-1", tripId: "t-1" },
+          { subjectId: "b-2", tripId: "" },
+        ]),
+      ).rejects.toThrow(ValidationError);
+      expect(prepareSpy).not.toHaveBeenCalled();
+    } finally {
+      prepareSpy.mockRestore();
+    }
+  });
+
+  it("rolls back the entire multi-chunk batch atomically when a trigger aborts a later chunk", async () => {
+    const repo = new AuditRepo(env.DB, owner);
+    const reveals = Array.from({ length: 25 }, (_, i) => ({
+      subjectId: `b-${i}`,
+      tripId: "t-1",
+    }));
+    // Trigger fires on row 15 (chunk 2 of the 10+10+5 batch).
+    await env.DB.exec(
+      "CREATE TRIGGER fail_batch_audit BEFORE INSERT ON audit_log WHEN NEW.subject_id = 'b-15' BEGIN SELECT RAISE(ABORT, 'injected trigger failure'); END",
+    );
+
+    await expect(repo.recordCalendarFeedReveals(feedId, reveals)).rejects.toThrow();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log").first()).toEqual({ n: 0 });
   });
 });

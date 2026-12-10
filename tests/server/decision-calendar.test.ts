@@ -716,6 +716,242 @@ describe("adversarial calendar and decision regressions", () => {
   });
 });
 
+describe("bounded calendar window and batched audit writes", () => {
+  it("excludes bookings older than 365 days while keeping ongoing multi-day stays", async () => {
+    const bookings = new BookingRepo(env.DB, ctx, ring);
+    // Reference `now` is 2026-12-10T12:00:00Z -> cutoff date is 2025-12-10.
+    const now = new Date("2026-12-10T12:00:00Z");
+
+    const oldSingle = await bookings.create({
+      tripId: "d-t",
+      kind: "other",
+      title: "Old single-point",
+      startsAt: "2025-12-09T23:59:00Z",
+      startsAtTz: "UTC",
+      confirmationNumber: "OLD-SINGLE-SECRET",
+      details: {},
+    });
+    await bookings.create({
+      tripId: "d-t",
+      kind: "other",
+      title: "Old ended range",
+      startsAt: "2025-12-01T10:00:00Z",
+      startsAtTz: "UTC",
+      endsAt: "2025-12-09T18:00:00Z",
+      endsAtTz: "UTC",
+      confirmationNumber: "OLD-RANGE-SECRET",
+      details: {},
+    });
+    const ongoingTimed = await bookings.create({
+      tripId: "d-t",
+      kind: "other",
+      title: "Ongoing multi-day timed",
+      startsAt: "2025-12-05T10:00:00Z",
+      startsAtTz: "UTC",
+      endsAt: "2025-12-10T08:00:00Z",
+      endsAtTz: "UTC",
+      confirmationNumber: "ONGOING-TIMED-SECRET",
+      details: {},
+    });
+    const boundaryTimed = await bookings.create({
+      tripId: "d-t",
+      kind: "other",
+      title: "Cutoff boundary timed",
+      startsAt: "2025-12-10T00:00:00Z",
+      startsAtTz: "UTC",
+      confirmationNumber: "BOUNDARY-SECRET",
+      details: {},
+    });
+    await bookings.create({
+      tripId: "d-t",
+      kind: "lodging",
+      title: "Old date-only lodging",
+      confirmationNumber: "OLD-LODGING-SECRET",
+      details: {
+        propertyName: "Old Hotel",
+        checkInDate: "2025-12-01",
+        checkOutDate: "2025-12-09",
+      },
+    });
+    const ongoingLodging = await bookings.create({
+      tripId: "d-t",
+      kind: "lodging",
+      title: "Ongoing date-only lodging",
+      confirmationNumber: "ONGOING-LODGING-SECRET",
+      details: {
+        propertyName: "Ongoing Hotel",
+        checkInDate: "2025-12-05",
+        checkOutDate: "2025-12-10",
+      },
+    });
+    const futureEvent = await bookings.create({
+      tripId: "d-t",
+      kind: "other",
+      title: "Future trip",
+      startsAt: "2027-03-15T12:00:00Z",
+      startsAtTz: "UTC",
+      confirmationNumber: "FUTURE-SECRET",
+      details: {},
+    });
+
+    const repo = new CalendarFeedRepo(env.DB, ctx, ring);
+    const created = await repo.create({
+      label: "Windowed",
+      includeConfirmations: true,
+    });
+    const resolved = (await CalendarFeedRepo.resolve(env.DB, created.token))!;
+    const events = await repo.events(resolved, now);
+
+    expect(events.map((e) => e.title).sort()).toEqual([
+      "Cutoff boundary timed",
+      "Future trip",
+      "Ongoing date-only lodging",
+      "Ongoing multi-day timed",
+    ]);
+    const auditedIds = (await new AuditRepo(env.DB, ctx).listReveals())
+      .map((e) => e.subjectId)
+      .sort();
+    expect(auditedIds).toEqual(
+      [ongoingTimed.id, boundaryTimed.id, ongoingLodging.id, futureEvent.id].sort(),
+    );
+    expect(auditedIds).not.toContain(oldSingle.id);
+  });
+
+  it("fails closed with 500 and rolls back all audit rows when a multi-chunk batch fails", async () => {
+    const bookings = new BookingRepo(env.DB, ctx, ring);
+    const today = new Date().toISOString().slice(0, 10);
+    const ids: string[] = [];
+    for (let i = 0; i < 15; i++) {
+      const b = await bookings.create({
+        tripId: "d-t",
+        kind: "other",
+        title: `Confirmed ${i}`,
+        startsAt: `${today}T12:${String(i).padStart(2, "0")}:00Z`,
+        startsAtTz: "UTC",
+        confirmationNumber: `SECRET-FAIL-${i}`,
+        details: {},
+      });
+      ids.push(b.id);
+    }
+    const f = await new CalendarFeedRepo(env.DB, ctx, ring).create({
+      label: "FailClosedBatch",
+      includeConfirmations: true,
+    });
+    // Abort on the 12th booking (lands in chunk 2 of the 10+5 batch).
+    const failTargetId = ids[11]!;
+    await env.DB.exec(
+      `CREATE TRIGGER fail_feed_audit BEFORE INSERT ON audit_log WHEN NEW.subject_id = '${failTargetId}' BEGIN SELECT RAISE(ABORT, 'chunk 2 failure'); END`,
+    );
+
+    const res = await app().request(`/api/calendar/${f.token}.ics`, {}, bindings);
+    expect(res.status).toBe(500);
+    const body = await res.text();
+    for (let i = 0; i < 15; i++) {
+      expect(body).not.toContain(`SECRET-FAIL-${i}`);
+    }
+    expect(await new AuditRepo(env.DB, ctx).listReveals()).toEqual([]);
+  });
+
+  it("bounds D1 round-trips and prepared statements for N=50 historical bookings (M=10 in-window)", async () => {
+    const bookings = new BookingRepo(env.DB, ctx, ring);
+    const now = new Date();
+    const recentDate = now.toISOString().slice(0, 10);
+    const oldDate = new Date(now.getTime() - 400 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+
+    // 40 historical bookings outside the 365-day window + 10 in-window bookings = 50 total.
+    for (let i = 0; i < 40; i++) {
+      await bookings.create({
+        tripId: "d-t",
+        kind: "other",
+        title: `Historical ${i}`,
+        startsAt: `${oldDate}T10:${String(i).padStart(2, "0")}:00Z`,
+        startsAtTz: "UTC",
+        confirmationNumber: `OLD-CONF-${i}`,
+        details: {},
+      });
+    }
+    const inWindowIds: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const b = await bookings.create({
+        tripId: "d-t",
+        kind: "other",
+        title: `Recent ${i}`,
+        startsAt: `${recentDate}T10:${String(i).padStart(2, "0")}:00Z`,
+        startsAtTz: "UTC",
+        confirmationNumber: `RECENT-CONF-${i}`,
+        details: {},
+      });
+      inWindowIds.push(b.id);
+    }
+
+    const f = await new CalendarFeedRepo(env.DB, ctx, ring).create({
+      label: "PerfTest",
+      includeConfirmations: true,
+    });
+
+    const prepareSpy = vi.spyOn(env.DB, "prepare");
+    const batchSpy = vi.spyOn(env.DB, "batch");
+    try {
+      const res = await app().request(
+        `/api/calendar/${f.token}.ics`,
+        {},
+        bindings,
+      );
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      for (let i = 0; i < 10; i++) {
+        expect(text).toContain(`RECENT-CONF-${i}`);
+      }
+      expect(text).not.toContain("OLD-CONF-");
+
+      // 1 resolve + 1 bookings + 1 issuer + 1 household_key + 1 feed-token check + ceil(10/10)=1 batch INSERT = 6 prepares
+      // and 1 db.batch() call (constant round-trips vs 104 before).
+      expect(batchSpy).toHaveBeenCalledTimes(1);
+      expect(batchSpy.mock.calls[0]![0]).toHaveLength(1);
+      expect(prepareSpy).toHaveBeenCalledTimes(6);
+
+      // Direct repo.events() with 25 in-window bookings uses 5 D1 round-trips
+      // (bookings + issuer + household_key + feed-token check + 1 batch of ceil(25/10)=3 statements).
+      for (let i = 10; i < 25; i++) {
+        await bookings.create({
+          tripId: "d-t",
+          kind: "other",
+          title: `Recent ${i}`,
+          startsAt: `${recentDate}T11:${String(i).padStart(2, "0")}:00Z`,
+          startsAtTz: "UTC",
+          confirmationNumber: `RECENT-CONF-${i}`,
+          details: {},
+        });
+      }
+      const resolved = (await CalendarFeedRepo.resolve(env.DB, f.token))!;
+      prepareSpy.mockClear();
+      batchSpy.mockClear();
+
+      const events = await new CalendarFeedRepo(env.DB, ctx, ring).events(
+        resolved,
+        now,
+      );
+      expect(events).toHaveLength(25);
+      expect(batchSpy).toHaveBeenCalledTimes(1);
+      expect(batchSpy.mock.calls[0]![0]).toHaveLength(3);
+      // 4 single-statement prepares + 3 chunked INSERT prepares = 7 total statements, 5 D1 round-trips.
+      expect(prepareSpy).toHaveBeenCalledTimes(7);
+    } finally {
+      prepareSpy.mockRestore();
+      batchSpy.mockRestore();
+    }
+
+    const reveals = await new AuditRepo(env.DB, ctx).listReveals();
+    // 10 from the first poll + 25 from the second poll.
+    expect(reveals).toHaveLength(35);
+    for (const id of inWindowIds) {
+      expect(reveals.filter((r) => r.subjectId === id)).toHaveLength(2);
+    }
+  });
+});
+
 it("rejects content-line injection in all-day dates", () => {
   expect(() =>
     calendar([
