@@ -100,6 +100,7 @@ export function parsePassportMrz(text: string, today = new Date()): PassportRead
 }
 
 function aamvaField(raw: string, code: string): string | undefined {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: AAMVA PDF417 barcodes use ASCII GS (0x1d) and RS (0x1e) record separators
   const normalized = raw.replace(/\r/g, "\n").replace(/[\x1d\x1e]/g, "\n");
   const match = normalized.match(new RegExp(`(?:^|\\n)(?:DL|ID)?${code}([^\\n]+)`));
   return match?.[1]?.trim();

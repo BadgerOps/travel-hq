@@ -130,6 +130,7 @@ export function EmailExtractionsView({
   return (
     <section className="extractions-view" aria-label="Email extractions">
       <div className="extractions-toolbar">
+        {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
         <div className="extractions-filters" role="group" aria-label="Filter by status">
           {FILTERS.map(({ id, label }) => (
             <button

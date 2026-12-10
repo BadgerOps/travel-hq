@@ -46,6 +46,7 @@ export function Import({
   }, [initialTab]);
 
   useEffect(() => {
+    void queueRefresh;
     if (!canWrite) return;
     let cancelled = false;
     // The forward chip is informational. Reading settings can 403 for admins
@@ -211,7 +212,7 @@ export function Import({
               />
               Email extractions
               {failedCount > 0 && (
-                <span className="import-tab-badge" aria-label={`${failedCount} failed`}>
+                <span className="import-tab-badge" role="status" aria-label={`${failedCount} failed`}>
                   {failedCount} failed
                 </span>
               )}
@@ -297,6 +298,7 @@ export function Import({
                     <div className="import-draft-list">
                       {result.bookings.map((booking, index) => (
                         <DraftBookingCard
+                          // biome-ignore lint/suspicious/noArrayIndexKey: extracted preview bookings have no persistent ID
                           key={`${result.inboundEmailId}-${index}`}
                           booking={booking}
                         />

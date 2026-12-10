@@ -243,7 +243,7 @@ export function safeNextPath(next: string | null | undefined): string {
   // Browsers strip tab/CR/LF while parsing a URL, so "/\t/evil.example"
   // would become the protocol-relative "//evil.example". Refuse every
   // control character outright.
-  // eslint-disable-next-line no-control-regex
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally rejects control characters in redirect paths
   if (/[\u0000-\u001f\u007f]/.test(next)) return "/";
   if (next.startsWith("/auth/") || next.startsWith("/invite/")) return "/";
   return next.length > 512 ? "/" : next;

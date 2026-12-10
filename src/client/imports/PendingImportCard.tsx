@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { Plus, Tray } from "@phosphor-icons/react";
 import { Link } from "wouter";
@@ -40,17 +40,19 @@ export function PendingImportCard({
   /** Set by a 409, so "Import anyway" can repeat the same selection. */
   const [conflicted, setConflicted] = useState(false);
 
-  async function load(signal?: AbortSignal) {
+  const hasExternalTrips = existingTrips !== undefined;
+
+  const load = useCallback(async (signal?: AbortSignal) => {
     setError(null);
     try {
       const [pendingResult, tripsResult] = await Promise.allSettled([
         api.imports.pending(),
-        existingTrips === undefined ? api.trips.list() : Promise.resolve([]),
+        !hasExternalTrips ? api.trips.list() : Promise.resolve([]),
       ]);
       if (pendingResult.status === "rejected") throw pendingResult.reason;
       if (!signal?.aborted) {
         setDrafts(pendingResult.value);
-        if (existingTrips === undefined) {
+        if (!hasExternalTrips) {
           setTrips(
             tripsResult.status === "fulfilled"
               ? tripsResult.value.filter((trip) => trip.status !== "cancelled")
@@ -61,15 +63,14 @@ export function PendingImportCard({
     } catch (err) {
       if (!signal?.aborted) setError(errorMessage(err));
     }
-  }
+  }, [api, hasExternalTrips]);
 
   useEffect(() => {
     if (!canWrite) return;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, canWrite]);
+  }, [canWrite, load]);
 
   if (!canWrite) return null;
   if (drafts === null) {

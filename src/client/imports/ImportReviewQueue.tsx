@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowClockwise,
   Check,
@@ -80,7 +80,7 @@ export function ImportReviewQueue({
   const [confirmingDismiss, setConfirmingDismiss] = useState<string | null>(null);
   const canWrite = useCanWrite();
 
-  async function load(signal?: AbortSignal) {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     // A reload can retire the very draft a dismiss was armed against; the
@@ -108,15 +108,14 @@ export function ImportReviewQueue({
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }
+  }, [api]);
 
   useEffect(() => {
+    void refreshToken;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-    // A completed upload increments refreshToken so its drafts appear here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, refreshToken]);
+  }, [load, refreshToken]);
 
   const groups = useMemo(() => groupBySource(drafts), [drafts]);
   const selectedDrafts = drafts.filter((draft) => selected.includes(draft.id));

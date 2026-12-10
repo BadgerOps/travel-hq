@@ -1,5 +1,4 @@
-import { TenantRepo, ForbiddenError, ValidationError } from "./base.js";
-import type { HouseholdContext } from "./base.js";
+import { TenantRepo, ValidationError } from "./base.js";
 import { newId } from "../ids.js";
 
 /**

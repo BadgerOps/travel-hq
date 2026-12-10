@@ -168,6 +168,8 @@ export function BookingSharingControl({
   const [local, setLocal] = useState<{ base: string; value: Sharing } | null>(null);
   const revision = useRef(0);
   useEffect(() => {
+    void booking.id;
+    void serverKey;
     revision.current += 1;
     setLocal(null);
   }, [booking.id, serverKey]);
@@ -212,6 +214,8 @@ export function BookingSharingControl({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: stops click bubbling to parent booking card without adding a separate interaction
+    // biome-ignore lint/a11y/useKeyWithClickEvents: inner controls handle keyboard interaction directly
     <span className="booking-sharing" onClick={(event) => event.stopPropagation()}>
       <SharingSlider
         layout="card"

@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { BellRinging, FloppyDisk, Trash } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
 import type {
@@ -61,7 +61,7 @@ export const NotificationsCard = memo(function NotificationsCard({
   const billing = useBilling(api);
   const pushLocked = isFeatureLocked(billing, "push_notifications");
 
-  function adopt(next: NotificationSettingsResponse) {
+  const adopt = useCallback((next: NotificationSettingsResponse) => {
     setState(next);
     setDigestEnabled(next.preferences.digestEnabled);
     setDigestSendTime(next.preferences.digestSendTime ?? "08:00");
@@ -69,7 +69,7 @@ export const NotificationsCard = memo(function NotificationsCard({
     setLeadMinutes(String(next.preferences.reminderLeadMinutes));
     setTimezoneDraft(next.timezone.timezone ?? "");
     setAvailability(pushAvailability(next.vapidPublicKey));
-  }
+  }, []);
 
   useEffect(() => {
     if (!group) return;
@@ -99,7 +99,7 @@ export const NotificationsCard = memo(function NotificationsCard({
     return () => {
       cancelled = true;
     };
-  }, [api, group]);
+  }, [group, adopt]);
 
   if (!group) return null;
 
@@ -182,7 +182,7 @@ export const NotificationsCard = memo(function NotificationsCard({
     });
   };
 
-  const useDeviceTimezone = () =>
+  const applyDeviceTimezone = () =>
     run(async () => {
       // Two calls on purpose. The first clears the value AND the pin — a
       // `device` report cannot displace a `manual` one, so clearing is the only
@@ -458,7 +458,7 @@ export const NotificationsCard = memo(function NotificationsCard({
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void pinTimezone()}>
           Pin this timezone
         </button>
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void useDeviceTimezone()}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void applyDeviceTimezone()}>
           Use my device's timezone
         </button>
       </div>

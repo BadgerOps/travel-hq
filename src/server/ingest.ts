@@ -102,7 +102,7 @@ export async function handleInboundEmail(
   message: ForwardableEmailMessage,
   env: EmailIngestEnv,
 ): Promise<void> {
-  let match;
+  let match: Awaited<ReturnType<typeof HouseholdSettingsRepo.findHouseholdByForwardAddress>>;
   let stored: InboundEmail;
   try {
     match = await HouseholdSettingsRepo.findHouseholdByForwardAddress(env.DB, message.to);
@@ -132,7 +132,7 @@ export async function handleInboundEmail(
   // by writing plaintext (#95): the row is kept as metadata only, marked
   // `failed` with the reason, and the sender is asked (via the row) to
   // resend. It is NOT forwarded anywhere — see the !ring branch below.
-  let ring;
+  let ring: ReturnType<typeof loadKeyring> | undefined;
   try {
     if (env.ENCRYPTION_KEY) ring = loadKeyring(env.ENCRYPTION_KEY);
   } catch (err) {

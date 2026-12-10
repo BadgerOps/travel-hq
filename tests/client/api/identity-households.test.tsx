@@ -50,7 +50,7 @@ function Probe() {
       <span data-testid="active">{activeHouseholdId ?? "none"}</span>
       <span data-testid="identity">{identity?.householdId ?? "none"}</span>
       <span data-testid="count">{households.length}</span>
-      <button onClick={() => void switchHousehold("hh-b")}>switch</button>
+      <button type="button" onClick={() => void switchHousehold("hh-b")}>switch</button>
     </div>
   );
 }

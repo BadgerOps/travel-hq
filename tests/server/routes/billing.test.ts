@@ -62,7 +62,7 @@ function makeFakeStripe(): StripeClient & {
   };
 }
 
-function jsonReq(path: string, method: "POST" | "PUT", body: unknown): RequestInit {
+function jsonReq(_path: string, method: "POST" | "PUT", body: unknown): RequestInit {
   return {
     method,
     headers: { "content-type": "application/json" },

@@ -49,6 +49,7 @@ export function CancellationRadar({
 
   const entryKey = entries.map((e) => `${e.booking.id}@${e.booking.cancelBy}`).join(",");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: entryKey captures everything about entries that this effect reads
   useEffect(() => {
     if (entries.length === 0) return;
     let cancelled = false;
@@ -131,6 +132,7 @@ export function CancellationRadar({
           return (
             <li key={booking.id} className="radar-item cancel-radar-row" data-testid="cancel-radar-row">
               <span
+                role="status"
                 className={`tag ${urgency} cancel-countdown cancel-countdown-${tone}`}
                 aria-label={`${countdownText(msLeft)} to cancel ${booking.title}`}
               >

@@ -1,6 +1,6 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Check, Copy, Eye, FloppyDisk, Flask, Info, Key, Robot, Trash } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
@@ -88,7 +88,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [usage, setUsage] = useState<{ monthly: number; monthlyLimit: number; daily: number; dailyLimit: number } | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   /** Loads the ingest feed; `isStale` lets the mount effect drop late results after unmount. */
-  async function refreshActivity(isStale: () => boolean = () => false) {
+  const refreshActivity = useCallback(async (isStale: () => boolean = () => false) => {
     const listActivity = api.inboundEmails?.list;
     if (!listActivity) return;
     try {
@@ -101,12 +101,12 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
         setActivityError(errorMessage(err));
       }
     }
-  }
-  async function refreshUsage() {
+  }, [api]);
+  const refreshUsage = useCallback(async () => {
     if (!api.settings.aiUsage) return;
     try { setUsage(await api.settings.aiUsage()); setUsageError(null); }
     catch { setUsageError("AI usage is unavailable"); }
-  }
+  }, [api]);
   async function copyAddress() {
     if (!forwardAddress) return;
     try {
@@ -185,7 +185,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, refreshActivity, refreshUsage]);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -526,6 +526,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               </button></div>
               {testError && <p className="warning" role="alert">{testError}</p>}
               {testBookings.map((booking, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: preview bookings have no persistent ID
                 <DraftBookingCard booking={booking} key={`${booking.title}-${index}`} />
               ))}
             </form>
@@ -732,6 +733,7 @@ function QuotaMeter({
   byoAnthropic: boolean;
 }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
     <div className="quota-card" role="group" aria-label="Workers AI quota">
       <div className="quota-head">
         <strong>Workers AI quota</strong>

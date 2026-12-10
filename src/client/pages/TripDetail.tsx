@@ -231,6 +231,7 @@ export function TripDetail({
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    void reloadKey;
     let cancelled = false;
     setRollup(null);
     setRollupFailed(false);
@@ -268,6 +269,7 @@ export function TripDetail({
   }, [api, id, reloadKey]);
 
   useEffect(() => {
+    void reloadKey;
     if (!CARDS_OPTIMIZER_ENABLED) {
       setCards(undefined);
       return;
@@ -291,6 +293,7 @@ export function TripDetail({
   }, [api, reloadKey]);
 
   useEffect(() => {
+    void reloadKey;
     // Overview's rail cost card shares this rollup; other tabs stay lazy.
     if ((tab !== "costs" && tab !== "overview") || rollup !== null) return;
     let cancelled = false;

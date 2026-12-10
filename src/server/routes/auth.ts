@@ -152,7 +152,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
   const google = requireGoogle(c);
   if (!google) return c.notFound();
 
-  let state;
+  let state: Awaited<ReturnType<typeof readState>>;
   try {
     state = await readState(readCookie(c.req.raw, OIDC_STATE_COOKIE), await stateSigningKey(google.clientSecret));
   } catch {
@@ -168,7 +168,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
   if (!code) return page(c, 400, "Sign-in failed", "Google returned no authorization code.");
 
   const deps = c.get("googleDeps");
-  let identity;
+  let identity: Awaited<ReturnType<typeof verifyIdToken>>;
   try {
     const idToken = await exchangeCode(
       { clientId: google.clientId, clientSecret: google.clientSecret, code, verifier: state.verifier, redirectUri: redirectUri(c) },

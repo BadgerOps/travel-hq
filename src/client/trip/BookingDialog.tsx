@@ -1294,6 +1294,7 @@ export function BookingDialog({
 
         {showSharing && (
           <div className="field">
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: labels the composite SharingSlider control */}
             <label>Who can see this</label>
             <SharingSlider householdName={householdName} value={sharing} onChange={setSharing} />
           </div>

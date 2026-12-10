@@ -70,7 +70,7 @@ export function CardProtections({ card }: { card: Card }) {
   if (card.benefitsPhone) {
     rows.push([
       "Benefits hotline",
-      <a className="card-protection-hotline" href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}>
+      <a key="benefits-hotline" className="card-protection-hotline" href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}>
         {card.benefitsPhone}
       </a>,
     ]);

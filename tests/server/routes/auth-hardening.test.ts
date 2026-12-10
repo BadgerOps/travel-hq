@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { createApp, loggablePath, type AppBindings } from "../../../src/server/index.js";
-import type { Identity, Principal } from "../../../src/server/auth.js";
+import type { Principal } from "../../../src/server/auth.js";
 import { HouseholdInviteRepo, InviteRedemptionError, InviteStore } from "../../../src/server/repos/invite.js";
 import { HouseholdMemberRepo } from "../../../src/server/repos/household-member.js";
 import { HouseholdSettingsRepo } from "../../../src/server/repos/household-settings.js";
@@ -493,6 +493,3 @@ describe("401 bodies name the sign-in mechanism (for [8])", () => {
     expect(await access.json()).toEqual({ error: "Unauthorized", signIn: "access" });
   });
 });
-
-// Keep the type import used.
-export type _Identity = Identity;

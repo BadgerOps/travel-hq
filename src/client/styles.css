@@ -449,6 +449,7 @@ select.member-role option {
      height to the dynamic viewport keeps the panel inside what is actually
      visible; the vh line is the fallback for browsers without dvh. */
   height: 100vh;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh fallback for browsers without dvh */
   height: 100dvh;
   padding: var(--space-4);
   padding-top: calc(var(--space-4) + env(safe-area-inset-top, 0px));

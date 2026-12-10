@@ -95,7 +95,7 @@ export function CalendarFeeds({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
               />
-              <button className="btn btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
                 <Plus size={14} aria-hidden="true" /> Create feed
               </button>
             </div>
@@ -113,6 +113,7 @@ export function CalendarFeeds({
         </form>
       )}
       {url && (
+        // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
         <div className="calendar-feed-new" role="group" aria-label="New feed link">
           <p className="calendar-feed-new-note">
             <Warning size={13} aria-hidden="true" /> Copy this private URL now. It will

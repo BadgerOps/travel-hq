@@ -179,6 +179,7 @@ export function TripWarnings({
       ))}
 
       {showDismissed && hidden.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
         <div className="linter-group linter-dismissed" role="group" aria-label="Dismissed checks">
           <div className="linter-group-head">
             <h4 className="linter-group-title">Dismissed</h4>
@@ -222,6 +223,7 @@ function FindingGroup({
 }) {
   const id = useId();
   return (
+    // biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container
     <div className={`linter-group sev-${severity}`} role="group" aria-labelledby={id}>
       <h4 id={id} className="linter-group-title">
         {GROUP[severity].title}

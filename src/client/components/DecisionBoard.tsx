@@ -129,7 +129,7 @@ export function DecisionBoard({
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
-            <button className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
               <Plus size={14} aria-hidden="true" /> Add decision
             </button>
           </form>
@@ -153,6 +153,7 @@ export function DecisionBoard({
               <div className="decision-group-actions">
                 {canWrite && decided && (
                   <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
                     disabled={busy}
                     onClick={() => {
@@ -169,6 +170,7 @@ export function DecisionBoard({
                 )}
                 {canWrite && g.status === "open" && (
                   <button
+                    type="button"
                     className="btn btn-danger btn-sm"
                     disabled={busy}
                     onClick={() => void act(`/${g.id}`, "DELETE")}
@@ -422,10 +424,10 @@ function OptionCard({
 
       {canManage && (
         <div className="option-actions">
-          <button className="btn btn-primary option-choose" disabled={busy} onClick={onChoose}>
+          <button type="button" className="btn btn-primary option-choose" disabled={busy} onClick={onChoose}>
             Choose {o.title}
           </button>
-          <button className="btn btn-ghost btn-sm option-delete" disabled={busy} onClick={onDelete}>
+          <button type="button" className="btn btn-ghost btn-sm option-delete" disabled={busy} onClick={onDelete}>
             <Trash size={12} aria-hidden="true" /> Delete option
           </button>
         </div>
@@ -450,6 +452,7 @@ function Vote({
   const noteId = `vote-note-${option.id}`;
   return (
     <div className="vote-block">
+      {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
       <div className="vote-bar" role="group" aria-label={`Votes for ${option.title}`}>
         {VOTES.map(({ value, label, Icon }) => {
           const count = option.votes.filter((v) => v.vote === value).length;
@@ -701,7 +704,7 @@ function OptionForm({
         />
       )}
       <div className="decision-form-actions">
-        <button className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
           <Plus size={14} aria-hidden="true" /> Add option
         </button>
       </div>

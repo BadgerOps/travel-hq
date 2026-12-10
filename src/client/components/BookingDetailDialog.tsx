@@ -443,6 +443,7 @@ export function BookingDetailDialog({
               </p>
             )}
             {artifact.calendars.map((calendar, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
               <details key={index}>
                 <summary>
                   Calendar artifact {artifact.calendars.length > 1 ? index + 1 : ""}

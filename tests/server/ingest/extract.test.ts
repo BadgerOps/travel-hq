@@ -407,7 +407,7 @@ describe("excursion logistics", () => {
 
     const [draft] = await drafts(email.id);
     expect(draft?.location).toBe("Quarter Circle/West Side Parking Lot");
-    expect((draft?.extracted as { details: Record<string, unknown> }).details).toMatchObject({
+    expect((draft?.extracted as { details: Record<string, unknown> } | undefined)?.details).toMatchObject({
       venue: "Glacier Red Bus Tours",
       pickupTime: "1:30 PM",
       pickupLocation: "Quarter Circle/West Side Parking Lot",
@@ -453,7 +453,7 @@ describe("excursion logistics", () => {
 
     const [draft] = await drafts(email.id);
     expect(draft?.location).toBe("Quarter Circle/West Side Parking Lot");
-    expect((draft?.extracted as { details: Record<string, unknown> }).details).toMatchObject({
+    expect((draft?.extracted as { details: Record<string, unknown> } | undefined)?.details).toMatchObject({
       pickupTime: "1:30 PM",
       pickupLocation: "Quarter Circle/West Side Parking Lot",
     });

@@ -1,6 +1,5 @@
 import {
   TenantRepo,
-  ConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,

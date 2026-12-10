@@ -178,6 +178,7 @@ function AccountMenu({
 
   /* A menu link navigated — the popup's job is done. */
   useEffect(() => {
+    void location;
     setOpen(false);
   }, [location]);
 

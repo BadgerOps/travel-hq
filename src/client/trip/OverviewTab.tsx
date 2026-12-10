@@ -528,6 +528,8 @@ function BookingRow({
     .join(" ");
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: inner booking-title-btn provides accessible keyboard activation
+    // biome-ignore lint/a11y/useKeyWithClickEvents: inner booking-title-btn provides accessible keyboard activation
     <div className={rowClass} onClick={onBookingClick && (() => onBookingClick(b))}>
       <Icon size={19} />
       <div className="booking-main">
@@ -554,6 +556,8 @@ function BookingRow({
           ))}
           <span>{bookingWhenLine(b)}</span>
           {b.confirmationNumberMasked && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: stops click bubbling to parent booking row
+            // biome-ignore lint/a11y/useKeyWithClickEvents: inner MaskedValue button handles keyboard events
             <span onClick={(event) => event.stopPropagation()}>
               Confirmation{" "}
               <MaskedValue

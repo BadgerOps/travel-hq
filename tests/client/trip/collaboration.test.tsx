@@ -59,20 +59,21 @@ function booking(overrides: Partial<Booking>): Booking {
   } as Booking;
 }
 
+function Harness({ initial, onChange }: { initial: Sharing; onChange?: (s: Sharing) => void }) {
+  const [value, setValue] = useState(initial);
+  return (
+    <SharingSlider
+      householdName="Alpha"
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onChange?.(next);
+      }}
+    />
+  );
+}
+
 describe("SharingSlider", () => {
-  function Harness({ initial, onChange }: { initial: Sharing; onChange?: (s: Sharing) => void }) {
-    const [value, setValue] = useState(initial);
-    return (
-      <SharingSlider
-        householdName="Alpha"
-        value={value}
-        onChange={(next) => {
-          setValue(next);
-          onChange?.(next);
-        }}
-      />
-    );
-  }
 
   it("defaults to Private for one household, with the share boxes inert", () => {
     render(<Harness initial={{ visibility: "private", shareCost: false, shareConfirmation: false }} />);

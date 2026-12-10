@@ -74,6 +74,7 @@ export function DuplicatesCard({
   }, [api, tripId]);
 
   useEffect(() => {
+    void reloadKey;
     void load();
   }, [load, reloadKey]);
 

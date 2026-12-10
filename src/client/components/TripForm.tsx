@@ -260,6 +260,7 @@ export function TripForm({
 
         {editing && (
           <div className="field">
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: labels the radiogroup via aria-labelledby */}
             <label id="tf-status-label">Status</label>
             {/* The same native-radio segmented control the trip tabs use:
                 arrow-key navigation and group semantics for free. */}

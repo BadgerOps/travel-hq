@@ -77,6 +77,7 @@ export function AppearanceCard({ api = defaultApi }: { api?: AccountApi }) {
         </p>
       )}
 
+      {/* biome-ignore lint/a11y/useSemanticElements: non-form ARIA group container */}
       <div className="theme-mode-grid" role="group" aria-label="Appearance mode">
         {THEMES.map((theme) => {
           const selected = theme.id === activeId;

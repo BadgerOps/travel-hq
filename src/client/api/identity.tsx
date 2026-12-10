@@ -69,8 +69,9 @@ export function useIdentity(): Identity | null {
  */
 export function useCanReveal(): boolean {
   const tripRole = useContext(TripRoleContext);
+  const identity = useIdentity();
   if (tripRole) return tripRole !== "viewer";
-  return useIdentity()?.role !== "viewer";
+  return identity?.role !== "viewer";
 }
 
 /**
@@ -86,8 +87,9 @@ export function useCanReveal(): boolean {
  */
 export function useCanWrite(): boolean {
   const tripRole = useContext(TripRoleContext);
+  const identity = useIdentity();
   if (tripRole) return tripRole !== "viewer";
-  return useIdentity()?.role !== "viewer";
+  return identity?.role !== "viewer";
 }
 
 export function TripRoleBoundary({
@@ -180,7 +182,7 @@ export function IdentityProvider({
     return () => {
       cancelled = true;
     };
-  }, [api, loadIdentity]);
+  }, [api, loadIdentity, signedOut]);
 
   const switchHousehold = useCallback(
     async (id: string) => {

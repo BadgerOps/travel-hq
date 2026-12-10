@@ -62,9 +62,9 @@ function parseEvent(lines: string[]): IcsEvent | null {
   if (end && !parsedEnd) return null;
 
   return {
-    summary: valueOf(first("SUMMARY")),
-    location: valueOf(first("LOCATION")),
-    description: valueOf(first("DESCRIPTION")),
+    summary: propertyValue(first("SUMMARY")),
+    location: propertyValue(first("LOCATION")),
+    description: propertyValue(first("DESCRIPTION")),
     startsAt: parsedStart.at,
     startsAtTz: parsedStart.tz,
     endsAt: parsedEnd?.at ?? null,
@@ -91,7 +91,7 @@ function parseProperty(line: string): Property | null {
   };
 }
 
-function valueOf(property: Property | undefined): string | null {
+function propertyValue(property: Property | undefined): string | null {
   const value = property?.value.trim();
   return value ? value : null;
 }

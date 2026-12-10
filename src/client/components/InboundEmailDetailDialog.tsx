@@ -151,6 +151,7 @@ export function InboundEmailDetailDialog({
             )}
             <RetentionNote detail={detail} />
             {detail.calendars.map((calendar, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
               <details key={index}>
                 <summary>
                   Calendar attachment {detail.calendars.length > 1 ? index + 1 : ""}

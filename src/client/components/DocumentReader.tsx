@@ -74,7 +74,7 @@ export function DocumentReader({ fields }: { fields: PersonFieldsState }) {
   }
 
   return (
-    <div className="document-reader" aria-label="Read a document">
+    <section className="document-reader" aria-label="Read a document">
       <div className="document-reader-heading">
         <Camera size={16} />
         <strong>Fill from a photo</strong>
@@ -136,6 +136,6 @@ export function DocumentReader({ fields }: { fields: PersonFieldsState }) {
           {message}
         </p>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,6 +1,5 @@
 import { newId } from "../ids.js";
 import {
-  ForbiddenError,
   NotFoundError,
   TenantRepo,
   ValidationError,
