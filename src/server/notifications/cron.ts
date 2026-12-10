@@ -94,11 +94,24 @@ export async function runScheduledTasks(
       const db = env.DB;
       const stats = await sweepOrphanedInboundEmailBlobs(
         env.BLOBS,
-        (householdId, id, key) => InboundEmailRepo.blobReferenced(db, householdId, id, key),
+        (candidates) => InboundEmailRepo.referencedBlobKeys(db, candidates),
         { now },
       );
       result.orphanedBlobsDeleted = stats.deleted;
-      if (stats.deleted > 0) logger.info("orphaned_blob_purge", { objects: stats.deleted, scanned: stats.scanned });
+      if (stats.deleted > 0) {
+        logger.info("orphaned_blob_purge", {
+          objects: stats.deleted,
+          scanned: stats.scanned,
+          truncated: stats.truncated,
+        });
+      }
+      if (stats.truncated) {
+        logger.warn("orphaned_blob_purge_truncated", {
+          objects: stats.deleted,
+          scanned: stats.scanned,
+          skipped: stats.skipped,
+        });
+      }
     } catch (err) {
       logger.error("orphaned_blob_purge_failed", { reason: describe(err) });
     }
