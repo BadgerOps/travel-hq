@@ -304,21 +304,22 @@ export function OverviewTab({
             <h6 className="card-kicker">
               {doneCount} of {checklist.length} done
             </h6>
-            <div style={{ display: "grid", gap: 6 }}>
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
               {checklist.slice(0, 4).map((item) => {
                 const done = item.doneAt !== null;
                 const Box = done ? CheckSquare : Square;
                 return (
-                  <div
+                  <li
                     key={item.id}
                     className={done ? "rail-check-row rail-check-row--done" : "rail-check-row"}
                   >
-                    <Box size={14} />
+                    <Box size={14} aria-hidden="true" />
+                    <span className="sr-only">{done ? "Completed: " : "Not completed: "}</span>
                     <span className="rail-check-label">{item.label}</span>
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
             {onOpenTab && (
               <button
                 type="button"
@@ -667,7 +668,7 @@ function RailPerson({
   const warning = passportWarningText(person, status);
   return (
     <div className="rail-person">
-      <PersonChip person={person} />
+      <PersonChip person={person} decorative />
       <div style={{ minWidth: 0 }}>
         <div className="rail-person-name">{person.displayName}</div>
         {warning ? (

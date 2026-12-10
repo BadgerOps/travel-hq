@@ -25,6 +25,7 @@ import { DuplicatesCard } from "../trip/DuplicatesCard.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { isCollaborativeTrip } from "../components/SharingSlider.js";
+import { Tab, TabList, TabPanel, Tabs } from "../components/Tabs.js";
 
 const DayView = lazy(() => import("../dayview/DayView.js").then((m) => ({ default: m.DayView })));
 const CostAnalysisTab = lazy(() =>
@@ -569,127 +570,114 @@ export function TripDetail({
           onResolved={() => setReloadKey((n) => n + 1)}
         />
 
-        {/*
-        A native radio group, not an ARIA tablist — see this task's Interfaces
-        note. `name="trip-tab"` is what gives arrow-key navigation and group
-        semantics; the token sheet styles the visually-hidden input's checked
-        and focus-visible states through `.seg-opt:has(...)`, so the visible
-        label is both the hit target and the focus ring's host.
-      */}
-        <div
-          className="seg"
-          role="radiogroup"
-          aria-label="Trip sections"
-          style={{ marginBottom: 20 }}
-        >
-          {tabs.map(({ id: tabId, label }) => (
-            <label key={tabId} className="seg-opt">
-              <input
-                type="radio"
-                name="trip-tab"
-                value={tabId}
-                checked={tab === tabId}
-                onChange={() => selectTab(tabId)}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
+        <Tabs value={tab} onChange={selectTab}>
+          <TabList aria-label="Trip sections" className="seg" style={{ marginBottom: 20 }}>
+            {tabs.map(({ id: tabId, label }) => (
+              <Tab key={tabId} value={tabId}>
+                {label}
+              </Tab>
+            ))}
+          </TabList>
 
-        {tab === "overview" && (
-          <OverviewTab
-            trip={trip}
-            bookings={bookings}
-            people={people}
-            api={api}
-            onStatusChanged={() => setReloadKey((n) => n + 1)}
-            onBookingClick={setSelectedBooking}
-            travelers={travelers}
-            collaborative={collaborative}
-            householdName={householdName}
-            rollup={rollup}
-            onOpenTab={selectTab}
-            today={today}
-            refreshVersion={bookingsVersion}
-          />
-        )}
-        <ChunkErrorBoundary resetKey={tab}>
-          <Suspense
-            fallback={
-              <p className="text-muted" role="status">
-                Loading…
-              </p>
-            }
-          >
-            {tab === "days" && (
-              <DayView
-                tripId={trip.id}
-                tripTitle={trip.title}
-                people={travelers}
-                api={api}
-                onBookingClick={setSelectedBooking}
-                collaborative={collaborative}
-                householdName={householdName}
-                onSharingChanged={() => setReloadKey((n) => n + 1)}
-                reloadKey={reloadKey}
-                requestedDate={view.date}
-                onDateChange={showDay}
-              />
-            )}
-            {tab === "costs" && rollup && (
-              <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />
-            )}
-            {tab === "costs" && rollupLoading && (
-              <p className="text-muted" role="status">
-                Loading cost analysis…
-              </p>
-            )}
-            {tab === "costs" && rollupFailed && (
-              <p className="warning" role="alert">
-                Couldn't load this trip's cost analysis.
-              </p>
-            )}
-            {tab === "travelers" && !sharedTrip && (
-              <TravelersTab
-                people={travelers}
-                arrivalOn={trip.startsOn}
-                today={today}
-                api={api}
-                tripId={trip.id}
-                allPeople={people}
-                onAdded={() => setReloadKey((n) => n + 1)}
-                onRemoved={() => setReloadKey((n) => n + 1)}
-              />
-            )}
-            {tab === "decisions" && (
-              <DecisionBoard
-                tripId={trip.id}
-                api={api}
-                canWrite={trip.accessRole !== "viewer"}
-                collaborative={collaborative}
-                householdName={householdName}
-                moderator={!sharedTrip}
-                onChanged={() => {
-                  setRollup(null);
-                  setReloadKey((key) => key + 1);
-                }}
-              />
-            )}
-            {tab === "checklist" && !sharedTrip && (
-              <ChecklistTab tripId={trip.id} people={people} api={api} />
-            )}
-            {tab === "packet" && (
-              <TravelPacketTab
-                trip={trip}
-                bookings={bookings}
-                travelers={travelers}
-                people={people}
-                cards={cards}
-                today={today}
-              />
-            )}
-          </Suspense>
-        </ChunkErrorBoundary>
+          <TabPanel value="overview">
+            <OverviewTab
+              trip={trip}
+              bookings={bookings}
+              people={people}
+              api={api}
+              onStatusChanged={() => setReloadKey((n) => n + 1)}
+              onBookingClick={setSelectedBooking}
+              travelers={travelers}
+              collaborative={collaborative}
+              householdName={householdName}
+              rollup={rollup}
+              onOpenTab={selectTab}
+              today={today}
+              refreshVersion={bookingsVersion}
+            />
+          </TabPanel>
+          <ChunkErrorBoundary resetKey={tab}>
+            <Suspense
+              fallback={
+                <p className="text-muted" role="status">
+                  Loading…
+                </p>
+              }
+            >
+              <TabPanel value="days">
+                <DayView
+                  tripId={trip.id}
+                  tripTitle={trip.title}
+                  people={travelers}
+                  api={api}
+                  onBookingClick={setSelectedBooking}
+                  collaborative={collaborative}
+                  householdName={householdName}
+                  onSharingChanged={() => setReloadKey((n) => n + 1)}
+                  reloadKey={reloadKey}
+                  requestedDate={view.date}
+                  onDateChange={showDay}
+                />
+              </TabPanel>
+              <TabPanel value="costs">
+                {rollup && <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />}
+                {rollupLoading && (
+                  <p className="text-muted" role="status">
+                    Loading cost analysis…
+                  </p>
+                )}
+                {rollupFailed && (
+                  <p className="warning" role="alert">
+                    Couldn't load this trip's cost analysis.
+                  </p>
+                )}
+              </TabPanel>
+              {!sharedTrip && (
+                <TabPanel value="travelers">
+                  <TravelersTab
+                    people={travelers}
+                    arrivalOn={trip.startsOn}
+                    today={today}
+                    api={api}
+                    tripId={trip.id}
+                    allPeople={people}
+                    onAdded={() => setReloadKey((n) => n + 1)}
+                    onRemoved={() => setReloadKey((n) => n + 1)}
+                  />
+                </TabPanel>
+              )}
+              <TabPanel value="decisions">
+                <DecisionBoard
+                  tripId={trip.id}
+                  api={api}
+                  canWrite={trip.accessRole !== "viewer"}
+                  collaborative={collaborative}
+                  householdName={householdName}
+                  moderator={!sharedTrip}
+                  onChanged={() => {
+                    setRollup(null);
+                    setReloadKey((key) => key + 1);
+                  }}
+                />
+              </TabPanel>
+              {!sharedTrip && (
+                <TabPanel value="checklist">
+                  <ChecklistTab tripId={trip.id} people={people} api={api} />
+                </TabPanel>
+              )}
+              <TabPanel value="packet">
+                <TravelPacketTab
+                  trip={trip}
+                  bookings={bookings}
+                  travelers={travelers}
+                  people={people}
+                  cards={cards}
+                  today={today}
+                />
+              </TabPanel>
+            </Suspense>
+          </ChunkErrorBoundary>
+        </Tabs>
 
         {/*
         The manage footer renders for writers only: every control in it is a

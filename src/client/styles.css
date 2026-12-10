@@ -363,14 +363,45 @@ label.field {
   min-width: 0;
 }
 .field > label,
+.field > .field-label,
+.field-group > legend,
 label.field > span {
   display: block;
   font-size: 12px;
   font-weight: 500;
   color: color-mix(in srgb, var(--color-text) 72%, transparent);
 }
-.field > label {
+.field > label,
+.field > .field-label {
   margin-bottom: 5px;
+}
+.field-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.field-group > legend {
+  padding: 0;
+  margin-bottom: 5px;
+}
+.field-hint {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+}
+.field-hint--end {
+  text-align: right;
+}
+.field-error {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--color-danger);
+}
+.input[aria-invalid="true"],
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"],
+.field textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
 }
 .input,
 .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -513,6 +544,10 @@ select.member-role option {
   padding: 7px 13px;
   font-size: 13px;
   cursor: pointer;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
   /* Labels never wrap ("Day by day" was folding to three lines at 390px);
      the .seg container scrolls horizontally instead. */
   white-space: nowrap;
@@ -535,16 +570,18 @@ select.member-role option {
 .seg.seg-grid .seg-opt:nth-child(n + 3) {
   border-top: 1px solid var(--color-divider);
 }
-.seg-opt:has(input:checked) {
+.seg-opt:has(input:checked),
+.seg-opt[role="tab"][aria-selected="true"] {
   color: var(--color-accent);
   font-weight: 500;
   background: color-mix(in srgb, var(--color-accent) 11%, transparent);
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
-.seg-opt:not(:has(input:checked)):hover {
+.seg-opt:not(:has(input:checked)):not([role="tab"][aria-selected="true"]):hover {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
 }
-.seg-opt:has(input:focus-visible) {
+.seg-opt:has(input:focus-visible),
+.seg-opt[role="tab"]:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
@@ -906,6 +943,16 @@ select.member-role option {
 }
 
 /* Masked value with tap-to-reveal. Dotted underline signals the affordance. */
+.masked-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.masked-revealed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .masked {
   background: none;
   border: 0;
@@ -915,8 +962,30 @@ select.member-role option {
   cursor: pointer;
   border-bottom: 1px dotted color-mix(in srgb, var(--color-text) 45%, transparent);
 }
-.masked:hover {
+.masked:hover:not([aria-disabled="true"]) {
   color: var(--color-accent);
+}
+.masked[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: wait;
+}
+.masked-hide {
+  background: none;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--color-neutral-500);
+  cursor: pointer;
+}
+.masked-hide:hover {
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+.masked-hide:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 /* Time gutter used by the hero's "rest of today" list. */
@@ -1173,26 +1242,47 @@ select.member-role option {
   border-bottom: 1px solid var(--color-divider);
   display: flex;
   flex-direction: column;
-}
-.nav-household-switcher legend {
-  padding: 8px 12px 3px;
+  gap: 2px;
 }
 .nav-household-option {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   min-height: 36px;
   padding: 0 12px;
+  border: 0;
   border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
   font-size: 13.5px;
+  text-align: left;
   cursor: pointer;
 }
-.nav-household-option:hover {
+.nav-household-option:hover:not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
+}
+.nav-household-option:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.nav-household-option[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: wait;
 }
 .nav-household-option.active {
   color: var(--color-accent-200);
+  font-weight: 600;
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.nav-household-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex: none;
+  color: var(--color-accent);
 }
 .nav-household-option .nav-household-name {
   flex: 1;
@@ -1200,10 +1290,6 @@ select.member-role option {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.nav-household-option input {
-  accent-color: var(--color-accent);
-  margin: 0;
 }
 .nav-sign-out {
   display: flex;
@@ -1626,9 +1712,31 @@ select.member-role option {
 .chip-toggle.is-on {
   border-color: var(--color-accent);
   color: var(--color-accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.chip-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 .chip-toggle:hover {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
+}
+.chip-toggle[aria-pressed="true"]:hover,
+.chip-toggle.is-on:hover {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+@media (forced-colors: active) {
+  .chip-toggle[aria-pressed="true"],
+  .chip-toggle.is-on {
+    border: 2px solid Highlight;
+    box-shadow: none;
+  }
+  .seg-opt[role="tab"][aria-selected="true"] {
+    border: 2px solid Highlight;
+    box-shadow: none;
+  }
 }
 
 /* Big stat (cost rollups). */
