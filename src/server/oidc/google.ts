@@ -87,9 +87,13 @@ function googleJwks(): JWTVerifyGetKey {
  * Rotating the client secret only invalidates sign-ins already in flight.
  */
 export async function stateSigningKey(secret: string): Promise<Uint8Array> {
-  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), "HKDF", false, [
-    "deriveBits",
-  ]);
+  const base = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
   const bits = await crypto.subtle.deriveBits(
     {
       name: "HKDF",
@@ -167,7 +171,13 @@ export async function authorizationUrl(opts: {
 
 /** Exchanges the authorization code (with the PKCE verifier) for an ID token. */
 export async function exchangeCode(
-  opts: { clientId: string; clientSecret: string; code: string; verifier: string; redirectUri: string },
+  opts: {
+    clientId: string;
+    clientSecret: string;
+    code: string;
+    verifier: string;
+    redirectUri: string;
+  },
   deps: GoogleDeps = {},
 ): Promise<string> {
   const doFetch = deps.fetch ?? globalThis.fetch;
@@ -237,7 +247,12 @@ export async function verifyIdToken(
 
 /** Only a same-origin absolute path; anything else (//evil, https://..., \\) becomes "/". */
 export function safeNextPath(next: string | null | undefined): string {
-  if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
+  if (
+    typeof next !== "string" ||
+    !next.startsWith("/") ||
+    next.startsWith("//") ||
+    next.includes("\\")
+  ) {
     return "/";
   }
   // Browsers strip tab/CR/LF while parsing a URL, so "/\t/evil.example"

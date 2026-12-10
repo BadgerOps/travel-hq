@@ -103,7 +103,10 @@ cards.put("/:cardId", async (c) => {
   // NotFoundError (404), ForbiddenError (403), ValidationError (400) all
   // reach app.onError, the single status-mapping decision.
   return c.json(
-    await new CardRepo(c.get("db"), c.get("identity")).updateCard(c.req.param("cardId"), parsed.data satisfies UpdateCardInput),
+    await new CardRepo(c.get("db"), c.get("identity")).updateCard(
+      c.req.param("cardId"),
+      parsed.data satisfies UpdateCardInput,
+    ),
   );
 });
 
@@ -127,7 +130,13 @@ cards.post("/:cardId/perks", async (c) => {
   // credits need values, resetMonthDay is annual-only) live in the repo's
   // validatePerkShape -- ValidationError, 400 via mapError -- so non-HTTP
   // callers get exactly the same checks.
-  return c.json(await new CardRepo(c.get("db"), c.get("identity")).createPerk(c.req.param("cardId"), parsed.data), 201);
+  return c.json(
+    await new CardRepo(c.get("db"), c.get("identity")).createPerk(
+      c.req.param("cardId"),
+      parsed.data,
+    ),
+    201,
+  );
 });
 
 cards.put("/:cardId/perks/:perkId", async (c) => {
@@ -151,7 +160,10 @@ cards.put("/:cardId/perks/:perkId", async (c) => {
 });
 
 cards.delete("/:cardId/perks/:perkId", async (c) => {
-  await new CardRepo(c.get("db"), c.get("identity")).deletePerk(c.req.param("cardId"), c.req.param("perkId"));
+  await new CardRepo(c.get("db"), c.get("identity")).deletePerk(
+    c.req.param("cardId"),
+    c.req.param("perkId"),
+  );
   return c.body(null, 204);
 });
 
@@ -167,6 +179,10 @@ cards.put("/:cardId/perks/:perkId/used", async (c) => {
   // An unknown/cross-household id throws NotFoundError -> 404; a viewer
   // throws ForbiddenError -> 403; a multiplier perk throws ValidationError
   // -> 400. All via app.onError.
-  await new CardRepo(c.get("db"), c.get("identity")).setPerkUsed(c.req.param("cardId"), c.req.param("perkId"), parsed.data.used);
+  await new CardRepo(c.get("db"), c.get("identity")).setPerkUsed(
+    c.req.param("cardId"),
+    c.req.param("perkId"),
+    parsed.data.used,
+  );
   return c.body(null, 204);
 });

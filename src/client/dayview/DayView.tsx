@@ -156,7 +156,12 @@ export function DayView({
   }
   if (days === null) return <p className="text-muted">Loading…</p>;
 
-  const index = date ? Math.max(0, days.findIndex((d) => d.date === date)) : 0;
+  const index = date
+    ? Math.max(
+        0,
+        days.findIndex((d) => d.date === date),
+      )
+    : 0;
   const current = days[index];
 
   return (

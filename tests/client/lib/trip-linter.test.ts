@@ -49,7 +49,12 @@ function flight(
     startsAtTz: "UTC",
     endsAt,
     endsAtTz: "UTC",
-    details: { carrier: "DL", flightNumber: id.toUpperCase(), originIata: from, destinationIata: to },
+    details: {
+      carrier: "DL",
+      flightNumber: id.toUpperCase(),
+      originIata: from,
+      destinationIata: to,
+    },
     personIds,
     ...extra,
   });
@@ -121,7 +126,14 @@ describe("lintTrip — basics", () => {
           id: "c1",
           name: "Sapphire",
           perks: [
-            { id: "k1", name: "Hotel credit", kind: "statement_credit", valueCents: 5000, category: "hotel", usedThisPeriod: false },
+            {
+              id: "k1",
+              name: "Hotel credit",
+              kind: "statement_credit",
+              valueCents: 5000,
+              category: "hotel",
+              usedThisPeriod: false,
+            },
           ],
         },
       ],
@@ -131,8 +143,11 @@ describe("lintTrip — basics", () => {
       ],
     });
     const severities = findings.map((f) => f.severity);
-    expect(severities).toEqual([...severities].sort((a, b) =>
-      ["error", "gap", "tip"].indexOf(a) - ["error", "gap", "tip"].indexOf(b)));
+    expect(severities).toEqual(
+      [...severities].sort(
+        (a, b) => ["error", "gap", "tip"].indexOf(a) - ["error", "gap", "tip"].indexOf(b),
+      ),
+    );
     expect(severities).toContain("error");
     expect(severities).toContain("gap");
     expect(severities).toContain("tip");
@@ -257,11 +272,22 @@ describe("lintTrip — per-traveler booking overlaps", () => {
       endsAtTz: "Pacific/Honolulu",
       personIds: ["p_sid"],
     });
-    const f = flight("dl1", "SEA", "OGG", "2027-07-12T17:00:00Z", "2027-07-12T20:00:00Z", ["p_sid", "p_alex"], {
-      startsAtTz: "America/Los_Angeles",
-      endsAtTz: "Pacific/Honolulu",
+    const f = flight(
+      "dl1",
+      "SEA",
+      "OGG",
+      "2027-07-12T17:00:00Z",
+      "2027-07-12T20:00:00Z",
+      ["p_sid", "p_alex"],
+      {
+        startsAtTz: "America/Los_Angeles",
+        endsAtTz: "Pacific/Honolulu",
+      },
+    );
+    const findings = lint({
+      travelers,
+      bookings: [f, tour, stay("h", "2027-07-12", "2027-07-15")],
     });
-    const findings = lint({ travelers, bookings: [f, tour, stay("h", "2027-07-12", "2027-07-15")] });
     const overlap = findings.find((x) => x.code === "booking_overlap");
     expect(overlap).toMatchObject({
       severity: "error",
@@ -273,27 +299,73 @@ describe("lintTrip — per-traveler booking overlaps", () => {
   });
 
   it("does not flag different travelers doing different things at the same time", () => {
-    const a = booking({ kind: "activity", title: "Spa", startsAt: "2027-07-13T18:00:00Z", endsAt: "2027-07-13T20:00:00Z", personIds: ["p_sid"] });
-    const b = booking({ kind: "activity", title: "Golf", startsAt: "2027-07-13T18:00:00Z", endsAt: "2027-07-13T22:00:00Z", personIds: ["p_alex"] });
-    expect(codes({ travelers, bookings: [a, b, stay("h", "2027-07-12", "2027-07-15")] })).toEqual([]);
+    const a = booking({
+      kind: "activity",
+      title: "Spa",
+      startsAt: "2027-07-13T18:00:00Z",
+      endsAt: "2027-07-13T20:00:00Z",
+      personIds: ["p_sid"],
+    });
+    const b = booking({
+      kind: "activity",
+      title: "Golf",
+      startsAt: "2027-07-13T18:00:00Z",
+      endsAt: "2027-07-13T22:00:00Z",
+      personIds: ["p_alex"],
+    });
+    expect(codes({ travelers, bookings: [a, b, stay("h", "2027-07-12", "2027-07-15")] })).toEqual(
+      [],
+    );
   });
 
   it("does not flag back-to-back bookings that merely touch", () => {
-    const a = booking({ kind: "activity", title: "A", startsAt: "2027-07-13T18:00:00Z", endsAt: "2027-07-13T20:00:00Z" });
-    const b = booking({ kind: "activity", title: "B", startsAt: "2027-07-13T20:00:00Z", endsAt: "2027-07-13T22:00:00Z" });
+    const a = booking({
+      kind: "activity",
+      title: "A",
+      startsAt: "2027-07-13T18:00:00Z",
+      endsAt: "2027-07-13T20:00:00Z",
+    });
+    const b = booking({
+      kind: "activity",
+      title: "B",
+      startsAt: "2027-07-13T20:00:00Z",
+      endsAt: "2027-07-13T22:00:00Z",
+    });
     expect(codes({ bookings: [a, b, stay("h", "2027-07-12", "2027-07-15")] })).toEqual([]);
   });
 
   it("treats a booking with no people as the whole party", () => {
-    const a = booking({ kind: "activity", title: "Luau", startsAt: "2027-07-13T04:00:00Z", endsAt: "2027-07-13T07:00:00Z" });
-    const b = booking({ kind: "activity", title: "Night dive", startsAt: "2027-07-13T05:00:00Z", endsAt: "2027-07-13T06:00:00Z", personIds: ["p_alex"] });
+    const a = booking({
+      kind: "activity",
+      title: "Luau",
+      startsAt: "2027-07-13T04:00:00Z",
+      endsAt: "2027-07-13T07:00:00Z",
+    });
+    const b = booking({
+      kind: "activity",
+      title: "Night dive",
+      startsAt: "2027-07-13T05:00:00Z",
+      endsAt: "2027-07-13T06:00:00Z",
+      personIds: ["p_alex"],
+    });
     const f = lint({ travelers, bookings: [a, b, stay("h", "2027-07-12", "2027-07-15")] });
     expect(f.find((x) => x.code === "booking_overlap")?.personIds).toEqual(["p_alex"]);
   });
 
   it("does not count lodging or car rentals as exclusive", () => {
-    const car = booking({ kind: "car", title: "Car", startsAt: "2027-07-12T22:00:00Z", endsAt: "2027-07-15T18:00:00Z", details: { vendor: "Hertz" } });
-    const tour = booking({ kind: "activity", title: "Tour", startsAt: "2027-07-13T18:00:00Z", endsAt: "2027-07-13T20:00:00Z" });
+    const car = booking({
+      kind: "car",
+      title: "Car",
+      startsAt: "2027-07-12T22:00:00Z",
+      endsAt: "2027-07-15T18:00:00Z",
+      details: { vendor: "Hertz" },
+    });
+    const tour = booking({
+      kind: "activity",
+      title: "Tour",
+      startsAt: "2027-07-13T18:00:00Z",
+      endsAt: "2027-07-13T20:00:00Z",
+    });
     expect(codes({ bookings: [car, tour, stay("h", "2027-07-12", "2027-07-15")] })).toEqual([]);
   });
 });
@@ -355,7 +427,10 @@ describe("lintTrip — flight connections", () => {
     const findings = lint({
       travelers: [SID, ALEX],
       bookings: [
-        flight("a", "SEA", "DEN", "2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z", ["p_sid", "p_alex"]),
+        flight("a", "SEA", "DEN", "2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z", [
+          "p_sid",
+          "p_alex",
+        ]),
         flight("b", "DEN", "OGG", "2027-07-12T17:30:00Z", "2027-07-12T23:00:00Z", ["p_sid"]),
         flight("c", "DEN", "LAX", "2027-07-12T20:00:00Z", "2027-07-12T22:00:00Z", ["p_alex"]),
         h,
@@ -367,8 +442,20 @@ describe("lintTrip — flight connections", () => {
   });
 
   it("skips flights without both instants rather than guessing", () => {
-    const undated = booking({ kind: "flight", title: "TBD", details: { originIata: "DEN", destinationIata: "OGG" } });
-    expect(codes({ bookings: [flight("a", "SEA", "DEN", "2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z"), undated, h] })).toEqual([]);
+    const undated = booking({
+      kind: "flight",
+      title: "TBD",
+      details: { originIata: "DEN", destinationIata: "OGG" },
+    });
+    expect(
+      codes({
+        bookings: [
+          flight("a", "SEA", "DEN", "2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z"),
+          undated,
+          h,
+        ],
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -398,7 +485,9 @@ describe("lintTrip — car vs flight timing", () => {
 
   it("flags a pickup before the flight lands at that airport", () => {
     // 12:30 HST = 22:30Z, flight lands 14:40 HST = 00:40Z next day.
-    const findings = lint({ bookings: [arrive, h, car("2027-07-12T22:30:00Z", "2027-07-15T18:00:00Z"), depart] });
+    const findings = lint({
+      bookings: [arrive, h, car("2027-07-12T22:30:00Z", "2027-07-15T18:00:00Z"), depart],
+    });
     const conflict = findings.find((f) => f.code === "car_before_arrival");
     expect(conflict).toMatchObject({ severity: "error", label: "Timing conflict" });
     expect(conflict!.id).toMatch(/^car_before_arrival:hertz\+dl412:/);
@@ -409,21 +498,30 @@ describe("lintTrip — car vs flight timing", () => {
   });
 
   it("accepts a pickup after landing", () => {
-    expect(codes({ bookings: [arrive, h, car("2027-07-13T01:30:00Z", "2027-07-15T18:00:00Z"), depart] })).toEqual([]);
+    expect(
+      codes({ bookings: [arrive, h, car("2027-07-13T01:30:00Z", "2027-07-15T18:00:00Z"), depart] }),
+    ).toEqual([]);
   });
 
   it("never flags a pickup at the origin airport (driving to the gate)", () => {
-    const toAirport = car("2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z", { pickupLocation: "SEA", dropoffLocation: "SEA" });
+    const toAirport = car("2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z", {
+      pickupLocation: "SEA",
+      dropoffLocation: "SEA",
+    });
     expect(codes({ bookings: [arrive, h, toAirport] })).toEqual([]);
   });
 
   it("flags a dropoff after the flight home departs", () => {
     // Drop off 11:00 HST = 21:00Z, flight leaves 10:00 HST = 20:00Z.
-    const findings = lint({ bookings: [arrive, h, car("2027-07-13T01:30:00Z", "2027-07-15T21:00:00Z"), depart] });
+    const findings = lint({
+      bookings: [arrive, h, car("2027-07-13T01:30:00Z", "2027-07-15T21:00:00Z"), depart],
+    });
     const conflict = findings.find((f) => f.code === "car_after_departure");
     expect(conflict).toMatchObject({ severity: "error" });
     expect(conflict!.id).toMatch(/^car_after_departure:hertz\+dl419:/);
-    expect(conflict!.message).toMatch(/Hertz dropoff \(11:00 AM HST\) is 1h after DL DL419 departs OGG/);
+    expect(conflict!.message).toMatch(
+      /Hertz dropoff \(11:00 AM HST\) is 1h after DL DL419 departs OGG/,
+    );
   });
 
   it("ignores flights the car's people are not on", () => {
@@ -441,8 +539,15 @@ describe("lintTrip — traveler coverage", () => {
     const findings = lint({
       travelers: [SID, ALEX, PAT],
       bookings: [
-        flight("dl412", "SEA", "OGG", "2027-07-12T15:00:00Z", "2027-07-12T21:00:00Z", ["p_sid", "p_alex", "p_pat"]),
-        flight("dl419", "OGG", "SEA", "2027-07-15T20:00:00Z", "2027-07-16T02:00:00Z", ["p_sid", "p_alex"]),
+        flight("dl412", "SEA", "OGG", "2027-07-12T15:00:00Z", "2027-07-12T21:00:00Z", [
+          "p_sid",
+          "p_alex",
+          "p_pat",
+        ]),
+        flight("dl419", "OGG", "SEA", "2027-07-15T20:00:00Z", "2027-07-16T02:00:00Z", [
+          "p_sid",
+          "p_alex",
+        ]),
         h(["p_sid", "p_alex", "p_pat"]),
       ],
     });
@@ -454,7 +559,9 @@ describe("lintTrip — traveler coverage", () => {
       bookingIds: ["dl419"],
       id: "traveler_missing_from_flight:dl419:p_pat",
     });
-    expect(findings[0]!.message).toBe("Grandma Pat is on other flights this trip but not on DL DL419 (OGG→SEA).");
+    expect(findings[0]!.message).toBe(
+      "Grandma Pat is on other flights this trip but not on DL DL419 (OGG→SEA).",
+    );
   });
 
   it("flags a trip traveler on no booking at all", () => {
@@ -488,7 +595,9 @@ describe("lintTrip — traveler coverage", () => {
 });
 
 describe("lintTrip — card perk nudges", () => {
-  const cards = (perks: LintCard["perks"]): LintCard[] => [{ id: "c1", name: "Sapphire Reserve", perks }];
+  const cards = (perks: LintCard["perks"]): LintCard[] => [
+    { id: "c1", name: "Sapphire Reserve", perks },
+  ];
   const perk = (overrides: Partial<LintCard["perks"][number]> = {}) => ({
     id: "k1",
     name: "Travel credit",
@@ -498,7 +607,10 @@ describe("lintTrip — card perk nudges", () => {
     usedThisPeriod: false,
     ...overrides,
   });
-  const planned = stay("h", "2027-07-12", "2027-07-15", [], { status: "planned", title: "Maui resort" });
+  const planned = stay("h", "2027-07-12", "2027-07-15", [], {
+    status: "planned",
+    title: "Maui resort",
+  });
 
   it("nudges an unspent credit toward a matching planned booking", () => {
     const findings = lint({ cards: cards([perk()]), bookings: [planned] });
@@ -508,7 +620,8 @@ describe("lintTrip — card perk nudges", () => {
         code: "unspent_perk",
         severity: "tip",
         label: "Unspent card perk",
-        message: "$300.00 Travel credit on Sapphire Reserve is unspent — it could cover Maui resort (planned).",
+        message:
+          "$300.00 Travel credit on Sapphire Reserve is unspent — it could cover Maui resort (planned).",
         bookingIds: ["h"],
         personIds: [],
         action: { type: "route", href: "/cards", label: "View cards" },
@@ -518,7 +631,9 @@ describe("lintTrip — card perk nudges", () => {
 
   it("matches a free night only to lodging", () => {
     const fn = perk({ kind: "free_night", name: "Anniversary night", category: null });
-    const f = flight("a", "SEA", "OGG", "2027-07-12T15:00:00Z", "2027-07-12T21:00:00Z", [], { status: "planned" });
+    const f = flight("a", "SEA", "OGG", "2027-07-12T15:00:00Z", "2027-07-12T21:00:00Z", [], {
+      status: "planned",
+    });
     const booked = stay("h2", "2027-07-12", "2027-07-15");
     expect(codes({ cards: cards([fn]), bookings: [f, booked] })).toEqual([]);
     expect(codes({ cards: cards([fn]), bookings: [planned] })).toEqual(["unspent_perk"]);
@@ -527,8 +642,13 @@ describe("lintTrip — card perk nudges", () => {
   it("matches an airline credit to a planned flight, not a hotel", () => {
     const air = perk({ name: "Airline fee credit", category: "airline", kind: "fee_offset" });
     expect(codes({ cards: cards([air]), bookings: [planned] })).toEqual([]);
-    const f = flight("a", "SEA", "OGG", "2027-07-12T15:00:00Z", "2027-07-12T21:00:00Z", [], { status: "planned" });
-    const findings = lint({ cards: cards([air]), bookings: [f, stay("h2", "2027-07-12", "2027-07-15")] });
+    const f = flight("a", "SEA", "OGG", "2027-07-12T15:00:00Z", "2027-07-12T21:00:00Z", [], {
+      status: "planned",
+    });
+    const findings = lint({
+      cards: cards([air]),
+      bookings: [f, stay("h2", "2027-07-12", "2027-07-15")],
+    });
     expect(findings.map((x) => x.bookingIds)).toEqual([["a"]]);
   });
 
@@ -546,7 +666,14 @@ describe("lintTrip — card perk nudges", () => {
   it("only nudges toward planned bookings that are still upcoming", () => {
     const booked = stay("h2", "2027-07-12", "2027-07-15");
     expect(codes({ cards: cards([perk()]), bookings: [booked] })).toEqual([]);
-    expect(codes({ cards: cards([perk()]), bookings: [planned], today: "2027-08-01", trip: { id: "t1", startsOn: null, endsOn: null } })).toEqual([]);
+    expect(
+      codes({
+        cards: cards([perk()]),
+        bookings: [planned],
+        today: "2027-08-01",
+        trip: { id: "t1", startsOn: null, endsOn: null },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -571,7 +698,12 @@ describe("lintTrip — passports", () => {
 
 describe("lintTrip — never throws on hostile dates (review #1)", () => {
   const hostile = (details: Record<string, unknown>, extra: Partial<LintBooking> = {}) =>
-    booking({ kind: "lodging", title: "Hotel", details: { propertyName: "Hotel", ...details }, ...extra });
+    booking({
+      kind: "lodging",
+      title: "Hotel",
+      details: { propertyName: "Hotel", ...details },
+      ...extra,
+    });
 
   it("survives nights: 1e9 and clamps the stay to MAX_LINT_DAYS", () => {
     const run = () =>
@@ -612,9 +744,25 @@ describe("lintTrip — never throws on hostile dates (review #1)", () => {
 
   it("ignores out-of-range instants and nonsense zones instead of crashing", () => {
     const weird = [
-      booking({ kind: "lodging", title: "Far", startsAt: "+275760-09-13T00:00:00Z", startsAtTz: "UTC", endsAt: "+275760-09-13T00:00:00Z", endsAtTz: "UTC", details: { propertyName: "Far" } }),
+      booking({
+        kind: "lodging",
+        title: "Far",
+        startsAt: "+275760-09-13T00:00:00Z",
+        startsAtTz: "UTC",
+        endsAt: "+275760-09-13T00:00:00Z",
+        endsAtTz: "UTC",
+        details: { propertyName: "Far" },
+      }),
       flight("f", "SEA", "OGG", "2027-07-12T15:00:00Z", "9999-12-31T00:00:00Z"),
-      booking({ kind: "car", title: "Car", startsAt: "2027-07-12T15:00:00Z", startsAtTz: "Not/AZone", endsAt: "2027-07-12T16:00:00Z", endsAtTz: "Not/AZone", details: { vendor: "X" } }),
+      booking({
+        kind: "car",
+        title: "Car",
+        startsAt: "2027-07-12T15:00:00Z",
+        startsAtTz: "Not/AZone",
+        endsAt: "2027-07-12T16:00:00Z",
+        endsAtTz: "Not/AZone",
+        details: { vendor: "X" },
+      }),
       hostile({ checkInDate: "2027-02-30", checkOutDate: "2027-03-02" }),
     ];
     expect(() => lint({ bookings: weird })).not.toThrow();
@@ -659,7 +807,9 @@ describe("lintTrip — per-traveler lodging coverage (review #2)", () => {
     }).filter((f) => f.code === "lodging_gap");
     expect(findings).toHaveLength(1);
     expect(findings[0]!.personIds).toEqual(["p_alex", "p_pat"]);
-    expect(findings[0]!.message).toBe("No lodging booked yet for Alex and Grandma Pat for 3 nights (Jul 12–Jul 14).");
+    expect(findings[0]!.message).toBe(
+      "No lodging booked yet for Alex and Grandma Pat for 3 nights (Jul 12–Jul 14).",
+    );
   });
 
   it("only covers an overnight flight's own passengers", () => {
@@ -688,15 +838,22 @@ describe("lintTrip — per-traveler lodging coverage (review #2)", () => {
       trip: { id: "t1", startsOn: "2027-07-12", endsOn: "2027-07-16" },
       bookings: [
         booking({
-          kind: "flight", title: "NZ9", startsAt: "2027-07-13T00:00:00Z", startsAtTz: "Pacific/Honolulu",
-          endsAt: "2027-07-13T21:00:00Z", endsAtTz: "Pacific/Auckland",
+          kind: "flight",
+          title: "NZ9",
+          startsAt: "2027-07-13T00:00:00Z",
+          startsAtTz: "Pacific/Honolulu",
+          endsAt: "2027-07-13T21:00:00Z",
+          endsAtTz: "Pacific/Auckland",
           details: { originIata: "HNL", destinationIata: "AKL" },
         }),
         booking({
-          kind: "lodging", title: "Auckland hotel",
+          kind: "lodging",
+          title: "Auckland hotel",
           // Check in 15:00 NZST Jul 14 (03:00Z Jul 14), out 10:00 NZST Jul 16.
-          startsAt: "2027-07-14T03:00:00Z", startsAtTz: "Pacific/Auckland",
-          endsAt: "2027-07-15T22:00:00Z", endsAtTz: "Pacific/Auckland",
+          startsAt: "2027-07-14T03:00:00Z",
+          startsAtTz: "Pacific/Auckland",
+          endsAt: "2027-07-15T22:00:00Z",
+          endsAtTz: "Pacific/Auckland",
           details: { propertyName: "Auckland hotel" },
         }),
       ],
@@ -708,12 +865,17 @@ describe("lintTrip — per-traveler lodging coverage (review #2)", () => {
     // Check in 2027-11-06 23:30 EDT (03:30Z Nov 7); DST ends Nov 7 at 02:00.
     // Check out 2027-11-08 11:00 EST (16:00Z).
     const hotel = booking({
-      kind: "lodging", title: "NYC hotel",
-      startsAt: "2027-11-07T03:30:00Z", startsAtTz: "America/New_York",
-      endsAt: "2027-11-08T16:00:00Z", endsAtTz: "America/New_York",
+      kind: "lodging",
+      title: "NYC hotel",
+      startsAt: "2027-11-07T03:30:00Z",
+      startsAtTz: "America/New_York",
+      endsAt: "2027-11-08T16:00:00Z",
+      endsAtTz: "America/New_York",
       details: { propertyName: "NYC hotel" },
     });
-    expect(lint({ trip: { id: "t1", startsOn: "2027-11-06", endsOn: "2027-11-08" }, bookings: [hotel] })).toEqual([]);
+    expect(
+      lint({ trip: { id: "t1", startsOn: "2027-11-06", endsOn: "2027-11-08" }, bookings: [hotel] }),
+    ).toEqual([]);
   });
 });
 
@@ -773,7 +935,10 @@ describe("lintTrip — journey-level flight coverage (review #4)", () => {
     const findings = lint({
       travelers: [SID, PAT],
       bookings: [
-        flight("a", "SEA", "DEN", "2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z", ["p_sid", "p_pat"]),
+        flight("a", "SEA", "DEN", "2027-07-12T15:00:00Z", "2027-07-12T17:00:00Z", [
+          "p_sid",
+          "p_pat",
+        ]),
         flight("b", "DEN", "OGG", "2027-07-12T18:30:00Z", "2027-07-12T23:00:00Z", ["p_sid"]),
         h,
       ],
@@ -781,7 +946,9 @@ describe("lintTrip — journey-level flight coverage (review #4)", () => {
     const missing = findings.find((f) => f.code === "traveler_missing_from_flight")!;
     expect(missing.personIds).toEqual(["p_pat"]);
     expect(missing.bookingIds).toEqual(["a", "b"]);
-    expect(missing.message).toBe("Grandma Pat is on other flights this trip but not on DL A + DL B (SEA→OGG).");
+    expect(missing.message).toBe(
+      "Grandma Pat is on other flights this trip but not on DL A + DL B (SEA→OGG).",
+    );
   });
 
   it("uses whole-party semantics for flights with no people attached", () => {
@@ -824,8 +991,20 @@ describe("lintTrip — ids change when the condition changes (review #5)", () =>
     const overlapId = (end: string) =>
       lint({
         bookings: [
-          booking({ id: "x", kind: "activity", title: "X", startsAt: "2027-07-13T18:00:00Z", endsAt: "2027-07-13T20:00:00Z" }),
-          booking({ id: "y", kind: "activity", title: "Y", startsAt: "2027-07-13T19:00:00Z", endsAt: end }),
+          booking({
+            id: "x",
+            kind: "activity",
+            title: "X",
+            startsAt: "2027-07-13T18:00:00Z",
+            endsAt: "2027-07-13T20:00:00Z",
+          }),
+          booking({
+            id: "y",
+            kind: "activity",
+            title: "Y",
+            startsAt: "2027-07-13T19:00:00Z",
+            endsAt: end,
+          }),
           h,
         ],
       })[0]!.id;
@@ -838,8 +1017,12 @@ describe("lintTrip — ids change when the condition changes (review #5)", () =>
     const findings = lint({
       trip: { id: "t1", startsOn: null, endsOn: null },
       bookings: [
-        flight("a", "SEA", "DEN", "2027-03-14T05:00:00Z", "2027-03-14T08:30:00Z", [], { endsAtTz: "America/Denver" }),
-        flight("b", "DEN", "ORD", "2027-03-14T09:10:00Z", "2027-03-14T11:30:00Z", [], { startsAtTz: "America/Denver" }),
+        flight("a", "SEA", "DEN", "2027-03-14T05:00:00Z", "2027-03-14T08:30:00Z", [], {
+          endsAtTz: "America/Denver",
+        }),
+        flight("b", "DEN", "ORD", "2027-03-14T09:10:00Z", "2027-03-14T11:30:00Z", [], {
+          startsAtTz: "America/Denver",
+        }),
       ],
     });
     expect(findings.map((f) => f.code)).toEqual(["tight_connection"]);
@@ -850,11 +1033,25 @@ describe("lintTrip — ids change when the condition changes (review #5)", () =>
 describe("lintTrip — free nights without a dollar value (review #6)", () => {
   it("nudges an unvalued free night with non-monetary wording", () => {
     const findings = lint({
-      cards: [{
-        id: "c1", name: "Hyatt card",
-        perks: [{ id: "fn", name: "Anniversary night", kind: "free_night", valueCents: null, category: null, usedThisPeriod: false }],
-      }],
-      bookings: [stay("h", "2027-07-12", "2027-07-15", [], { status: "planned", title: "Park Hyatt" })],
+      cards: [
+        {
+          id: "c1",
+          name: "Hyatt card",
+          perks: [
+            {
+              id: "fn",
+              name: "Anniversary night",
+              kind: "free_night",
+              valueCents: null,
+              category: null,
+              usedThisPeriod: false,
+            },
+          ],
+        },
+      ],
+      bookings: [
+        stay("h", "2027-07-12", "2027-07-15", [], { status: "planned", title: "Park Hyatt" }),
+      ],
     });
     expect(findings.map((f) => f.message)).toEqual([
       "Unspent free night on Hyatt card (Anniversary night) — it could cover Park Hyatt (planned).",
@@ -865,7 +1062,22 @@ describe("lintTrip — free nights without a dollar value (review #6)", () => {
   it("still skips an unvalued statement credit", () => {
     expect(
       codes({
-        cards: [{ id: "c1", name: "X", perks: [{ id: "k", name: "Hotel credit", kind: "statement_credit", valueCents: null, category: "hotel", usedThisPeriod: false }] }],
+        cards: [
+          {
+            id: "c1",
+            name: "X",
+            perks: [
+              {
+                id: "k",
+                name: "Hotel credit",
+                kind: "statement_credit",
+                valueCents: null,
+                category: "hotel",
+                usedThisPeriod: false,
+              },
+            ],
+          },
+        ],
         bookings: [stay("h", "2027-07-12", "2027-07-15", [], { status: "planned" })],
       }),
     ).toEqual([]);

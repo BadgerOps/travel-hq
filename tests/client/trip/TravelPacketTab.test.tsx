@@ -1,7 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TravelPacketTab, addressOf, groupByLocalDay } from "../../../src/client/trip/TravelPacketTab.js";
+import {
+  TravelPacketTab,
+  addressOf,
+  groupByLocalDay,
+} from "../../../src/client/trip/TravelPacketTab.js";
 
 const TRIP = {
   id: "t1",
@@ -71,7 +75,13 @@ const TOUR = booking({
   cancelByTz: "America/Denver",
   refundability: "refundable",
 });
-const CANCELLED = booking({ id: "x1", title: "Old plan", status: "cancelled", startsAt: "2026-10-09T10:00:00.000Z", startsAtTz: "UTC" });
+const CANCELLED = booking({
+  id: "x1",
+  title: "Old plan",
+  status: "cancelled",
+  startsAt: "2026-10-09T10:00:00.000Z",
+  startsAtTz: "UTC",
+});
 
 const AVA = {
   id: "p1",
@@ -83,7 +93,15 @@ const AVA = {
   passportCountry: "USA",
   knownTravelerNumberMasked: "••••4321",
 };
-const BEN = { id: "p2", displayName: "Ben", phone: null, email: null, passportNumberMasked: null, passportExpiry: null, knownTravelerNumberMasked: null };
+const BEN = {
+  id: "p2",
+  displayName: "Ben",
+  phone: null,
+  email: null,
+  passportNumberMasked: null,
+  passportExpiry: null,
+  knownTravelerNumberMasked: null,
+};
 
 const RESERVE = {
   id: "c1",
@@ -118,12 +136,17 @@ describe("TravelPacketTab", () => {
   it("lists the itinerary chronologically with local addresses, leaving out cancelled bookings", () => {
     renderPacket([RESERVE]);
     const items = screen.getAllByTestId("packet-item");
-    expect(items.map((i) => within(i).getByText(/BOI → FCA|Lodge|Red Bus/, { selector: ".packet-item-title" }).textContent))
-      .toEqual([
-        expect.stringContaining("DL1422"),
-        expect.stringContaining("Lake McDonald Lodge"),
-        expect.stringContaining("Red Bus tour"),
-      ]);
+    expect(
+      items.map(
+        (i) =>
+          within(i).getByText(/BOI → FCA|Lodge|Red Bus/, { selector: ".packet-item-title" })
+            .textContent,
+      ),
+    ).toEqual([
+      expect.stringContaining("DL1422"),
+      expect.stringContaining("Lake McDonald Lodge"),
+      expect.stringContaining("Red Bus tour"),
+    ]);
     expect(screen.getByText("288 Lake McDonald Lodge Loop, West Glacier, MT")).toBeInTheDocument();
     expect(screen.getByText("Quarter Circle Parking Lot")).toBeInTheDocument();
     expect(screen.queryByText("Old plan")).not.toBeInTheDocument();
@@ -157,7 +180,9 @@ describe("TravelPacketTab", () => {
 
   it("says so when the viewer cannot see the household's cards", () => {
     renderPacket(undefined, true);
-    expect(screen.getByText("Card protections are visible to household members only.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Card protections are visible to household members only."),
+    ).toBeInTheDocument();
     expect(screen.queryAllByTestId("coverage-row")).toEqual([]);
   });
 
@@ -192,7 +217,12 @@ describe("TravelPacketTab", () => {
 
 describe("packet helpers", () => {
   it("groups by each booking's own local date, undated last", () => {
-    const days = groupByLocalDay([TOUR, booking({ id: "u", title: "Someday" }), LODGE, FLIGHT] as never);
+    const days = groupByLocalDay([
+      TOUR,
+      booking({ id: "u", title: "Someday" }),
+      LODGE,
+      FLIGHT,
+    ] as never);
     expect(days.map((d) => d.date)).toEqual(["2026-10-09", "2026-10-10", null]);
     // The timed flight before the date-only check-in on the same day.
     expect(days[0]!.bookings.map((b) => b.id)).toEqual(["f1", "l1"]);
@@ -200,7 +230,9 @@ describe("packet helpers", () => {
 
   it("puts the property name beside an address that lacks it", () => {
     expect(
-      addressOf(booking({ title: "Stay", details: { propertyName: "Inn", address: "1 Main St" } }) as never),
+      addressOf(
+        booking({ title: "Stay", details: { propertyName: "Inn", address: "1 Main St" } }) as never,
+      ),
     ).toBe("Inn, 1 Main St");
   });
 });

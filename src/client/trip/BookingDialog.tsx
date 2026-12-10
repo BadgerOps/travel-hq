@@ -251,24 +251,18 @@ export function BookingDialog({
   // form starts blank and blank means "leave it". A draft's is held in the
   // clear — nothing has encrypted it yet — so it is seeded like any other
   // field, and clearing it means clearing it.
-  const [confirmationNumber, setConfirmationNumber] = useState(
-    draft?.confirmationNumber ?? "",
-  );
+  const [confirmationNumber, setConfirmationNumber] = useState(draft?.confirmationNumber ?? "");
   const [location, setLocation] = useState(seed?.location ?? "");
 
   // Per-kind detail fields. Held flat and assembled per kind at submit time,
   // so switching kinds does not discard what was typed.
   const [carrier, setCarrier] = useState(() => detailText(seed?.details, "carrier"));
-  const [flightNumber, setFlightNumber] = useState(() =>
-    detailText(seed?.details, "flightNumber"),
-  );
+  const [flightNumber, setFlightNumber] = useState(() => detailText(seed?.details, "flightNumber"));
   const [originIata, setOriginIata] = useState(() => detailText(seed?.details, "originIata"));
   const [destinationIata, setDestinationIata] = useState(() =>
     detailText(seed?.details, "destinationIata"),
   );
-  const [propertyName, setPropertyName] = useState(() =>
-    detailText(seed?.details, "propertyName"),
-  );
+  const [propertyName, setPropertyName] = useState(() => detailText(seed?.details, "propertyName"));
   const [vendor, setVendor] = useState(() => detailText(seed?.details, "vendor"));
   const [venue, setVenue] = useState(() => detailText(seed?.details, "venue"));
 
@@ -283,15 +277,13 @@ export function BookingDialog({
   const [arriveEarly, setArriveEarly] = useState(() =>
     detailText(seed?.details, "arriveMinutesBefore"),
   );
-  const [returnTime, setReturnTime] = useState(() =>
-    detailText(seed?.details, "returnTime") || detailText(seed?.details, "dropoffTime"),
+  const [returnTime, setReturnTime] = useState(
+    () => detailText(seed?.details, "returnTime") || detailText(seed?.details, "dropoffTime"),
   );
   const [dropoffLocation, setDropoffLocation] = useState(() =>
     detailText(seed?.details, "dropoffLocation"),
   );
-  const [description, setDescription] = useState(() =>
-    detailText(seed?.details, "description"),
-  );
+  const [description, setDescription] = useState(() => detailText(seed?.details, "description"));
 
   const seededStart = seedLocal(seed?.startsAt, seed?.startsAtTz);
   const seededEnd = seedLocal(seed?.endsAt, seed?.endsAtTz);
@@ -331,9 +323,7 @@ export function BookingDialog({
   const [cancelDate, setCancelDate] = useState(() => seededCancel.slice(0, 10));
   const [cancelTime, setCancelTime] = useState(() => seededCancel.slice(11, 16));
   const [cancelTz, setCancelTz] = useState(seed?.cancelByTz ?? "");
-  const [refundability, setRefundability] = useState<Refundability | "">(
-    seed?.refundability ?? "",
-  );
+  const [refundability, setRefundability] = useState<Refundability | "">(seed?.refundability ?? "");
   const [cancellationTerms, setCancellationTerms] = useState(seed?.cancellationTerms ?? "");
 
   // The paying card (#89). Not for a draft: draft_booking has no such column,
@@ -650,8 +640,7 @@ export function BookingDialog({
       endsAt: endsUtc ?? null,
       endsAtTz: endsUtc ? endsAtTz : null,
       costCents: cents ?? null,
-      confirmationNumber:
-        confirmationNumber.trim() === "" ? null : confirmationNumber.trim(),
+      confirmationNumber: confirmationNumber.trim() === "" ? null : confirmationNumber.trim(),
       ...cancellation,
     });
   }
@@ -1060,7 +1049,8 @@ export function BookingDialog({
           )}
           {kind === "lodging" && (
             <p className="text-muted" style={{ margin: 0 }}>
-              Times are optional. The stay will still appear on every day from check-in through check-out.
+              Times are optional. The stay will still appear on every day from check-in through
+              check-out.
             </p>
           )}
         </fieldset>
@@ -1168,7 +1158,11 @@ export function BookingDialog({
               )}
             </select>
             {recommendation && (
-              <p className="card-hint" data-testid="card-hint" style={{ margin: "4px 0 0", fontSize: 12 }}>
+              <p
+                className="card-hint"
+                data-testid="card-hint"
+                style={{ margin: "4px 0 0", fontSize: 12 }}
+              >
                 <span className="text-muted">Suggested: </span>
                 <strong>{recommendation.card.name}</strong>
                 <span className="text-muted"> — {recommendation.reasons.join(" · ")}</span>
@@ -1224,8 +1218,8 @@ export function BookingDialog({
                   onChange={(e) => setReminderLead(e.target.value)}
                 />
                 <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-                  0 means right when it starts. Leave blank to use your default. To get no
-                  reminder at all, choose “No reminder” above.
+                  0 means right when it starts. Leave blank to use your default. To get no reminder
+                  at all, choose “No reminder” above.
                 </p>
               </div>
             )}

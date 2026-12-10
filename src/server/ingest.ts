@@ -5,9 +5,7 @@ import { DuplicateInboundEmailError, InboundEmailRepo } from "./repos/inbound-em
 import type { InboundEmail } from "./repos/inbound-email.js";
 import { extractInboundEmail } from "./ingest/extract.js";
 import type { ExtractionAi } from "./ingest/extract.js";
-import {
-  resolveExtractionProvider,
-} from "./ingest/providers.js";
+import { resolveExtractionProvider } from "./ingest/providers.js";
 import type { AnthropicClientFactory } from "./ingest/providers.js";
 import { loadKeyring } from "./crypto/envelope.js";
 import { householdCipher } from "./repos/household-key.js";
@@ -179,7 +177,7 @@ export async function handleInboundEmail(
     // Only a copy that actually got stored counts (#95): a metadata-only
     // `failed` row left by a key outage must not swallow the authenticated
     // redelivery that follows once ENCRYPTION_KEY is fixed.
-    if (meta.messageId && await repo.hasStoredMessageId(meta.messageId)) {
+    if (meta.messageId && (await repo.hasStoredMessageId(meta.messageId))) {
       console.info("[email-ingest] ignored duplicate Message-ID");
       return;
     }
@@ -201,11 +199,7 @@ export async function handleInboundEmail(
 
     const raw = await readRawLimited(message.raw);
     if (verdict.decision === "verify-dkim") {
-      const dkim = await verifyAlignedDkim(
-        raw,
-        message.from,
-        env.dkimResolver ?? resolveDnsTxt,
-      );
+      const dkim = await verifyAlignedDkim(raw, message.from, env.dkimResolver ?? resolveDnsTxt);
       if (!dkim.ok) {
         console.warn("[email-ingest] independent DKIM fallback rejected message", dkim.reason);
         await repo.create({ ...meta, raw: "", status: "rejected", error: dkim.reason });
@@ -254,10 +248,7 @@ export async function handleInboundEmail(
   // a message that was already stored successfully.
   if (!(await BillingRepo.isProForHousehold(env.DB, match.householdId, env))) {
     try {
-      await repo.markFailed(
-        stored.id,
-        "Family Pro is required for automatic email import.",
-      );
+      await repo.markFailed(stored.id, "Family Pro is required for automatic email import.");
     } catch (err) {
       console.error("[email-ingest] failed to mark billing-gated email as failed", err);
     }
@@ -275,7 +266,11 @@ export async function handleInboundEmail(
     {
       db: env.DB,
       householdId: match.householdId,
-      provider: new AiUsageRepo(env.DB, { householdId: match.householdId, userId: "email-ingest", role: "owner" }).limit(provider, env),
+      provider: new AiUsageRepo(env.DB, {
+        householdId: match.householdId,
+        userId: "email-ingest",
+        role: "owner",
+      }).limit(provider, env),
       extractionInstructions: match.settings.extractionInstructions,
     },
     stored,
@@ -381,17 +376,13 @@ export function cloudflareAuthentication(headers: Headers): CloudflareAuthVerdic
  * safe to emit to persistent observability without exposing message content,
  * addresses, or complete authentication headers.
  */
-export function cloudflareAuthenticationDiagnostic(
-  headers: Headers,
-): CloudflareAuthDiagnostic {
+export function cloudflareAuthenticationDiagnostic(headers: Headers): CloudflareAuthDiagnostic {
   const results = trustedCloudflareResults(headers);
   const verdicts = (mechanism: string): string[] =>
     results.flatMap((result) =>
-      [
-        ...result.matchAll(
-          new RegExp(`(?:^|;)\\s*${mechanism}=([a-z0-9]+)`, "gi"),
-        ),
-      ].map((match) => match[1]!.toLowerCase()),
+      [...result.matchAll(new RegExp(`(?:^|;)\\s*${mechanism}=([a-z0-9]+)`, "gi"))].map((match) =>
+        match[1]!.toLowerCase(),
+      ),
     );
   const dmarc = verdicts("dmarc");
   const spf = verdicts("spf");
@@ -426,9 +417,7 @@ function trustedCloudflareResults(headers: Headers): string[] {
   for (const name of ["authentication-results", "arc-authentication-results"]) {
     const value = headers.get(name);
     if (!value) continue;
-    for (const rawRecord of value.split(
-      /,(?=\s*(?:i=\d+\s*;\s*)?[a-z0-9.-]+\s*;)/i,
-    )) {
+    for (const rawRecord of value.split(/,(?=\s*(?:i=\d+\s*;\s*)?[a-z0-9.-]+\s*;)/i)) {
       const record = rawRecord.trim().replace(/^i=\d+\s*;\s*/i, "");
       const separator = record.indexOf(";");
       if (separator === -1) continue;
@@ -441,7 +430,10 @@ function trustedCloudflareResults(headers: Headers): string[] {
   return records;
 }
 
-async function forwardToFallback(message: ForwardableEmailMessage, env: EmailIngestEnv): Promise<void> {
+async function forwardToFallback(
+  message: ForwardableEmailMessage,
+  env: EmailIngestEnv,
+): Promise<void> {
   // Managed-domain mail stays private even if its recipient was never issued,
   // or its household/settings row has been removed.
   const recipientDomain = message.to.trim().toLowerCase().split("@").at(-1);

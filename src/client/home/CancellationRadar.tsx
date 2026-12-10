@@ -130,7 +130,11 @@ export function CancellationRadar({
           // The mockup's urgency split: red inside three days, amber after.
           const urgency = msLeft <= 3 * 86_400_000 ? "tag-danger" : "tag-warn";
           return (
-            <li key={booking.id} className="radar-item cancel-radar-row" data-testid="cancel-radar-row">
+            <li
+              key={booking.id}
+              className="radar-item cancel-radar-row"
+              data-testid="cancel-radar-row"
+            >
               <span
                 role="status"
                 className={`tag ${urgency} cancel-countdown cancel-countdown-${tone}`}

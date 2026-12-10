@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BookingSharingControl, SharingSlider } from "../../../src/client/components/SharingSlider.js";
+import {
+  BookingSharingControl,
+  SharingSlider,
+} from "../../../src/client/components/SharingSlider.js";
 import { TripAccessDialog } from "../../../src/client/trip/TripAccessDialog.js";
 import {
   PENDING_TRIP_INVITE_KEY,
@@ -74,9 +77,10 @@ function Harness({ initial, onChange }: { initial: Sharing; onChange?: (s: Shari
 }
 
 describe("SharingSlider", () => {
-
   it("defaults to Private for one household, with the share boxes inert", () => {
-    render(<Harness initial={{ visibility: "private", shareCost: false, shareConfirmation: false }} />);
+    render(
+      <Harness initial={{ visibility: "private", shareCost: false, shareConfirmation: false }} />,
+    );
     const toggle = screen.getByRole("switch");
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(toggle).toHaveTextContent("Private · Only Alpha");
@@ -86,14 +90,27 @@ describe("SharingSlider", () => {
 
   it("slides to Shared, enables the boxes, and clears them when slid back", async () => {
     const onChange = vi.fn();
-    render(<Harness initial={{ visibility: "private", shareCost: false, shareConfirmation: false }} onChange={onChange} />);
+    render(
+      <Harness
+        initial={{ visibility: "private", shareCost: false, shareConfirmation: false }}
+        onChange={onChange}
+      />,
+    );
     await userEvent.click(screen.getByRole("switch"));
     expect(screen.getByRole("switch")).toHaveTextContent("Shared · Everyone on trip");
     await userEvent.click(screen.getByLabelText("Share cost"));
     await userEvent.click(screen.getByLabelText("Share confirmation #"));
-    expect(onChange).toHaveBeenLastCalledWith({ visibility: "shared", shareCost: true, shareConfirmation: true });
+    expect(onChange).toHaveBeenLastCalledWith({
+      visibility: "shared",
+      shareCost: true,
+      shareConfirmation: true,
+    });
     await userEvent.click(screen.getByRole("switch"));
-    expect(onChange).toHaveBeenLastCalledWith({ visibility: "private", shareCost: false, shareConfirmation: false });
+    expect(onChange).toHaveBeenLastCalledWith({
+      visibility: "private",
+      shareCost: false,
+      shareConfirmation: false,
+    });
     expect(screen.getByLabelText("Share cost")).not.toBeChecked();
   });
 
@@ -125,7 +142,11 @@ describe("BookingSharingControl", () => {
       />,
     );
     await userEvent.click(screen.getByRole("switch"));
-    expect(setSharing).toHaveBeenCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+    expect(setSharing).toHaveBeenCalledWith("b1", {
+      visibility: "shared",
+      shareCost: false,
+      shareConfirmation: false,
+    });
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
@@ -149,7 +170,11 @@ describe("BookingSharingControl", () => {
   it("shows only the owner on another household's booking -- no slider", () => {
     render(
       <BookingSharingControl
-        booking={booking({ ownedByViewer: false, ownerHouseholdName: "Bravo", visibility: "shared" })}
+        booking={booking({
+          ownedByViewer: false,
+          ownerHouseholdName: "Bravo",
+          visibility: "shared",
+        })}
         api={{ bookings: { setSharing: vi.fn() } } as never}
         householdName="Alpha"
         canWrite
@@ -160,7 +185,9 @@ describe("BookingSharingControl", () => {
   });
 
   it("renders the two-segment pill and the booking-card subtoggle bar", async () => {
-    const setSharing = vi.fn(async (_id: string, s: Sharing) => booking({ ...s, ownedByViewer: true }));
+    const setSharing = vi.fn(async (_id: string, s: Sharing) =>
+      booking({ ...s, ownedByViewer: true }),
+    );
     const { container } = render(
       <BookingSharingControl
         booking={booking({ visibility: "private", ownedByViewer: true })}
@@ -175,9 +202,15 @@ describe("BookingSharingControl", () => {
     expect(container.querySelector(".booking-subtoggles")).toHaveTextContent("Private to Alpha");
     toggle.focus();
     await userEvent.keyboard(" ");
-    expect(setSharing).toHaveBeenCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+    expect(setSharing).toHaveBeenCalledWith("b1", {
+      visibility: "shared",
+      shareCost: false,
+      shareConfirmation: false,
+    });
     await waitFor(() => expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true"));
-    expect(screen.getByRole("switch").querySelector(".vis-seg.is-shared")).toHaveTextContent("Shared");
+    expect(screen.getByRole("switch").querySelector(".vis-seg.is-shared")).toHaveTextContent(
+      "Shared",
+    );
     expect(screen.getByLabelText("Share cost")).toBeEnabled();
     expect(screen.getByLabelText("Share confirmation #")).toBeEnabled();
   });
@@ -190,11 +223,25 @@ function accessApi() {
       invite: vi.fn(),
       removeMember: vi.fn(),
       collaborators: vi.fn(async () => ({
-        households: [{ householdId: "hh-b", householdName: "Bravo", role: "contributor" as const, createdAt: "x" }],
+        households: [
+          {
+            householdId: "hh-b",
+            householdName: "Bravo",
+            role: "contributor" as const,
+            createdAt: "x",
+          },
+        ],
         invites: [
           {
-            id: "inv-1", tripId: "t-a", role: "viewer" as const, expiresAt: "2026-12-09T00:00:00.000Z",
-            acceptedAt: null, acceptedByHouseholdId: null, revokedAt: null, createdAt: "x", status: "pending" as const,
+            id: "inv-1",
+            tripId: "t-a",
+            role: "viewer" as const,
+            expiresAt: "2026-12-09T00:00:00.000Z",
+            acceptedAt: null,
+            acceptedByHouseholdId: null,
+            revokedAt: null,
+            createdAt: "x",
+            status: "pending" as const,
           },
         ],
       })),
@@ -247,10 +294,16 @@ describe("TripAccessDialog households", () => {
     const api = accessApi();
     const onLeft = vi.fn();
     const shared: Trip = {
-      ...trip, isSharedTrip: true, ownerHouseholdName: "Alpha", viewerHouseholdId: "hh-b",
-      viewerHouseholdName: "Bravo", collaboratorRole: "contributor",
+      ...trip,
+      isSharedTrip: true,
+      ownerHouseholdName: "Alpha",
+      viewerHouseholdId: "hh-b",
+      viewerHouseholdName: "Bravo",
+      collaboratorRole: "contributor",
     };
-    render(<TripAccessDialog trip={shared} api={api as never} onClose={() => {}} onLeft={onLeft} />);
+    render(
+      <TripAccessDialog trip={shared} api={api as never} onClose={() => {}} onLeft={onLeft} />,
+    );
     expect(screen.getByText(/Alpha shared this trip with Bravo/)).toBeInTheDocument();
     expect(api.trips.members).not.toHaveBeenCalled();
     expect(api.trips.collaborators).not.toHaveBeenCalled();
@@ -275,12 +328,22 @@ describe("/trip-invite landing", () => {
     expect(takeTripInviteToken()).toBe("real-trip-token");
     expect(window.location.hash).toBe("");
     window.history.pushState(null, "", "/");
-    expect(takeTripInviteToken({ pathname: "/invite", hash: "#x" } as Location, { state: null, replaceState } as unknown as History)).toBeNull();
+    expect(
+      takeTripInviteToken(
+        { pathname: "/invite", hash: "#x" } as Location,
+        { state: null, replaceState } as unknown as History,
+      ),
+    ).toBeNull();
   });
 
   const preview = {
-    tripTitle: "Lisbon", destination: "Lisbon", startsOn: null, endsOn: null,
-    ownerHouseholdName: "Alpha", role: "contributor" as const, expiresAt: "x",
+    tripTitle: "Lisbon",
+    destination: "Lisbon",
+    startsOn: null,
+    endsOn: null,
+    ownerHouseholdName: "Alpha",
+    role: "contributor" as const,
+    expiresAt: "x",
   };
 
   it("previews, then joins only on Accept, posting the token in the body", async () => {
@@ -325,7 +388,16 @@ describe("/trip-invite landing", () => {
     render(
       <TripInviteLanding
         token="tok-x"
-        api={{ tripInvites: { preview: async () => { throw new ApiError("404", 404); }, redeem: vi.fn() } } as never}
+        api={
+          {
+            tripInvites: {
+              preview: async () => {
+                throw new ApiError("404", 404);
+              },
+              redeem: vi.fn(),
+            },
+          } as never
+        }
       />,
     );
     expect(await screen.findByText("This trip invite is no longer valid")).toBeInTheDocument();
@@ -341,7 +413,9 @@ describe("CostAnalysisTab split", () => {
       draftCount: 0,
       points: [],
       shared: {
-        bookedCents: 7_000, plannedCents: 0, totalCents: 7_000,
+        bookedCents: 7_000,
+        plannedCents: 0,
+        totalCents: 7_000,
         households: [{ householdId: "hh-b", householdName: "Bravo", totalCents: 7_000 }],
       },
     };
@@ -351,7 +425,13 @@ describe("CostAnalysisTab split", () => {
         rollup={rollup}
         bookings={[
           booking({ id: "own", title: "Our hotel", costCents: 40_000 }),
-          booking({ id: "theirs", title: "Their tour", costCents: 7_000, ownedByViewer: false, ownerHouseholdName: "Bravo" }),
+          booking({
+            id: "theirs",
+            title: "Their tour",
+            costCents: 7_000,
+            ownedByViewer: false,
+            ownerHouseholdName: "Bravo",
+          }),
         ]}
       />,
     );
@@ -408,13 +488,22 @@ describe("BookingDialog on a collaborative trip", () => {
     await userEvent.click(screen.getByRole("button", { name: /save booking/i }));
     await waitFor(() => expect(createBooking).toHaveBeenCalled());
     expect(createBooking.mock.calls[0]![1]).toMatchObject({
-      visibility: "shared", shareCost: true, shareConfirmation: false,
+      visibility: "shared",
+      shareCost: true,
+      shareConfirmation: false,
     });
   });
 
   it("shows no slider on a single-household trip", () => {
     render(
-      <BookingDialog trip={trip} people={[]} cards={[]} api={{} as never} onSaved={() => {}} onClose={() => {}} />,
+      <BookingDialog
+        trip={trip}
+        people={[]}
+        cards={[]}
+        api={{} as never}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
     );
     expect(screen.queryByRole("switch")).toBeNull();
   });
@@ -423,10 +512,19 @@ describe("BookingDialog on a collaborative trip", () => {
 describe("cancellation radar", () => {
   it("skips another household's shared bookings", () => {
     const now = new Date("2026-12-01T00:00:00.000Z");
-    const base = { cancelBy: "2026-12-05T00:00:00.000Z", cancelByTz: "UTC", startsAt: "2026-12-10T00:00:00.000Z" };
+    const base = {
+      cancelBy: "2026-12-05T00:00:00.000Z",
+      cancelByTz: "UTC",
+      startsAt: "2026-12-10T00:00:00.000Z",
+    };
     const entries = radarEntries(
       [trip],
-      { "t-a": [booking({ id: "mine", ...base }), booking({ id: "theirs", ownedByViewer: false, ...base })] },
+      {
+        "t-a": [
+          booking({ id: "mine", ...base }),
+          booking({ id: "theirs", ownedByViewer: false, ...base }),
+        ],
+      },
       now,
       "2026-12-01",
     );
@@ -436,28 +534,68 @@ describe("cancellation radar", () => {
 
 describe("DecisionBoard on a collaborative trip", () => {
   const option = (overrides: Record<string, unknown>) => ({
-    id: "o", title: "Option", kind: "other", details: {}, status: "open",
-    cost_cents: 15000, points_used: 0, points_program: null, cash_comparable_cents: null,
-    credit_perk_id: null, location: null, starts_at: null, starts_at_tz: null, ends_at: null, ends_at_tz: null,
-    netCents: 15000, cpp: null, votes: [], ownedByViewer: true, visibility: "private", share_cost: false,
+    id: "o",
+    title: "Option",
+    kind: "other",
+    details: {},
+    status: "open",
+    cost_cents: 15000,
+    points_used: 0,
+    points_program: null,
+    cash_comparable_cents: null,
+    credit_perk_id: null,
+    location: null,
+    starts_at: null,
+    starts_at_tz: null,
+    ends_at: null,
+    ends_at_tz: null,
+    netCents: 15000,
+    cpp: null,
+    votes: [],
+    ownedByViewer: true,
+    visibility: "private",
+    share_cost: false,
     ...overrides,
   });
 
   it("hides unshared costs, names the owner, and gives the slider only to the owner", async () => {
     const action = vi.fn(async () => undefined);
-    const groups = [{
-      id: "g", trip_id: "t-a", title: "Hotel", status: "open", booking_id: null,
-      options: [
-        option({ id: "mine", title: "Our pick" }),
-        option({
-          id: "theirs", title: "Their pick", ownedByViewer: false, owner_household_name: "Bravo",
-          visibility: "shared", cost_cents: null, points_used: null, netCents: null,
-        }),
-      ],
-    }];
-    const api = { decisions: { list: vi.fn(async () => groups), action }, cards: { list: vi.fn(async () => []) } };
+    const groups = [
+      {
+        id: "g",
+        trip_id: "t-a",
+        title: "Hotel",
+        status: "open",
+        booking_id: null,
+        options: [
+          option({ id: "mine", title: "Our pick" }),
+          option({
+            id: "theirs",
+            title: "Their pick",
+            ownedByViewer: false,
+            owner_household_name: "Bravo",
+            visibility: "shared",
+            cost_cents: null,
+            points_used: null,
+            netCents: null,
+          }),
+        ],
+      },
+    ];
+    const api = {
+      decisions: { list: vi.fn(async () => groups), action },
+      cards: { list: vi.fn(async () => []) },
+    };
     render(
-      <DecisionBoard tripId="t-a" api={api as never} canWrite onChanged={() => {}} collaborative householdName="Alpha" moderator={false} />,
+      <DecisionBoard
+        tripId="t-a"
+        api={api as never}
+        canWrite
+        onChanged={() => {}}
+        collaborative
+        householdName="Alpha"
+        moderator={false}
+      />,
     );
     expect(await screen.findByText("Shared by Bravo")).toBeInTheDocument();
     expect(screen.getByText("Cost not shared")).toBeInTheDocument();
@@ -467,15 +605,25 @@ describe("DecisionBoard on a collaborative trip", () => {
     const switches = screen.getAllByRole("switch");
     expect(switches).toHaveLength(2);
     await userEvent.click(switches[0]!);
-    expect(action).toHaveBeenCalledWith("t-a", "/g/options/mine/sharing", "PUT", { visibility: "shared", share_cost: false });
+    expect(action).toHaveBeenCalledWith("t-a", "/g/options/mine/sharing", "PUT", {
+      visibility: "shared",
+      share_cost: false,
+    });
   });
 });
 
 describe("review finding 10: the sharing switch follows refreshed server state", () => {
   it("re-renders the same booking id with new server privacy and submits from it", async () => {
-    const setSharing = vi.fn(async (_id: string, s: Sharing) => booking({ ...s, ownedByViewer: true }));
+    const setSharing = vi.fn(async (_id: string, s: Sharing) =>
+      booking({ ...s, ownedByViewer: true }),
+    );
     const api = { bookings: { setSharing } } as never;
-    const shared = booking({ visibility: "shared", shareCost: true, shareConfirmation: true, ownedByViewer: true });
+    const shared = booking({
+      visibility: "shared",
+      shareCost: true,
+      shareConfirmation: true,
+      ownedByViewer: true,
+    });
     const { rerender } = render(
       <BookingSharingControl booking={shared} api={api} householdName="Alpha" canWrite />,
     );
@@ -485,7 +633,12 @@ describe("review finding 10: the sharing switch follows refreshed server state",
     // A reload: the trip household moderated it back to Private.
     rerender(
       <BookingSharingControl
-        booking={booking({ visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true })}
+        booking={booking({
+          visibility: "private",
+          shareCost: false,
+          shareConfirmation: false,
+          ownedByViewer: true,
+        })}
         api={api}
         householdName="Alpha"
         canWrite
@@ -498,12 +651,18 @@ describe("review finding 10: the sharing switch follows refreshed server state",
 
     // The next click starts from the SERVER state, not the stale flags.
     await userEvent.click(screen.getByRole("switch"));
-    expect(setSharing).toHaveBeenLastCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+    expect(setSharing).toHaveBeenLastCalledWith("b1", {
+      visibility: "shared",
+      shareCost: false,
+      shareConfirmation: false,
+    });
   });
 
   it("applies the canonical booking the server returns", async () => {
     // The server refuses to share the cost (e.g. normalizes it away).
-    const setSharing = vi.fn(async () => booking({ visibility: "shared", shareCost: false, shareConfirmation: false }));
+    const setSharing = vi.fn(async () =>
+      booking({ visibility: "shared", shareCost: false, shareConfirmation: false }),
+    );
     render(
       <BookingSharingControl
         booking={booking({ visibility: "shared", shareCost: false, ownedByViewer: true })}
@@ -522,7 +681,9 @@ describe("review finding 9: a trip invite survives signing in", () => {
   function memoryStorage(): Storage {
     const map = new Map<string, string>();
     return {
-      get length() { return map.size; },
+      get length() {
+        return map.size;
+      },
       clear: () => map.clear(),
       getItem: (k: string) => map.get(k) ?? null,
       key: (i: number) => [...map.keys()][i] ?? null,
@@ -538,12 +699,18 @@ describe("review finding 9: a trip invite survives signing in", () => {
     window.history.pushState(null, "", "/trip-invite#secret-trip-token-123");
     expect(takeTripInviteToken()).toBe("secret-trip-token-123");
     expect(window.location.hash).toBe("");
-    expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toContain("secret-trip-token-123");
+    expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toContain(
+      "secret-trip-token-123",
+    );
     expect(JSON.stringify({ ...window.localStorage })).toBe(localBefore);
 
     // 2. Signed out: the sign-in link returns to /trip-invite and never carries the token.
-    const unauthorized = () => Promise.reject(new ApiError("401", 401, "Unauthorized", undefined, "google"));
-    const authApi = { me: unauthorized, households: { list: unauthorized, select: unauthorized, create: unauthorized } };
+    const unauthorized = () =>
+      Promise.reject(new ApiError("401", 401, "Unauthorized", undefined, "google"));
+    const authApi = {
+      me: unauthorized,
+      households: { list: unauthorized, select: unauthorized, create: unauthorized },
+    };
     const { unmount } = render(
       <IdentityProvider api={authApi as never}>
         <AuthGate api={authApi as never}>
@@ -552,7 +719,9 @@ describe("review finding 9: a trip invite survives signing in", () => {
       </IdentityProvider>,
     );
     const link = await screen.findByRole("link", { name: "Sign in with Google" });
-    expect(link.getAttribute("href")).toBe(`/auth/google/start?next=${encodeURIComponent("/trip-invite")}`);
+    expect(link.getAttribute("href")).toBe(
+      `/auth/google/start?next=${encodeURIComponent("/trip-invite")}`,
+    );
     expect(link.getAttribute("href")).not.toContain("secret");
     unmount();
 
@@ -566,15 +735,22 @@ describe("review finding 9: a trip invite survives signing in", () => {
       <TripInviteLanding
         token={restored}
         householdName="Bravo"
-        api={{
-          tripInvites: {
-            preview: async () => ({
-              tripTitle: "Lisbon", destination: null, startsOn: null, endsOn: null,
-              ownerHouseholdName: "Alpha", role: "contributor" as const, expiresAt: "x",
-            }),
-            redeem,
-          },
-        } as never}
+        api={
+          {
+            tripInvites: {
+              preview: async () => ({
+                tripTitle: "Lisbon",
+                destination: null,
+                startsOn: null,
+                endsOn: null,
+                ownerHouseholdName: "Alpha",
+                role: "contributor" as const,
+                expiresAt: "x",
+              }),
+              redeem,
+            },
+          } as never
+        }
         navigate={navigate}
       />,
     );
@@ -587,25 +763,58 @@ describe("review finding 9: a trip invite survives signing in", () => {
   it("expires, and is cleared when abandoned or invalid", async () => {
     const storage = memoryStorage();
     const hist = { state: null, replaceState: vi.fn() } as unknown as History;
-    expect(takeTripInviteToken({ pathname: "/trip-invite", hash: "#tok-abc" } as Location, hist, storage, 1_000)).toBe("tok-abc");
-    expect(takeTripInviteToken({ pathname: "/trip-invite", hash: "" } as Location, hist, storage, 2_000)).toBe("tok-abc");
     expect(
-      takeTripInviteToken({ pathname: "/trip-invite", hash: "" } as Location, hist, storage, 1_000 + PENDING_TRIP_INVITE_TTL_MS + 1),
+      takeTripInviteToken(
+        { pathname: "/trip-invite", hash: "#tok-abc" } as Location,
+        hist,
+        storage,
+        1_000,
+      ),
+    ).toBe("tok-abc");
+    expect(
+      takeTripInviteToken({ pathname: "/trip-invite", hash: "" } as Location, hist, storage, 2_000),
+    ).toBe("tok-abc");
+    expect(
+      takeTripInviteToken(
+        { pathname: "/trip-invite", hash: "" } as Location,
+        hist,
+        storage,
+        1_000 + PENDING_TRIP_INVITE_TTL_MS + 1,
+      ),
     ).toBeNull();
     expect(storage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
     // Other pages never read it.
-    takeTripInviteToken({ pathname: "/trip-invite", hash: "#tok-def" } as Location, hist, storage, 1_000);
-    expect(takeTripInviteToken({ pathname: "/trips", hash: "" } as Location, hist, storage, 1_000)).toBeNull();
+    takeTripInviteToken(
+      { pathname: "/trip-invite", hash: "#tok-def" } as Location,
+      hist,
+      storage,
+      1_000,
+    );
+    expect(
+      takeTripInviteToken({ pathname: "/trips", hash: "" } as Location, hist, storage, 1_000),
+    ).toBeNull();
 
     // Abandoned ("Not now").
-    window.sessionStorage.setItem(PENDING_TRIP_INVITE_KEY, JSON.stringify({ token: "t", expiresAt: Date.now() + 60_000 }));
+    window.sessionStorage.setItem(
+      PENDING_TRIP_INVITE_KEY,
+      JSON.stringify({ token: "t", expiresAt: Date.now() + 60_000 }),
+    );
     const navigate = vi.fn();
     const preview = async () => ({
-      tripTitle: "Lisbon", destination: null, startsOn: null, endsOn: null,
-      ownerHouseholdName: "Alpha", role: "viewer" as const, expiresAt: "x",
+      tripTitle: "Lisbon",
+      destination: null,
+      startsOn: null,
+      endsOn: null,
+      ownerHouseholdName: "Alpha",
+      role: "viewer" as const,
+      expiresAt: "x",
     });
     const { unmount } = render(
-      <TripInviteLanding token="t" api={{ tripInvites: { preview, redeem: vi.fn() } } as never} navigate={navigate} />,
+      <TripInviteLanding
+        token="t"
+        api={{ tripInvites: { preview, redeem: vi.fn() } } as never}
+        navigate={navigate}
+      />,
     );
     await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
     expect(window.sessionStorage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
@@ -613,11 +822,23 @@ describe("review finding 9: a trip invite survives signing in", () => {
     unmount();
 
     // Invalid.
-    window.sessionStorage.setItem(PENDING_TRIP_INVITE_KEY, JSON.stringify({ token: "t", expiresAt: Date.now() + 60_000 }));
+    window.sessionStorage.setItem(
+      PENDING_TRIP_INVITE_KEY,
+      JSON.stringify({ token: "t", expiresAt: Date.now() + 60_000 }),
+    );
     render(
       <TripInviteLanding
         token="t"
-        api={{ tripInvites: { preview: async () => { throw new ApiError("404", 404); }, redeem: vi.fn() } } as never}
+        api={
+          {
+            tripInvites: {
+              preview: async () => {
+                throw new ApiError("404", 404);
+              },
+              redeem: vi.fn(),
+            },
+          } as never
+        }
       />,
     );
     expect(await screen.findByText("This trip invite is no longer valid")).toBeInTheDocument();
@@ -633,15 +854,26 @@ describe("re-review 4: optimistic sharing state never resurrects after refreshes
   });
 
   it("Shared -> local unshare -> refresh Private -> refresh Shared shows Shared", async () => {
-    const setSharing = vi.fn(async (_id: string, s: Sharing) => booking({ ...s, ownedByViewer: true }));
+    const setSharing = vi.fn(async (_id: string, s: Sharing) =>
+      booking({ ...s, ownedByViewer: true }),
+    );
     const api = { bookings: { setSharing } } as never;
-    const sharedState = { visibility: "shared" as const, shareCost: true, shareConfirmation: false };
+    const sharedState = {
+      visibility: "shared" as const,
+      shareCost: true,
+      shareConfirmation: false,
+    };
     const { rerender } = render(<BookingSharingControl {...props(sharedState)} api={api} />);
     await userEvent.click(screen.getByRole("switch"));
     await waitFor(() => expect(setSharing).toHaveBeenCalled());
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
 
-    rerender(<BookingSharingControl {...props({ visibility: "private", shareCost: false, shareConfirmation: false })} api={api} />);
+    rerender(
+      <BookingSharingControl
+        {...props({ visibility: "private", shareCost: false, shareConfirmation: false })}
+        api={api}
+      />,
+    );
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
 
     rerender(<BookingSharingControl {...props(sharedState)} api={api} />);
@@ -651,12 +883,21 @@ describe("re-review 4: optimistic sharing state never resurrects after refreshes
 
   it("ignores a setSharing response that arrives after the props refreshed", async () => {
     let resolve!: (b: Booking) => void;
-    const setSharing = vi.fn(() => new Promise<Booking>((r) => { resolve = r; }));
+    const setSharing = vi.fn(
+      () =>
+        new Promise<Booking>((r) => {
+          resolve = r;
+        }),
+    );
     const api = { bookings: { setSharing } } as never;
-    const { rerender } = render(<BookingSharingControl {...props({ visibility: "private" })} api={api} />);
+    const { rerender } = render(
+      <BookingSharingControl {...props({ visibility: "private" })} api={api} />,
+    );
     await userEvent.click(screen.getByRole("switch"));
     // A refresh lands first: someone else shared it with the cost.
-    rerender(<BookingSharingControl {...props({ visibility: "shared", shareCost: true })} api={api} />);
+    rerender(
+      <BookingSharingControl {...props({ visibility: "shared", shareCost: true })} api={api} />,
+    );
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
     // Then the stale response arrives.
     resolve(booking({ visibility: "shared", shareCost: false, shareConfirmation: false }));
@@ -668,21 +909,46 @@ describe("re-review 4: optimistic sharing state never resurrects after refreshes
 describe("final review 4: a same-value refresh still invalidates a stale in-flight response", () => {
   it("Private -> share (delayed) -> moderator unshares -> refresh is Private again -> stale Shared response is ignored", async () => {
     let resolve!: (b: Booking) => void;
-    const setSharing = vi.fn(() => new Promise<Booking>((r) => { resolve = r; }));
+    const setSharing = vi.fn(
+      () =>
+        new Promise<Booking>((r) => {
+          resolve = r;
+        }),
+    );
     const api = { bookings: { setSharing } } as never;
-    const priv = booking({ visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true });
+    const priv = booking({
+      visibility: "private",
+      shareCost: false,
+      shareConfirmation: false,
+      ownedByViewer: true,
+    });
     const { rerender } = render(
-      <BookingSharingControl booking={priv} api={api} householdName="Alpha" canWrite refreshVersion={1} />,
+      <BookingSharingControl
+        booking={priv}
+        api={api}
+        householdName="Alpha"
+        canWrite
+        refreshVersion={1}
+      />,
     );
     await userEvent.click(screen.getByRole("switch"));
-    expect(setSharing).toHaveBeenCalledWith("b1", { visibility: "shared", shareCost: false, shareConfirmation: false });
+    expect(setSharing).toHaveBeenCalledWith("b1", {
+      visibility: "shared",
+      shareCost: false,
+      shareConfirmation: false,
+    });
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
 
     // The share committed, a moderator un-shared it, and the parent's reload
     // came back with the SAME values the control started from.
     rerender(
       <BookingSharingControl
-        booking={booking({ visibility: "private", shareCost: false, shareConfirmation: false, ownedByViewer: true })}
+        booking={booking({
+          visibility: "private",
+          shareCost: false,
+          shareConfirmation: false,
+          ownedByViewer: true,
+        })}
         api={api}
         householdName="Alpha"
         canWrite
@@ -692,14 +958,26 @@ describe("final review 4: a same-value refresh still invalidates a stale in-flig
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
 
     // The delayed response for the superseded share finally lands.
-    resolve(booking({ visibility: "shared", shareCost: false, shareConfirmation: false, ownedByViewer: true }));
+    resolve(
+      booking({
+        visibility: "shared",
+        shareCost: false,
+        shareConfirmation: false,
+        ownedByViewer: true,
+      }),
+    );
     await waitFor(() => expect(screen.getByRole("switch")).not.toBeDisabled());
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
   });
 
   it("without a refresh, the canonical response is still applied", async () => {
     let resolve!: (b: Booking) => void;
-    const setSharing = vi.fn(() => new Promise<Booking>((r) => { resolve = r; }));
+    const setSharing = vi.fn(
+      () =>
+        new Promise<Booking>((r) => {
+          resolve = r;
+        }),
+    );
     render(
       <BookingSharingControl
         booking={booking({ visibility: "private", ownedByViewer: true })}
@@ -710,7 +988,14 @@ describe("final review 4: a same-value refresh still invalidates a stale in-flig
       />,
     );
     await userEvent.click(screen.getByRole("switch"));
-    resolve(booking({ visibility: "shared", shareCost: false, shareConfirmation: false, ownedByViewer: true }));
+    resolve(
+      booking({
+        visibility: "shared",
+        shareCost: false,
+        shareConfirmation: false,
+        ownedByViewer: true,
+      }),
+    );
     await waitFor(() => expect(screen.getByRole("switch")).not.toBeDisabled());
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
   });

@@ -9,13 +9,7 @@ import { formatMoney } from "../lib/money.js";
  * records indent under their label. Deep or exotic leaves fall back to
  * compact JSON so nothing is silently dropped.
  */
-export function StructuredDetails({
-  value,
-  omit = [],
-}: {
-  value: unknown;
-  omit?: string[];
-}) {
+export function StructuredDetails({ value, omit = [] }: { value: unknown; omit?: string[] }) {
   const entries = presentEntries(value, omit);
   if (entries.length === 0) return null;
   return <EntryList entries={entries} depth={0} />;
@@ -29,10 +23,7 @@ function presentEntries(value: unknown, omit: string[]): Entry[] {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return [];
   return Object.entries(value as Record<string, unknown>).filter(
     ([key, entryValue]) =>
-      !omit.includes(key) &&
-      entryValue !== null &&
-      entryValue !== undefined &&
-      entryValue !== "",
+      !omit.includes(key) && entryValue !== null && entryValue !== undefined && entryValue !== "",
   );
 }
 
@@ -52,9 +43,7 @@ function EntryList({ entries, depth }: { entries: Entry[]; depth: number }) {
           <dt style={{ color: "color-mix(in srgb, var(--color-text) 55%, transparent)" }}>
             {humanizeKey(key)}
           </dt>
-          <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
-            {renderValue(key, value, depth)}
-          </dd>
+          <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{renderValue(key, value, depth)}</dd>
         </Fragment>
       ))}
     </dl>

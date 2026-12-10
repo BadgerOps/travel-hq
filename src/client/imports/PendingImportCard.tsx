@@ -4,11 +4,7 @@ import { Plus, Tray } from "@phosphor-icons/react";
 import { Link } from "wouter";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import { useCanWrite } from "../api/identity.js";
-import type {
-  ImportReviewResult,
-  PendingImportDraft,
-  Trip,
-} from "../api/types.js";
+import type { ImportReviewResult, PendingImportDraft, Trip } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { CreateImportedTripDialog } from "./CreateImportedTripDialog.js";
 import { DuplicateNotice } from "./DuplicateNotice.js";
@@ -42,28 +38,31 @@ export function PendingImportCard({
 
   const hasExternalTrips = existingTrips !== undefined;
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setError(null);
-    try {
-      const [pendingResult, tripsResult] = await Promise.allSettled([
-        api.imports.pending(),
-        !hasExternalTrips ? api.trips.list() : Promise.resolve([]),
-      ]);
-      if (pendingResult.status === "rejected") throw pendingResult.reason;
-      if (!signal?.aborted) {
-        setDrafts(pendingResult.value);
-        if (!hasExternalTrips) {
-          setTrips(
-            tripsResult.status === "fulfilled"
-              ? tripsResult.value.filter((trip) => trip.status !== "cancelled")
-              : [],
-          );
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setError(null);
+      try {
+        const [pendingResult, tripsResult] = await Promise.allSettled([
+          api.imports.pending(),
+          !hasExternalTrips ? api.trips.list() : Promise.resolve([]),
+        ]);
+        if (pendingResult.status === "rejected") throw pendingResult.reason;
+        if (!signal?.aborted) {
+          setDrafts(pendingResult.value);
+          if (!hasExternalTrips) {
+            setTrips(
+              tripsResult.status === "fulfilled"
+                ? tripsResult.value.filter((trip) => trip.status !== "cancelled")
+                : [],
+            );
+          }
         }
+      } catch (err) {
+        if (!signal?.aborted) setError(errorMessage(err));
       }
-    } catch (err) {
-      if (!signal?.aborted) setError(errorMessage(err));
-    }
-  }, [api, hasExternalTrips]);
+    },
+    [api, hasExternalTrips],
+  );
 
   useEffect(() => {
     if (!canWrite) return;
@@ -77,7 +76,9 @@ export function PendingImportCard({
     return error ? (
       <article className="card" style={{ alignItems: "flex-start" }}>
         <span className="card-title">Pending imports unavailable</span>
-        <p className="warning" role="alert" style={{ margin: 0 }}>{error}</p>
+        <p className="warning" role="alert" style={{ margin: 0 }}>
+          {error}
+        </p>
         <button type="button" className="btn btn-secondary" onClick={() => void load()}>
           Try again
         </button>
@@ -86,21 +87,18 @@ export function PendingImportCard({
   }
   if (drafts.length === 0) return null;
 
-  const availableTrips = (existingTrips ?? trips)
-    .filter((trip) => trip.status !== "cancelled");
+  const availableTrips = (existingTrips ?? trips).filter((trip) => trip.status !== "cancelled");
   const selectedDrafts = drafts.filter((draft) => selected.includes(draft.id));
 
   function toggle(id: string) {
     setSelected((current) =>
-      current.includes(id)
-        ? current.filter((selectedId) => selectedId !== id)
-        : [...current, id],
+      current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id],
     );
   }
 
   function created(result: ImportReviewResult) {
-    setDrafts((current) =>
-      current?.filter((draft) => !result.acceptedDraftIds.includes(draft.id)) ?? [],
+    setDrafts(
+      (current) => current?.filter((draft) => !result.acceptedDraftIds.includes(draft.id)) ?? [],
     );
     setSelected([]);
     setCreating(false);
@@ -117,8 +115,8 @@ export function PendingImportCard({
     setConflicted(false);
     try {
       const result = await api.imports.accept(selected, tripId, allowDuplicates);
-      setDrafts((current) =>
-        current?.filter((draft) => !result.acceptedDraftIds.includes(draft.id)) ?? [],
+      setDrafts(
+        (current) => current?.filter((draft) => !result.acceptedDraftIds.includes(draft.id)) ?? [],
       );
       setSelected([]);
     } catch (err) {
@@ -230,7 +228,9 @@ export function PendingImportCard({
                 >
                   <option value="">Choose a trip</option>
                   {availableTrips.map((trip) => (
-                    <option key={trip.id} value={trip.id}>{trip.title}</option>
+                    <option key={trip.id} value={trip.id}>
+                      {trip.title}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -268,5 +268,5 @@ export function PendingImportCard({
 function formatRange(draft: PendingImportDraft): string {
   return draft.localEndsOn && draft.localEndsOn !== draft.localStartsOn
     ? `${draft.localStartsOn} – ${draft.localEndsOn}`
-    : draft.localStartsOn ?? "";
+    : (draft.localStartsOn ?? "");
 }

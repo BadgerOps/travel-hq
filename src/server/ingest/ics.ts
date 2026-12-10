@@ -149,7 +149,9 @@ function zonedToUtc(
     hourCycle: "h23",
   });
   for (let i = 0; i < 3; i++) {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+    const parts = Object.fromEntries(
+      formatter.formatToParts(new Date(guess)).map((p) => [p.type, p.value]),
+    );
     const rendered = Date.UTC(
       Number(parts.year),
       Number(parts.month) - 1,

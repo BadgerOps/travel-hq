@@ -2,10 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { EXTRACTED_JSON_SCHEMA, ExtractionError, validateExtracted } from "./extracted.js";
 import type { ExtractedBooking } from "./extracted.js";
 import { anthropicApiKeyRef } from "../repos/household-settings.js";
-import type {
-  AiProvider,
-  IngestHouseholdSettings,
-} from "../repos/household-settings.js";
+import type { AiProvider, IngestHouseholdSettings } from "../repos/household-settings.js";
 import type { HouseholdCipher } from "../crypto/envelope.js";
 import { DEFAULT_WORKERS_AI_MAX_TOKENS } from "../../shared/workers-ai-models.js";
 
@@ -19,9 +16,7 @@ export type ExtractionAi = {
     model: string,
     inputs: {
       messages: { role: "system" | "user"; content: string }[];
-      response_format:
-        | { type: "json_schema"; json_schema: unknown }
-        | { type: "json_object" };
+      response_format: { type: "json_schema"; json_schema: unknown } | { type: "json_object" };
       max_tokens: number;
     },
   ): Promise<unknown>;
@@ -141,7 +136,9 @@ export class AnthropicProvider implements ExtractionProvider {
     }
 
     const text = message.content
-      .filter((block): block is { type: string; text: string } => block.type === "text" && !!block.text)
+      .filter(
+        (block): block is { type: string; text: string } => block.type === "text" && !!block.text,
+      )
       .map((block) => block.text)
       .join("");
     if (text === "") {
@@ -218,12 +215,14 @@ function workersPayload(result: unknown, model: string, maxTokens?: number): unk
   // `response` field and the OpenAI-compatible chat-completions envelope, so
   // the choices metadata (refusal, finish_reason) applies to whichever field
   // carried the payload.
-  const choices = (result as {
-    choices?: Array<{
-      finish_reason?: unknown;
-      message?: { content?: unknown; reasoning?: unknown; refusal?: unknown };
-    }>;
-  }).choices;
+  const choices = (
+    result as {
+      choices?: Array<{
+        finish_reason?: unknown;
+        message?: { content?: unknown; reasoning?: unknown; refusal?: unknown };
+      }>;
+    }
+  ).choices;
 
   let payload: unknown;
   if ("response" in result) {
@@ -296,12 +295,12 @@ function parseWorkersJson(payload: unknown): unknown {
 }
 
 function isResponseEnvelope(value: unknown): boolean {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && "bookings" in value;
+  return (
+    value !== null && typeof value === "object" && !Array.isArray(value) && "bookings" in value
+  );
 }
 
-type JsonAttempt =
-  | { ok: true; value: unknown }
-  | { ok: false };
+type JsonAttempt = { ok: true; value: unknown } | { ok: false };
 
 function tryParseJson(value: string): JsonAttempt {
   try {

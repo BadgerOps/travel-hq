@@ -19,11 +19,7 @@ import type {
   Trip,
   TripRollup,
 } from "../api/types.js";
-import {
-  formatBookingWhen,
-  formatDayLabel,
-  formatLongDate,
-} from "../lib/dates.js";
+import { formatBookingWhen, formatDayLabel, formatLongDate } from "../lib/dates.js";
 import { formatMoney } from "../lib/money.js";
 import { errorMessage } from "../lib/errors.js";
 import { passportStatus, passportWarningText } from "../lib/passport.js";
@@ -252,7 +248,11 @@ export function OverviewTab({
                     people={people}
                     api={api}
                     busy={busyId === b.id}
-                    onBook={onStatusChanged && b.ownedByViewer !== false ? () => void book(b.id) : undefined}
+                    onBook={
+                      onStatusChanged && b.ownedByViewer !== false
+                        ? () => void book(b.id)
+                        : undefined
+                    }
                     onBookingClick={onBookingClick}
                     collaborative={collaborative}
                     householdName={householdName}
@@ -284,12 +284,7 @@ export function OverviewTab({
             <h6 className="card-kicker">Travelers</h6>
             <div>
               {travelers.map((p) => (
-                <RailPerson
-                  key={p.id}
-                  person={p}
-                  arrivalOn={trip.startsOn}
-                  today={today}
-                />
+                <RailPerson key={p.id} person={p} arrivalOn={trip.startsOn} today={today} />
               ))}
             </div>
             {onOpenTab && (
@@ -316,9 +311,7 @@ export function OverviewTab({
                 return (
                   <div
                     key={item.id}
-                    className={
-                      done ? "rail-check-row rail-check-row--done" : "rail-check-row"
-                    }
+                    className={done ? "rail-check-row rail-check-row--done" : "rail-check-row"}
                   >
                     <Box size={14} />
                     <span className="rail-check-label">{item.label}</span>
@@ -346,10 +339,7 @@ export function OverviewTab({
               {cardsEnabled && rollup.points.length > 0 && (
                 <span className="stat-note">
                   {" "}
-                  +{" "}
-                  {rollup.points
-                    .map((p) => `${number.format(p.used)} ${p.program}`)
-                    .join(", ")}
+                  + {rollup.points.map((p) => `${number.format(p.used)} ${p.program}`).join(", ")}
                 </span>
               )}
             </div>
@@ -420,7 +410,7 @@ function bookingHighlights(booking: Booking): string[] {
 
 function detailRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
+    ? (value as Record<string, unknown>)
     : {};
 }
 
@@ -428,7 +418,10 @@ function usefulLocation(title: string, location: string | null): string | undefi
   const value = location?.trim();
   if (!value) return undefined;
   const normalizedTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  const normalizedLocation = value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normalizedLocation = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
   return normalizedLocation !== "" && !normalizedTitle.includes(normalizedLocation)
     ? truncate(value)
     : undefined;
@@ -562,9 +555,7 @@ function BookingRow({
               Confirmation{" "}
               <MaskedValue
                 masked={b.confirmationNumberMasked}
-                onReveal={async () =>
-                  (await api.trips.revealConfirmation(trip.id, b.id)).value
-                }
+                onReveal={async () => (await api.trips.revealConfirmation(trip.id, b.id)).value}
               />
             </span>
           )}
@@ -636,10 +627,7 @@ function DayRow({
             const Icon = ICONS[b.kind] ?? Ticket;
             const amber = b.status !== "booked";
             return (
-              <span
-                key={b.id}
-                className={amber ? "trip-day-item warning" : "trip-day-item"}
-              >
+              <span key={b.id} className={amber ? "trip-day-item warning" : "trip-day-item"}>
                 <Icon size={12} />
                 {b.title}
               </span>
@@ -689,9 +677,7 @@ function RailPerson({
         ) : status.kind === "none" || !status.expiry ? (
           <div className="card-meta">No passport on file</div>
         ) : (
-          <div className="card-meta">
-            Passport expires {formatCalendarDate(status.expiry)}
-          </div>
+          <div className="card-meta">Passport expires {formatCalendarDate(status.expiry)}</div>
         )}
       </div>
     </div>
@@ -736,9 +722,7 @@ function mergeTripDays(
   const byDate = new Map(itinerary.map((d) => [d.date, d.bookings]));
   const dates = new Set(itinerary.map((d) => d.date));
   for (const date of tripDateRange(trip)) dates.add(date);
-  return [...dates]
-    .sort()
-    .map((date) => ({ date, bookings: byDate.get(date) ?? [] }));
+  return [...dates].sort().map((date) => ({ date, bookings: byDate.get(date) ?? [] }));
 }
 
 function tripDateRange(trip: Trip): string[] {

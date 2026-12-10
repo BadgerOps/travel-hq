@@ -56,7 +56,9 @@ export function SharingSlider({
       role="switch"
       aria-checked={shared}
       aria-label={`Visibility: ${label}`}
-      title={shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`}
+      title={
+        shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`
+      }
       className={`sharing-switch vis-slider${shared ? " is-shared" : " is-private"}`}
       disabled={disabled}
       onClick={() => set({ visibility: shared ? "private" : "shared" })}
@@ -233,7 +235,9 @@ export function BookingSharingControl({
   );
 }
 
-function sharingOf(booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">): Sharing {
+function sharingOf(
+  booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">,
+): Sharing {
   const visibility = booking.visibility ?? "private";
   return {
     visibility,

@@ -114,7 +114,11 @@ export function Dialog({
           <h4 id={titleId} className="dialog-title" style={{ margin: 0 }}>
             {title}
           </h4>
-          {subtitle && <span className="text-muted" style={{ fontSize: 12 }}>{subtitle}</span>}
+          {subtitle && (
+            <span className="text-muted" style={{ fontSize: 12 }}>
+              {subtitle}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-ghost"

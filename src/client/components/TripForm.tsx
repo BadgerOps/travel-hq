@@ -220,9 +220,7 @@ export function TripForm({
         </div>
 
         <div className="field">
-          <label htmlFor="tf-photo-file">
-            Upload cover photo
-          </label>
+          <label htmlFor="tf-photo-file">Upload cover photo</label>
           <input
             id="tf-photo-file"
             className="input"
@@ -246,9 +244,7 @@ export function TripForm({
         </div>
 
         <div className="field">
-          <label htmlFor="tf-photo">
-            Or use an image URL
-          </label>
+          <label htmlFor="tf-photo">Or use an image URL</label>
           <input
             id="tf-photo"
             className="input"

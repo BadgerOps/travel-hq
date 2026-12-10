@@ -54,24 +54,27 @@ export function DuplicatesCard({
   const [failed, setFailed] = useState<string | null>(null);
   const canWrite = useCanWrite();
 
-  const load = useCallback(async (reportFailure = false): Promise<boolean> => {
-    const fetchDuplicates = api.trips?.duplicates;
-    // Progressive enhancement, the same guard OverviewTab applies to the
-    // itinerary strip: a harness with a partial api stub renders no card
-    // rather than throwing.
-    if (typeof fetchDuplicates !== "function") return false;
-    try {
-      setGroups((await fetchDuplicates(tripId)).groups);
-      if (reportFailure) setFailed(null);
-      return true;
-    } catch (err) {
-      // Detection is an extra, not the trip. A failure here degrades to no
-      // card — every booking is still listed by Overview and the day view.
-      setGroups([]);
-      if (reportFailure) setFailed(errorMessage(err));
-      return false;
-    }
-  }, [api, tripId]);
+  const load = useCallback(
+    async (reportFailure = false): Promise<boolean> => {
+      const fetchDuplicates = api.trips?.duplicates;
+      // Progressive enhancement, the same guard OverviewTab applies to the
+      // itinerary strip: a harness with a partial api stub renders no card
+      // rather than throwing.
+      if (typeof fetchDuplicates !== "function") return false;
+      try {
+        setGroups((await fetchDuplicates(tripId)).groups);
+        if (reportFailure) setFailed(null);
+        return true;
+      } catch (err) {
+        // Detection is an extra, not the trip. A failure here degrades to no
+        // card — every booking is still listed by Overview and the day view.
+        setGroups([]);
+        if (reportFailure) setFailed(errorMessage(err));
+        return false;
+      }
+    },
+    [api, tripId],
+  );
 
   useEffect(() => {
     void reloadKey;
@@ -111,7 +114,10 @@ export function DuplicatesCard({
         <div
           role="status"
           className="card"
-          style={{ border: "1px solid color-mix(in srgb, var(--color-warn) 60%, transparent)", marginBottom: 20 }}
+          style={{
+            border: "1px solid color-mix(in srgb, var(--color-warn) 60%, transparent)",
+            marginBottom: 20,
+          }}
         >
           <div className="dup-card-row">
             <div className="card-meta warning">
@@ -173,11 +179,7 @@ export function DuplicatesCard({
             </div>
           ) : null}
           <div className="dialog-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setReviewing(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={() => setReviewing(false)}>
               Done
             </button>
           </div>
@@ -255,10 +257,14 @@ function DuplicateGroupReview({
           type="button"
           className="btn btn-primary"
           disabled={busy}
-          onClick={() => onMerge(keepId, ids.filter((id) => id !== keepId))}
+          onClick={() =>
+            onMerge(
+              keepId,
+              ids.filter((id) => id !== keepId),
+            )
+          }
         >
-          Keep selected, merge {ids.length - 1}{" "}
-          {ids.length - 1 === 1 ? "other" : "others"}
+          Keep selected, merge {ids.length - 1} {ids.length - 1 === 1 ? "other" : "others"}
         </button>
       </div>
     </section>

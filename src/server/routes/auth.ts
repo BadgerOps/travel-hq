@@ -2,7 +2,13 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../index.js";
 import { SessionStore, SESSION_TTL_MS } from "../repos/session.js";
-import { OIDC_STATE_COOKIE, SESSION_COOKIE, clearCookie, readCookie, setCookie } from "../oidc/cookies.js";
+import {
+  OIDC_STATE_COOKIE,
+  SESSION_COOKIE,
+  clearCookie,
+  readCookie,
+  setCookie,
+} from "../oidc/cookies.js";
 import { appOrigin, googleEnabled } from "../oidc/config.js";
 import { passesCsrfCheck } from "../oidc/csrf.js";
 import { isJsonAction } from "./request.js";
@@ -64,7 +70,12 @@ function escapeHtml(text: string): string {
 }
 
 /** A tiny self-contained page. Only fixed strings from this file are interpolated. */
-function page(c: Context<AppEnv>, status: 400 | 401 | 403 | 404, title: string, body: string): Response {
+function page(
+  c: Context<AppEnv>,
+  status: 400 | 401 | 403 | 404,
+  title: string,
+  body: string,
+): Response {
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -116,7 +127,12 @@ authRoutes.get("/auth/google/start", async (c) => {
   const google = requireGoogle(c);
   if (!google) return c.notFound();
   if (c.req.query("invite") !== undefined) {
-    return page(c, 400, "Open the invite link itself", "Invite links must be opened exactly as they were sent, so Travel HQ can read the invite without putting it in a web address. Open the link again, or ask for a new one.");
+    return page(
+      c,
+      400,
+      "Open the invite link itself",
+      "Invite links must be opened exactly as they were sent, so Travel HQ can read the invite without putting it in a web address. Open the link again, or ask for a new one.",
+    );
   }
   return c.redirect(await beginSignIn(c, google, { next: c.req.query("next") }), 302);
 });
@@ -134,7 +150,8 @@ authRoutes.post("/auth/google/start", async (c) => {
   if (!passesCsrfCheck(c.req.raw, appOrigin(c.env, c.req.raw))) {
     return c.json({ error: "Cross-site request refused" }, 403);
   }
-  if (!isJsonAction(c.req.raw)) return c.json({ error: "This endpoint requires application/json" }, 415);
+  if (!isJsonAction(c.req.raw))
+    return c.json({ error: "This endpoint requires application/json" }, 415);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -142,7 +159,10 @@ authRoutes.post("/auth/google/start", async (c) => {
     return c.json({ error: "Invalid JSON" }, 400);
   }
   const { invite, next } = (body ?? {}) as { invite?: unknown; next?: unknown };
-  if (invite !== undefined && (typeof invite !== "string" || invite.length === 0 || invite.length > 256)) {
+  if (
+    invite !== undefined &&
+    (typeof invite !== "string" || invite.length === 0 || invite.length > 256)
+  ) {
     return c.json({ error: "Invalid invite" }, 400);
   }
   return c.json({ url: await beginSignIn(c, google, { ...(invite ? { invite } : {}), next }) });
@@ -154,15 +174,28 @@ authRoutes.get("/auth/google/callback", async (c) => {
 
   let state: Awaited<ReturnType<typeof readState>>;
   try {
-    state = await readState(readCookie(c.req.raw, OIDC_STATE_COOKIE), await stateSigningKey(google.clientSecret));
+    state = await readState(
+      readCookie(c.req.raw, OIDC_STATE_COOKIE),
+      await stateSigningKey(google.clientSecret),
+    );
   } catch {
-    return page(c, 400, "Sign-in expired", "That sign-in attempt expired or did not start here. Start again.");
+    return page(
+      c,
+      400,
+      "Sign-in expired",
+      "That sign-in attempt expired or did not start here. Start again.",
+    );
   }
   if (c.req.query("error")) {
     return page(c, 401, "Sign-in cancelled", "Google did not complete the sign-in.");
   }
   if (!stateMatches(state.state, c.req.query("state"))) {
-    return page(c, 400, "Sign-in expired", "That sign-in attempt expired or did not start here. Start again.");
+    return page(
+      c,
+      400,
+      "Sign-in expired",
+      "That sign-in attempt expired or did not start here. Start again.",
+    );
   }
   const code = c.req.query("code");
   if (!code) return page(c, 400, "Sign-in failed", "Google returned no authorization code.");
@@ -171,14 +204,29 @@ authRoutes.get("/auth/google/callback", async (c) => {
   let identity: Awaited<ReturnType<typeof verifyIdToken>>;
   try {
     const idToken = await exchangeCode(
-      { clientId: google.clientId, clientSecret: google.clientSecret, code, verifier: state.verifier, redirectUri: redirectUri(c) },
+      {
+        clientId: google.clientId,
+        clientSecret: google.clientSecret,
+        code,
+        verifier: state.verifier,
+        redirectUri: redirectUri(c),
+      },
       deps,
     );
-    identity = await verifyIdToken(idToken, { clientId: google.clientId, nonce: state.nonce }, deps);
+    identity = await verifyIdToken(
+      idToken,
+      { clientId: google.clientId, nonce: state.nonce },
+      deps,
+    );
   } catch (err) {
     if (err instanceof OidcError) {
       c.get("logger").info("oidc_rejected", { errorClass: "OidcError" });
-      return page(c, 401, "Sign-in failed", "Google sign-in could not be verified. Make sure your Google account's email is verified, then try again.");
+      return page(
+        c,
+        401,
+        "Sign-in failed",
+        "Google sign-in could not be verified. Make sure your Google account's email is verified, then try again.",
+      );
     }
     throw err;
   }
@@ -196,9 +244,14 @@ authRoutes.get("/auth/google/callback", async (c) => {
     return page(c, 403, refusal.title, refusal.body);
   }
 
-  const session = await new SessionStore(c.get("db")).create(result.userId, result.activeHouseholdId);
+  const session = await new SessionStore(c.get("db")).create(
+    result.userId,
+    result.activeHouseholdId,
+  );
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
-  c.header("Set-Cookie", setCookie(SESSION_COOKIE, session.token, SESSION_TTL_MS / 1000), { append: true });
+  c.header("Set-Cookie", setCookie(SESSION_COOKIE, session.token, SESSION_TTL_MS / 1000), {
+    append: true,
+  });
   return c.redirect(safeNextPath(state.next), 302);
 });
 

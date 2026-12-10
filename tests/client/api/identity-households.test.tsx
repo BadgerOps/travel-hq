@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useEffect } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { ApiError, getActiveHousehold, setActiveHousehold } from "../../../src/client/api/client.js";
+import {
+  ApiError,
+  getActiveHousehold,
+  setActiveHousehold,
+} from "../../../src/client/api/client.js";
 import type { HouseholdEntry } from "../../../src/client/api/client.js";
 import {
   IdentityProvider,
@@ -18,12 +22,15 @@ afterEach(() => {
   setActiveHousehold(null);
 });
 
-function makeApi(households: HouseholdEntry[] | Error, me: () => Promise<unknown> = async () => ({
-  userId: "u1",
-  email: "ava@example.com",
-  householdId: getActiveHousehold(),
-  role: "owner",
-})) {
+function makeApi(
+  households: HouseholdEntry[] | Error,
+  me: () => Promise<unknown> = async () => ({
+    userId: "u1",
+    email: "ava@example.com",
+    householdId: getActiveHousehold(),
+    role: "owner",
+  }),
+) {
   return {
     me: vi.fn(me),
     households: {
@@ -50,7 +57,9 @@ function Probe() {
       <span data-testid="active">{activeHouseholdId ?? "none"}</span>
       <span data-testid="identity">{identity?.householdId ?? "none"}</span>
       <span data-testid="count">{households.length}</span>
-      <button type="button" onClick={() => void switchHousehold("hh-b")}>switch</button>
+      <button type="button" onClick={() => void switchHousehold("hh-b")}>
+        switch
+      </button>
     </div>
   );
 }
@@ -71,7 +80,11 @@ describe("chooseHousehold", () => {
 describe("IdentityProvider household resolution", () => {
   it("auto-selects a sole household and only then fetches /api/me with it", async () => {
     const api = makeApi([{ ...A, active: true }]);
-    render(<IdentityProvider api={api as never}><Probe /></IdentityProvider>);
+    render(
+      <IdentityProvider api={api as never}>
+        <Probe />
+      </IdentityProvider>,
+    );
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("ready"));
     expect(screen.getByTestId("active")).toHaveTextContent("hh-a");
     expect(screen.getByTestId("identity")).toHaveTextContent("hh-a");
@@ -82,7 +95,11 @@ describe("IdentityProvider household resolution", () => {
     let release!: (rows: HouseholdEntry[]) => void;
     const api = makeApi([A, B]);
     api.households.list.mockImplementation(() => new Promise((r) => (release = r)));
-    render(<IdentityProvider api={api as never}><Probe /></IdentityProvider>);
+    render(
+      <IdentityProvider api={api as never}>
+        <Probe />
+      </IdentityProvider>,
+    );
     expect(screen.queryByTestId("status")).not.toBeInTheDocument();
     expect(api.me).not.toHaveBeenCalled();
     await act(async () => release([A, B]));
@@ -93,7 +110,11 @@ describe("IdentityProvider household resolution", () => {
     setActiveHousehold("hh-a");
     const api = makeApi([A, B]);
     mounts = 0;
-    render(<IdentityProvider api={api as never}><Probe /></IdentityProvider>);
+    render(
+      <IdentityProvider api={api as never}>
+        <Probe />
+      </IdentityProvider>,
+    );
     await waitFor(() => expect(screen.getByTestId("identity")).toHaveTextContent("hh-a"));
     const before = mounts;
     await act(async () => screen.getByText("switch").click());
@@ -105,14 +126,22 @@ describe("IdentityProvider household resolution", () => {
 
   it("reports signedOut on a 401 and noHousehold on an empty list", async () => {
     const signedOut = makeApi(new ApiError("x", 401));
-    const { unmount } = render(<IdentityProvider api={signedOut as never}><Probe /></IdentityProvider>);
+    const { unmount } = render(
+      <IdentityProvider api={signedOut as never}>
+        <Probe />
+      </IdentityProvider>,
+    );
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("signedOut"));
     unmount();
 
     const empty = makeApi([], async () => {
       throw new ApiError("x", 403, "No household");
     });
-    render(<IdentityProvider api={empty as never}><Probe /></IdentityProvider>);
+    render(
+      <IdentityProvider api={empty as never}>
+        <Probe />
+      </IdentityProvider>,
+    );
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("noHousehold"));
   });
 });
@@ -121,14 +150,19 @@ describe("AuthGate", () => {
   it("shows a Google sign-in link that returns to the current page when signed out", async () => {
     window.history.pushState({}, "", "/trips/t1?tab=days");
     render(
-      <IdentityProvider api={makeApi(new ApiError("x", 401, undefined, undefined, "google")) as never}>
+      <IdentityProvider
+        api={makeApi(new ApiError("x", 401, undefined, undefined, "google")) as never}
+      >
         <AuthGate>
           <p>app</p>
         </AuthGate>
       </IdentityProvider>,
     );
     const link = await screen.findByRole("link", { name: "Sign in with Google" });
-    expect(link).toHaveAttribute("href", `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=days")}`);
+    expect(link).toHaveAttribute(
+      "href",
+      `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=days")}`,
+    );
     expect(screen.queryByText("app")).not.toBeInTheDocument();
     window.history.pushState({}, "", "/");
   });

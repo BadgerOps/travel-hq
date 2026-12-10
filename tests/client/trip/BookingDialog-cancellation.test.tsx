@@ -41,8 +41,16 @@ const RESERVE = card("c-reserve", "Sapphire Reserve", {
   rentalCdw: "primary",
   perks: [
     {
-      id: "k1", cardId: "c-reserve", name: "Travel earn", kind: "multiplier", valueCents: null,
-      multiplier: 3, category: "travel", cadence: "annual", resetMonthDay: null, usedAt: null,
+      id: "k1",
+      cardId: "c-reserve",
+      name: "Travel earn",
+      kind: "multiplier",
+      valueCents: null,
+      multiplier: 3,
+      category: "travel",
+      cadence: "annual",
+      resetMonthDay: null,
+      usedAt: null,
       usedThisPeriod: false,
     },
   ],
@@ -51,7 +59,11 @@ const PLAIN = card("c-plain", "Plain card");
 
 function makeApi(cards: unknown[] = [RESERVE, PLAIN]) {
   return {
-    trips: { createBooking: vi.fn(async (_tripId: string, _body: Record<string, unknown>) => ({ id: "b1" })) },
+    trips: {
+      createBooking: vi.fn(async (_tripId: string, _body: Record<string, unknown>) => ({
+        id: "b1",
+      })),
+    },
     bookings: {
       assignPerson: vi.fn(async () => undefined),
       unassignPerson: vi.fn(async () => undefined),
@@ -91,7 +103,14 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("creates a car booking with a deadline in the booking's zone and the suggested card when cardsEnabled is on", async () => {
     const api = makeApi();
     render(
-      <BookingDialog trip={TRIP as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        trip={TRIP as never}
+        people={[]}
+        cardsEnabled
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     await userEvent.click(screen.getByRole("radio", { name: "Car" }));
     await userEvent.type(screen.getByLabelText("Title"), "Glacier rental");
@@ -126,14 +145,26 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("sends nothing about cancellation or cards on a create that never touched them", async () => {
     const api = makeApi([]);
     render(
-      <BookingDialog trip={TRIP as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        trip={TRIP as never}
+        people={[]}
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     await userEvent.click(screen.getByRole("radio", { name: "Other" }));
     await userEvent.type(screen.getByLabelText("Title"), "Picnic");
     await userEvent.click(screen.getByRole("button", { name: "Save booking" }));
     await waitFor(() => expect(api.trips.createBooking).toHaveBeenCalledTimes(1));
     const body = api.trips.createBooking.mock.calls[0]![1];
-    for (const key of ["cancelBy", "cancelByTz", "refundability", "cancellationTerms", "paidWithCardId"]) {
+    for (const key of [
+      "cancelBy",
+      "cancelByTz",
+      "refundability",
+      "cancellationTerms",
+      "paidWithCardId",
+    ]) {
       expect(body).not.toHaveProperty(key);
     }
   });
@@ -141,7 +172,13 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("hides the payment card picker by default while keeping stored cards untouched on edit", async () => {
     const api = makeApi();
     render(
-      <BookingDialog booking={STAY as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        booking={STAY as never}
+        people={[]}
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(screen.queryByLabelText("Paid with")).not.toBeInTheDocument();
     expect(api.cards.list).not.toHaveBeenCalled();
@@ -153,7 +190,14 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("seeds an edit from the stored facts and clears them on request", async () => {
     const api = makeApi();
     render(
-      <BookingDialog booking={STAY as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        booking={STAY as never}
+        people={[]}
+        cardsEnabled
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(screen.getByRole("radio", { name: "Refundable" })).toBeChecked();
     expect(screen.getByLabelText("Free cancellation until")).toHaveValue("2026-10-07");
@@ -173,10 +217,19 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("unlinks the card only when someone chose to", async () => {
     const api = makeApi();
     render(
-      <BookingDialog booking={STAY as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        booking={STAY as never}
+        people={[]}
+        cardsEnabled
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     const picker = await screen.findByLabelText("Paid with");
-    await waitFor(() => expect(screen.getByRole("option", { name: "Plain card" })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "Plain card" })).toBeInTheDocument(),
+    );
     fireEvent.change(picker, { target: { value: "" } });
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(api.bookings.update).toHaveBeenCalledTimes(1));
@@ -189,7 +242,14 @@ describe("BookingDialog — cancellation and payment card", () => {
       throw new Error("403");
     });
     render(
-      <BookingDialog booking={STAY as never} people={[]} cardsEnabled api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        booking={STAY as never}
+        people={[]}
+        cardsEnabled
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(screen.getByLabelText("Paid with")).toHaveValue("c-plain");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -200,7 +260,13 @@ describe("BookingDialog — cancellation and payment card", () => {
   it("asks for a zone when the deadline has none to borrow", async () => {
     const api = makeApi([]);
     render(
-      <BookingDialog trip={TRIP as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        trip={TRIP as never}
+        people={[]}
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     await userEvent.click(screen.getByRole("radio", { name: "Other" }));
     await userEvent.type(screen.getByLabelText("Title"), "Picnic");
@@ -241,7 +307,13 @@ describe("BookingDialog — cancellation and payment card", () => {
       cancellationTerms: null,
     };
     render(
-      <BookingDialog draft={draft as never} people={[]} api={api as never} onSaved={vi.fn()} onClose={vi.fn()} />,
+      <BookingDialog
+        draft={draft as never}
+        people={[]}
+        api={api as never}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(screen.queryByLabelText("Paid with")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Non-refundable" }));

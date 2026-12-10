@@ -70,7 +70,11 @@ export function CardProtections({ card }: { card: Card }) {
   if (card.benefitsPhone) {
     rows.push([
       "Benefits hotline",
-      <a key="benefits-hotline" className="card-protection-hotline" href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}>
+      <a
+        key="benefits-hotline"
+        className="card-protection-hotline"
+        href={`tel:${card.benefitsPhone.replace(/[^+0-9]/g, "")}`}
+      >
         {card.benefitsPhone}
       </a>,
     ]);
@@ -151,9 +155,7 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
       const next: CardWithPerks = existing
         ? { ...existing, ...saved }
         : { ...saved, perks: [], unspentCents: 0 };
-      const merged = existing
-        ? rows.map((c) => (c.id === saved.id ? next : c))
-        : [...rows, next];
+      const merged = existing ? rows.map((c) => (c.id === saved.id ? next : c)) : [...rows, next];
       return [...merged].sort((a, b) => a.name.localeCompare(b.name));
     });
     setAddingCard(false);
@@ -166,7 +168,9 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
       (prev ?? []).map((c) => {
         if (c.id !== cardId) return c;
         const exists = c.perks.some((p) => p.id === saved.id);
-        const perks = exists ? c.perks.map((p) => (p.id === saved.id ? saved : p)) : [...c.perks, saved];
+        const perks = exists
+          ? c.perks.map((p) => (p.id === saved.id ? saved : p))
+          : [...c.perks, saved];
         return { ...c, perks, unspentCents: unspent(perks) };
       }),
     );
@@ -324,7 +328,10 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
                       ? `${number.format(card.pointsBalance)} ${card.pointsProgram}`
                       : card.pointsProgram}
                     {card.balanceUpdatedAt && (
-                      <span className="text-muted"> · updated {card.balanceUpdatedAt.slice(0, 10)}</span>
+                      <span className="text-muted">
+                        {" "}
+                        · updated {card.balanceUpdatedAt.slice(0, 10)}
+                      </span>
                     )}
                   </div>
                 )}
@@ -449,7 +456,8 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
             This permanently deletes the card
             {deletingCard.perks.length > 0 && (
               <>
-                {" "}and its {deletingCard.perks.length}{" "}
+                {" "}
+                and its {deletingCard.perks.length}{" "}
                 {deletingCard.perks.length === 1 ? "perk" : "perks"}
               </>
             )}
@@ -470,7 +478,11 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
               </button>
             ) : (
               // The second confirm: the first click only arms the button.
-              <button type="button" className="btn btn-primary" onClick={() => setDeleteArmed(true)}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setDeleteArmed(true)}
+              >
                 Delete card
               </button>
             )}
@@ -481,8 +493,8 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
       {deletingPerk && (
         <Dialog title={`Delete ${deletingPerk.perk.name}?`} onClose={closeDeleteDialogs}>
           <p style={{ margin: 0, fontSize: 13.5 }}>
-            This removes the perk from {deletingPerk.card.name}, including its used/unspent
-            history. It cannot be undone.
+            This removes the perk from {deletingPerk.card.name}, including its used/unspent history.
+            It cannot be undone.
           </p>
           <div className="dialog-actions">
             <button type="button" className="btn btn-secondary" onClick={closeDeleteDialogs}>
@@ -499,7 +511,11 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
               </button>
             ) : (
               // The second confirm: the first click only arms the button.
-              <button type="button" className="btn btn-primary" onClick={() => setDeleteArmed(true)}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setDeleteArmed(true)}
+              >
                 Delete perk
               </button>
             )}

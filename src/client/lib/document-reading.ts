@@ -31,7 +31,8 @@ export function mrzCheckDigit(value: string): string {
 }
 
 function mrzDate(value: string, kind: "dob" | "expiry", today = new Date()): string {
-  if (!/^\d{6}$/.test(value)) throw new Error("The machine-readable zone contains an invalid date.");
+  if (!/^\d{6}$/.test(value))
+    throw new Error("The machine-readable zone contains an invalid date.");
   const yy = Number(value.slice(0, 2));
   const month = Number(value.slice(2, 4));
   const day = Number(value.slice(4, 6));
@@ -78,11 +79,7 @@ export function parsePassportMrz(text: string, today = new Date()): PassportRead
     [second.slice(0, 9), second[9]!, "document number"],
     [second.slice(13, 19), second[19]!, "date of birth"],
     [second.slice(21, 27), second[27]!, "expiry date"],
-    [
-      second.slice(0, 10) + second.slice(13, 20) + second.slice(21, 43),
-      second[43]!,
-      "composite",
-    ],
+    [second.slice(0, 10) + second.slice(13, 20) + second.slice(21, 43), second[43]!, "composite"],
   ];
   const failed = checks.find(([value, digit]) => mrzCheckDigit(value) !== digit);
   if (failed) {

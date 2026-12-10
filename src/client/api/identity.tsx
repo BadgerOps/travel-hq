@@ -1,4 +1,12 @@
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { ApiError, api as defaultApi, getActiveHousehold, setActiveHousehold } from "./client.js";
 import type { HouseholdEntry } from "./client.js";
@@ -47,7 +55,10 @@ export function useHouseholds(): HouseholdState {
  * membership, else the one the server marks active (session choice or sole
  * membership), else the first. Exported for tests.
  */
-export function chooseHousehold(households: HouseholdEntry[], remembered: string | null): string | null {
+export function chooseHousehold(
+  households: HouseholdEntry[],
+  remembered: string | null,
+): string | null {
   if (remembered && households.some((h) => h.id === remembered)) return remembered;
   return households.find((h) => h.active)?.id ?? households[0]?.id ?? null;
 }
@@ -127,7 +138,9 @@ export function IdentityProvider({
   // With no remembered choice and a households API, hold the tree back until
   // one is chosen: otherwise every page fires its first requests with no
   // header, and a two-household account gets a screen of 401s.
-  const [resolved, setResolved] = useState<boolean>(!api.households || getActiveHousehold() !== null);
+  const [resolved, setResolved] = useState<boolean>(
+    !api.households || getActiveHousehold() !== null,
+  );
 
   const loadIdentity = useCallback(
     (isCancelled: () => boolean) =>
@@ -146,7 +159,8 @@ export function IdentityProvider({
           // page reports its own failure, and Home's error panel is far more
           // useful than a nav chip. These two states get their own screens.
           if (err instanceof ApiError && err.status === 401) signedOut(err);
-          else if (err instanceof ApiError && err.status === 403 && err.detail === "No household") setStatus("noHousehold");
+          else if (err instanceof ApiError && err.status === 403 && err.detail === "No household")
+            setStatus("noHousehold");
         },
       ),
     [api, signedOut],

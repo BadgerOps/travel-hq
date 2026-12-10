@@ -294,7 +294,10 @@ describe("Me — notifications", () => {
       value: { getRegistration: async () => undefined },
       configurable: true,
     });
-    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
     vi.stubGlobal("PushManager", class {});
     vi.stubGlobal("Notification", { permission: "default" });
   }
@@ -317,7 +320,10 @@ describe("Me — notifications", () => {
       configurable: true,
     });
     Object.defineProperty(navigator, "standalone", { value: false, configurable: true });
-    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
     renderMe();
     expect(await screen.findByTestId("push-install-instructions")).toHaveTextContent(
       /add to home screen/i,

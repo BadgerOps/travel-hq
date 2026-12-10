@@ -41,7 +41,9 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
     .bind("t1", "hh-a", "Glacier", now)
     .run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)")
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
     .bind("p-ava", "hh-a", "Ava", now)
     .run();
   await seedMembers(env.DB, [owner]);
@@ -81,12 +83,12 @@ describe("TripRepo date validation", () => {
   });
 
   it("rejects a date the calendar does not contain, on create as well as update", async () => {
-    await expect(
-      trips().create({ title: "Glacier", startsOn: "2026-02-30" }),
-    ).rejects.toThrow(ValidationError);
-    await expect(
-      trips().create({ title: "Glacier", endsOn: "2026-02-31" }),
-    ).rejects.toThrow(ValidationError);
+    await expect(trips().create({ title: "Glacier", startsOn: "2026-02-30" })).rejects.toThrow(
+      ValidationError,
+    );
+    await expect(trips().create({ title: "Glacier", endsOn: "2026-02-31" })).rejects.toThrow(
+      ValidationError,
+    );
 
     const trip = await trips().create({ title: "Glacier" });
     await expect(trips().update(trip.id, { startsOn: "2026-02-30" })).rejects.toThrow(
@@ -96,9 +98,7 @@ describe("TripRepo date validation", () => {
 
   it("rejects a date that is not YYYY-MM-DD, on create as well as update", async () => {
     for (const startsOn of ["10/09/2026", "next tuesday", "2026-10-09T00:00:00Z", ""]) {
-      await expect(trips().create({ title: "Glacier", startsOn })).rejects.toThrow(
-        ValidationError,
-      );
+      await expect(trips().create({ title: "Glacier", startsOn })).rejects.toThrow(ValidationError);
     }
     const trip = await trips().create({ title: "Glacier" });
     await expect(trips().update(trip.id, { endsOn: "10/09/2026" })).rejects.toThrow(
@@ -148,9 +148,9 @@ describe("ChecklistRepo due-date validation", () => {
 
   it("rejects an impossible or free-text due date", async () => {
     for (const dueOn of ["2026-02-30", "10/01/2026", "next tuesday", "2026-10-01T00:00:00Z"]) {
-      await expect(
-        checklist().create({ tripId: "t1", label: "Pack", dueOn }),
-      ).rejects.toThrow(ValidationError);
+      await expect(checklist().create({ tripId: "t1", label: "Pack", dueOn })).rejects.toThrow(
+        ValidationError,
+      );
     }
   });
 
@@ -171,9 +171,9 @@ describe("PersonRepo date validation", () => {
 
     const ava = await people().create({ displayName: "Ava", dob: "2018-04-02" });
     await expect(people().update(ava.id, { dob: "04/02/2018" })).rejects.toThrow(ValidationError);
-    await expect(
-      people().update(ava.id, { passportExpiry: "sometime in 2031" }),
-    ).rejects.toThrow(ValidationError);
+    await expect(people().update(ava.id, { passportExpiry: "sometime in 2031" })).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it("still lets a date be cleared or left absent", async () => {
