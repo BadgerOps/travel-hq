@@ -32,6 +32,7 @@ import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
 import { BillingCard } from "../settings/BillingCard.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
 import { LoadingState, StatusMessage } from "../components/StatusMessage.js";
+import { SrOnly } from "../components/SrOnly.js";
 import {
   DEFAULT_WORKERS_AI_MAX_TOKENS,
   MAX_WORKERS_AI_MAX_TOKENS,
@@ -799,18 +800,22 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                       <button
                         type="button"
                         className="ingest-row"
-                        aria-label={`View parsed data for ${email.subject || "(no subject)"}`}
                         onClick={() => setViewingEmail(email)}
                       >
                         <span className="ingest-row-top">
-                          <span className="ingest-subject">{email.subject || "(no subject)"}</span>
+                          <span className="ingest-subject">{email.subject || "(no subject)"}</span>{" "}
                           <StatusChip status={email.status} />
-                        </span>
-                        <span className="ingest-from">From {email.from}</span>
-                        {email.error && <span className="warning">{email.error}</span>}
+                        </span>{" "}
+                        <span className="ingest-from">From {email.from}</span>{" "}
+                        {email.error && (
+                          <>
+                            <span className="warning">{email.error}</span>{" "}
+                          </>
+                        )}
                         <time className="card-meta" dateTime={email.receivedAt}>
                           {new Date(email.receivedAt).toLocaleString()}
                         </time>
+                        <SrOnly>, view parsed data</SrOnly>
                       </button>
                     </article>
                   ))}

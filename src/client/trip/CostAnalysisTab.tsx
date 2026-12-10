@@ -146,7 +146,6 @@ export function CostAnalysisTab({
             <span>Filter booking breakdown</span>
             <select
               className="input"
-              aria-label="Cost day"
               value={selectedDate}
               onChange={(event) => setSelectedDate(event.target.value)}
             >

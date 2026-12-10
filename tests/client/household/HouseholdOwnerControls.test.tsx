@@ -242,7 +242,7 @@ describe("Shell account menu (#90, #91)", () => {
 
   it("shows the active household pill beside the avatar, and it opens the account menu", async () => {
     renderShell(households, { email: "ava@example.com", role: "owner", displayName: "Ava Badger" });
-    const pill = await screen.findByRole("button", { name: "Active household: Alpha (owner)" });
+    const pill = await screen.findByRole("button", { name: "Alpha owner, active household" });
     expect(pill).toHaveClass("household-pill-btn");
     expect(pill).toHaveTextContent("Alpha");
     expect(pill).toHaveTextContent("owner");
@@ -261,7 +261,7 @@ describe("Shell account menu (#90, #91)", () => {
   it("names a viewer's role on the pill", async () => {
     renderShell([{ ...households[1]!, active: true }], { email: "v@example.com", role: "viewer" });
     expect(
-      await screen.findByRole("button", { name: "Active household: Bravo (viewer)" }),
+      await screen.findByRole("button", { name: "Bravo viewer, active household" }),
     ).toBeInTheDocument();
   });
 

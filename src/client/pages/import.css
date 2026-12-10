@@ -76,8 +76,9 @@ button.import-chip--muted:hover {
 
 /* ── Dashed drop zone (upload) ─────────────────────────────────────────────
    The label wraps a visually-hidden file input: clicking anywhere browses,
-   the input keeps its "Itinerary file" accessible name, and keyboard focus
-   paints the ring on the zone via :focus-within. */
+   the input gets its accessible name from .dz-title via aria-labelledby and
+   its hint from .dz-hint via aria-describedby, and keyboard focus paints the
+   ring on the zone via :focus-within. */
 .import-dropzone {
   position: relative;
   display: flex;

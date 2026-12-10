@@ -48,6 +48,15 @@ one this file records.
   without wrapping the *Review duplicates* button, and copy, reminder,
   decision-board, sharing, calendar-feed, and test-notification actions announce
   concise polite confirmations without moving keyboard focus.
+- **Voice-control and screen-reader accessibility (WCAG 2.2 SC 2.5.3 Label in
+  Name)**: Replaced mismatched `aria-label` overrides on ten interactive
+  controls across navigation, trip overview, day-by-day date pager, cost
+  analysis, file import, email extractions, import review queue, household
+  invites, and settings with native `<label>` associations, `aria-labelledby` /
+  `aria-describedby`, and a shared `<SrOnly>` helper. Every affected control's
+  accessible name now begins with its visible label text so speech commands
+  match directly, backed by runtime `computeAccessibleName` tests and a
+  TypeScript AST guardrail in CI.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

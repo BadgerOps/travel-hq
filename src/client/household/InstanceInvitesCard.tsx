@@ -106,7 +106,6 @@ export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof default
           <input
             value={householdName}
             placeholder="e.g. The Smiths"
-            aria-label="New household name"
             onChange={(event) => setHouseholdName(event.target.value)}
           />
         </label>

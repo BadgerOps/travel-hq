@@ -11,6 +11,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
+import { SrOnly } from "../components/SrOnly.js";
 import type {
   Booking,
   ChecklistItem,
@@ -619,17 +620,18 @@ function DayRow({
 }) {
   const content = (
     <>
-      <span className="trip-day-label">{formatDayLabel(date)}</span>
+      <span className="trip-day-label">{formatDayLabel(date)}</span>{" "}
       <span className="trip-day-items">
         {bookings.length === 0 ? (
           <span className="trip-day-empty">nothing planned</span>
         ) : (
-          bookings.map((b) => {
+          bookings.map((b, index) => {
             const Icon = ICONS[b.kind] ?? Ticket;
             const amber = b.status !== "booked";
             return (
               <span key={b.id} className={amber ? "trip-day-item warning" : "trip-day-item"}>
-                <Icon size={12} />
+                {index > 0 ? " " : null}
+                <Icon size={12} aria-hidden="true" />
                 {b.title}
               </span>
             );
@@ -641,13 +643,9 @@ function DayRow({
 
   if (!onOpen) return <div className="trip-day-row">{content}</div>;
   return (
-    <button
-      type="button"
-      className="trip-day-row"
-      aria-label={`Open ${formatLongDate(date)} in the day-by-day view`}
-      onClick={onOpen}
-    >
+    <button type="button" className="trip-day-row" onClick={onOpen}>
       {content}
+      <SrOnly>, {formatLongDate(date)}, open in day-by-day view</SrOnly>
     </button>
   );
 }

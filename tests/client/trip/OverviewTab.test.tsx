@@ -143,7 +143,7 @@ describe("OverviewTab", () => {
     );
     await userEvent.click(
       await screen.findByRole("button", {
-        name: "Open Sunday, October 11 in the day-by-day view",
+        name: /^Sun 11.*Sunday, October 11, open in day-by-day view$/,
       }),
     );
     expect(onOpenTab).toHaveBeenCalledWith("days", "2026-10-11");

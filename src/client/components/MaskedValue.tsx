@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useCanReveal } from "../api/identity.js";
 import { StatusMessage } from "./StatusMessage.js";
+import { SrOnly } from "./SrOnly.js";
 
 export function MaskedValue({
   masked,
@@ -99,13 +100,12 @@ export function MaskedValue({
             ref={hideButtonRef}
             type="button"
             className="masked-hide"
-            aria-label={label ? `Hide ${label}` : "Hide value"}
             onClick={() => {
               focusTargetRef.current = "reveal";
               setRevealed(null);
             }}
           >
-            Hide
+            Hide <SrOnly>{label ?? "value"}</SrOnly>
           </button>
         </span>
       ) : !failed ? (

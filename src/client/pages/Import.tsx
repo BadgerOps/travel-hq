@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, Copy, EnvelopeSimple, FileArrowUp, UploadSimple } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
@@ -25,6 +25,8 @@ export function Import({
   const canWrite = useCanWrite();
   const announce = useAnnounce();
   const billing = useBilling(api);
+  const dropzoneTitleId = useId();
+  const dropzoneHintId = useId();
   const importLocked = isFeatureLocked(billing, "email_import");
   const [location, setLocation] = useLocation();
   const [tab, setTab] = useState<ImportTab>(initialTab ?? "upload");
@@ -228,22 +230,29 @@ export function Import({
                     <input
                       type="file"
                       accept=".pdf,.eml,application/pdf,message/rfc822"
-                      aria-label="Itinerary file"
+                      aria-labelledby={dropzoneTitleId}
+                      aria-describedby={dropzoneHintId}
                       disabled={busy}
                       onChange={(event) => pickFile(event.currentTarget.files?.[0] ?? null)}
                     />
                     <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
                     {file ? (
                       <>
-                        <strong className="dz-title dz-file">{file.name}</strong>
-                        <span className="dz-hint">
+                        <strong id={dropzoneTitleId} className="dz-title dz-file">
+                          {file.name}
+                        </strong>
+                        <span id={dropzoneHintId} className="dz-hint">
                           Ready to import — or choose a different file
                         </span>
                       </>
                     ) : (
                       <>
-                        <strong className="dz-title">Drop a confirmation here, or browse</strong>
-                        <span className="dz-hint">PDF up to 10 MiB · EML email up to 1 MB</span>
+                        <strong id={dropzoneTitleId} className="dz-title">
+                          Drop a confirmation here, or browse
+                        </strong>
+                        <span id={dropzoneHintId} className="dz-hint">
+                          PDF up to 10 MiB · EML email up to 1 MB
+                        </span>
                       </>
                     )}
                   </label>

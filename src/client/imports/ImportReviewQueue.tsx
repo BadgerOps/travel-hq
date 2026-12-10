@@ -17,6 +17,7 @@ import type {
   Trip,
 } from "../api/types.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
+import { SrOnly } from "../components/SrOnly.js";
 import { errorMessage } from "../lib/errors.js";
 import { BookingDialog } from "../trip/BookingDialog.js";
 import { combineRanges, rankTrips } from "../../shared/trip-match.js";
@@ -277,7 +278,6 @@ export function ImportReviewQueue({
               <label className="import-select-all">
                 <input
                   type="checkbox"
-                  aria-label="Select all pending imports"
                   checked={selected.length === drafts.length}
                   ref={(node) => {
                     if (node) {
@@ -291,6 +291,7 @@ export function ImportReviewQueue({
                   }
                 />
                 {selected.length === 0 ? `${drafts.length} pending` : `${selected.length} selected`}
+                <SrOnly>, select all pending imports</SrOnly>
               </label>
               <button
                 type="button"
@@ -304,9 +305,7 @@ export function ImportReviewQueue({
               <DismissControl
                 text="Dismiss selected"
                 label={`Dismiss selected ${selected.length === 1 ? "import" : "imports"}`}
-                confirmLabel={`Dismiss ${selected.length} ${
-                  selected.length === 1 ? "import" : "imports"
-                }?`}
+                targetLabel={`${selected.length} ${selected.length === 1 ? "import" : "imports"}`}
                 disabled={selected.length === 0 || busy}
                 confirming={confirmingDismiss === BULK_DISMISS}
                 onArm={() => setConfirmingDismiss(BULK_DISMISS)}
@@ -417,7 +416,7 @@ export function ImportReviewQueue({
                           {canWrite && (
                             <DismissControl
                               label={`Dismiss ${draft.title}`}
-                              confirmLabel={`Dismiss ${draft.title}?`}
+                              targetLabel={draft.title}
                               disabled={busy}
                               confirming={confirmingDismiss === draft.id}
                               onArm={() => setConfirmingDismiss(draft.id)}
@@ -515,7 +514,7 @@ export function ImportReviewQueue({
 function DismissControl({
   text = "Dismiss",
   label,
-  confirmLabel,
+  targetLabel,
   disabled,
   confirming,
   onArm,
@@ -525,7 +524,7 @@ function DismissControl({
   /** Visible wording. The toolbar says "Dismiss selected"; a row says "Dismiss". */
   text?: string;
   label: string;
-  confirmLabel: string;
+  targetLabel: string;
   disabled: boolean;
   confirming: boolean;
   onArm: () => void;
@@ -541,22 +540,16 @@ function DismissControl({
         disabled={disabled}
         onClick={onArm}
       >
-        <Trash size={14} />
+        <Trash size={14} aria-hidden="true" />
         {text}
       </button>
     );
   }
   return (
     <span className="import-dismiss-confirm">
-      <button
-        type="button"
-        className="btn btn-secondary"
-        aria-label={confirmLabel}
-        disabled={disabled}
-        onClick={onConfirm}
-      >
-        <Trash size={14} />
-        Confirm dismiss
+      <button type="button" className="btn btn-secondary" disabled={disabled} onClick={onConfirm}>
+        <Trash size={14} aria-hidden="true" />
+        Confirm dismiss <SrOnly>for {targetLabel}</SrOnly>
       </button>
       <button type="button" className="btn btn-ghost" onClick={onCancel}>
         Keep

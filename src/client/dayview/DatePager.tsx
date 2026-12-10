@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { SrOnly } from "../components/SrOnly.js";
 
 /** "Fri 9" — Intl's own {weekday, day} order for en-US is "9 Fri", so the
  * label is composed from parts. UTC keeps a plain calendar date from
@@ -65,20 +66,27 @@ export function DatePager({
         <CaretLeft size={14} />
       </button>
       {dates.length <= MAX_SEG_DAYS ? (
-        <div className="seg">
+        <>
+          <div className="seg">
+            {dates.map((date, i) => (
+              <label key={date} className="seg-opt">
+                <input
+                  type="radio"
+                  name={groupName}
+                  checked={i === index}
+                  onChange={() => onChange(i)}
+                  aria-describedby={`${groupName}-day-${i}`}
+                />
+                {shortDayLabel(date)}
+              </label>
+            ))}
+          </div>
           {dates.map((date, i) => (
-            <label key={date} className="seg-opt">
-              <input
-                type="radio"
-                name={groupName}
-                checked={i === index}
-                onChange={() => onChange(i)}
-                aria-label={fullDayLabel(date)}
-              />
-              {shortDayLabel(date)}
-            </label>
+            <SrOnly key={date} id={`${groupName}-day-${i}`}>
+              {fullDayLabel(date)}
+            </SrOnly>
           ))}
-        </div>
+        </>
       ) : (
         <span className="date-pager-count">
           Day {index + 1} of {dates.length}
