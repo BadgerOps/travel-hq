@@ -142,7 +142,8 @@ const BLOB_CATEGORY = "inbound-email" as const;
  */
 export class DuplicateInboundEmailError extends ConflictError {}
 
-const STORED_MESSAGE_ID_UNIQUE = /UNIQUE constraint failed: inbound_email\.household_id, inbound_email\.message_id/;
+const STORED_MESSAGE_ID_UNIQUE =
+  /UNIQUE constraint failed: inbound_email\.household_id, inbound_email\.message_id/;
 
 export class InboundEmailRepo extends TenantRepo {
   /**
@@ -222,7 +223,9 @@ export class InboundEmailRepo extends TenantRepo {
     if (!INBOUND_EMAIL_STATUSES.includes(status) || status === "extracted") {
       // "extracted" is reachable only via markExtracted() on a received row;
       // a row can never be born extracted.
-      throw new ValidationError("An inbound email may only be created as received, failed, or rejected");
+      throw new ValidationError(
+        "An inbound email may only be created as received, failed, or rejected",
+      );
     }
     const id = newId();
     // Seal the message before it is bound, not after it is stored: there is
@@ -249,7 +252,11 @@ export class InboundEmailRepo extends TenantRepo {
       const key = await blobs.put(BLOB_CATEGORY, id, input.raw);
       sealed = { raw: "", raw_encryption: "envelope", raw_r2_key: key };
     } else {
-      sealed = { raw: await cipher.seal(RAW_REF(id), input.raw), raw_encryption: "envelope", raw_r2_key: null };
+      sealed = {
+        raw: await cipher.seal(RAW_REF(id), input.raw),
+        raw_encryption: "envelope",
+        raw_r2_key: null,
+      };
     }
     try {
       await this.insert("inbound_email", {
@@ -301,7 +308,10 @@ export class InboundEmailRepo extends TenantRepo {
       throw new ForbiddenError("Viewers may not access inbound email activity");
     }
     const rows = await this.all<
-      Pick<Row, "id" | "from_address" | "to_address" | "subject" | "status" | "error" | "received_at">
+      Pick<
+        Row,
+        "id" | "from_address" | "to_address" | "subject" | "status" | "error" | "received_at"
+      >
     >(
       `SELECT id, from_address, to_address, subject, status, error, received_at
          FROM inbound_email WHERE {scope} ORDER BY received_at DESC, id DESC`,
@@ -460,7 +470,9 @@ export class InboundEmailRepo extends TenantRepo {
       // in this household": a tampered expired row naming a fresh sibling's
       // object must not get that sibling's message deleted early.
       if (row.raw_r2_key !== eraser.key(BLOB_CATEGORY, row.id)) {
-        console.error(`[inbound-email] retention sweep skipped ${row.id}: stored blob key is not its own`);
+        console.error(
+          `[inbound-email] retention sweep skipped ${row.id}: stored blob key is not its own`,
+        );
         continue;
       }
       await eraser.deleteByKey(row.raw_r2_key);
@@ -561,9 +573,16 @@ export class InboundEmailRepo extends TenantRepo {
    * for the same reason: it discloses one bit, about a key the caller already
    * holds, and every parameter is bound.
    */
-  static async blobReferenced(db: D1Database, householdId: string, id: string, key: string): Promise<boolean> {
+  static async blobReferenced(
+    db: D1Database,
+    householdId: string,
+    id: string,
+    key: string,
+  ): Promise<boolean> {
     const row = await db
-      .prepare("SELECT 1 AS hit FROM inbound_email WHERE household_id = ? AND id = ? AND raw_r2_key = ?")
+      .prepare(
+        "SELECT 1 AS hit FROM inbound_email WHERE household_id = ? AND id = ? AND raw_r2_key = ?",
+      )
       .bind(householdId, id, key)
       .first<{ hit: number }>();
     return row !== null;
@@ -645,7 +664,9 @@ export class InboundEmailRepo extends TenantRepo {
     // is a plain re-run over a processed row, and naming the state it is
     // already in is more useful than reporting a race that did not happen.
     if (current.status !== "received") {
-      throw new ValidationError(`Only a received inbound email can transition; this one is ${current.status}`);
+      throw new ValidationError(
+        `Only a received inbound email can transition; this one is ${current.status}`,
+      );
     }
     const changed = await this.runChanges(
       "UPDATE inbound_email SET status = ?2, error = ?3 WHERE {scope} AND id = ?4 AND status = 'received'",

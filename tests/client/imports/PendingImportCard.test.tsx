@@ -64,10 +64,7 @@ function renderCard(pendingDrafts: PendingImportDraft[]) {
   const { hook } = memoryLocation({ path: "/" });
   render(
     <Router hook={hook}>
-      <PendingImportCard
-        api={api as never}
-        onTripCreated={onTripCreated}
-      />
+      <PendingImportCard api={api as never} onTripCreated={onTripCreated} />
     </Router>,
   );
   return { pending, accept, createTrip, onTripCreated };
@@ -95,15 +92,11 @@ describe("PendingImportCard", () => {
     );
     await userEvent.click(createButton);
 
-    expect(screen.getByRole("dialog", { name: "Create trip from imports" }))
-      .toBeInTheDocument();
-    expect(screen.getByLabelText("Title"))
-      .toHaveValue("Your Silverwood RV Park Reservation");
+    expect(screen.getByRole("dialog", { name: "Create trip from imports" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveValue("Your Silverwood RV Park Reservation");
     expect(screen.getByLabelText("Starts on")).toHaveValue("2026-07-29");
     expect(screen.getByLabelText("Ends on")).toHaveValue("2026-07-30");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Create trip and add bookings" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Create trip and add bookings" }));
 
     expect(createTrip).toHaveBeenCalledWith({
       draftIds: ["draft-1"],

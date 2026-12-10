@@ -23,9 +23,11 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
-    .bind("hh-a", "A", now).run();
+    .bind("hh-a", "A", now)
+    .run();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
-    .bind("hh-b", "B", now).run();
+    .bind("hh-b", "B", now)
+    .run();
   await seedMembers(env.DB, [
     owner,
     // seedBooking()'s per-household owners.
@@ -39,11 +41,7 @@ function appAs(identity: Identity = owner) {
 }
 
 function request(identity: Identity, path: string) {
-  return appAs(identity).request(
-    path,
-    undefined,
-    { DB: env.DB } as unknown as AppBindings,
-  );
+  return appAs(identity).request(path, undefined, { DB: env.DB } as unknown as AppBindings);
 }
 
 async function seedBooking(householdId: string, withSource = true) {
@@ -100,9 +98,7 @@ describe("booking source artifact route", () => {
         to: "trips@example.com",
         subject: "Your Silverwood RV Park Reservation",
         textBody: "Your site A12 is confirmed.",
-        calendars: [
-          "BEGIN:VCALENDAR\r\nSUMMARY:Silverwood RV Park\r\nEND:VCALENDAR",
-        ],
+        calendars: ["BEGIN:VCALENDAR\r\nSUMMARY:Silverwood RV Park\r\nEND:VCALENDAR"],
       },
     });
   });
@@ -119,22 +115,18 @@ describe("booking source artifact route", () => {
     const foreignBooking = await seedBooking("hh-b");
     const viewer: Identity = { ...owner, role: "viewer" };
     const now = new Date().toISOString();
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO user (id, email, created_at) VALUES (?, ?, ?)",
-    ).bind(viewer.userId, viewer.email, now).run();
+    await env.DB.prepare("INSERT OR IGNORE INTO user (id, email, created_at) VALUES (?, ?, ?)")
+      .bind(viewer.userId, viewer.email, now)
+      .run();
     await env.DB.prepare(
       `INSERT INTO trip_member (trip_id, user_id, role, invited_by_user_id, created_at)
        VALUES (?, ?, 'viewer', ?, ?)`,
-    ).bind(ownBooking.tripId, viewer.userId, viewer.userId, now).run();
+    )
+      .bind(ownBooking.tripId, viewer.userId, viewer.userId, now)
+      .run();
 
-    expect((await request(
-      viewer,
-      `/api/bookings/${ownBooking.id}/artifact`,
-    )).status).toBe(403);
-    expect((await request(
-      owner,
-      `/api/bookings/${foreignBooking.id}/artifact`,
-    )).status).toBe(404);
+    expect((await request(viewer, `/api/bookings/${ownBooking.id}/artifact`)).status).toBe(403);
+    expect((await request(owner, `/api/bookings/${foreignBooking.id}/artifact`)).status).toBe(404);
   });
 
   it("blocks an invited trip editor from reading booking artifacts and strips sourceInboundEmailId while allowing household owner and admin", async () => {
@@ -177,7 +169,9 @@ describe("booking source artifact route", () => {
     await env.DB.prepare(
       `INSERT INTO trip_member (trip_id, user_id, role, invited_by_user_id, created_at)
        VALUES (?, ?, 'editor', ?, ?)`,
-    ).bind(trip.id, tripEditor.userId, owner.userId, now).run();
+    )
+      .bind(trip.id, tripEditor.userId, owner.userId, now)
+      .run();
 
     // Control check: trip editor cannot access household inbound emails directly.
     const controlRes = await request(tripEditor, "/api/inbound-emails");
@@ -191,14 +185,20 @@ describe("booking source artifact route", () => {
     // Trip editor must not learn sourceInboundEmailId from booking reads.
     const listRes = await request(tripEditor, `/api/trips/${trip.id}/bookings`);
     expect(listRes.status).toBe(200);
-    const guestBookings = (await listRes.json()) as Array<{ id: string; sourceInboundEmailId: string | null }>;
+    const guestBookings = (await listRes.json()) as Array<{
+      id: string;
+      sourceInboundEmailId: string | null;
+    }>;
     expect(guestBookings.find((b) => b.id === booking.id)?.sourceInboundEmailId).toBeNull();
 
     // Household owner and admin keep full access to both sourceInboundEmailId and the artifact.
     for (const writer of [owner, admin]) {
       const writerListRes = await request(writer, `/api/trips/${trip.id}/bookings`);
       expect(writerListRes.status).toBe(200);
-      const writerBookings = (await writerListRes.json()) as Array<{ id: string; sourceInboundEmailId: string | null }>;
+      const writerBookings = (await writerListRes.json()) as Array<{
+        id: string;
+        sourceInboundEmailId: string | null;
+      }>;
       expect(writerBookings.find((b) => b.id === booking.id)?.sourceInboundEmailId).toBe(email.id);
 
       const writerArtifactRes = await request(writer, `/api/bookings/${booking.id}/artifact`);

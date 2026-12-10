@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
-import { InboundEmailRepo, INBOUND_EMAIL_STATUSES } from "../../../src/server/repos/inbound-email.js";
+import {
+  InboundEmailRepo,
+  INBOUND_EMAIL_STATUSES,
+} from "../../../src/server/repos/inbound-email.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
@@ -15,8 +18,12 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM inbound_email");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-b", "B", now)
+    .run();
 });
 
 let seq = 0;
@@ -75,16 +82,20 @@ describe("InboundEmailRepo", () => {
     expect(rejected.status).toBe("rejected");
     expect(rejected.error).toBe("sender is not on the household allowlist");
 
-    const failed = await repo.create({ ...baseInput(), status: "failed", error: "Ingest failed: boom" });
+    const failed = await repo.create({
+      ...baseInput(),
+      status: "failed",
+      error: "Ingest failed: boom",
+    });
     expect(failed.status).toBe("failed");
     expect(failed.error).toBe("Ingest failed: boom");
   });
 
   it("refuses to create a row born extracted — that state is transition-only", async () => {
     const repo = new InboundEmailRepo(env.DB, ctxA, ring);
-    await expect(
-      repo.create({ ...baseInput(), status: "extracted" as never }),
-    ).rejects.toThrow(ValidationError);
+    await expect(repo.create({ ...baseInput(), status: "extracted" as never })).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it("is tenant-scoped: household B never sees A's mail", async () => {
@@ -113,7 +124,12 @@ describe("InboundEmailRepo", () => {
     const repo = new InboundEmailRepo(env.DB, ctxA, ring);
     const first = await repo.create({ ...baseInput(), subject: "first" });
     const second = await repo.create({ ...baseInput(), subject: "second" });
-    const rejected = await repo.create({ ...baseInput(), subject: "spam", status: "rejected", error: "nope" });
+    const rejected = await repo.create({
+      ...baseInput(),
+      subject: "spam",
+      status: "rejected",
+      error: "nope",
+    });
 
     expect((await repo.list()).map((e) => e.id)).toEqual([rejected.id, second.id, first.id]);
     expect((await repo.listByStatus("received")).map((e) => e.id)).toEqual([first.id, second.id]);
@@ -156,7 +172,9 @@ describe("InboundEmailRepo", () => {
     await expect(repoB.markExtracted(created.id)).rejects.toThrow(NotFoundError);
     await expect(repoB.markFailed(created.id, "x")).rejects.toThrow(NotFoundError);
     // And the row in A is untouched.
-    expect((await new InboundEmailRepo(env.DB, ctxA, ring).findById(created.id))?.status).toBe("received");
+    expect((await new InboundEmailRepo(env.DB, ctxA, ring).findById(created.id))?.status).toBe(
+      "received",
+    );
   });
 
   it("only transitions out of received — terminal states never move again", async () => {

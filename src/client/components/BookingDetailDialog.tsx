@@ -70,9 +70,7 @@ export function BookingDetailDialog({
   onClose: () => void;
   cardsEnabled?: boolean;
 }) {
-  const [artifact, setArtifact] = useState<BookingSourceArtifact | null | undefined>(
-    undefined,
-  );
+  const [artifact, setArtifact] = useState<BookingSourceArtifact | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [personIds, setPersonIds] = useState(booking.personIds);
   const [peopleError, setPeopleError] = useState<string | null>(null);
@@ -299,7 +297,9 @@ export function BookingDetailDialog({
           )}
         </div>
         {deleteError && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>{deleteError}</p>
+          <p className="warning" role="alert" style={{ margin: 0 }}>
+            {deleteError}
+          </p>
         )}
         <div className="card-meta">{formatBookingWhen(booking, "No date yet")}</div>
         {booking.location && <div className="card-body">{booking.location}</div>}
@@ -347,8 +347,8 @@ export function BookingDetailDialog({
             <hr className="hr" style={{ margin: "4px 0" }} />
             <h5 style={{ margin: 0 }}>Travelers</h5>
             <p className="text-muted" style={{ margin: 0 }}>
-              Profile emails are linked automatically when the reservation identifies
-              them. You can adjust this event manually.
+              Profile emails are linked automatically when the reservation identifies them. You can
+              adjust this event manually.
             </p>
             {peopleError && (
               <p className="warning" role="alert" style={{ margin: 0 }}>
@@ -434,7 +434,11 @@ export function BookingDetailDialog({
           <>
             <hr className="hr" style={{ margin: "4px 0" }} />
             <h5 style={{ margin: 0 }}>Source artifact</h5>
-            {error && <p className="warning" role="alert" style={{ margin: 0 }}>{error}</p>}
+            {error && (
+              <p className="warning" role="alert" style={{ margin: 0 }}>
+                {error}
+              </p>
+            )}
             {artifact === undefined && !error && (
               <p className="text-muted" role="status" style={{ margin: 0 }}>
                 Loading parsed email…
@@ -459,6 +463,7 @@ export function BookingDetailDialog({
                   </p>
                 )}
                 {artifact.calendars.map((calendar, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: calendar attachments are positional strings without IDs
                   <details key={index}>
                     <summary>
                       Calendar artifact {artifact.calendars.length > 1 ? index + 1 : ""}
@@ -500,9 +505,8 @@ function ExcursionLogistics({ details }: { details: unknown }) {
   const pickupLocation = text(record.pickupLocation);
   const returnTime = text(record.returnTime) || text(record.dropoffTime);
   const returnLocation = text(record.dropoffLocation);
-  const arriveEarly = typeof record.arriveMinutesBefore === "number"
-    ? record.arriveMinutesBefore
-    : null;
+  const arriveEarly =
+    typeof record.arriveMinutesBefore === "number" ? record.arriveMinutesBefore : null;
 
   if (!pickupTime && !pickupLocation && !returnTime && !returnLocation && arriveEarly === null) {
     return null;
@@ -593,8 +597,7 @@ function text(value: unknown): string {
  */
 function hasDetails(value: unknown, omit: readonly string[]): boolean {
   return Object.entries(asRecord(value)).some(
-    ([key, entry]) =>
-      !omit.includes(key) && entry !== null && entry !== undefined && entry !== "",
+    ([key, entry]) => !omit.includes(key) && entry !== null && entry !== undefined && entry !== "",
   );
 }
 

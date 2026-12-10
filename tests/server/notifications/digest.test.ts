@@ -8,10 +8,7 @@ import {
   firstEventTimezone,
   splitDigestEntries,
 } from "../../../src/server/notifications/digest.js";
-import type {
-  DigestChecklistItem,
-  DigestEntry,
-} from "../../../src/server/notifications/digest.js";
+import type { DigestChecklistItem, DigestEntry } from "../../../src/server/notifications/digest.js";
 import { buildNotificationJson } from "../../../src/server/push/payload.js";
 import { MAX_PUSH_PLAINTEXT_BYTES } from "../../../src/server/push/encrypt.js";
 
@@ -40,7 +37,13 @@ function entry(overrides: Partial<DigestEntry> & { startsAt: string }): DigestEn
 }
 
 function task(overrides: Partial<DigestChecklistItem> = {}): DigestChecklistItem {
-  return { id: "c1", tripId: "t1", label: "Print boarding passes", dueOn: "2026-10-08", ...overrides };
+  return {
+    id: "c1",
+    tripId: "t1",
+    label: "Print boarding passes",
+    dueOn: "2026-10-08",
+    ...overrides,
+  };
 }
 
 describe("splitDigestEntries", () => {
@@ -88,8 +91,9 @@ describe("splitDigestEntries", () => {
 
   it("skips a row whose stored instant cannot be read instead of throwing", () => {
     const broken = entry({ startsAt: "not-a-timestamp", bookingId: "b-broken" });
-    expect(splitDigestEntries([broken, midMorning], "2026-10-08").today.map((e) => e.bookingId))
-      .toEqual(["b-today"]);
+    expect(
+      splitDigestEntries([broken, midMorning], "2026-10-08").today.map((e) => e.bookingId),
+    ).toEqual(["b-today"]);
   });
 });
 

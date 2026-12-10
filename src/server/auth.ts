@@ -180,7 +180,11 @@ function selectMembership(
  * Principal -> Identity: the household-scoping step every /api/* route other
  * than the account-level ones goes through.
  */
-export async function resolveIdentity(db: D1Database, principal: Principal, req: Request): Promise<Identity> {
+export async function resolveIdentity(
+  db: D1Database,
+  principal: Principal,
+  req: Request,
+): Promise<Identity> {
   const memberships = await membershipsFor(db, principal.userId);
   if (memberships.length === 0) {
     const message = `No household membership for ${principal.email}`;
@@ -250,7 +254,9 @@ export async function resolveDevIdentity(
  * The Access JWT -> Principal half of createAccessVerifier, for account-level
  * routes that must authenticate before any household is chosen.
  */
-export function createAccessAuthenticator(config: AccessConfig): (req: Request) => Promise<Principal> {
+export function createAccessAuthenticator(
+  config: AccessConfig,
+): (req: Request) => Promise<Principal> {
   const fetchJwks =
     config.fetchJwks ??
     (async () => {
@@ -398,7 +404,10 @@ export function resolveAuthenticator(env: WorkerAuthEnv): Authenticator {
   if (!teamDomain || !audience) {
     throw new Error("CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD must be set");
   }
-  return { mode: "access", authenticate: createAccessAuthenticator({ teamDomain, audience, db: env.DB }) };
+  return {
+    mode: "access",
+    authenticate: createAccessAuthenticator({ teamDomain, audience, db: env.DB }),
+  };
 }
 
 /** Authenticate + resolve the household in one step: the full per-request identity. */
@@ -408,7 +417,11 @@ export function resolveVerifier(env: WorkerAuthEnv): (req: Request) => Promise<I
     const principal = await authenticate(req);
     if (mode === "dev") {
       // Same selection as production, header included (#90 parity).
-      const identity = await resolveDevIdentity(env.DB, principal.email, req.headers.get(HOUSEHOLD_HEADER));
+      const identity = await resolveDevIdentity(
+        env.DB,
+        principal.email,
+        req.headers.get(HOUSEHOLD_HEADER),
+      );
       if (!identity) throw new AuthError(`No household membership for ${principal.email}.`);
       return identity;
     }
