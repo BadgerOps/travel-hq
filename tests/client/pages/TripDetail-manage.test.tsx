@@ -205,7 +205,7 @@ describe("TripDetail management", () => {
     const api = makeApi();
     renderDetail(api);
     await screen.findByText(TRIP.title);
-    await userEvent.click(screen.getByRole("radio", { name: "Travelers" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Travelers" }));
     await userEvent.click(await screen.findByRole("button", { name: "Remove Badger from trip" }));
     expect(screen.getByText(/off this trip's bookings/i)).toBeInTheDocument();
     // Nothing sent yet — and Keep backs out.
@@ -219,7 +219,7 @@ describe("TripDetail management", () => {
     api.people.list = vi.fn(async () => [...PEOPLE, { id: "p2", displayName: "Ava" }]);
     renderDetail(api);
     await screen.findByText(TRIP.title);
-    await userEvent.click(screen.getByRole("radio", { name: "Travelers" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Travelers" }));
     await userEvent.click(await screen.findByRole("button", { name: "Add travelers" }));
     await userEvent.click(screen.getByRole("button", { name: /Ava/ }));
     const travelerCalls = api.trips.travelers.mock.calls.length;
@@ -244,7 +244,7 @@ describe("TripDetail management", () => {
     expect(screen.queryByRole("button", { name: "Cancel trip" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete trip" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("radio", { name: "Travelers" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Travelers" }));
     expect(await screen.findByText("Badger", { selector: ".card-title" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Remove Badger from trip" }),
