@@ -4,10 +4,7 @@ import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
 import { useOptionalBillingContext } from "../api/billing.js";
 import { errorMessage } from "../lib/errors.js";
-import {
-  FAMILY_PRO_PRICE_LABEL,
-  type BillingSummary,
-} from "../../shared/billing.js";
+import { FAMILY_PRO_PRICE_LABEL, type BillingSummary } from "../../shared/billing.js";
 
 const PRO_BENEFITS = [
   "Unlimited active family trips",

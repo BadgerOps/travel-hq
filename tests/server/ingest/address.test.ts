@@ -44,7 +44,13 @@ describe("memorable CSPRNG forward address generator (#110)", () => {
 
   it("rejects malformed INGEST_DOMAIN values", () => {
     expect(normalizeIngestDomain(" in.thetravelhq.app ")).toBe("in.thetravelhq.app");
-    for (const bad of ["", "localhost", "bad domain.com", "https://in.thetravelhq.app", "-bad.app"]) {
+    for (const bad of [
+      "",
+      "localhost",
+      "bad domain.com",
+      "https://in.thetravelhq.app",
+      "-bad.app",
+    ]) {
       expect(() => normalizeIngestDomain(bad)).toThrow(/INGEST_DOMAIN/);
     }
   });

@@ -34,6 +34,14 @@ billing.get("/", async (c) => {
 const DEFAULT_CHECKOUT_RETURN_TO = "/settings#billing";
 const MAX_RETURN_TO_LENGTH = 512;
 
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function parseCheckoutReturnTo(raw: unknown, origin: string): string {
   if (raw === undefined || raw === null || raw === "") {
     return DEFAULT_CHECKOUT_RETURN_TO;
@@ -48,7 +56,7 @@ function parseCheckoutReturnTo(raw: unknown, origin: string): string {
     !trimmed.startsWith("/") ||
     trimmed.startsWith("//") ||
     trimmed.includes("\\") ||
-    /[\u0000-\u001f\u007f]/.test(trimmed)
+    hasControlCharacter(trimmed)
   ) {
     throw new ValidationError("returnTo must be a same-origin relative path starting with /");
   }
@@ -67,7 +75,11 @@ function parseCheckoutReturnTo(raw: unknown, origin: string): string {
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
-function buildCheckoutReturnUrl(origin: string, returnTo: string, result: "success" | "canceled"): string {
+function buildCheckoutReturnUrl(
+  origin: string,
+  returnTo: string,
+  result: "success" | "canceled",
+): string {
   const target = new URL(returnTo, origin);
   target.searchParams.delete("upgrade");
   target.searchParams.set("billing", result);

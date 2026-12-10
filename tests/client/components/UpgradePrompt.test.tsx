@@ -92,7 +92,9 @@ describe("UpgradePrompt and inline Freemium gating", () => {
     expect(await screen.findByTestId("upgrade-modal")).toBeInTheDocument();
     expect(screen.getByText(/Unlock unlimited active family trips/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /Continue to checkout — \$39\/year/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /Continue to checkout — \$39\/year/ }),
+    );
     expect(checkout).toHaveBeenCalledWith({ returnTo: "/trips" });
     expect(navigate).toHaveBeenCalledWith("https://checkout.stripe.com/pay/modal");
     unmount();
@@ -127,9 +129,7 @@ describe("UpgradePrompt and inline Freemium gating", () => {
       billing: { get: vi.fn(async () => freeSummary()) },
     };
     wrap(<CalendarFeeds api={api as never} canWrite />);
-    expect(await screen.findByTestId("upgrade-prompt")).toHaveTextContent(
-      /Private calendar feeds/,
-    );
+    expect(await screen.findByTestId("upgrade-prompt")).toHaveTextContent(/Private calendar feeds/);
     expect(screen.queryByRole("button", { name: /Create feed/ })).not.toBeInTheDocument();
   });
 
@@ -156,7 +156,15 @@ describe("UpgradePrompt and inline Freemium gating", () => {
     const api = {
       trips: {
         create: vi.fn(async () => {
-          throw new ApiError("402", 402, "Trip cap reached", undefined, undefined, "upgrade_required", "unlimited_trips");
+          throw new ApiError(
+            "402",
+            402,
+            "Trip cap reached",
+            undefined,
+            undefined,
+            "upgrade_required",
+            "unlimited_trips",
+          );
         }),
       },
       billing: { get: vi.fn(async () => freeSummary()) },
@@ -201,12 +209,28 @@ describe("UpgradePrompt and inline Freemium gating", () => {
       imports: {
         pending: vi.fn(async () => []),
         file: vi.fn(async () => {
-          throw new ApiError("402", 402, "Requires Family Pro", undefined, undefined, "upgrade_required", "email_import");
+          throw new ApiError(
+            "402",
+            402,
+            "Requires Family Pro",
+            undefined,
+            undefined,
+            "upgrade_required",
+            "email_import",
+          );
         }),
       },
       settings: { get: vi.fn(async () => ({ forwardAddress: null })) },
       inboundEmails: { list: vi.fn(async () => []) },
-      billing: { get: vi.fn(async () => freeSummary({ billingEnforced: false, plan: "pro", entitlements: entitlementsForPlan("pro") })) },
+      billing: {
+        get: vi.fn(async () =>
+          freeSummary({
+            billingEnforced: false,
+            plan: "pro",
+            entitlements: entitlementsForPlan("pro"),
+          }),
+        ),
+      },
     };
     wrap(<Import api={api as never} />, "owner", api);
     const input = await screen.findByLabelText("Itinerary file");

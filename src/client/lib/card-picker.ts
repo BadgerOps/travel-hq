@@ -33,10 +33,17 @@ const KIND_KEYWORDS: Record<string, string[]> = {
   other: ["travel"],
 };
 
-const CREDIT_KINDS = new Set<PerkWithStatus["kind"]>(["statement_credit", "fee_offset", "free_night"]);
+const CREDIT_KINDS = new Set<PerkWithStatus["kind"]>([
+  "statement_credit",
+  "fee_offset",
+  "free_night",
+]);
 
 function words(text: string | null): string[] {
-  return (text ?? "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  return (text ?? "")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
 }
 
 function matches(text: string | null, keywords: string[]): boolean {

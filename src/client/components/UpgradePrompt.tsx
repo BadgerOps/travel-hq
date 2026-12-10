@@ -44,10 +44,7 @@ export function useBilling(api: typeof defaultApi = defaultApi): BillingSummary 
  * True ONLY when billing enforcement is active on this deployment AND the
  * household does not hold the given Family Pro entitlement.
  */
-export function isFeatureLocked(
-  billing: BillingSummary | null,
-  feature: ProFeature,
-): boolean {
+export function isFeatureLocked(billing: BillingSummary | null, feature: ProFeature): boolean {
   return Boolean(billing?.billingEnforced && !billing.entitlements[feature]);
 }
 

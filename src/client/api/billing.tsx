@@ -253,8 +253,8 @@ export function BillingProvider({
               )}
               {checkoutStatus === "timeout" && (
                 <span>
-                  Your Family Pro subscription is still activating. Refresh status in a moment if
-                  it hasn&apos;t unlocked yet.
+                  Your Family Pro subscription is still activating. Refresh status in a moment if it
+                  hasn&apos;t unlocked yet.
                 </span>
               )}
               {checkoutStatus === "canceled" && (

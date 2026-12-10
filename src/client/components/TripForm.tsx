@@ -240,9 +240,7 @@ export function TripForm({
         </div>
 
         <div className="field">
-          <label htmlFor="tf-photo-file">
-            Upload cover photo
-          </label>
+          <label htmlFor="tf-photo-file">Upload cover photo</label>
           <input
             id="tf-photo-file"
             className="input"
@@ -266,9 +264,7 @@ export function TripForm({
         </div>
 
         <div className="field">
-          <label htmlFor="tf-photo">
-            Or use an image URL
-          </label>
+          <label htmlFor="tf-photo">Or use an image URL</label>
           <input
             id="tf-photo"
             className="input"
@@ -280,6 +276,7 @@ export function TripForm({
 
         {editing && (
           <div className="field">
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: labels the radiogroup via aria-labelledby */}
             <label id="tf-status-label">Status</label>
             {/* The same native-radio segmented control the trip tabs use:
                 arrow-key navigation and group semantics for free. */}

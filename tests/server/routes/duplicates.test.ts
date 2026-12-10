@@ -7,11 +7,19 @@ import type { Identity } from "../../../src/server/auth.js";
 import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
-const owner: Identity = { userId: "u1", email: "badger@example.com", householdId: "hh-a", role: "owner" };
+const owner: Identity = {
+  userId: "u1",
+  email: "badger@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
 const testEnv = { DB: env.DB } as unknown as AppBindings;
 
 function appAs(who: Identity) {
-  return createApp({ verify: (async () => who) as (req: Request, e: AppBindings) => Promise<Identity>, ring });
+  return createApp({
+    verify: (async () => who) as (req: Request, e: AppBindings) => Promise<Identity>,
+    ring,
+  });
 }
 let app: ReturnType<typeof createApp>;
 
@@ -36,13 +44,15 @@ async function makeTrip(): Promise<string> {
 
 async function shareWithViewer(tripId: string) {
   const now = new Date().toISOString();
-  await env.DB.prepare(
-    "INSERT OR IGNORE INTO user (id, email, created_at) VALUES (?, ?, ?)",
-  ).bind(owner.userId, owner.email, now).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO user (id, email, created_at) VALUES (?, ?, ?)")
+    .bind(owner.userId, owner.email, now)
+    .run();
   await env.DB.prepare(
     `INSERT INTO trip_member (trip_id, user_id, role, invited_by_user_id, created_at)
      VALUES (?, ?, 'viewer', ?, ?)`,
-  ).bind(tripId, owner.userId, owner.userId, now).run();
+  )
+    .bind(tripId, owner.userId, owner.userId, now)
+    .run();
 }
 
 async function makeFlight(tripId: string, over: Record<string, unknown> = {}): Promise<string> {
@@ -72,8 +82,12 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM trip");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-a", "Badger", now).run();
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-b", "Other", now).run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-a", "Badger", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-b", "Other", now)
+    .run();
   app = appAs(owner);
   await seedMembers(env.DB, [owner]);
 });
@@ -97,7 +111,10 @@ describe("GET /api/trips/:tripId/duplicates", () => {
   it("is empty for a trip with nothing repeated, and 404s for another household's trip", async () => {
     const tripId = await makeTrip();
     await makeFlight(tripId, { confirmationNumber: "HX7T2Q" });
-    expect(((await (await send(app, `/api/trips/${tripId}/duplicates`, "GET")).json()) as DuplicatesBody).groups).toEqual([]);
+    expect(
+      ((await (await send(app, `/api/trips/${tripId}/duplicates`, "GET")).json()) as DuplicatesBody)
+        .groups,
+    ).toEqual([]);
 
     const otherApp = appAs({ ...owner, householdId: "hh-b" });
     expect((await send(otherApp, `/api/trips/${tripId}/duplicates`, "GET")).status).toBe(404);
@@ -121,13 +138,18 @@ describe("POST /api/trips/:tripId/duplicates/merge", () => {
     const keep = await makeFlight(tripId);
     const dup = await makeFlight(tripId, { confirmationNumber: "HX7T2Q", costCents: 41_200 });
 
-    const res = await json(`/api/trips/${tripId}/duplicates/merge`, "POST", { keepId: keep, mergeIds: [dup] });
+    const res = await json(`/api/trips/${tripId}/duplicates/merge`, "POST", {
+      keepId: keep,
+      mergeIds: [dup],
+    });
     expect(res.status).toBe(200);
     const merged = (await res.json()) as { id: string; costCents: number | null };
     expect(merged.id).toBe(keep);
     expect(merged.costCents).toBe(41_200);
 
-    const list = (await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[];
+    const list = (await (
+      await send(app, `/api/trips/${tripId}/bookings`, "GET")
+    ).json()) as Created[];
     expect(list.map((b) => b.id)).toEqual([keep]);
   });
 
@@ -139,17 +161,37 @@ describe("POST /api/trips/:tripId/duplicates/merge", () => {
 
     // `bookingIds` is the dismiss payload; .strict() refuses it rather than
     // silently dropping it and complaining about the missing keys.
-    expect((await json(`/api/trips/${tripId}/duplicates/merge`, "POST", { bookingIds: [keep, dup] })).status).toBe(400);
-    expect((await json(`/api/trips/${tripId}/duplicates/merge`, "POST", { keepId: keep, mergeIds: [] })).status).toBe(400);
-    expect((await json(`/api/trips/${tripId}/duplicates/merge`, "POST", { keepId: keep, mergeIds: ["b-nope"] })).status).toBe(404);
+    expect(
+      (await json(`/api/trips/${tripId}/duplicates/merge`, "POST", { bookingIds: [keep, dup] }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await json(`/api/trips/${tripId}/duplicates/merge`, "POST", { keepId: keep, mergeIds: [] }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await json(`/api/trips/${tripId}/duplicates/merge`, "POST", {
+          keepId: keep,
+          mergeIds: ["b-nope"],
+        })
+      ).status,
+    ).toBe(404);
 
     const viewerApp = appAs({ ...owner, role: "viewer" });
     expect(
-      (await send(viewerApp, `/api/trips/${tripId}/duplicates/merge`, "POST", { keepId: keep, mergeIds: [dup] })).status,
+      (
+        await send(viewerApp, `/api/trips/${tripId}/duplicates/merge`, "POST", {
+          keepId: keep,
+          mergeIds: [dup],
+        })
+      ).status,
     ).toBe(403);
 
     // Every refusal left both bookings standing.
-    const list = (await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[];
+    const list = (await (
+      await send(app, `/api/trips/${tripId}/bookings`, "GET")
+    ).json()) as Created[];
     expect(list).toHaveLength(2);
   });
 });
@@ -161,11 +203,18 @@ describe("POST /api/trips/:tripId/duplicates/dismiss", () => {
     const b = await makeFlight(tripId, { confirmationNumber: "HX7T2Q" });
     await shareWithViewer(tripId);
 
-    expect((await json(`/api/trips/${tripId}/duplicates/dismiss`, "POST", { bookingIds: [a, b] })).status).toBe(204);
-    const body = (await (await send(app, `/api/trips/${tripId}/duplicates`, "GET")).json()) as DuplicatesBody;
+    expect(
+      (await json(`/api/trips/${tripId}/duplicates/dismiss`, "POST", { bookingIds: [a, b] }))
+        .status,
+    ).toBe(204);
+    const body = (await (
+      await send(app, `/api/trips/${tripId}/duplicates`, "GET")
+    ).json()) as DuplicatesBody;
     expect(body.groups).toEqual([]);
     // Dismissing is not deleting.
-    expect(((await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[])).toHaveLength(2);
+    expect(
+      (await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[],
+    ).toHaveLength(2);
   });
 
   it("needs at least two ids and refuses a viewer", async () => {
@@ -173,10 +222,16 @@ describe("POST /api/trips/:tripId/duplicates/dismiss", () => {
     const a = await makeFlight(tripId, { confirmationNumber: "HX7T2Q" });
     const b = await makeFlight(tripId, { confirmationNumber: "HX7T2Q" });
     await shareWithViewer(tripId);
-    expect((await json(`/api/trips/${tripId}/duplicates/dismiss`, "POST", { bookingIds: [a] })).status).toBe(400);
+    expect(
+      (await json(`/api/trips/${tripId}/duplicates/dismiss`, "POST", { bookingIds: [a] })).status,
+    ).toBe(400);
     const viewerApp = appAs({ ...owner, role: "viewer" });
     expect(
-      (await send(viewerApp, `/api/trips/${tripId}/duplicates/dismiss`, "POST", { bookingIds: [a, b] })).status,
+      (
+        await send(viewerApp, `/api/trips/${tripId}/duplicates/dismiss`, "POST", {
+          bookingIds: [a, b],
+        })
+      ).status,
     ).toBe(403);
   });
 });
@@ -188,7 +243,9 @@ describe("DELETE /api/bookings/:bookingId", () => {
     const dup = await makeFlight(tripId, { confirmationNumber: "HX7T2Q" });
 
     expect((await send(app, `/api/bookings/${dup}`, "DELETE")).status).toBe(204);
-    const list = (await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[];
+    const list = (await (
+      await send(app, `/api/trips/${tripId}/bookings`, "GET")
+    ).json()) as Created[];
     expect(list.map((b) => b.id)).toEqual([keep]);
   });
 
@@ -197,8 +254,16 @@ describe("DELETE /api/bookings/:bookingId", () => {
     const bookingId = await makeFlight(tripId);
     await shareWithViewer(tripId);
     expect((await send(app, "/api/bookings/b-nope", "DELETE")).status).toBe(404);
-    expect((await send(appAs({ ...owner, householdId: "hh-b" }), `/api/bookings/${bookingId}`, "DELETE")).status).toBe(404);
-    expect((await send(appAs({ ...owner, role: "viewer" }), `/api/bookings/${bookingId}`, "DELETE")).status).toBe(403);
-    expect(((await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[])).toHaveLength(1);
+    expect(
+      (await send(appAs({ ...owner, householdId: "hh-b" }), `/api/bookings/${bookingId}`, "DELETE"))
+        .status,
+    ).toBe(404);
+    expect(
+      (await send(appAs({ ...owner, role: "viewer" }), `/api/bookings/${bookingId}`, "DELETE"))
+        .status,
+    ).toBe(403);
+    expect(
+      (await (await send(app, `/api/trips/${tripId}/bookings`, "GET")).json()) as Created[],
+    ).toHaveLength(1);
   });
 });

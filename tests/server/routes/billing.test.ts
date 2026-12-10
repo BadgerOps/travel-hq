@@ -62,7 +62,7 @@ function makeFakeStripe(): StripeClient & {
   };
 }
 
-function jsonReq(path: string, method: "POST" | "PUT", body: unknown): RequestInit {
+function jsonReq(_path: string, method: "POST" | "PUT", body: unknown): RequestInit {
   return {
     method,
     headers: { "content-type": "application/json" },
@@ -155,8 +155,14 @@ describe("billing and freemium tier gating", () => {
     expect(summary.entitlements.unlimited_trips).toBe(true);
 
     // Creating 2 active trips succeeds without a subscription.
-    expect((await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 1" }), e)).status).toBe(201);
-    expect((await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 2" }), e)).status).toBe(201);
+    expect(
+      (await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 1" }), e))
+        .status,
+    ).toBe(201);
+    expect(
+      (await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 2" }), e))
+        .status,
+    ).toBe(201);
   });
 
   it("enforces the 1-active-trip limit and Pro-only gates for Free Starter households", async () => {
@@ -172,12 +178,20 @@ describe("billing and freemium tier gating", () => {
     expect(summary.entitlements.email_import).toBe(false);
 
     // 1st active trip succeeds.
-    const t1Res = await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Summer Roadtrip" }), e);
+    const t1Res = await app.request(
+      "/api/trips",
+      jsonReq("/api/trips", "POST", { title: "Summer Roadtrip" }),
+      e,
+    );
     expect(t1Res.status).toBe(201);
     const t1 = (await t1Res.json()) as { id: string };
 
     // 2nd active trip is blocked with 402 upgrade_required.
-    const t2Res = await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Winter Ski" }), e);
+    const t2Res = await app.request(
+      "/api/trips",
+      jsonReq("/api/trips", "POST", { title: "Winter Ski" }),
+      e,
+    );
     expect(t2Res.status).toBe(402);
     expect(await t2Res.json()).toMatchObject({
       code: "upgrade_required",
@@ -185,9 +199,16 @@ describe("billing and freemium tier gating", () => {
     });
 
     // Pro-only features return 402 on Free Starter.
-    const calRes = await app.request("/api/calendar-feeds", jsonReq("/api/calendar-feeds", "POST", { label: "Phone" }), e);
+    const calRes = await app.request(
+      "/api/calendar-feeds",
+      jsonReq("/api/calendar-feeds", "POST", { label: "Phone" }),
+      e,
+    );
     expect(calRes.status).toBe(402);
-    expect(await calRes.json()).toMatchObject({ code: "upgrade_required", feature: "calendar_feeds" });
+    expect(await calRes.json()).toMatchObject({
+      code: "upgrade_required",
+      feature: "calendar_feeds",
+    });
 
     const pushRes = await app.request(
       "/api/notifications/subscriptions",
@@ -198,7 +219,10 @@ describe("billing and freemium tier gating", () => {
       e,
     );
     expect(pushRes.status).toBe(402);
-    expect(await pushRes.json()).toMatchObject({ code: "upgrade_required", feature: "push_notifications" });
+    expect(await pushRes.json()).toMatchObject({
+      code: "upgrade_required",
+      feature: "push_notifications",
+    });
 
     const collabRes = await app.request(
       `/api/trips/${t1.id}/collaborator-invites`,
@@ -217,7 +241,10 @@ describe("billing and freemium tier gating", () => {
       e,
     );
     expect(decRes.status).toBe(402);
-    expect(await decRes.json()).toMatchObject({ code: "upgrade_required", feature: "decision_board" });
+    expect(await decRes.json()).toMatchObject({
+      code: "upgrade_required",
+      feature: "decision_board",
+    });
 
     // Completing trip 1 frees the 1-active-trip slot.
     const doneRes = await app.request(
@@ -226,7 +253,11 @@ describe("billing and freemium tier gating", () => {
       e,
     );
     expect(doneRes.status).toBe(200);
-    const t3Res = await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Fall Trip" }), e);
+    const t3Res = await app.request(
+      "/api/trips",
+      jsonReq("/api/trips", "POST", { title: "Fall Trip" }),
+      e,
+    );
     expect(t3Res.status).toBe(201);
   });
 
@@ -252,7 +283,10 @@ describe("billing and freemium tier gating", () => {
     const token = decodeURIComponent(url.split("#")[1]!);
 
     // Free household B redeems it for free — even if B already has its own 1 active trip.
-    expect((await appB.request("/api/trips", jsonReq("/api/trips", "POST", { title: "B Own Trip" }), e)).status).toBe(201);
+    expect(
+      (await appB.request("/api/trips", jsonReq("/api/trips", "POST", { title: "B Own Trip" }), e))
+        .status,
+    ).toBe(201);
     const redeemRes = await appB.request(
       "/api/trip-invites/redeem",
       jsonReq("/api/trip-invites/redeem", "POST", { token }),
@@ -266,25 +300,50 @@ describe("billing and freemium tier gating", () => {
     const e = billingEnv();
 
     const adminApp = createApp({ verify: async () => adminA, ring, stripe });
-    expect((await adminApp.request("/api/billing/checkout", jsonReq("/api/billing/checkout", "POST", {}), e)).status).toBe(403);
-    expect((await adminApp.request("/api/billing/portal", jsonReq("/api/billing/portal", "POST", {}), e)).status).toBe(403);
+    expect(
+      (
+        await adminApp.request(
+          "/api/billing/checkout",
+          jsonReq("/api/billing/checkout", "POST", {}),
+          e,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await adminApp.request("/api/billing/portal", jsonReq("/api/billing/portal", "POST", {}), e))
+        .status,
+    ).toBe(403);
 
     const ownerApp = createApp({ verify: async () => ownerA, ring, stripe });
     // First checkout creates a Stripe customer.
-    const c1 = await ownerApp.request("/api/billing/checkout", jsonReq("/api/billing/checkout", "POST", {}), e);
+    const c1 = await ownerApp.request(
+      "/api/billing/checkout",
+      jsonReq("/api/billing/checkout", "POST", {}),
+      e,
+    );
     expect(c1.status).toBe(200);
     expect(await c1.json()).toEqual({ url: "https://checkout.stripe.com/c/pay/cs_test_123" });
     expect(stripe.createCustomer).toHaveBeenCalledTimes(1);
 
     // Second checkout reuses the persisted customer.
-    const c2 = await ownerApp.request("/api/billing/checkout", jsonReq("/api/billing/checkout", "POST", {}), e);
+    const c2 = await ownerApp.request(
+      "/api/billing/checkout",
+      jsonReq("/api/billing/checkout", "POST", {}),
+      e,
+    );
     expect(c2.status).toBe(200);
     expect(stripe.createCustomer).toHaveBeenCalledTimes(1);
 
     // Portal now succeeds for the saved customer.
-    const portal = await ownerApp.request("/api/billing/portal", jsonReq("/api/billing/portal", "POST", {}), e);
+    const portal = await ownerApp.request(
+      "/api/billing/portal",
+      jsonReq("/api/billing/portal", "POST", {}),
+      e,
+    );
     expect(portal.status).toBe(200);
-    expect(await portal.json()).toEqual({ url: "https://billing.stripe.com/p/session/bps_test_123" });
+    expect(await portal.json()).toEqual({
+      url: "https://billing.stripe.com/p/session/bps_test_123",
+    });
   });
 
   it("supports validated same-origin returnTo paths on checkout and rejects open redirects", async () => {
@@ -372,14 +431,30 @@ describe("billing and freemium tier gating", () => {
     expect(await dup.json()).toEqual({ received: true, duplicate: true });
 
     // Household A is now Family Pro and can create 2 active trips + a calendar feed.
-    const proSummary = (await (await app.request("/api/billing", undefined, e)).json()) as BillingSummary;
+    const proSummary = (await (
+      await app.request("/api/billing", undefined, e)
+    ).json()) as BillingSummary;
     expect(proSummary.plan).toBe("pro");
     expect(proSummary.status).toBe("active");
     expect(proSummary.activeTripLimit).toBeNull();
 
-    expect((await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 1" }), e)).status).toBe(201);
-    expect((await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 2" }), e)).status).toBe(201);
-    expect((await app.request("/api/calendar-feeds", jsonReq("/api/calendar-feeds", "POST", { label: "Family" }), e)).status).toBe(201);
+    expect(
+      (await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 1" }), e))
+        .status,
+    ).toBe(201);
+    expect(
+      (await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 2" }), e))
+        .status,
+    ).toBe(201);
+    expect(
+      (
+        await app.request(
+          "/api/calendar-feeds",
+          jsonReq("/api/calendar-feeds", "POST", { label: "Family" }),
+          e,
+        )
+      ).status,
+    ).toBe(201);
 
     // Subscription update sets renewal date and cancel_at_period_end.
     const periodEnd = Math.floor(Date.parse("2027-12-07T00:00:00.000Z") / 1000);
@@ -402,7 +477,9 @@ describe("billing and freemium tier gating", () => {
       e,
     );
     expect(upd.status).toBe(200);
-    const afterUpd = (await (await app.request("/api/billing", undefined, e)).json()) as BillingSummary;
+    const afterUpd = (await (
+      await app.request("/api/billing", undefined, e)
+    ).json()) as BillingSummary;
     expect(afterUpd.cancelAtPeriodEnd).toBe(true);
     expect(afterUpd.currentPeriodEnd).toBe("2027-12-07T00:00:00.000Z");
 
@@ -423,9 +500,14 @@ describe("billing and freemium tier gating", () => {
       e,
     );
     expect(del.status).toBe(200);
-    const afterDel = (await (await app.request("/api/billing", undefined, e)).json()) as BillingSummary;
+    const afterDel = (await (
+      await app.request("/api/billing", undefined, e)
+    ).json()) as BillingSummary;
     expect(afterDel.plan).toBe("free");
     expect(afterDel.status).toBe("canceled");
-    expect((await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 3" }), e)).status).toBe(402);
+    expect(
+      (await app.request("/api/trips", jsonReq("/api/trips", "POST", { title: "Trip 3" }), e))
+        .status,
+    ).toBe(402);
   });
 });

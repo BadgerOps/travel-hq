@@ -63,7 +63,9 @@ async function seedDrafts(count: number, confirmationNumber = "HX7T2Q"): Promise
 }
 
 async function seedTripWithFlight(): Promise<string> {
-  const trip = (await (await send("/api/trips", "POST", { title: "Tokyo" })).json()) as { id: string };
+  const trip = (await (await send("/api/trips", "POST", { title: "Tokyo" })).json()) as {
+    id: string;
+  };
   await send(`/api/trips/${trip.id}/bookings`, "POST", {
     ...FLIGHT,
     confirmationNumber: "HX7T2Q",
@@ -78,7 +80,8 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM trip");
   await env.DB.exec("DELETE FROM household");
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
-    .bind("hh-a", "A", new Date().toISOString()).run();
+    .bind("hh-a", "A", new Date().toISOString())
+    .run();
   await seedMembers(env.DB, [identity]);
 });
 
@@ -108,7 +111,7 @@ describe("POST /api/imports/accept duplicate guard", () => {
 
     const res = await send("/api/imports/accept", "POST", { draftIds: [draftId], tripId });
     expect(res.status).toBe(409);
-    expect((await res.json() as { error: string }).error).toMatch(/already on Tokyo/);
+    expect(((await res.json()) as { error: string }).error).toMatch(/already on Tokyo/);
 
     // Refused means nothing changed: the draft is still pending.
     const pending = (await (await send("/api/imports/pending", "GET")).json()) as unknown[];
@@ -130,10 +133,13 @@ describe("POST /api/imports/accept duplicate guard", () => {
   });
 
   it("still accepts an import that repeats nothing", async () => {
-    const trip = (await (await send("/api/trips", "POST", { title: "Tokyo" })).json()) as { id: string };
+    const trip = (await (await send("/api/trips", "POST", { title: "Tokyo" })).json()) as {
+      id: string;
+    };
     const [draftId] = await seedDrafts(1);
-    expect((await send("/api/imports/accept", "POST", { draftIds: [draftId], tripId: trip.id })).status)
-      .toBe(200);
+    expect(
+      (await send("/api/imports/accept", "POST", { draftIds: [draftId], tripId: trip.id })).status,
+    ).toBe(200);
   });
 
   it("rejects an allowDuplicates that is not a boolean", async () => {
@@ -157,7 +163,9 @@ describe("POST /api/imports/create-trip duplicate guard", () => {
       title: "Tokyo",
     });
     expect(refused.status).toBe(409);
-    expect((await refused.json() as { error: string }).error).toMatch(/already in this selection/);
+    expect(((await refused.json()) as { error: string }).error).toMatch(
+      /already in this selection/,
+    );
 
     const created = await send("/api/imports/create-trip", "POST", {
       draftIds,

@@ -54,11 +54,7 @@ export function TravelersTab({
   const removable = canWrite && tripId !== undefined && onRemoved !== undefined;
   const travelerIds = new Set(people.map((person) => person.id));
   const available = allPeople.filter((person) => !travelerIds.has(person.id));
-  const addable =
-    canWrite &&
-    tripId !== undefined &&
-    onAdded !== undefined &&
-    available.length > 0;
+  const addable = canWrite && tripId !== undefined && onAdded !== undefined && available.length > 0;
 
   async function remove(person: Person) {
     if (tripId === undefined) return;
@@ -79,9 +75,7 @@ export function TravelersTab({
 
   function toggle(personId: string) {
     setSelected((current) =>
-      current.includes(personId)
-        ? current.filter((id) => id !== personId)
-        : [...current, personId],
+      current.includes(personId) ? current.filter((id) => id !== personId) : [...current, personId],
     );
   }
 
@@ -155,20 +149,14 @@ export function TravelersTab({
             Add myself
           </button>
           {addable && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setAdding(true)}
-          >
-            <Plus size={14} />
-            Add travelers
-          </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
+              <Plus size={14} />
+              Add travelers
+            </button>
           )}
         </div>
       )}
-      {people.length === 0 && (
-        <p className="text-muted">No travellers on this trip yet.</p>
-      )}
+      {people.length === 0 && <p className="text-muted">No travellers on this trip yet.</p>}
       {people.map((p) => (
         <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <PersonCard person={p} arrivalOn={arrivalOn} today={today} api={api} />
@@ -187,8 +175,8 @@ export function TravelersTab({
           {removable && confirming === p.id && (
             <div className="card-meta warning" role="alert">
               <span>
-                This also takes {p.displayName} off this trip's bookings. The bookings
-                themselves stay.
+                This also takes {p.displayName} off this trip's bookings. The bookings themselves
+                stay.
               </span>
               <button
                 type="button"
@@ -214,14 +202,9 @@ export function TravelersTab({
       {adding && (
         <Dialog title="Add travelers to trip" onClose={() => setAdding(false)}>
           <p className="dialog-body" style={{ margin: 0 }}>
-            Choose people to add to this trip. You can assign them to individual
-            bookings afterward.
+            Choose people to add to this trip. You can assign them to individual bookings afterward.
           </p>
-          <TravelerToggles
-            people={available}
-            selected={selected}
-            onToggle={toggle}
-          />
+          <TravelerToggles people={available} selected={selected} onToggle={toggle} />
           <div className="dialog-actions">
             <button
               type="button"

@@ -190,6 +190,8 @@ export function UpgradeModal({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape key closes the dialog via window listener
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via window listener
     <div
       className="dialog-backdrop upgrade-modal-backdrop"
       data-testid="upgrade-modal-backdrop"

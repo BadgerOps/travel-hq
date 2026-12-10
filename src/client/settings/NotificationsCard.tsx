@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { BellRinging, FloppyDisk, Trash } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
 import type {
@@ -61,7 +61,7 @@ export const NotificationsCard = memo(function NotificationsCard({
   const billing = useBilling(api);
   const pushLocked = isFeatureLocked(billing, "push_notifications");
 
-  function adopt(next: NotificationSettingsResponse) {
+  const adopt = useCallback((next: NotificationSettingsResponse) => {
     setState(next);
     setDigestEnabled(next.preferences.digestEnabled);
     setDigestSendTime(next.preferences.digestSendTime ?? "08:00");
@@ -69,7 +69,7 @@ export const NotificationsCard = memo(function NotificationsCard({
     setLeadMinutes(String(next.preferences.reminderLeadMinutes));
     setTimezoneDraft(next.timezone.timezone ?? "");
     setAvailability(pushAvailability(next.vapidPublicKey));
-  }
+  }, []);
 
   useEffect(() => {
     if (!group) return;
@@ -99,7 +99,7 @@ export const NotificationsCard = memo(function NotificationsCard({
     return () => {
       cancelled = true;
     };
-  }, [api, group]);
+  }, [group, adopt]);
 
   if (!group) return null;
 
@@ -149,9 +149,16 @@ export const NotificationsCard = memo(function NotificationsCard({
     // transport failures, and a rule the form itself knows deserves to be
     // stated in the words of the field it is about.
     const minutes = Number(leadMinutes.trim());
-    if (leadMinutes.trim() === "" || !Number.isInteger(minutes) || minutes < 0 || minutes > MAX_REMINDER_LEAD) {
+    if (
+      leadMinutes.trim() === "" ||
+      !Number.isInteger(minutes) ||
+      minutes < 0 ||
+      minutes > MAX_REMINDER_LEAD
+    ) {
       setNotice(null);
-      setError(`Reminder lead time must be a whole number of minutes from 0 to ${MAX_REMINDER_LEAD}.`);
+      setError(
+        `Reminder lead time must be a whole number of minutes from 0 to ${MAX_REMINDER_LEAD}.`,
+      );
       return;
     }
     void run(async () => {
@@ -182,7 +189,7 @@ export const NotificationsCard = memo(function NotificationsCard({
     });
   };
 
-  const useDeviceTimezone = () =>
+  const applyDeviceTimezone = () =>
     run(async () => {
       // Two calls on purpose. The first clears the value AND the pin — a
       // `device` report cannot displace a `manual` one, so clearing is the only
@@ -217,8 +224,8 @@ export const NotificationsCard = memo(function NotificationsCard({
         <BellRinging size={18} style={{ verticalAlign: "-2px" }} /> Notifications
       </h4>
       <p className="text-muted" style={{ margin: 0 }}>
-        These settings are yours alone — your devices, your times — and are not shared with the
-        rest of the household.
+        These settings are yours alone — your devices, your times — and are not shared with the rest
+        of the household.
       </p>
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
@@ -239,7 +246,9 @@ export const NotificationsCard = memo(function NotificationsCard({
          around them. Saying "Loading" here made a page that had already
          reported an error still look like it was mid-load. */}
       {availability === null && (
-        <p className="text-muted" style={{ margin: 0 }}>Checking this device…</p>
+        <p className="text-muted" style={{ margin: 0 }}>
+          Checking this device…
+        </p>
       )}
 
       {availability === "needs-install" && (
@@ -263,10 +272,10 @@ export const NotificationsCard = memo(function NotificationsCard({
         <div className="settings-retention" data-testid="push-denied">
           <strong>Notifications are blocked for Travel HQ</strong>
           <p style={{ margin: 0 }}>
-            The browser will not ask again, so a button here could only fail silently. To undo it
-            on iPhone or iPad, open Settings → Notifications → Travel HQ and allow them. In a
-            desktop browser, open the site settings from the padlock in the address bar and reset
-            the notifications permission, then reload this page.
+            The browser will not ask again, so a button here could only fail silently. To undo it on
+            iPhone or iPad, open Settings → Notifications → Travel HQ and allow them. In a desktop
+            browser, open the site settings from the padlock in the address bar and reset the
+            notifications permission, then reload this page.
           </p>
         </div>
       )}
@@ -288,7 +297,12 @@ export const NotificationsCard = memo(function NotificationsCard({
         (thisDevice ? (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span>Notifications are on for this device.</span>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void disable()}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => void disable()}
+            >
               Turn off on this device
             </button>
           </div>
@@ -301,7 +315,12 @@ export const NotificationsCard = memo(function NotificationsCard({
           />
         ) : (
           <div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void enable()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => void enable()}
+            >
               <BellRinging size={14} /> Enable notifications on this device
             </button>
           </div>
@@ -451,15 +470,25 @@ export const NotificationsCard = memo(function NotificationsCard({
           onChange={(e) => setTimezoneDraft(e.target.value)}
         />
         <p className="text-muted field-hint">
-          Pinning a zone keeps it through a trip: your device's automatic reports will not
-          overwrite it.
+          Pinning a zone keeps it through a trip: your device's automatic reports will not overwrite
+          it.
         </p>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void pinTimezone()}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy}
+          onClick={() => void pinTimezone()}
+        >
           Pin this timezone
         </button>
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void useDeviceTimezone()}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy}
+          onClick={() => void applyDeviceTimezone()}
+        >
           Use my device's timezone
         </button>
       </div>

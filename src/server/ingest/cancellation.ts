@@ -41,8 +41,19 @@ export type CancellationFacts = {
 export type CancellationContext = { startsAt: string | null; zone: string | null };
 
 const MONTHS: Record<string, number> = {
-  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-  jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  sept: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
 };
 
 const EMPTY: CancellationFacts = {
@@ -53,7 +64,8 @@ const EMPTY: CancellationFacts = {
 };
 
 /** A sentence that talks about cancelling or refunds at all. */
-const POLICY = /\b(?:cancel(?:led|lation|lations|ling|s)?|refund(?:able|s|ed)?|non[-\s]?refundable)\b/i;
+const POLICY =
+  /\b(?:cancel(?:led|lation|lations|ling|s)?|refund(?:able|s|ed)?|non[-\s]?refundable)\b/i;
 
 /** Affirmative evidence that cancelling costs nothing. */
 const FREE_CUE =
@@ -117,9 +129,7 @@ export function readCancellationFacts(
   };
 
   const clauses = sentences.flatMap(splitClauses);
-  const depositRetained = clauses.some(
-    (c) => DEPOSIT_RETAINED.test(c) && !AFTER_WINDOW.test(c),
-  );
+  const depositRetained = clauses.some((c) => DEPOSIT_RETAINED.test(c) && !AFTER_WINDOW.test(c));
   const free = depositRetained ? [] : clauses.filter(isFreeClause);
 
   for (const clause of free) {
@@ -157,19 +167,23 @@ export function policySentences(text: string): string[] {
     .replace(/\b([ap])\.\s?m\b/gi, "$1m")
     .replace(/\b(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.(?=\s)/gi, "$1")
     .replace(/\bno\.(?=\s*\d)/gi, "no");
-  return folded
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((s) => s.replace(/\s+/g, " ").trim())
-    // A deposit-retention sentence is policy even with no cancel/refund word
-    // in it ("We retain your deposit."): it must reach both the terms text a
-    // human reads and the retention check that withholds `refundable`.
-    .filter((s) => s !== "" && (POLICY.test(s) || DEPOSIT_RETAINED.test(s)));
+  return (
+    folded
+      .split(/(?<=[.!?])\s+|\n+/)
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      // A deposit-retention sentence is policy even with no cancel/refund word
+      // in it ("We retain your deposit."): it must reach both the terms text a
+      // human reads and the retention check that withholds `refundable`.
+      .filter((s) => s !== "" && (POLICY.test(s) || DEPOSIT_RETAINED.test(s)))
+  );
 }
 
 /** "Free until Oct 7; after that a fee applies" is two clauses with two meanings. */
 function splitClauses(sentence: string): string[] {
   return sentence
-    .split(/;|,\s*(?=(?:after|thereafter|afterwards|otherwise|but|however)\b)|\s+(?=(?:but|however|thereafter)\b)/i)
+    .split(
+      /;|,\s*(?=(?:after|thereafter|afterwards|otherwise|but|however)\b)|\s+(?=(?:but|however|thereafter)\b)/i,
+    )
     .map((c) => c.trim())
     .filter(Boolean);
 }
@@ -300,9 +314,39 @@ const SPELLED: Record<string, { region: string; prefix: string }> = {
 
 /** Words that may follow a date or time without being a timezone attempt. */
 const NOT_A_ZONE = new Set([
-  "on", "at", "the", "of", "to", "for", "and", "or", "in", "a", "an", "is", "will",
-  "after", "before", "prior", "you", "your", "we", "our", "if", "with", "from",
-  "receive", "get", "cancel", "free", "full", "refund", "be", "it", "this", "that",
+  "on",
+  "at",
+  "the",
+  "of",
+  "to",
+  "for",
+  "and",
+  "or",
+  "in",
+  "a",
+  "an",
+  "is",
+  "will",
+  "after",
+  "before",
+  "prior",
+  "you",
+  "your",
+  "we",
+  "our",
+  "if",
+  "with",
+  "from",
+  "receive",
+  "get",
+  "cancel",
+  "free",
+  "full",
+  "refund",
+  "be",
+  "it",
+  "this",
+  "that",
 ]);
 
 /**
@@ -389,10 +433,7 @@ function etcZone(offsetMinutes: number): string {
 }
 
 /** Every candidate's instant; the earliest one wins, so a mislabel errs early. */
-function earliest(
-  local: string,
-  zones: Zone[],
-): { cancelBy: string; cancelByTz: string } | null {
+function earliest(local: string, zones: Zone[]): { cancelBy: string; cancelByTz: string } | null {
   let best: { cancelBy: string; cancelByTz: string } | null = null;
   for (const zone of zones) {
     const at = instantIn(local, zone);
@@ -468,8 +509,20 @@ function monthNumber(word: string): number | undefined {
   const month = MONTHS[key];
   // "Mayday" is not May; require the word to be a month name or abbreviation.
   if (!month) return undefined;
-  const names = ["january", "february", "march", "april", "may", "june", "july", "august",
-    "september", "october", "november", "december"];
+  const names = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ];
   const full = names[month - 1]!;
   return full.startsWith(lower) || lower === "sept" ? month : undefined;
 }

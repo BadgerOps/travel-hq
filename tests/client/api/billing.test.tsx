@@ -3,7 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BillingProvider } from "../../../src/client/api/billing.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
-import { UpgradePrompt, isFeatureLocked, useBilling } from "../../../src/client/components/UpgradePrompt.js";
+import {
+  UpgradePrompt,
+  isFeatureLocked,
+  useBilling,
+} from "../../../src/client/components/UpgradePrompt.js";
 import { entitlementsForPlan, type BillingSummary } from "../../../src/shared/billing.js";
 
 function summaryFor(plan: "free" | "pro", over: Partial<BillingSummary> = {}): BillingSummary {
@@ -42,7 +46,12 @@ describe("BillingProvider return polling and ?upgrade=1 deep-linking", () => {
       .mockResolvedValueOnce(summaryFor("free"))
       .mockResolvedValueOnce(summaryFor("pro"));
     const api = {
-      me: vi.fn(async () => ({ userId: "u1", email: "o@example.com", householdId: "hh-1", role: "owner" })),
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
       billing: { get: getBilling },
     };
 
@@ -69,11 +78,14 @@ describe("BillingProvider return polling and ?upgrade=1 deep-linking", () => {
 
   it("stops polling after the timeout and offers a manual Refresh status fallback", async () => {
     window.history.replaceState(null, "", "/import?billing=success");
-    const getBilling = vi
-      .fn<() => Promise<BillingSummary>>()
-      .mockResolvedValue(summaryFor("free"));
+    const getBilling = vi.fn<() => Promise<BillingSummary>>().mockResolvedValue(summaryFor("free"));
     const api = {
-      me: vi.fn(async () => ({ userId: "u1", email: "o@example.com", householdId: "hh-1", role: "owner" })),
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
       billing: { get: getBilling },
     };
 
@@ -101,7 +113,12 @@ describe("BillingProvider return polling and ?upgrade=1 deep-linking", () => {
   it("auto-opens UpgradeModal once for signed-in owners arriving with ?upgrade=1", async () => {
     window.history.replaceState(null, "", "/settings?upgrade=1#billing");
     const api = {
-      me: vi.fn(async () => ({ userId: "u1", email: "o@example.com", householdId: "hh-1", role: "owner" })),
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
       billing: { get: vi.fn(async () => summaryFor("free")) },
     };
 
@@ -120,7 +137,12 @@ describe("BillingProvider return polling and ?upgrade=1 deep-linking", () => {
 
   it("keeps UpgradePrompt silent when billingEnforced is false", async () => {
     const api = {
-      me: vi.fn(async () => ({ userId: "u1", email: "o@example.com", householdId: "hh-1", role: "owner" })),
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
       billing: { get: vi.fn(async () => summaryFor("pro", { billingEnforced: false })) },
     };
 
