@@ -21,6 +21,7 @@ one this file records.
 
 - **Accessibility: shell landmarks, skip link, per-route page titles, and semantic heading hierarchy.**
   Added a keyboard-focusable "Skip to main content" link at the top of `Shell`, wrapped the top bar in a `<header>` banner landmark with only primary navigation links inside `<nav aria-label="Primary">`, added `id="main-content"` and `tabIndex={-1}` to `<main>`, and removed nested `<main>` landmarks on `/trip-invite`. Added a `usePageTitle` hook so every route updates `document.title` (including dynamic trip titles on `/trips/:id` and `/trip-invite`). Decoupled heading font sizes from HTML tag levels via `.heading-*` classes, promoted each view's primary heading to `<h1>`, and leveled child headings sequentially across all routes without changing visual styling.
+- **Revoked trip guests and household viewers no longer receive notifications for unshared trips.** Scheduled reminder and morning digest queries now restrict household-wide reachability to `owner` and `admin` roles (matching `TripAccessRepo.roleForTrip`), so household `viewer` accounts only receive notifications for trips where they hold an active `trip_member` row. Removing a guest via `DELETE /api/trips/:tripId/members/:userId` also atomically deletes their `notification_subscription` rows for that trip and its bookings.
 
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
