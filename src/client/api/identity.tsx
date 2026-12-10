@@ -154,7 +154,9 @@ export function IdentityProvider({
     void clearOfflineCache();
     setSignIn(err.signIn ?? null);
     // An older server says only "google": Google sign-in, nothing else.
-    setSignInMethods(err.signInMethods ?? (err.signIn === "google" ? { google: true, password: false } : null));
+    setSignInMethods(
+      err.signInMethods ?? (err.signIn === "google" ? { google: true, password: false } : null),
+    );
     setStatus("signedOut");
   }, []);
   const [households, setHouseholds] = useState<HouseholdEntry[]>([]);

@@ -471,7 +471,8 @@ export function createApi(config: ApiConfig = {}) {
         challengeId: string;
         name?: string;
         credential: SerializedRegistrationCredential;
-      }) => request<{ passkey: PasskeyInfo }>("/api/account/passkeys/verify", jsonBody("POST", input)),
+      }) =>
+        request<{ passkey: PasskeyInfo }>("/api/account/passkeys/verify", jsonBody("POST", input)),
       renamePasskey: (id: string, name: string) =>
         request<{ id: string; name: string }>(
           `/api/account/passkeys/${seg(id)}`,

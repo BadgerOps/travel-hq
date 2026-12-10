@@ -370,10 +370,7 @@ export function SignInMethodsCard({ api }: { api: AccountApi }) {
               disabled={busy}
               style={{ alignSelf: "flex-start" }}
               onClick={() =>
-                void run(
-                  () => api.account.signOutOtherSessions(),
-                  "Signed out every other device.",
-                )
+                void run(() => api.account.signOutOtherSessions(), "Signed out every other device.")
               }
             >
               Sign out all other devices
@@ -407,9 +404,7 @@ function PasswordForm({
       return;
     }
     setProblem(null);
-    onSubmit(
-      hasPassword ? { currentPassword: current, newPassword: next } : { newPassword: next },
-    );
+    onSubmit(hasPassword ? { currentPassword: current, newPassword: next } : { newPassword: next });
   }
 
   return (

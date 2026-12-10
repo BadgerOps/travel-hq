@@ -30,7 +30,8 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
         preheader: `Enter ${spaced(payload.code)} to finish creating your Travel HQ account.`,
         eyebrow: "Verify your email",
         heading: "Finish creating your account",
-        intro: "Enter this code on the Travel HQ sign-up screen to confirm your email address. It expires in 15 minutes.",
+        intro:
+          "Enter this code on the Travel HQ sign-up screen to confirm your email address. It expires in 15 minutes.",
         facts: [{ label: "Verification code", value: spaced(payload.code) }],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,
@@ -43,7 +44,8 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
         preheader: `Enter ${spaced(payload.code)} to add a password to your Travel HQ account.`,
         eyebrow: "Verify your email",
         heading: "Add a password to your account",
-        intro: "Someone asked to add a password to the Travel HQ account for this address, which has none yet. Enter this code to confirm. It expires in 15 minutes.",
+        intro:
+          "Someone asked to add a password to the Travel HQ account for this address, which has none yet. Enter this code to confirm. It expires in 15 minutes.",
         facts: [{ label: "Verification code", value: spaced(payload.code) }],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,
@@ -56,7 +58,8 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
         preheader: "Someone tried to create a Travel HQ account with this address.",
         eyebrow: "Account notice",
         heading: "You already have an account",
-        intro: "Someone tried to create a new Travel HQ account with this email address, but it already has one with a password. Sign in instead, or reset your password if you've forgotten it.",
+        intro:
+          "Someone tried to create a new Travel HQ account with this email address, but it already has one with a password. Sign in instead, or reset your password if you've forgotten it.",
         facts: [{ label: "Account", value: payload.to }],
         ctaLabel: "Sign in to Travel HQ",
         ctaUrl: payload.appUrl,
@@ -69,7 +72,8 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
         preheader: "This Travel HQ only lets invited people create accounts.",
         eyebrow: "Invite needed",
         heading: "Sign-up needs an invite",
-        intro: "Someone tried to create a Travel HQ account with this email address, but this Travel HQ is invite-only. Ask a household owner to invite this address, then open the link in their invite email.",
+        intro:
+          "Someone tried to create a Travel HQ account with this email address, but this Travel HQ is invite-only. Ask a household owner to invite this address, then open the link in their invite email.",
         facts: [{ label: "Email", value: payload.to }],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,
@@ -108,7 +112,10 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
 }
 
 /** Sends an account email; never throws (delivery is reported, not raised). */
-export async function sendAuthEmail(env: InviteEmailEnv, payload: AuthEmailPayload): Promise<EmailDeliveryResult> {
+export async function sendAuthEmail(
+  env: InviteEmailEnv,
+  payload: AuthEmailPayload,
+): Promise<EmailDeliveryResult> {
   if (!env.EMAIL) return { status: "skipped", reason: "Outbound email binding is not configured" };
   const fromEmail = resolveFromEmail(env);
   if (!fromEmail) return { status: "skipped", reason: "Sender email address is not configured" };

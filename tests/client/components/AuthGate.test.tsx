@@ -55,7 +55,7 @@ describe("AuthGate signed-out recovery (#85)", () => {
     expect(screen.queryByText("Sign in with Google")).not.toBeInTheDocument();
   });
 
-  it("an older server that only says \"google\" gets Google and no password form", async () => {
+  it('an older server that only says "google" gets Google and no password form', async () => {
     renderSignedOut("google");
     const link = await screen.findByRole("link", { name: "Continue with Google" });
     expect(link.getAttribute("href")).toMatch(/^\/auth\/google\/start\?next=/);
@@ -67,7 +67,9 @@ describe("AuthGate signed-out recovery (#85)", () => {
     window.history.pushState(null, "", "/trips/t1?tab=day");
     renderSignedOut("google", { google: true, password: true });
     const link = await screen.findByRole("link", { name: "Continue with Google" });
-    expect(link.getAttribute("href")).toBe(`/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=day")}`);
+    expect(link.getAttribute("href")).toBe(
+      `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=day")}`,
+    );
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign up" })).toBeInTheDocument();

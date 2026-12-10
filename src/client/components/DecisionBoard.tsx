@@ -756,20 +756,10 @@ function OptionForm({
           <input id={`${id}-location`} className="input" name="location" />
         </F>
         <F id={id} name="start" label="Start">
-          <input
-            id={`${id}-start`}
-            className="input"
-            type="datetime-local"
-            name="start"
-          />
+          <input id={`${id}-start`} className="input" type="datetime-local" name="start" />
         </F>
         <F id={id} name="end" label="End">
-          <input
-            id={`${id}-end`}
-            className="input"
-            type="datetime-local"
-            name="end"
-          />
+          <input id={`${id}-end`} className="input" type="datetime-local" name="end" />
         </F>
         <F id={id} name="timezone" label="Timezone">
           <select

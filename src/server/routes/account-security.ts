@@ -4,11 +4,7 @@ import { z } from "zod";
 import type { AppEnv } from "../index.js";
 import { AccountStore } from "../repos/account.js";
 import { ConflictError, ValidationError } from "../repos/base.js";
-import {
-  MAX_PASSKEY_NAME_CHARS,
-  PasskeyStore,
-  normalizePasskeyName,
-} from "../repos/passkey.js";
+import { MAX_PASSKEY_NAME_CHARS, PasskeyStore, normalizePasskeyName } from "../repos/passkey.js";
 import { SessionStore } from "../repos/session.js";
 import {
   appOrigin,
@@ -238,7 +234,7 @@ accountSecurity.post("/passkeys/verify", async (c) => {
   }
 
   const origin = appOrigin(c.env, c.req.raw);
-  let verified;
+  let verified: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
   try {
     verified = await verifyRegistrationResponse({
       credential: input.data.credential,
@@ -281,7 +277,9 @@ accountSecurity.patch("/passkeys/:id", async (c) => {
   if (!input.success) return c.json({ error: "Invalid request", details: input.error.issues }, 400);
   const name = normalizePasskeyName(input.data.name, "Passkey");
   const updated = await new PasskeyStore(c.get("db")).rename(userId, c.req.param("id"), name);
-  return updated ? c.json({ id: c.req.param("id"), name }) : c.json({ error: "Passkey not found" }, 404);
+  return updated
+    ? c.json({ id: c.req.param("id"), name })
+    : c.json({ error: "Passkey not found" }, 404);
 });
 
 accountSecurity.delete("/passkeys/:id", async (c) => {

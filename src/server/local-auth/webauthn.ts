@@ -246,11 +246,7 @@ function parseAuthData(authData: Uint8Array): ParsedAuthData {
   const rpIdHash = authData.subarray(0, 32);
   const flags = authData[32]!;
   const signCount =
-    ((authData[33]! << 24) |
-      (authData[34]! << 16) |
-      (authData[35]! << 8) |
-      authData[36]!) >>>
-    0;
+    ((authData[33]! << 24) | (authData[34]! << 16) | (authData[35]! << 8) | authData[36]!) >>> 0;
 
   const parsed: ParsedAuthData = {
     rpIdHash,
@@ -328,7 +324,12 @@ async function importCosePublicKey(coseBytes: Uint8Array): Promise<ImportedCoseK
   if (kty === 3 && alg === COSE_ALG_RS256) {
     const n = value.get(-1);
     const e = value.get(-2);
-    if (!(n instanceof Uint8Array) || !(e instanceof Uint8Array) || n.length < 256 || e.length === 0) {
+    if (
+      !(n instanceof Uint8Array) ||
+      !(e instanceof Uint8Array) ||
+      n.length < 256 ||
+      e.length === 0
+    ) {
       throw new WebAuthnError("Invalid RS256 COSE public key");
     }
     const cryptoKey = await crypto.subtle.importKey(
@@ -555,7 +556,10 @@ export async function verifyAuthenticationResponse(opts: {
 
   // Per WebAuthn §7.2: if either counter is non-zero, the new counter must
   // strictly increase; synced passkeys legitimately report 0 -> 0.
-  if ((parsed.signCount > 0 || opts.storedSignCount > 0) && parsed.signCount <= opts.storedSignCount) {
+  if (
+    (parsed.signCount > 0 || opts.storedSignCount > 0) &&
+    parsed.signCount <= opts.storedSignCount
+  ) {
     throw new WebAuthnError("Passkey counter did not advance (possible cloned authenticator)");
   }
 

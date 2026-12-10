@@ -12,9 +12,7 @@ import {
  */
 describe("TripCoverPhoto", () => {
   it("renders the uploaded photo when the trip has one", () => {
-    const { container } = render(
-      <TripCoverPhoto photoUrl="/api/trips/t1/photo?v=1" tripId="t1" />,
-    );
+    const { container } = render(<TripCoverPhoto photoUrl="/api/trips/t1/photo?v=1" tripId="t1" />);
     expect(container.querySelector("img.cover-img")).toHaveAttribute(
       "src",
       "/api/trips/t1/photo?v=1",

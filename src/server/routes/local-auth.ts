@@ -69,7 +69,13 @@ const next = z.string().max(2048).optional();
 const invite = z.string().min(1).max(256).optional();
 
 const signupSchema = z
-  .object({ name: z.string().max(MAX_DISPLAY_NAME_CHARS).optional(), email, password, invite, next })
+  .object({
+    name: z.string().max(MAX_DISPLAY_NAME_CHARS).optional(),
+    email,
+    password,
+    invite,
+    next,
+  })
   .strict();
 const emailOnlySchema = z.object({ email }).strict();
 const verifySchema = z.object({ email, code: z.string().max(20), next }).strict();
@@ -128,7 +134,10 @@ const TOO_MANY_ATTEMPTS = "Too many incorrect codes. Request a new code and try 
 type Guarded = { ok: true; body: unknown } | { ok: false; res: Response };
 
 /** The shared gate: feature enabled, same origin, JSON. */
-async function guard(c: Context<AppEnv>, enabled: boolean = passwordSignInEnabled(c.env)): Promise<Guarded> {
+async function guard(
+  c: Context<AppEnv>,
+  enabled: boolean = passwordSignInEnabled(c.env),
+): Promise<Guarded> {
   if (!enabled) return { ok: false, res: c.notFound() as Response };
   if (!passesCsrfCheck(c.req.raw, appOrigin(c.env, c.req.raw))) {
     return { ok: false, res: c.json({ error: "Cross-site request refused" }, 403) };
@@ -170,10 +179,15 @@ async function startSession(
   method: SessionMethod,
   nextPath: string | undefined,
 ): Promise<Response> {
-  const session = await new SessionStore(c.get("db")).create(userId, activeHouseholdId, new Date(), {
-    method,
-    userAgent: c.req.header("user-agent") ?? null,
-  });
+  const session = await new SessionStore(c.get("db")).create(
+    userId,
+    activeHouseholdId,
+    new Date(),
+    {
+      method,
+      userAgent: c.req.header("user-agent") ?? null,
+    },
+  );
   c.header("Set-Cookie", setCookie(SESSION_COOKIE, session.token, SESSION_TTL_MS / 1000), {
     append: true,
   });
@@ -632,7 +646,7 @@ localAuthRoutes.post("/auth/passkey/verify", async (c) => {
   }
 
   const origin = appUrl(c);
-  let verified;
+  let verified: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
   try {
     verified = await verifyAuthenticationResponse({
       credential: input.data.credential,

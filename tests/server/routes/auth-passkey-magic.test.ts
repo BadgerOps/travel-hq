@@ -140,11 +140,10 @@ function p1363ToDer(sig: Uint8Array): Uint8Array {
 }
 
 async function createPasskeyCredential(challenge: string) {
-  const keyPair = (await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"],
-  )) as CryptoKeyPair;
+  const keyPair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   const jwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
   const coseKey = encodeCbor(
     new Map<number, unknown>([
@@ -351,7 +350,10 @@ describe("email magic link / OTP and WebAuthn passkeys", () => {
     const cookie = `${SESSION_COOKIE}=${session.token}`;
 
     // 1. Request registration options
-    const optRes = await app().fetch(postJson("/api/account/passkeys/options", {}, cookie), bindings);
+    const optRes = await app().fetch(
+      postJson("/api/account/passkeys/options", {}, cookie),
+      bindings,
+    );
     expect(optRes.status).toBe(200);
     const { challengeId, options } = (await optRes.json()) as {
       challengeId: string;

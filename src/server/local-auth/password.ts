@@ -21,18 +21,38 @@ export const MIN_PASSWORD_CHARS = 12;
 export const MAX_PASSWORD_CHARS = 256;
 
 function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
-  const padded = text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "=");
+  const padded = text
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(text.length / 4) * 4, "=");
   const binary = atob(padded);
   return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
 }
 
-async function derive(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, HASH_BITS);
+async function derive(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    key,
+    HASH_BITS,
+  );
   return new Uint8Array(bits);
 }
 
-export async function hashPassword(password: string, iterations: number = PBKDF2_ITERATIONS): Promise<string> {
+export async function hashPassword(
+  password: string,
+  iterations: number = PBKDF2_ITERATIONS,
+): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   const hash = await derive(password, salt, iterations);
   return `${SCHEME}$${iterations}$${base64url(salt)}$${base64url(hash)}`;
@@ -50,7 +70,8 @@ export async function verifyPassword(password: string, stored: string | null): P
   const parts = (stored ?? DUMMY_HASH).split("$");
   if (parts.length !== 4 || parts[0] !== SCHEME) return false;
   const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations < 1 || iterations > PBKDF2_ITERATIONS) return false;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > PBKDF2_ITERATIONS)
+    return false;
   let salt: Uint8Array<ArrayBuffer>;
   try {
     salt = fromBase64url(parts[2]!);
@@ -92,8 +113,12 @@ export async function isBreachedPassword(
   doFetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<boolean> {
   if (env.PASSWORD_BREACH_CHECK?.trim().toLowerCase() === "off") return false;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(password)));
-  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-1", new TextEncoder().encode(password)),
+  );
+  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
   const prefix = hex.slice(0, 5);
   const suffix = hex.slice(5);
   try {
@@ -119,7 +144,10 @@ export async function passwordProblem(
   env: BreachCheckEnv,
   doFetch?: typeof globalThis.fetch,
 ): Promise<PasswordProblem | null> {
-  return passwordLengthProblem(password) ?? ((await isBreachedPassword(password, env, doFetch)) ? "breached" : null);
+  return (
+    passwordLengthProblem(password) ??
+    ((await isBreachedPassword(password, env, doFetch)) ? "breached" : null)
+  );
 }
 
 /** A 6-digit, uniformly random verification code. */

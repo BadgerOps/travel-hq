@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../src/client/api/client.js";
-import { SignInScreen, initialAuthView, returnPath } from "../../../src/client/components/auth/SignInScreen.js";
+import {
+  SignInScreen,
+  initialAuthView,
+  returnPath,
+} from "../../../src/client/components/auth/SignInScreen.js";
 
 const both = { google: true, password: true };
 const PASSPHRASE = "a long enough passphrase";
@@ -17,7 +21,9 @@ describe("routing helpers", () => {
     expect(initialAuthView("/forgot-password")).toBe("forgot");
     expect(initialAuthView("/trips")).toBe("signin");
     expect(returnPath({ pathname: "/signup", search: "", hash: "" })).toBe("/");
-    expect(returnPath({ pathname: "/trips/t1", search: "?a=1", hash: "#x" })).toBe("/trips/t1?a=1#x");
+    expect(returnPath({ pathname: "/trips/t1", search: "?a=1", hash: "#x" })).toBe(
+      "/trips/t1?a=1#x",
+    );
   });
 });
 
@@ -25,11 +31,22 @@ describe("SignInScreen", () => {
   it("signs in with email and password, then follows the server's next", async () => {
     const login = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
     const navigate = vi.fn();
-    render(<SignInScreen methods={both} next="/trips" api={{ auth: { login } } as never} navigate={navigate} />);
+    render(
+      <SignInScreen
+        methods={both}
+        next="/trips"
+        api={{ auth: { login } } as never}
+        navigate={navigate}
+      />,
+    );
     await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
     await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
     await userEvent.click(submitButton("Sign in"));
-    expect(login).toHaveBeenCalledWith({ email: "jordan@example.com", password: PASSPHRASE, next: "/trips" });
+    expect(login).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      password: PASSPHRASE,
+      next: "/trips",
+    });
     expect(navigate).toHaveBeenCalledWith("/trips");
   });
 
@@ -37,7 +54,14 @@ describe("SignInScreen", () => {
     const login = vi.fn(async () => {
       throw new ApiError("x", 401, "Email or password is incorrect.");
     });
-    render(<SignInScreen methods={both} next="/" api={{ auth: { login } } as never} navigate={vi.fn()} />);
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        api={{ auth: { login } } as never}
+        navigate={vi.fn()}
+      />,
+    );
     await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "wrong");
     await userEvent.click(submitButton("Sign in"));
@@ -70,7 +94,11 @@ describe("SignInScreen", () => {
     await userEvent.clear(screen.getByLabelText("Password"));
     await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(signup).toHaveBeenCalledWith({ name: "Jordan Example", email: "Jordan@Example.com", password: PASSPHRASE });
+    expect(signup).toHaveBeenCalledWith({
+      name: "Jordan Example",
+      email: "Jordan@Example.com",
+      password: PASSPHRASE,
+    });
 
     expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeInTheDocument();
     expect(screen.getByText("jordan@example.com")).toBeInTheDocument();
@@ -80,12 +108,24 @@ describe("SignInScreen", () => {
 
     await userEvent.type(screen.getByLabelText("Verification code"), "418 207");
     await userEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
-    expect(verifySignup).toHaveBeenCalledWith({ email: "jordan@example.com", code: "418 207", next: "/" });
+    expect(verifySignup).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418 207",
+      next: "/",
+    });
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
   it("marks the length rule met as the password grows", async () => {
-    render(<SignInScreen methods={both} next="/" initialView="signup" api={{ auth: {} } as never} navigate={vi.fn()} />);
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        initialView="signup"
+        api={{ auth: {} } as never}
+        navigate={vi.fn()}
+      />,
+    );
     const rule = () => screen.getByText(/At least 12 characters/).closest("li")!;
     expect(rule()).not.toHaveClass("is-met");
     await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
@@ -96,7 +136,14 @@ describe("SignInScreen", () => {
     const forgotPassword = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
     const resetPassword = vi.fn(async () => ({ ok: true as const, next: "/" }));
     const navigate = vi.fn();
-    render(<SignInScreen methods={both} next="/" api={{ auth: { forgotPassword, resetPassword } } as never} navigate={navigate} />);
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        api={{ auth: { forgotPassword, resetPassword } } as never}
+        navigate={navigate}
+      />,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Email me a code" }));
@@ -104,7 +151,12 @@ describe("SignInScreen", () => {
     await userEvent.type(await screen.findByLabelText("Reset code"), "418207");
     await userEvent.type(screen.getByLabelText("New password"), PASSPHRASE);
     await userEvent.click(screen.getByRole("button", { name: "Save password and sign in" }));
-    expect(resetPassword).toHaveBeenCalledWith({ email: "jordan@example.com", code: "418207", password: PASSPHRASE, next: "/" });
+    expect(resetPassword).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418207",
+      password: PASSPHRASE,
+      next: "/",
+    });
     expect(navigate).toHaveBeenCalledWith("/");
   });
 

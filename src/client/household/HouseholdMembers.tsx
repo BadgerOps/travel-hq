@@ -371,7 +371,9 @@ function InviteForm({
           `${addr} is in the household (email could not be sent: ${member.emailDelivery.reason}). They can sign in with Google, or create an account with that email.`,
         );
       } else {
-        setInvitedMessage(`${addr} is in the household. They can sign in with Google, or create an account with that email.`);
+        setInvitedMessage(
+          `${addr} is in the household. They can sign in with Google, or create an account with that email.`,
+        );
       }
       setEmail("");
       setDisplayName("");

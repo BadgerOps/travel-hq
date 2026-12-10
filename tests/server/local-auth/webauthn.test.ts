@@ -76,11 +76,10 @@ async function buildEs256Passkey(opts: {
   flags?: number;
   signCount?: number;
 }) {
-  const keyPair = (await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"],
-  )) as CryptoKeyPair;
+  const keyPair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   const jwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
   const coseKey = encodeCbor(
     new Map<number, unknown>([
@@ -97,7 +96,7 @@ async function buildEs256Passkey(opts: {
   const rpIdHash = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(opts.rpId)),
   );
-  const flags = opts.flags ?? (0x01 | 0x04 | 0x08 | 0x10 | 0x40); // UP|UV|BE|BS|AT
+  const flags = opts.flags ?? 0x01 | 0x04 | 0x08 | 0x10 | 0x40; // UP|UV|BE|BS|AT
   const sc = opts.signCount ?? 0;
   const header = new Uint8Array([
     flags,
@@ -107,7 +106,10 @@ async function buildEs256Passkey(opts: {
     sc & 0xff,
   ]);
   const aaguid = new Uint8Array(16);
-  const idLen = new Uint8Array([(credentialIdBytes.length >> 8) & 0xff, credentialIdBytes.length & 0xff]);
+  const idLen = new Uint8Array([
+    (credentialIdBytes.length >> 8) & 0xff,
+    credentialIdBytes.length & 0xff,
+  ]);
   const authData = concat(rpIdHash, header, aaguid, idLen, credentialIdBytes, coseKey);
   const attestationObject = encodeCbor(
     new Map<string, unknown>([
@@ -150,17 +152,11 @@ async function signEs256Assertion(opts: {
   const rpIdHash = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(opts.rpId)),
   );
-  const flags = opts.flags ?? (0x01 | 0x04 | 0x10); // UP|UV|BS
+  const flags = opts.flags ?? 0x01 | 0x04 | 0x10; // UP|UV|BS
   const sc = opts.signCount ?? 0;
   const authData = concat(
     rpIdHash,
-    new Uint8Array([
-      flags,
-      (sc >>> 24) & 0xff,
-      (sc >>> 16) & 0xff,
-      (sc >>> 8) & 0xff,
-      sc & 0xff,
-    ]),
+    new Uint8Array([flags, (sc >>> 24) & 0xff, (sc >>> 16) & 0xff, (sc >>> 8) & 0xff, sc & 0xff]),
   );
   const clientDataBytes = new TextEncoder().encode(
     JSON.stringify({

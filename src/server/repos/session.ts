@@ -130,14 +130,20 @@ export class SessionStore {
   /** Revokes one of the USER's own sessions; false if it is not theirs or already gone. */
   async revokeById(userId: string, sessionId: string, now: Date = new Date()): Promise<boolean> {
     const { meta } = await this.db
-      .prepare("UPDATE session SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+      .prepare(
+        "UPDATE session SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+      )
       .bind(now.toISOString(), sessionId, userId)
       .run();
     return (meta.changes ?? 0) === 1;
   }
 
   /** Signs the user out everywhere, optionally keeping the session making the request. */
-  async revokeAllForUser(userId: string, exceptSessionId: string | null = null, now: Date = new Date()): Promise<void> {
+  async revokeAllForUser(
+    userId: string,
+    exceptSessionId: string | null = null,
+    now: Date = new Date(),
+  ): Promise<void> {
     await this.db
       .prepare(
         `UPDATE session SET revoked_at = ?

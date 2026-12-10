@@ -92,27 +92,54 @@ describe("InviteLanding with email + password", () => {
     const signup = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
     const verifySignup = vi.fn(async () => ({ ok: true as const, next: "/" }));
     const navigate = vi.fn();
-    render(<InviteLanding token="tok-2" api={{ auth: { methods, signup, verifySignup, startInvite: vi.fn() } } as never} navigate={navigate} />);
+    render(
+      <InviteLanding
+        token="tok-2"
+        api={{ auth: { methods, signup, verifySignup, startInvite: vi.fn() } } as never}
+        navigate={navigate}
+      />,
+    );
     expect(await screen.findByText("You've been invited to Travel HQ")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "a long enough passphrase");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(signup).toHaveBeenCalledWith({ email: "jordan@example.com", password: "a long enough passphrase", invite: "tok-2" });
+    expect(signup).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      password: "a long enough passphrase",
+      invite: "tok-2",
+    });
     await userEvent.type(await screen.findByLabelText("Verification code"), "418207");
     await userEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
-    expect(verifySignup).toHaveBeenCalledWith({ email: "jordan@example.com", code: "418207", next: "/" });
+    expect(verifySignup).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418207",
+      next: "/",
+    });
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
   it("lets an existing member sign in with their password and the invite", async () => {
     const login = vi.fn(async () => ({ ok: true as const, next: "/" }));
-    render(<InviteLanding token="tok-3" api={{ auth: { methods, login, startInvite: vi.fn() } } as never} navigate={vi.fn()} />);
+    render(
+      <InviteLanding
+        token="tok-3"
+        api={{ auth: { methods, login, startInvite: vi.fn() } } as never}
+        navigate={vi.fn()}
+      />,
+    );
     await userEvent.click(await screen.findByRole("button", { name: "Sign in", pressed: false }));
     await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "a long enough passphrase");
-    const submit = screen.getAllByRole("button", { name: "Sign in" }).find((b) => b.getAttribute("type") === "submit")!;
+    const submit = screen
+      .getAllByRole("button", { name: "Sign in" })
+      .find((b) => b.getAttribute("type") === "submit")!;
     await userEvent.click(submit);
-    expect(login).toHaveBeenCalledWith({ email: "jordan@example.com", password: "a long enough passphrase", next: "/", invite: "tok-3" });
+    expect(login).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      password: "a long enough passphrase",
+      next: "/",
+      invite: "tok-3",
+    });
   });
 });
 

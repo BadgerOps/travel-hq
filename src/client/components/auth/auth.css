@@ -3,7 +3,6 @@
    reuses the active theme's hero gradient (--theme-hero-bg) and dot texture. */
 
 .auth-page {
-  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -131,6 +130,8 @@
 
 .auth-mode-seg {
   width: 100%;
+  margin: 0;
+  min-inline-size: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
 }

@@ -261,7 +261,11 @@ export class PasskeyStore {
     purpose: WebAuthnPurpose,
     expectedUserId: string | null,
     now: Date = new Date(),
-  ): Promise<{ challengeHash: string; userId: string | null; inviteTokenHash: string | null } | null> {
+  ): Promise<{
+    challengeHash: string;
+    userId: string | null;
+    inviteTokenHash: string | null;
+  } | null> {
     const row = await this.db
       .prepare(
         `SELECT id, challenge_hash, purpose, user_id, invite_token_hash, expires_at

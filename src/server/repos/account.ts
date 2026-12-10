@@ -199,7 +199,11 @@ export class AccountStore {
   }
 
   /** Sets (or replaces) the password and clears any brute-force lock. */
-  async setPasswordHash(userId: string, passwordHash: string, now: Date = new Date()): Promise<void> {
+  async setPasswordHash(
+    userId: string,
+    passwordHash: string,
+    now: Date = new Date(),
+  ): Promise<void> {
     await this.db
       .prepare(
         `UPDATE user SET password_hash = ?, password_updated_at = ?, failed_login_count = 0, login_locked_until = NULL

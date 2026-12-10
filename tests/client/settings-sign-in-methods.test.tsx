@@ -11,8 +11,20 @@ function info(overrides: Partial<SignInMethodsInfo> = {}): SignInMethodsInfo {
     google: { available: true, linked: true },
     password: { available: true, set: false, updatedAt: null },
     sessions: [
-      { id: "s1", current: true, method: "google", device: "Firefox on Linux", createdAt: "2026-12-01T00:00:00.000Z" },
-      { id: "s2", current: false, method: "password", device: "Safari on iOS", createdAt: "2026-12-02T00:00:00.000Z" },
+      {
+        id: "s1",
+        current: true,
+        method: "google",
+        device: "Firefox on Linux",
+        createdAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: "s2",
+        current: false,
+        method: "password",
+        device: "Safari on iOS",
+        createdAt: "2026-12-02T00:00:00.000Z",
+      },
     ],
     ...overrides,
   };
@@ -60,20 +72,31 @@ describe("SignInMethodsCard", () => {
     expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("New password"), "a long enough passphrase");
     await userEvent.click(screen.getByRole("button", { name: "Save password" }));
-    expect(api.account.setPassword).toHaveBeenCalledWith({ newPassword: "a long enough passphrase" });
+    expect(api.account.setPassword).toHaveBeenCalledWith({
+      newPassword: "a long enough passphrase",
+    });
     expect(await screen.findByRole("status")).toHaveTextContent("Password saved");
   });
 
   it("changing a password needs the current one, and shows the server's refusal", async () => {
-    const api = makeApi(info({ password: { available: true, set: true, updatedAt: "2026-12-01T00:00:00.000Z" } }));
-    api.account.setPassword.mockRejectedValueOnce(new ApiError("x", 400, "Your current password is incorrect."));
+    const api = makeApi(
+      info({ password: { available: true, set: true, updatedAt: "2026-12-01T00:00:00.000Z" } }),
+    );
+    api.account.setPassword.mockRejectedValueOnce(
+      new ApiError("x", 400, "Your current password is incorrect."),
+    );
     render(<SignInMethodsCard api={api as never} />);
     await userEvent.click(await screen.findByRole("button", { name: "Change password" }));
     await userEvent.type(screen.getByLabelText("Current password"), "old password here");
     await userEvent.type(screen.getByLabelText("New password"), "a long enough passphrase");
     await userEvent.click(screen.getByRole("button", { name: "Save password" }));
-    expect(api.account.setPassword).toHaveBeenCalledWith({ currentPassword: "old password here", newPassword: "a long enough passphrase" });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your current password is incorrect.");
+    expect(api.account.setPassword).toHaveBeenCalledWith({
+      currentPassword: "old password here",
+      newPassword: "a long enough passphrase",
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your current password is incorrect.",
+    );
   });
 
   it("signs out another device but never offers to sign out this one", async () => {

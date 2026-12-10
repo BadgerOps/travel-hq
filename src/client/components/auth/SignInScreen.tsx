@@ -295,15 +295,7 @@ export function SignInScreen({
 
 // ------------------------------------------------------------------ chrome
 
-function CardHeading({
-  id,
-  asH1,
-  children,
-}: {
-  id: string;
-  asH1: boolean;
-  children: ReactNode;
-}) {
+function CardHeading({ id, asH1, children }: { id: string; asH1: boolean; children: ReactNode }) {
   return asH1 ? (
     <h1 id={id} className="auth-card-title">
       {children}
@@ -626,7 +618,7 @@ function SignInCard({
         <>
           {hasQuickMethods && <Divider>or use your email</Divider>}
           {emailCodeOn && (
-            <div className="seg auth-mode-seg" role="group" aria-label="Email sign-in method">
+            <fieldset className="seg auth-mode-seg" aria-label="Email sign-in method">
               <button
                 type="button"
                 className={`seg-opt${mode === "password" ? " is-active" : ""}`}
@@ -651,7 +643,7 @@ function SignInCard({
                 <Sparkle size={14} aria-hidden="true" />
                 Email link &amp; code
               </button>
-            </div>
+            </fieldset>
           )}
 
           {mode === "password" ? (
@@ -815,7 +807,7 @@ function SignUpCard({
       {google}
       {google && <Divider>or</Divider>}
       {emailCodeOn && (
-        <div className="seg auth-mode-seg" role="group" aria-label="Sign-up method">
+        <fieldset className="seg auth-mode-seg" aria-label="Sign-up method">
           <button
             type="button"
             className={`seg-opt${mode === "password" ? " is-active" : ""}`}
@@ -840,7 +832,7 @@ function SignUpCard({
             <Sparkle size={14} aria-hidden="true" />
             Passwordless
           </button>
-        </div>
+        </fieldset>
       )}
       <form className="auth-form" onSubmit={submit}>
         <label className="field">
@@ -1017,7 +1009,8 @@ function EmailCodeVerifyCard({
         </button>
       </div>
       <p className="auth-small">
-        You can either click the button in your email or type the 6-digit code here — both work once.
+        You can either click the button in your email or type the 6-digit code here — both work
+        once.
       </p>
     </section>
   );
