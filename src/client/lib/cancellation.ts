@@ -159,7 +159,9 @@ export function reminderDueOn(cancelBy: string, cancelByTz: string, today: strin
 }
 
 /** The checklist label — names the booking and the deadline it is about. */
-export function reminderLabel(booking: Pick<RadarBooking, "title" | "cancelBy" | "cancelByTz">): string {
+export function reminderLabel(
+  booking: Pick<RadarBooking, "title" | "cancelBy" | "cancelByTz">,
+): string {
   const when =
     booking.cancelBy && booking.cancelByTz
       ? formatDeadline(booking.cancelBy, booking.cancelByTz)

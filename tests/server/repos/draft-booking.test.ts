@@ -55,54 +55,64 @@ describe("DraftBookingRepo", () => {
     const source = await email("draft-a");
     const repo = DraftBookingRepo.forIngest(env.DB, "draft-a");
 
-    await expect(repo.createMany([
-      {
-        inboundEmailId: source.id,
-        ordinal: 0,
-        kind: "other",
-        title: "Valid",
-        source: "ics",
-      },
-      {
-        inboundEmailId: source.id,
-        ordinal: 1,
-        kind: "other",
-        title: "Invalid zone pair",
-        startsAt: "2026-10-09T15:40:00.000Z",
-        source: "ics",
-      },
-    ])).rejects.toThrow(ValidationError);
+    await expect(
+      repo.createMany([
+        {
+          inboundEmailId: source.id,
+          ordinal: 0,
+          kind: "other",
+          title: "Valid",
+          source: "ics",
+        },
+        {
+          inboundEmailId: source.id,
+          ordinal: 1,
+          kind: "other",
+          title: "Invalid zone pair",
+          startsAt: "2026-10-09T15:40:00.000Z",
+          source: "ics",
+        },
+      ]),
+    ).rejects.toThrow(ValidationError);
     expect(await repo.listByEmail(source.id)).toEqual([]);
   });
 
   it("cannot reference another household's email", async () => {
     const source = await email("draft-b");
-    await expect(DraftBookingRepo.forIngest(env.DB, "draft-a").createMany([{
-      inboundEmailId: source.id,
-      ordinal: 0,
-      kind: "other",
-      title: "Cross tenant",
-      source: "ai",
-    }])).rejects.toThrow(NotFoundError);
+    await expect(
+      DraftBookingRepo.forIngest(env.DB, "draft-a").createMany([
+        {
+          inboundEmailId: source.id,
+          ordinal: 0,
+          kind: "other",
+          title: "Cross tenant",
+          source: "ai",
+        },
+      ]),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("accepts only a booking that preserves the draft's source email", async () => {
     const source = await email("draft-a");
     const repo = DraftBookingRepo.forIngest(env.DB, "draft-a");
-    const [draft] = await repo.createMany([{
-      inboundEmailId: source.id,
-      ordinal: 0,
-      kind: "other",
-      title: "Hotel",
-      source: "ai",
-    }]);
+    const [draft] = await repo.createMany([
+      {
+        inboundEmailId: source.id,
+        ordinal: 0,
+        kind: "other",
+        title: "Hotel",
+        source: "ai",
+      },
+    ]);
     const now = new Date().toISOString();
     await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
       .bind("draft-trip", "draft-a", "Trip", now)
       .run();
     await env.DB.prepare(
       "INSERT INTO booking (id,household_id,trip_id,kind,title,created_at) VALUES (?,?,?,?,?,?)",
-    ).bind("booking-without-source", "draft-a", "draft-trip", "other", "Hotel", now).run();
+    )
+      .bind("booking-without-source", "draft-a", "draft-trip", "other", "Hotel", now)
+      .run();
 
     await expect(repo.markAccepted(draft!.id, "booking-without-source")).rejects.toThrow(
       "must retain the draft's source",

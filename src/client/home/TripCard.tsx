@@ -87,9 +87,7 @@ export function TripCard({
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
           <span className="card-title">{trip.title}</span>
           {trip.startsOn && (
-            <span className="card-date">
-              {formatDateRange(trip.startsOn, trip.endsOn, today)}
-            </span>
+            <span className="card-date">{formatDateRange(trip.startsOn, trip.endsOn, today)}</span>
           )}
         </div>
 
@@ -117,11 +115,7 @@ export function TripCard({
                   {row.bookings.map((b, i) => (
                     <span key={b.id}>
                       {i > 0 && " · "}
-                      {b.status === "booked" ? (
-                        b.title
-                      ) : (
-                        <span className="warning">{b.title}</span>
-                      )}
+                      {b.status === "booked" ? b.title : <span className="warning">{b.title}</span>}
                     </span>
                   ))}
                 </span>

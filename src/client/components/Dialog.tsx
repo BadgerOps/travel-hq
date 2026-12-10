@@ -75,6 +75,7 @@ export function Dialog({
     };
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally captures focus at mount and restores at unmount
   useEffect(() => {
     // Remember whatever had focus when the dialog opened, so it can be
     // restored on close. Prefer an explicit trigger ref if given.
@@ -87,11 +88,11 @@ export function Dialog({
     return () => {
       previouslyFocused?.focus?.();
     };
-    // Intentionally run once: capturing focus at mount and restoring at unmount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape key closes the dialog via document listener
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via document listener
     <div
       className="dialog-backdrop"
       data-testid="dialog-backdrop"
@@ -113,7 +114,11 @@ export function Dialog({
           <h4 id={titleId} className="dialog-title" style={{ margin: 0 }}>
             {title}
           </h4>
-          {subtitle && <span className="text-muted" style={{ fontSize: 12 }}>{subtitle}</span>}
+          {subtitle && (
+            <span className="text-muted" style={{ fontSize: 12 }}>
+              {subtitle}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-ghost"

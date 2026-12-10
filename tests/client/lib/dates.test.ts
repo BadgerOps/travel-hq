@@ -92,7 +92,9 @@ describe("resolveTripState", () => {
 
   it("a stored explicit status wins regardless of dates", () => {
     // Dates that would derive "past" — the stored status still decides.
-    expect(resolveTripState(trip("cancelled", "2026-01-01", "2026-01-05"), TODAY)).toBe("cancelled");
+    expect(resolveTripState(trip("cancelled", "2026-01-01", "2026-01-05"), TODAY)).toBe(
+      "cancelled",
+    );
     expect(resolveTripState(trip("complete", "2027-01-01", "2027-01-05"), TODAY)).toBe("complete");
     expect(resolveTripState(trip("active", "2027-01-01", "2027-01-05"), TODAY)).toBe("active");
     expect(resolveTripState(trip("active", null), TODAY)).toBe("active");

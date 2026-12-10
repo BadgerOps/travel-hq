@@ -124,7 +124,10 @@ describe("TripForm (edit mode)", () => {
     const { api } = renderEdit({ ...TRIP, status: "cancelled" });
     await userEvent.type(screen.getByLabelText("Title"), " 2026");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
-    const [, patch] = api.trips.update.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    const [, patch] = api.trips.update.mock.calls[0] as unknown as [
+      string,
+      Record<string, unknown>,
+    ];
     expect("status" in patch).toBe(false);
   });
 

@@ -25,8 +25,9 @@ describe("zonedToUtc", () => {
 
   it("round-trips through formatTimeInZone", async () => {
     const { formatTimeInZone } = await import("../../../src/client/lib/dates.js");
-    expect(formatTimeInZone(zonedToUtc("2026-10-09T09:40", "America/Boise"), "America/Boise"))
-      .toBe("9:40 AM");
+    expect(formatTimeInZone(zonedToUtc("2026-10-09T09:40", "America/Boise"), "America/Boise")).toBe(
+      "9:40 AM",
+    );
   });
 
   it("throws on an unparseable local value rather than producing Invalid Date", () => {
@@ -46,9 +47,7 @@ describe("utcToZonedLocal", () => {
     const { utcToZonedLocal } = await import("../../../src/client/lib/dates.js");
     // 19:30 UTC on 2026-10-09 is 1:30 PM in Denver (MDT) — the pickup time a
     // Red Bus tour is booked for, and what the edit form must show.
-    expect(utcToZonedLocal("2026-10-09T19:30:00.000Z", "America/Denver")).toBe(
-      "2026-10-09T13:30",
-    );
+    expect(utcToZonedLocal("2026-10-09T19:30:00.000Z", "America/Denver")).toBe("2026-10-09T13:30");
   });
 
   it("round-trips through zonedToUtc", async () => {

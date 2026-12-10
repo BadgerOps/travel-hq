@@ -3,7 +3,7 @@ import { env } from "cloudflare:test";
 import { createApp, type AppBindings } from "../../../src/server/index.js";
 import type { Principal } from "../../../src/server/auth.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
-import { BookingRepo, type BookingSummary } from "../../../src/server/repos/booking.js";
+import { BookingRepo } from "../../../src/server/repos/booking.js";
 import { CollaborativeTripRepo } from "../../../src/server/repos/collaborative-trip.js";
 import { TripRepo, type Trip } from "../../../src/server/repos/trip.js";
 import type { TripSummariesResponse } from "../../../src/server/routes/trips.js";
@@ -30,7 +30,12 @@ function makeApp(db: D1Database = env.DB) {
       const who = req.headers.get("x-test-user") as Who | null;
       const user = who ? USERS[who] : undefined;
       if (!user) throw new Error("test request without x-test-user");
-      return { userId: user.id, email: user.email, displayName: null, via: "override" } satisfies Principal;
+      return {
+        userId: user.id,
+        email: user.email,
+        displayName: null,
+        via: "override",
+      } satisfies Principal;
     },
   });
   const call = (who: Who, path: string, init: RequestInit = {}) => {
@@ -82,7 +87,13 @@ function countingDb(inner: D1Database): { db: D1Database; reset: () => void; cou
     },
   });
 
-  return { db, reset: () => { queries = 0; }, count: () => queries };
+  return {
+    db,
+    reset: () => {
+      queries = 0;
+    },
+    count: () => queries,
+  };
 }
 
 const now = "2026-11-01T00:00:00.000Z";
@@ -95,10 +106,14 @@ beforeEach(async () => {
     ["hh-b", "Bravo"],
     ["hh-c", "Charlie"],
   ]) {
-    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(id, name, now).run();
+    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+      .bind(id, name, now)
+      .run();
   }
   for (const user of Object.values(USERS)) {
-    await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES (?,?,?)").bind(user.id, user.email, now).run();
+    await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES (?,?,?)")
+      .bind(user.id, user.email, now)
+      .run();
     await env.DB.prepare("INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)")
       .bind(user.household, user.id, user.role)
       .run();
@@ -116,7 +131,11 @@ beforeEach(async () => {
     .run();
 });
 
-async function shareTrip(ownerCtx: { householdId: string; userId: string; role: "owner" }, tripId: string, collabCtx: { householdId: string; userId: string; role: "owner" }) {
+async function shareTrip(
+  ownerCtx: { householdId: string; userId: string; role: "owner" },
+  tripId: string,
+  collabCtx: { householdId: string; userId: string; role: "owner" },
+) {
   const ownerCollab = new CollaborativeTripRepo(env.DB, ownerCtx, ring);
   const { token } = await ownerCollab.createInvite(tripId, "contributor");
   const guestCollab = new CollaborativeTripRepo(env.DB, collabCtx, ring);
@@ -262,7 +281,11 @@ describe("GET /api/trip-summaries", () => {
       title: "Shared Villa",
       status: "booked",
       visibility: "shared",
-      details: { propertyName: "Shared Villa", checkInDate: "2026-11-15", checkOutDate: "2026-11-19" },
+      details: {
+        propertyName: "Shared Villa",
+        checkInDate: "2026-11-15",
+        checkOutDate: "2026-11-19",
+      },
     });
     await aBookings.assignPerson(aSharedB.id, "p-a");
 
@@ -278,7 +301,9 @@ describe("GET /api/trip-summaries", () => {
     await shareTrip(aCtx, tShared.id, bCtx);
 
     // Collaborator B creates one private booking and one shared booking on tShared.
-    const bScope = await new CollaborativeTripRepo(env.DB, bCtx, ring).collaboratorScope(tShared.id);
+    const bScope = await new CollaborativeTripRepo(env.DB, bCtx, ring).collaboratorScope(
+      tShared.id,
+    );
     expect(bScope).toBeDefined();
     const bBookingsOnShared = new BookingRepo(env.DB, bScope!, ring);
     const bPrivateB = await bBookingsOnShared.create({
@@ -299,7 +324,9 @@ describe("GET /api/trip-summaries", () => {
     });
 
     // Grant aGuest (viewer with no linked person) trip_member access ONLY to tPrivate.
-    await env.DB.prepare("INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES (?,?,?,?)")
+    await env.DB.prepare(
+      "INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES (?,?,?,?)",
+    )
       .bind(tPrivate.id, "u-a-guest", "viewer", now)
       .run();
 
@@ -314,7 +341,9 @@ describe("GET /api/trip-summaries", () => {
     expect(bData.trips.map((t) => t.id)).toEqual([tShared.id]);
     expect(bData.bookingsByTrip[tPrivate.id]).toBeUndefined();
     const bSummaries = bData.bookingsByTrip[tShared.id]!;
-    expect(bSummaries.map((b) => b.id).sort()).toEqual([aSharedB.id, bPrivateB.id, bSharedB.id].sort());
+    expect(bSummaries.map((b) => b.id).sort()).toEqual(
+      [aSharedB.id, bPrivateB.id, bSharedB.id].sort(),
+    );
     const seenAShared = bSummaries.find((b) => b.id === aSharedB.id)!;
     expect(seenAShared.ownedByViewer).toBe(false);
     expect(seenAShared.personIds).toEqual([]);
@@ -328,7 +357,9 @@ describe("GET /api/trip-summaries", () => {
     const aData = (await aRes.json()) as TripSummariesResponse;
     expect(aData.trips.map((t) => t.id).sort()).toEqual([tShared.id, tPrivate.id].sort());
     const aOnShared = aData.bookingsByTrip[tShared.id]!;
-    expect(aOnShared.map((b) => b.id).sort()).toEqual([aPrivateB.id, aSharedB.id, bSharedB.id].sort());
+    expect(aOnShared.map((b) => b.id).sort()).toEqual(
+      [aPrivateB.id, aSharedB.id, bSharedB.id].sort(),
+    );
     expect(aOnShared.find((b) => b.id === aSharedB.id)!.personIds).toEqual(["p-a"]);
     expect(aOnShared.find((b) => b.id === bSharedB.id)!.ownedByViewer).toBe(false);
     expect(aOnShared.find((b) => b.id === bSharedB.id)!.personIds).toEqual([]);
@@ -424,7 +455,11 @@ describe("GET /api/trip-summaries", () => {
           confirmationNumber: `CONF-${i}-${j}-SECRET`,
           costCents: 18500,
           status: "booked",
-          details: { propertyName: `Hotel ${i}-${j}`, checkInDate: "2026-12-01", checkOutDate: "2026-12-05" },
+          details: {
+            propertyName: `Hotel ${i}-${j}`,
+            checkInDate: "2026-12-01",
+            checkOutDate: "2026-12-05",
+          },
         });
         await aBookings.assignPerson(b.id, "p-a");
       }
@@ -448,7 +483,11 @@ describe("GET /api/trip-summaries", () => {
         visibility: "shared",
         shareConfirmation: true,
         status: "booked",
-        details: { propertyName: `Shared Cabin ${j}`, checkInDate: "2026-12-10", checkOutDate: "2026-12-15" },
+        details: {
+          propertyName: `Shared Cabin ${j}`,
+          checkInDate: "2026-12-10",
+          checkOutDate: "2026-12-15",
+        },
       });
     }
 
@@ -466,7 +505,9 @@ describe("GET /api/trip-summaries", () => {
     });
 
     const visibleConfSpy = vi.spyOn(
-      BookingRepo.prototype as unknown as { visibleConfirmation: (...args: unknown[]) => Promise<string | null> },
+      BookingRepo.prototype as unknown as {
+        visibleConfirmation: (...args: unknown[]) => Promise<string | null>;
+      },
       "visibleConfirmation",
     );
     const decryptSpy = vi.spyOn(crypto.subtle, "decrypt");

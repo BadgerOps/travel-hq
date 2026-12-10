@@ -175,11 +175,17 @@ function isAccountPath(path: string): boolean {
 }
 
 /** Prefixes whose every body-carrying mutation must be application/json. */
-const JSON_ONLY_PREFIXES = [...ACCOUNT_PREFIXES, "/api/household", "/api/trip-invites", "/api/billing"];
+const JSON_ONLY_PREFIXES = [
+  ...ACCOUNT_PREFIXES,
+  "/api/household",
+  "/api/trip-invites",
+  "/api/billing",
+];
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 function requiresJsonBody(path: string, req: Request): boolean {
-  if (!JSON_ONLY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return false;
+  if (!JSON_ONLY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)))
+    return false;
   const method = req.method.toUpperCase();
   if (BODY_METHODS.has(method)) return true;
   // DELETE /api/household carries its name confirmation as a JSON body; any
@@ -417,7 +423,10 @@ export function createApp(overrides: AppOverrides = {}) {
     // So both are origin-checked. Excluded: test overrides, and the dev
     // bypass, whose Vite proxy legitimately presents a different localhost
     // port as its Origin (development-only by construction; see auth.ts).
-    if ((principal.via === "session" || principal.via === "access") && !passesCsrfCheck(req, appOrigin(env, req))) {
+    if (
+      (principal.via === "session" || principal.via === "access") &&
+      !passesCsrfCheck(req, appOrigin(env, req))
+    ) {
       return c.json({ error: "Cross-site request refused" }, 403);
     }
     // 2b. Household, membership, invitation, account and admin mutations are
@@ -451,12 +460,8 @@ export function createApp(overrides: AppOverrides = {}) {
   // Shared-trip accounts stay household viewers globally. These narrow
   // middlewares grant their per-trip role only after resolving and checking
   // the resource being addressed.
-  app.use("/api/trips/:tripId", (c, next) =>
-    authorizeTrip(c, next, c.req.param("tripId")),
-  );
-  app.use("/api/trips/:tripId/*", (c, next) =>
-    authorizeTrip(c, next, c.req.param("tripId")),
-  );
+  app.use("/api/trips/:tripId", (c, next) => authorizeTrip(c, next, c.req.param("tripId")));
+  app.use("/api/trips/:tripId/*", (c, next) => authorizeTrip(c, next, c.req.param("tripId")));
   app.use("/api/bookings/:bookingId", (c, next) =>
     authorizeBooking(c, next, c.req.param("bookingId")),
   );

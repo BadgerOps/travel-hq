@@ -15,11 +15,7 @@ import { ForbiddenError, NotFoundError } from "../repos/base.js";
 import type { AppEnv } from "../index.js";
 import { isJsonAction } from "./request.js";
 import { TripPhotoStore } from "../storage/trip-photos.js";
-import {
-  TripAccessRepo,
-  TRIP_MEMBER_ROLES,
-  type TripMemberRole,
-} from "../repos/trip-access.js";
+import { TripAccessRepo, TRIP_MEMBER_ROLES, type TripMemberRole } from "../repos/trip-access.js";
 import { CollaborativeTripRepo } from "../repos/collaborative-trip.js";
 import { AccountStore } from "../repos/account.js";
 import { appOrigin } from "../oidc/config.js";
@@ -45,12 +41,9 @@ function isAllowedPhotoUrl(value: string): boolean {
   return url.protocol === "http:" || url.protocol === "https:";
 }
 
-const photoUrlSchema = z
-  .string()
-  .max(2048)
-  .refine(isAllowedPhotoUrl, {
-    message: "photoUrl must be an http(s) URL or an uploaded trip photo",
-  });
+const photoUrlSchema = z.string().max(2048).refine(isAllowedPhotoUrl, {
+  message: "photoUrl must be an http(s) URL or an uploaded trip photo",
+});
 
 /**
  * A calendar date at the HTTP boundary: `<input type="date">`'s own format,
@@ -203,10 +196,10 @@ const createBookingSchema = z
   // departing at 23:00-08:00 is perfectly ordered despite sorting backwards as
   // text. The repo makes this same comparison against the effective post-patch
   // pair — this one only spares a whole-body create the round trip.
-  .refine(
-    (v) => !v.startsAt || !v.endsAt || Date.parse(v.startsAt) <= Date.parse(v.endsAt),
-    { message: "startsAt must be at or before endsAt", path: ["endsAt"] },
-  );
+  .refine((v) => !v.startsAt || !v.endsAt || Date.parse(v.startsAt) <= Date.parse(v.endsAt), {
+    message: "startsAt must be at or before endsAt",
+    path: ["endsAt"],
+  });
 
 // `.strict()` on both: a client that posts `bookingIds` to /merge (or
 // `mergeIds` to /dismiss) has confused the two resolutions, and the two do
@@ -251,12 +244,8 @@ tripSummaries.get("/", async (c) => {
   const shared = collab ? await collab.sharedTrips() : [];
   const allTrips = [...own, ...shared];
 
-  const ownActiveIds = own
-    .filter((t) => t.status !== "cancelled")
-    .map((t) => t.id);
-  const sharedActiveIds = shared
-    .filter((t) => t.status !== "cancelled")
-    .map((t) => t.id);
+  const ownActiveIds = own.filter((t) => t.status !== "cancelled").map((t) => t.id);
+  const sharedActiveIds = shared.filter((t) => t.status !== "cancelled").map((t) => t.id);
 
   const [ownBookings, sharedBookings] = await Promise.all([
     ownActiveIds.length > 0
@@ -282,26 +271,28 @@ const TRIP_PHOTO_TYPES = new Set([
   "image/avif",
 ]);
 
-
 trips.get("/", async (c) => {
   const identity = c.get("identity");
   const own = await new TripRepo(c.get("db"), identity).list();
   // #96: plus trips other households shared with this one, carrying who owns
   // them and this household's role. Own trips first, then shared, each in
   // date order -- a shared trip is never mistaken for one of your own.
-  const shared = identity.tripRole ? [] : await new CollaborativeTripRepo(c.get("db"), identity).sharedTrips();
+  const shared = identity.tripRole
+    ? []
+    : await new CollaborativeTripRepo(c.get("db"), identity).sharedTrips();
   return c.json([...own, ...shared]);
 });
 
 trips.get("/:tripId", async (c) => {
   const scope = tripScopeOf(c);
   if (scope.collaboration) {
-    const shared = await new CollaborativeTripRepo(c.get("db"), c.get("identity")).sharedTrip(c.req.param("tripId"));
+    const shared = await new CollaborativeTripRepo(c.get("db"), c.get("identity")).sharedTrip(
+      c.req.param("tripId"),
+    );
     if (!shared) throw new NotFoundError("Trip not found in this household");
     return c.json(shared);
   }
-  const trip = await new TripRepo(c.get("db"), c.get("identity"))
-    .findById(c.req.param("tripId"));
+  const trip = await new TripRepo(c.get("db"), c.get("identity")).findById(c.req.param("tripId"));
   if (!trip) {
     // Match every other trip-specific route: unknown and cross-household IDs
     // are indistinguishable and both return 404 through app.onError.
@@ -318,7 +309,9 @@ trips.get("/:tripId/photo", async (c) => {
   if (scope.collaboration) {
     // The shared trip's cover photo lives under the TRIP household's prefix;
     // the collaborator context is pinned to exactly this trip (#96).
-    const shared = await new CollaborativeTripRepo(c.get("db"), identity).sharedTrip(c.req.param("tripId"));
+    const shared = await new CollaborativeTripRepo(c.get("db"), identity).sharedTrip(
+      c.req.param("tripId"),
+    );
     if (!shared) throw new NotFoundError("Trip not found in this household");
     tripId = shared.id;
     photoHouseholdId = scope.householdId;
@@ -374,17 +367,15 @@ trips.post("/:tripId/photo", async (c) => {
     photo.stream(),
     photo.type,
   );
-  return c.json(await repo.update(trip.id, {
-    photoUrl: `/api/trips/${encodeURIComponent(trip.id)}/photo?v=${Date.now()}`,
-  }));
+  return c.json(
+    await repo.update(trip.id, {
+      photoUrl: `/api/trips/${encodeURIComponent(trip.id)}/photo?v=${Date.now()}`,
+    }),
+  );
 });
 
 trips.get("/:tripId/members", async (c) =>
-  c.json(
-    await new TripAccessRepo(c.get("db"), c.get("identity")).list(
-      c.req.param("tripId"),
-    ),
-  ),
+  c.json(await new TripAccessRepo(c.get("db"), c.get("identity")).list(c.req.param("tripId"))),
 );
 
 trips.post("/:tripId/members", async (c) => {
@@ -412,7 +403,7 @@ trips.post("/:tripId/members", async (c) => {
   const tripDates =
     trip?.startsOn && trip?.endsOn
       ? `${trip.startsOn} to ${trip.endsOn}`
-      : trip?.startsOn ?? trip?.endsOn ?? null;
+      : (trip?.startsOn ?? trip?.endsOn ?? null);
   const emailDelivery = await sendInviteEmail(c.env, {
     kind: "trip_member",
     to: member.email,
@@ -474,10 +465,7 @@ trips.put("/:tripId", async (c) => {
   // ValidationError (400) all reach app.onError, which is the single place
   // that decides status. No local try/catch.
   return c.json(
-    await tripRepo.update(
-      c.req.param("tripId"),
-      parsed.data satisfies UpdateTripInput,
-    ),
+    await tripRepo.update(c.req.param("tripId"), parsed.data satisfies UpdateTripInput),
   );
 });
 

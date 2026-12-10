@@ -2,11 +2,12 @@ import { describe, it, expect, vi } from "vitest";
 import { createApi } from "../../../src/client/api/client.js";
 
 function mockFetch(body: unknown, status = 200) {
-  return vi.fn(async () =>
-    new Response(status === 204 ? null : JSON.stringify(body), {
-      status,
-      headers: { "content-type": "application/json" },
-    }),
+  return vi.fn(
+    async () =>
+      new Response(status === 204 ? null : JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
   );
 }
 
@@ -81,9 +82,6 @@ describe("trip and checklist api", () => {
     const fetchMock = mockFetch({ artifact });
     const api = createApi({ fetch: fetchMock, baseUrl: "" });
     expect(await api.bookings.artifact("booking/1")).toEqual({ artifact });
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/bookings/booking%2F1/artifact",
-      expect.anything(),
-    );
+    expect(fetchMock).toHaveBeenCalledWith("/api/bookings/booking%2F1/artifact", expect.anything());
   });
 });

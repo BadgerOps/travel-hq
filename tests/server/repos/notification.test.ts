@@ -62,7 +62,9 @@ beforeEach(async () => {
   await member.bind("hh-a", "u-bo", "admin").run();
   await member.bind("hh-b", "u-zed", "owner").run();
 
-  const trip = env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)");
+  const trip = env.DB.prepare(
+    "INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)",
+  );
   await trip.bind("t1", "hh-a", "Tokyo", now).run();
   await trip.bind("t2", "hh-b", "Elsewhere", now).run();
 
@@ -74,7 +76,14 @@ beforeEach(async () => {
   await person.bind("p-zed", "hh-b", "Zed", "u-zed", now).run();
 
   await insertBooking("b1", "hh-a", "t1", "NRT -> BOI", TOKYO_DEPARTURE, "Asia/Tokyo");
-  await insertBooking("b-zed", "hh-b", "t2", "Somebody else's flight", TOKYO_DEPARTURE, "Asia/Tokyo");
+  await insertBooking(
+    "b-zed",
+    "hh-b",
+    "t2",
+    "Somebody else's flight",
+    TOKYO_DEPARTURE,
+    "Asia/Tokyo",
+  );
 
   // Ava is travelling on b1; Bo is not. That asymmetry is what makes the
   // implicit-vs-explicit tests mean anything.
@@ -95,7 +104,16 @@ async function insertBooking(
     `INSERT INTO booking (id,household_id,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
      VALUES (?,?,?,'flight',?,?,?,?,'booked',?)`,
   )
-    .bind(id, householdId, tripId, title, "Narita", startsAt, startsAtTz, "2026-07-01T00:00:00.000Z")
+    .bind(
+      id,
+      householdId,
+      tripId,
+      title,
+      "Narita",
+      startsAt,
+      startsAtTz,
+      "2026-07-01T00:00:00.000Z",
+    )
     .run();
 }
 
@@ -205,15 +223,27 @@ describe("reminderSendAt", () => {
 
 describe("resolveSubscription", () => {
   it("lets an explicit booking decision beat the trip decision and the implicit default", () => {
-    expect(resolveSubscription({ implicit: true, bookingChoice: false, tripChoice: true })).toBe(false);
-    expect(resolveSubscription({ implicit: false, bookingChoice: true, tripChoice: false })).toBe(true);
+    expect(resolveSubscription({ implicit: true, bookingChoice: false, tripChoice: true })).toBe(
+      false,
+    );
+    expect(resolveSubscription({ implicit: false, bookingChoice: true, tripChoice: false })).toBe(
+      true,
+    );
   });
 
   it("falls back to the trip decision, then to travelling on it", () => {
-    expect(resolveSubscription({ implicit: true, bookingChoice: null, tripChoice: false })).toBe(false);
-    expect(resolveSubscription({ implicit: false, bookingChoice: null, tripChoice: true })).toBe(true);
-    expect(resolveSubscription({ implicit: true, bookingChoice: null, tripChoice: null })).toBe(true);
-    expect(resolveSubscription({ implicit: false, bookingChoice: null, tripChoice: null })).toBe(false);
+    expect(resolveSubscription({ implicit: true, bookingChoice: null, tripChoice: false })).toBe(
+      false,
+    );
+    expect(resolveSubscription({ implicit: false, bookingChoice: null, tripChoice: true })).toBe(
+      true,
+    );
+    expect(resolveSubscription({ implicit: true, bookingChoice: null, tripChoice: null })).toBe(
+      true,
+    );
+    expect(resolveSubscription({ implicit: false, bookingChoice: null, tripChoice: null })).toBe(
+      false,
+    );
   });
 });
 
@@ -238,7 +268,9 @@ describe("NotificationRepo preferences", () => {
     });
     const count = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM notification_preference WHERE user_id = ?",
-    ).bind("u-ava").first<{ n: number }>();
+    )
+      .bind("u-ava")
+      .first<{ n: number }>();
     expect(count?.n).toBe(1);
   });
 
@@ -256,7 +288,9 @@ describe("NotificationRepo preferences", () => {
       await expect(repo.updatePreferences({ digestSendTime })).rejects.toThrow(ValidationError);
     }
     for (const reminderLeadMinutes of [-1, 1.5, 60 * 24 * 8]) {
-      await expect(repo.updatePreferences({ reminderLeadMinutes })).rejects.toThrow(ValidationError);
+      await expect(repo.updatePreferences({ reminderLeadMinutes })).rejects.toThrow(
+        ValidationError,
+      );
     }
   });
 
@@ -274,7 +308,9 @@ describe("NotificationRepo preferences", () => {
     await env.DB.prepare(
       `INSERT INTO notification_preference (user_id, digest_enabled, digest_send_time, created_at, updated_at)
        VALUES (?,1,?,?,?)`,
-    ).bind("u-ava", "half past eight", "2026-07-01T00:00:00Z", "2026-07-01T00:00:00Z").run();
+    )
+      .bind("u-ava", "half past eight", "2026-07-01T00:00:00Z", "2026-07-01T00:00:00Z")
+      .run();
     expect((await new NotificationRepo(env.DB, ctxAva).getPreferences()).digestSendTime).toBeNull();
   });
 
@@ -329,9 +365,9 @@ describe("NotificationRepo timezone", () => {
   it("lets a deliberate manual choice replace an earlier one", async () => {
     const repo = new NotificationRepo(env.DB, ctxAva);
     await repo.setTimezone({ timezone: "America/Boise", source: "manual" });
-    expect(await repo.setTimezone({ timezone: "Europe/Amsterdam", source: "manual" })).toMatchObject(
-      { timezone: "Europe/Amsterdam", source: "manual" },
-    );
+    expect(
+      await repo.setTimezone({ timezone: "Europe/Amsterdam", source: "manual" }),
+    ).toMatchObject({ timezone: "Europe/Amsterdam", source: "manual" });
   });
 
   /** Clearing the value clears the pin, so the next device report is taken. */
@@ -343,9 +379,9 @@ describe("NotificationRepo timezone", () => {
       source: null,
       updatedAt: null,
     });
-    expect(await repo.setTimezone({ timezone: "Europe/Amsterdam", source: "device" })).toMatchObject(
-      { timezone: "Europe/Amsterdam", source: "device" },
-    );
+    expect(
+      await repo.setTimezone({ timezone: "Europe/Amsterdam", source: "device" }),
+    ).toMatchObject({ timezone: "Europe/Amsterdam", source: "device" });
   });
 
   it("reads an unrecognised stored zone as no zone at all", async () => {
@@ -484,7 +520,14 @@ describe("NotificationRepo subscriptions", () => {
   it("covers a booking added to the trip after the trip was subscribed", async () => {
     const bo = new NotificationRepo(env.DB, ctxBo);
     await bo.subscribeToTrip("t1");
-    await insertBooking("b-late", "hh-a", "t1", "Added later", "2026-08-03T01:00:00Z", "Asia/Tokyo");
+    await insertBooking(
+      "b-late",
+      "hh-a",
+      "t1",
+      "Added later",
+      "2026-08-03T01:00:00Z",
+      "Asia/Tokyo",
+    );
     expect(await bo.getBookingSubscriptionState("b-late")).toMatchObject({
       implicit: false,
       tripChoice: true,
@@ -528,8 +571,9 @@ describe("NotificationRepo subscriptions", () => {
     await expect(zed.clearTripSubscription("t1")).rejects.toThrow(NotFoundError);
     await expect(zed.getBookingSubscriptionState("b1")).rejects.toThrow(NotFoundError);
     await expect(zed.effectiveReminderLeadFor("b1")).rejects.toThrow(NotFoundError);
-    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_subscription")
-      .first<{ n: number }>();
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_subscription").first<{
+      n: number;
+    }>();
     expect(rows?.n).toBe(0);
   });
 
@@ -539,13 +583,17 @@ describe("NotificationRepo subscriptions", () => {
 
     await env.DB.prepare(
       "UPDATE booking SET reminder_mode = 'custom', reminder_lead_minutes = 0 WHERE id = ?",
-    ).bind("b1").run();
+    )
+      .bind("b1")
+      .run();
     expect(await ava.effectiveReminderLeadFor("b1")).toBe(0);
 
     await env.DB.prepare("UPDATE booking SET reminder_mode = 'off' WHERE id = ?").bind("b1").run();
     expect(await ava.effectiveReminderLeadFor("b1")).toBeNull();
 
-    await env.DB.prepare("UPDATE booking SET reminder_mode = 'inherit' WHERE id = ?").bind("b1").run();
+    await env.DB.prepare("UPDATE booking SET reminder_mode = 'inherit' WHERE id = ?")
+      .bind("b1")
+      .run();
     await ava.updatePreferences({ remindersEnabled: false });
     expect(await ava.effectiveReminderLeadFor("b1")).toBeNull();
   });
@@ -628,7 +676,9 @@ describe("NotificationRepo.findDueReminders", () => {
 
     await env.DB.prepare(
       "UPDATE booking SET reminder_mode = 'custom', reminder_lead_minutes = 0 WHERE id = ?",
-    ).bind("b1").run();
+    )
+      .bind("b1")
+      .run();
     const atStart = await NotificationRepo.findDueReminders(
       env.DB,
       new Date("2026-08-02T15:00:00Z"),
@@ -648,12 +698,14 @@ describe("NotificationRepo.findDueReminders", () => {
 
   it("adds an explicit subscriber who is not travelling, and drops an explicit mute who is", async () => {
     await new NotificationRepo(env.DB, ctxBo).subscribeToBooking("b1");
-    expect((await NotificationRepo.findDueReminders(env.DB, from, to)).map((d) => d.userId).sort())
-      .toEqual(["u-ava", "u-bo"]);
+    expect(
+      (await NotificationRepo.findDueReminders(env.DB, from, to)).map((d) => d.userId).sort(),
+    ).toEqual(["u-ava", "u-bo"]);
 
     await new NotificationRepo(env.DB, ctxAva).unsubscribeFromBooking("b1");
-    expect((await NotificationRepo.findDueReminders(env.DB, from, to)).map((d) => d.userId))
-      .toEqual(["u-bo"]);
+    expect(
+      (await NotificationRepo.findDueReminders(env.DB, from, to)).map((d) => d.userId),
+    ).toEqual(["u-bo"]);
   });
 
   it("covers a booking added after a trip-wide subscribe, and lets a booking mute override it", async () => {
@@ -682,8 +734,9 @@ describe("NotificationRepo.findDueReminders", () => {
   it("silences an account that has since left the household, subscription row and all", async () => {
     await new NotificationRepo(env.DB, ctxBo).subscribeToBooking("b1");
     await env.DB.prepare("DELETE FROM household_member WHERE user_id = ?").bind("u-bo").run();
-    expect((await NotificationRepo.findDueReminders(env.DB, from, to)).map((d) => d.userId))
-      .toEqual(["u-ava"]);
+    expect(
+      (await NotificationRepo.findDueReminders(env.DB, from, to)).map((d) => d.userId),
+    ).toEqual(["u-ava"]);
   });
 
   it("never surfaces another household's flight", async () => {
@@ -723,8 +776,9 @@ describe("NotificationRepo.claim", () => {
       NotificationRepo.claim(env.DB, key),
     ]);
     expect(outcomes.filter(Boolean)).toHaveLength(1);
-    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_log")
-      .first<{ n: number }>();
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_log").first<{
+      n: number;
+    }>();
     expect(rows?.n).toBe(1);
   });
 
@@ -741,12 +795,17 @@ describe("NotificationRepo.claim", () => {
 
   /** A digest has no subject row, so its claim key is the empty string. */
   it("dedupes a digest per account per local day", async () => {
-    const digest = { userId: "u-ava", kind: "digest" as const, subjectId: "", eventInstant: "2026-08-02" };
+    const digest = {
+      userId: "u-ava",
+      kind: "digest" as const,
+      subjectId: "",
+      eventInstant: "2026-08-02",
+    };
     expect(await NotificationRepo.claim(env.DB, digest)).toBe(true);
     expect(await NotificationRepo.claim(env.DB, digest)).toBe(false);
-    expect(
-      await NotificationRepo.claim(env.DB, { ...digest, eventInstant: "2026-08-03" }),
-    ).toBe(true);
+    expect(await NotificationRepo.claim(env.DB, { ...digest, eventInstant: "2026-08-03" })).toBe(
+      true,
+    );
   });
 
   it("records the verdict without ever letting the occurrence be claimed again", async () => {
@@ -755,7 +814,8 @@ describe("NotificationRepo.claim", () => {
     await NotificationRepo.markSent(env.DB, key, new Date("2026-08-02T14:00:05Z"));
     expect(
       await env.DB.prepare("SELECT sent_at, outcome FROM notification_log WHERE subject_id = ?")
-        .bind("b1").first(),
+        .bind("b1")
+        .first(),
     ).toMatchObject({ sent_at: "2026-08-02T14:00:05.000Z", outcome: "sent" });
 
     const other = claim("u-bo", "b1", TOKYO_DEPARTURE);
@@ -763,7 +823,9 @@ describe("NotificationRepo.claim", () => {
     await NotificationRepo.markFailed(env.DB, other, "410 gone");
     const failed = await env.DB.prepare(
       "SELECT sent_at, outcome FROM notification_log WHERE user_id = ?",
-    ).bind("u-bo").first<{ sent_at: string | null; outcome: string }>();
+    )
+      .bind("u-bo")
+      .first<{ sent_at: string | null; outcome: string }>();
     // sent_at stays NULL: the row is the record that this occurrence was
     // attempted, which is what stops a retry loop resending it forever.
     expect(failed).toMatchObject({ sent_at: null, outcome: "410 gone" });

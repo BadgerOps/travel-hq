@@ -99,7 +99,12 @@ function renderHome(
 
 describe("Home", () => {
   it("shows the active hero when a trip covers today", async () => {
-    renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09", new Date("2026-10-09T14:20:00Z"));
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+    );
     const kicker = await screen.findByText(/NEXT UP · IN 40 MIN/i);
     // Scoped to the hero: the trip card's day teaser repeats booking titles.
     const hero = kicker.closest(".hero-active") as HTMLElement;
@@ -110,8 +115,16 @@ describe("Home", () => {
     // Mid-trip: one booking this morning that has already happened, one
     // tonight that has not. Sorting the whole trip and taking [0] picks the
     // wrong one and labels it "NOW".
-    const past = booking({ id: "b-past", title: "Breakfast at the inn", startsAt: "2026-10-10T14:00:00Z" });
-    const next = booking({ id: "b-next", title: "Rehearsal dinner", startsAt: "2026-10-10T23:00:00Z" });
+    const past = booking({
+      id: "b-past",
+      title: "Breakfast at the inn",
+      startsAt: "2026-10-10T14:00:00Z",
+    });
+    const next = booking({
+      id: "b-next",
+      title: "Rehearsal dinner",
+      startsAt: "2026-10-10T23:00:00Z",
+    });
     renderHome(
       [TRIP_ACTIVE],
       [{ date: "2026-10-10", bookings: [past, next] }],
@@ -138,7 +151,12 @@ describe("Home", () => {
   });
 
   it("masks the confirmation number in the hero", async () => {
-    renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09", new Date("2026-10-09T14:20:00Z"));
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+    );
     expect(await screen.findByText("••••X4T2")).toBeInTheDocument();
   });
 
@@ -153,18 +171,33 @@ describe("Home", () => {
   });
 
   it("writes the date long-form in the subline, never raw ISO", async () => {
-    renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09", new Date("2026-10-09T14:20:00Z"));
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+    );
     expect(await screen.findByText(/Friday, October 9 · travel day/)).toBeInTheDocument();
     expect(screen.queryByText(/2026-10-09/)).not.toBeInTheDocument();
   });
 
   it("tags the header with the hero trip's countdown", async () => {
-    renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09", new Date("2026-10-09T14:20:00Z"));
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+    );
     expect(await screen.findByText("Mary & Winter Wedding · today")).toBeInTheDocument();
   });
 
   it("offers day-view and trip-details buttons from the active hero", async () => {
-    renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09", new Date("2026-10-09T14:20:00Z"));
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+    );
     const dayView = await screen.findByRole("link", { name: /open day view/i });
     // "#days" is TripDetail's hash id for the Day-by-day tab.
     expect(dayView).toHaveAttribute("href", "/trips/t1#days");
@@ -175,7 +208,11 @@ describe("Home", () => {
   });
 
   it("counts the rest of today in the hero kicker row", async () => {
-    const later = booking({ id: "b-later", title: "Hertz pickup · STS", startsAt: "2026-10-09T20:00:00Z" });
+    const later = booking({
+      id: "b-later",
+      title: "Hertz pickup · STS",
+      startsAt: "2026-10-09T20:00:00Z",
+    });
     renderHome(
       [TRIP_ACTIVE],
       [{ date: "2026-10-09", bookings: [BOOKING, later] }],
@@ -215,15 +252,21 @@ describe("Home", () => {
   });
 
   it("still renders trip cards when a trip has no summary bookings entry", async () => {
-    renderHome([TRIP_ACTIVE], [{ date: "2026-10-09", bookings: [BOOKING] }], "2026-10-09", new Date("2026-10-09T14:20:00Z"), {
-      trips: {
-        list: vi.fn(async () => [TRIP_ACTIVE]),
-        summaries: vi.fn(async () => ({ trips: [TRIP_ACTIVE], bookingsByTrip: {} })),
-        bookings: vi.fn(),
-        itinerary: vi.fn(async () => [{ date: "2026-10-09", bookings: [BOOKING] }]),
-        revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+      {
+        trips: {
+          list: vi.fn(async () => [TRIP_ACTIVE]),
+          summaries: vi.fn(async () => ({ trips: [TRIP_ACTIVE], bookingsByTrip: {} })),
+          bookings: vi.fn(),
+          itinerary: vi.fn(async () => [{ date: "2026-10-09", bookings: [BOOKING] }]),
+          revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
+        },
       },
-    });
+    );
     // The hero still works from the itinerary; the card degrades to no teaser.
     expect(await screen.findByText(/NEXT UP/i)).toBeInTheDocument();
     expect(screen.getByText("Mary & Winter Wedding")).toBeInTheDocument();
@@ -232,27 +275,29 @@ describe("Home", () => {
   it("shows pending imports on the home screen", async () => {
     renderHome([TRIP_FUTURE], [], "2026-07-20", undefined, {
       imports: {
-        pending: vi.fn(async () => [{
-          id: "draft-1",
-          inboundEmailId: "email-1",
-          title: "Silverwood RV Park Reservation",
-          kind: "other",
-          location: null,
-          startsAt: "2026-07-29T13:00:00.000Z",
-          startsAtTz: "America/Boise",
-          endsAt: "2026-07-30T10:00:00.000Z",
-          endsAtTz: "America/Boise",
-          confirmationNumber: null,
-          extractionSource: "ai",
-          localStartsOn: "2026-07-29",
-          localEndsOn: "2026-07-30",
-          source: {
-            from: "sid@example.com",
-            subject: "Fwd: Your Silverwood RV Park Reservation",
-            receivedAt: "2026-07-27T19:28:40.411Z",
+        pending: vi.fn(async () => [
+          {
+            id: "draft-1",
+            inboundEmailId: "email-1",
+            title: "Silverwood RV Park Reservation",
+            kind: "other",
+            location: null,
+            startsAt: "2026-07-29T13:00:00.000Z",
+            startsAtTz: "America/Boise",
+            endsAt: "2026-07-30T10:00:00.000Z",
+            endsAtTz: "America/Boise",
+            confirmationNumber: null,
+            extractionSource: "ai",
+            localStartsOn: "2026-07-29",
+            localEndsOn: "2026-07-30",
+            source: {
+              from: "sid@example.com",
+              subject: "Fwd: Your Silverwood RV Park Reservation",
+              receivedAt: "2026-07-27T19:28:40.411Z",
+            },
+            suggestedTrip: null,
           },
-          suggestedTrip: null,
-        }]),
+        ]),
         createTrip: vi.fn(),
       },
     });

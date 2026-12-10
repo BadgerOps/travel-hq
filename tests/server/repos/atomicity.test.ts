@@ -43,7 +43,9 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
     .bind("t1", "hh-a", "Trip", now)
     .run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)")
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
     .bind("p-ava", "hh-a", "Ava", now)
     .run();
   await seedMembers(env.DB, [ctxA, ctxB]);
@@ -104,8 +106,12 @@ function runAfter(stmt: D1PreparedStatement, before: () => Promise<void>): D1Pre
 }
 
 async function joinRows(): Promise<{ bookingPeople: number; tripPeople: number }> {
-  const bookingPeople = await env.DB.prepare("SELECT COUNT(*) AS n FROM booking_person").first<{ n: number }>();
-  const tripPeople = await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_person").first<{ n: number }>();
+  const bookingPeople = await env.DB.prepare("SELECT COUNT(*) AS n FROM booking_person").first<{
+    n: number;
+  }>();
+  const tripPeople = await env.DB.prepare("SELECT COUNT(*) AS n FROM trip_person").first<{
+    n: number;
+  }>();
   return { bookingPeople: bookingPeople?.n ?? 0, tripPeople: tripPeople?.n ?? 0 };
 }
 
@@ -141,7 +147,9 @@ describe("BookingRepo.assignPerson is atomic across booking_person and trip_pers
         : real,
     );
 
-    await expect(new BookingRepo(db, ctxA, ring).assignPerson(bookingId, "p-ava")).rejects.toThrow();
+    await expect(
+      new BookingRepo(db, ctxA, ring).assignPerson(bookingId, "p-ava"),
+    ).rejects.toThrow();
 
     // The invariant "on a booking for a trip means on that trip" holds by
     // holding vacuously: neither row exists.
@@ -164,7 +172,9 @@ describe("BookingRepo.assignPerson is atomic across booking_person and trip_pers
 
     // The rollback is scoped to the failed batch: the earlier assignment is
     // untouched, and the failed one left nothing behind.
-    const rows = await env.DB.prepare("SELECT booking_id FROM booking_person").all<{ booking_id: string }>();
+    const rows = await env.DB.prepare("SELECT booking_id FROM booking_person").all<{
+      booking_id: string;
+    }>();
     expect(rows.results).toEqual([{ booking_id: bookingId }]);
     expect((await joinRows()).tripPeople).toBe(1);
   });
@@ -217,7 +227,9 @@ describe("InboundEmailRepo transitions are compare-and-set", () => {
     const db = hookPrepare(env.DB, (sql, real) =>
       sql.startsWith("UPDATE inbound_email SET status")
         ? runAfter(real, async () => {
-            await env.DB.prepare("UPDATE inbound_email SET status = 'failed', error = ? WHERE id = ?")
+            await env.DB.prepare(
+              "UPDATE inbound_email SET status = 'failed', error = ? WHERE id = ?",
+            )
               .bind("won by another worker", id)
               .run();
           })
@@ -262,7 +274,9 @@ describe("HouseholdSettingsRepo forward-address conflicts", () => {
     // UNIQUE failure escaped as a 500.
     const db = hookPrepare(env.DB, (sql, real) =>
       sql.includes("FROM household_settings WHERE forward_address")
-        ? ({ bind: () => ({ all: async () => ({ results: [] }) }) } as unknown as D1PreparedStatement)
+        ? ({
+            bind: () => ({ all: async () => ({ results: [] }) }),
+          } as unknown as D1PreparedStatement)
         : real,
     );
 
@@ -283,8 +297,12 @@ describe("HouseholdSettingsRepo forward-address conflicts", () => {
 
   it("lets exactly one of two households claim an address concurrently", async () => {
     const outcomes = await Promise.allSettled([
-      new HouseholdSettingsRepo(env.DB, ctxA, ring).updateSettings({ forwardAddress: "shared@example.foo" }),
-      new HouseholdSettingsRepo(env.DB, ctxB, ring).updateSettings({ forwardAddress: "shared@example.foo" }),
+      new HouseholdSettingsRepo(env.DB, ctxA, ring).updateSettings({
+        forwardAddress: "shared@example.foo",
+      }),
+      new HouseholdSettingsRepo(env.DB, ctxB, ring).updateSettings({
+        forwardAddress: "shared@example.foo",
+      }),
     ]);
 
     expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
@@ -310,12 +328,14 @@ it("does not undo owner address regeneration during an unrelated settings save",
   const db = hookPrepare(env.DB, (sql, real) =>
     sql.includes("UPDATE household_settings")
       ? runAfter(real, async () => {
-        rotated = (await owner.provisionForwardAddress("ingest.example.com", true)).forwardAddress;
-      })
+          rotated = (await owner.provisionForwardAddress("ingest.example.com", true))
+            .forwardAddress;
+        })
       : real,
   );
-  await new HouseholdSettingsRepo(db, { ...ctxA, role: "admin" }, ring)
-    .updateSettings({ senderAllowlist: ["example.com"] });
+  await new HouseholdSettingsRepo(db, { ...ctxA, role: "admin" }, ring).updateSettings({
+    senderAllowlist: ["example.com"],
+  });
   expect(rotated).not.toBe(original.forwardAddress);
   expect((await owner.getSettings()).forwardAddress).toBe(rotated);
 });

@@ -227,8 +227,16 @@ export class PersonRepo extends TenantRepo {
       passport_number: await this.seal(id, "passport_number", input.passportNumber),
       driver_license_expiry: input.driverLicenseExpiry ?? null,
       driver_license_jurisdiction: input.driverLicenseJurisdiction ?? null,
-      driver_license_number: await this.seal(id, "driver_license_number", input.driverLicenseNumber),
-      known_traveler_number: await this.seal(id, "known_traveler_number", input.knownTravelerNumber),
+      driver_license_number: await this.seal(
+        id,
+        "driver_license_number",
+        input.driverLicenseNumber,
+      ),
+      known_traveler_number: await this.seal(
+        id,
+        "known_traveler_number",
+        input.knownTravelerNumber,
+      ),
       redress_number: await this.seal(id, "redress_number", input.redressNumber),
       created_at: new Date().toISOString(),
     });
@@ -423,9 +431,7 @@ export class PersonRepo extends TenantRepo {
               ORDER BY display_name`,
             this.ctx.userId,
           )
-        : await this.all<PersonRow>(
-            "SELECT * FROM person WHERE {scope} ORDER BY display_name",
-          );
+        : await this.all<PersonRow>("SELECT * FROM person WHERE {scope} ORDER BY display_name");
     const people: Person[] = [];
     for (const row of rows) {
       try {
@@ -485,7 +491,8 @@ export class PersonRepo extends TenantRepo {
     const selfService = this.isOwnRow(row.user_id);
     if (!selfService) this.requireReveal();
     return {
-      value: row.value === null ? null : await this.cipher().open(personRef(personId, field), row.value),
+      value:
+        row.value === null ? null : await this.cipher().open(personRef(personId, field), row.value),
       selfService,
     };
   }
@@ -535,7 +542,9 @@ export class PersonRepo extends TenantRepo {
     column: DocumentField,
     envelope: string | null,
   ): Promise<string | null> {
-    return envelope === null ? null : mask(await this.cipher().open(personRef(personId, column), envelope));
+    return envelope === null
+      ? null
+      : mask(await this.cipher().open(personRef(personId, column), envelope));
   }
 
   private async toPerson(r: PersonRow): Promise<Person> {
@@ -551,8 +560,16 @@ export class PersonRepo extends TenantRepo {
       passportNumberMasked: await this.unsealAndMask(r.id, "passport_number", r.passport_number),
       driverLicenseExpiry: r.driver_license_expiry,
       driverLicenseJurisdiction: r.driver_license_jurisdiction,
-      driverLicenseNumberMasked: await this.unsealAndMask(r.id, "driver_license_number", r.driver_license_number),
-      knownTravelerNumberMasked: await this.unsealAndMask(r.id, "known_traveler_number", r.known_traveler_number),
+      driverLicenseNumberMasked: await this.unsealAndMask(
+        r.id,
+        "driver_license_number",
+        r.driver_license_number,
+      ),
+      knownTravelerNumberMasked: await this.unsealAndMask(
+        r.id,
+        "known_traveler_number",
+        r.known_traveler_number,
+      ),
       redressNumberMasked: await this.unsealAndMask(r.id, "redress_number", r.redress_number),
     };
   }

@@ -53,7 +53,12 @@ function emails(): InboundEmailRepo {
 }
 
 async function storeMessage(raw = MESSAGE) {
-  return await emails().create({ from: "receipts@example.com", to: "trips@example.com", subject: "Your reservation", raw });
+  return await emails().create({
+    from: "receipts@example.com",
+    to: "trips@example.com",
+    subject: "Your reservation",
+    raw,
+  });
 }
 
 /** Backdate a row past every retention window and sweep it. */
@@ -71,7 +76,7 @@ describe("GET /api/inbound-emails/:id retention disclosure", () => {
 
     const res = await app.request(`/api/inbound-emails/${email.id}`, undefined, bindings);
     expect(res.status).toBe(200);
-    const detail = await res.json() as InboundEmailDetail;
+    const detail = (await res.json()) as InboundEmailDetail;
     expect(detail.rawState).toBe("retained");
     expect(detail.rawUnavailableReason).toBeNull();
     expect(Date.parse(detail.rawExpiresAt!)).toBeGreaterThan(Date.now());
@@ -84,11 +89,9 @@ describe("GET /api/inbound-emails/:id retention disclosure", () => {
     const email = await storeMessage();
     await expire(email.id);
 
-    const detail = await (await app.request(
-      `/api/inbound-emails/${email.id}`,
-      undefined,
-      bindings,
-    )).json() as InboundEmailDetail;
+    const detail = (await (
+      await app.request(`/api/inbound-emails/${email.id}`, undefined, bindings)
+    ).json()) as InboundEmailDetail;
 
     expect(detail.rawState).toBe("purged");
     expect(detail.textBody).toBeNull();
@@ -110,11 +113,9 @@ describe("GET /api/inbound-emails/:id retention disclosure", () => {
       error: "sender is not on the household allowlist",
     });
 
-    const detail = await (await app.request(
-      `/api/inbound-emails/${rejected.id}`,
-      undefined,
-      bindings,
-    )).json() as InboundEmailDetail;
+    const detail = (await (
+      await app.request(`/api/inbound-emails/${rejected.id}`, undefined, bindings)
+    ).json()) as InboundEmailDetail;
     expect(detail.rawState).toBe("never-stored");
     expect(detail.rawUnavailableReason).toMatch(/No copy .* was stored/i);
   });
@@ -199,11 +200,15 @@ describe("POST /api/imports/:id/reextract", () => {
 
   it("refuses to re-extract a rejected email with 400", async () => {
     const { app, bindings, run } = setup();
-    const rejected = await new InboundEmailRepo(env.DB, {
-      householdId: "hh-a",
-      userId: "u1",
-      role: "owner",
-    }, ring).create({
+    const rejected = await new InboundEmailRepo(
+      env.DB,
+      {
+        householdId: "hh-a",
+        userId: "u1",
+        role: "owner",
+      },
+      ring,
+    ).create({
       from: "stranger@example.com",
       to: "trips@example.com",
       subject: "Spam",
@@ -248,11 +253,7 @@ describe("POST /api/imports/:id/reextract", () => {
     const { app, bindings } = setup();
     const email = await storeMessage();
 
-    const missing = await app.request(
-      "/api/imports/nope/reextract",
-      { method: "POST" },
-      bindings,
-    );
+    const missing = await app.request("/api/imports/nope/reextract", { method: "POST" }, bindings);
     expect(missing.status).toBe(404);
 
     const viewerApp = setup({ ...identity, role: "viewer" });
@@ -275,7 +276,13 @@ describe("opportunistic retention sweep on the review path", () => {
       userId: "u1",
       role: "owner",
     }).createMany([
-      { inboundEmailId: current.id, ordinal: 0, kind: "lodging", title: "Grand Hotel", source: "ai" },
+      {
+        inboundEmailId: current.id,
+        ordinal: 0,
+        kind: "lodging",
+        title: "Grand Hotel",
+        source: "ai",
+      },
     ]);
     await env.DB.prepare("UPDATE inbound_email SET received_at = ? WHERE id = ?")
       .bind(
@@ -284,11 +291,15 @@ describe("opportunistic retention sweep on the review path", () => {
       )
       .run();
 
-    const res = await app.request("/api/imports/dismiss", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ draftIds: [drafts[0]!.id] }),
-    }, bindings);
+    const res = await app.request(
+      "/api/imports/dismiss",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ draftIds: [drafts[0]!.id] }),
+      },
+      bindings,
+    );
     expect(res.status).toBe(200);
 
     // The dismissal is the trigger; the row it swept is a different one, which

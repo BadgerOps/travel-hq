@@ -41,9 +41,7 @@ describe("decisions and calendar UI", () => {
     api.decisions.list = vi.fn().mockResolvedValue(groups);
     api.decisions.action = vi.fn().mockResolvedValue(undefined);
     api.cards.list = vi.fn().mockResolvedValue([]);
-    render(
-      <DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />,
-    );
+    render(<DecisionBoard tripId="t" api={api} canWrite onChanged={() => {}} />);
     await screen.findByText("Award");
     expect(screen.queryByText("3.00 CPP")).toBeNull();
     expect(screen.queryByText("Net $50.00 after credit")).toBeNull();
@@ -54,24 +52,15 @@ describe("decisions and calendar UI", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^Top pick/ }));
     await waitFor(() =>
-      expect(api.decisions.action).toHaveBeenCalledWith(
-        "t",
-        "/g/options/o/vote",
-        "PUT",
-        { vote: "favorite", note: "Good time" },
-      ),
+      expect(api.decisions.action).toHaveBeenCalledWith("t", "/g/options/o/vote", "PUT", {
+        vote: "favorite",
+        note: "Good time",
+      }),
     );
-    await waitFor(() =>
-      expect(screen.getByText("Choose Award")).not.toBeDisabled(),
-    );
+    await waitFor(() => expect(screen.getByText("Choose Award")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Choose Award"));
     await waitFor(() =>
-      expect(api.decisions.action).toHaveBeenCalledWith(
-        "t",
-        "/g/options/o/choose",
-        "POST",
-        {},
-      ),
+      expect(api.decisions.action).toHaveBeenCalledWith("t", "/g/options/o/choose", "POST", {}),
     );
   });
   it("shows net cash, points, and CPP when cardsEnabled is on", async () => {
@@ -79,23 +68,14 @@ describe("decisions and calendar UI", () => {
     api.decisions.list = vi.fn().mockResolvedValue(groups);
     api.decisions.action = vi.fn().mockResolvedValue(undefined);
     api.cards.list = vi.fn().mockResolvedValue([]);
-    render(
-      <DecisionBoard tripId="t" api={api} canWrite cardsEnabled onChanged={() => {}} />,
-    );
+    render(<DecisionBoard tripId="t" api={api} canWrite cardsEnabled onChanged={() => {}} />);
     expect(await screen.findByText("3.00 CPP")).toBeVisible();
     expect(screen.getByText("Net $50.00 after credit")).toBeVisible();
   });
   it("keeps choosing and option creation away from viewers", async () => {
     const api = createApi();
     api.decisions.list = vi.fn().mockResolvedValue(groups);
-    render(
-      <DecisionBoard
-        tripId="t"
-        api={api}
-        canWrite={false}
-        onChanged={() => {}}
-      />,
-    );
+    render(<DecisionBoard tripId="t" api={api} canWrite={false} onChanged={() => {}} />);
     await screen.findByText("Award");
     expect(screen.queryByText("Choose Award")).toBeNull();
     expect(screen.queryByText("Add option")).toBeNull();
@@ -163,7 +143,13 @@ describe("decisions and calendar UI", () => {
             ends_at: "2026-12-18T11:00:00.000Z",
             ends_at_tz: "Europe/Lisbon",
           },
-          { ...award, id: "o3", title: "Late", ends_at: "2026-12-20T12:00:00.000Z", ends_at_tz: "Asia/Tokyo" },
+          {
+            ...award,
+            id: "o3",
+            title: "Late",
+            ends_at: "2026-12-20T12:00:00.000Z",
+            ends_at_tz: "Asia/Tokyo",
+          },
         ],
       },
     ]);
@@ -174,11 +160,17 @@ describe("decisions and calendar UI", () => {
     const zones = [...when.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim());
     expect(zones).toEqual(["America/Denver", "Europe/Lisbon"]);
     // Zone follows its own timestamp: Denver before the arrow, Lisbon after.
-    expect(when.textContent!.indexOf("America/Denver")).toBeLessThan(when.textContent!.indexOf("→"));
-    expect(when.textContent!.indexOf("Europe/Lisbon")).toBeGreaterThan(when.textContent!.indexOf("→"));
+    expect(when.textContent!.indexOf("America/Denver")).toBeLessThan(
+      when.textContent!.indexOf("→"),
+    );
+    expect(when.textContent!.indexOf("Europe/Lisbon")).toBeGreaterThan(
+      when.textContent!.indexOf("→"),
+    );
 
     const hotel = screen.getByRole("article", { name: "Hotel" }).querySelector(".option-when")!;
-    expect([...hotel.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim())).toEqual(["Europe/Lisbon"]);
+    expect([...hotel.querySelectorAll(".option-tz")].map((z) => z.textContent?.trim())).toEqual([
+      "Europe/Lisbon",
+    ]);
 
     const late = screen.getByRole("article", { name: "Late" }).querySelector(".option-when")!;
     expect(late).toHaveTextContent(/^Until .*Asia\/Tokyo$/);
@@ -201,21 +193,17 @@ describe("decisions and calendar UI", () => {
   });
   it("shows a private URL once, copies it, and revokes", async () => {
     const api = createApi();
-    api.calendarFeeds.list = vi
-      .fn()
-      .mockResolvedValue([
-        {
-          id: "f",
-          label: "Phone",
-          person_id: null,
-          include_confirmations: 0,
-          revoked_at: null,
-          created_at: "today",
-        },
-      ]);
-    api.calendarFeeds.create = vi
-      .fn()
-      .mockResolvedValue({ id: "f", token: "secret" });
+    api.calendarFeeds.list = vi.fn().mockResolvedValue([
+      {
+        id: "f",
+        label: "Phone",
+        person_id: null,
+        include_confirmations: 0,
+        revoked_at: null,
+        created_at: "today",
+      },
+    ]);
+    api.calendarFeeds.create = vi.fn().mockResolvedValue({ id: "f", token: "secret" });
     api.calendarFeeds.revoke = vi.fn().mockResolvedValue(undefined);
     const copy = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -227,26 +215,20 @@ describe("decisions and calendar UI", () => {
       target: { value: "Phone" },
     });
     fireEvent.click(screen.getByText("Create feed"));
-    expect(
-      await screen.findByLabelText("New private calendar URL"),
-    ).toHaveValue(`${window.location.origin}/api/calendar/secret.ics`);
+    expect(await screen.findByLabelText("New private calendar URL")).toHaveValue(
+      `${window.location.origin}/api/calendar/secret.ics`,
+    );
     fireEvent.click(screen.getByText("Copy URL"));
     expect(copy).toHaveBeenCalled();
     fireEvent.click(screen.getByText("Revoke Phone"));
-    await waitFor(() =>
-      expect(api.calendarFeeds.revoke).toHaveBeenCalledWith("f"),
-    );
-    await waitFor(() =>
-      expect(screen.queryByLabelText("New private calendar URL")).toBeNull(),
-    );
+    await waitFor(() => expect(api.calendarFeeds.revoke).toHaveBeenCalledWith("f"));
+    await waitFor(() => expect(screen.queryByLabelText("New private calendar URL")).toBeNull());
     view.unmount();
     render(<CalendarFeeds api={api} />);
     expect(screen.queryByLabelText("New private calendar URL")).toBeNull();
   });
   it("uses JSON for revocation and never persists bearer tokens", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(new Response(null, { status: 204 }));
+    const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     const api = createApi({ fetch: fetcher });
     await api.calendarFeeds.revoke("a/b");
     expect(fetcher).toHaveBeenCalledWith(
