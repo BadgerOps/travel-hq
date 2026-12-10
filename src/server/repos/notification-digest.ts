@@ -129,7 +129,8 @@ export class NotificationDigestRepo {
                  END) > 0
             AND (
                   EXISTS (SELECT 1 FROM household_member hm
-                           WHERE hm.user_id = ?1 AND hm.household_id = b.household_id)
+                           WHERE hm.user_id = ?1 AND hm.household_id = b.household_id
+                             AND hm.role IN ('owner', 'admin'))
                OR EXISTS (SELECT 1 FROM trip_member tm
                            WHERE tm.user_id = ?1 AND tm.trip_id = b.trip_id)
                 )
@@ -192,7 +193,8 @@ export class NotificationDigestRepo {
                 )
             AND (
                   EXISTS (SELECT 1 FROM household_member hm
-                           WHERE hm.user_id = ?1 AND hm.household_id = ci.household_id)
+                           WHERE hm.user_id = ?1 AND hm.household_id = ci.household_id
+                             AND hm.role IN ('owner', 'admin'))
                OR EXISTS (SELECT 1 FROM trip_member tm
                            WHERE tm.user_id = ?1 AND tm.trip_id = ci.trip_id)
                 )
