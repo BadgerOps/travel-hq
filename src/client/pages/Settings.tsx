@@ -1,6 +1,6 @@
 import { CalendarFeeds } from "../components/CalendarFeeds.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
   Check,
@@ -25,6 +25,7 @@ import type {
 import { errorMessage } from "../lib/errors.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
+import { focusFirstInvalid, FormField } from "../components/FormField.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
@@ -74,8 +75,20 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const [revealLog, setRevealLog] = useState<AuditEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const regenerateHintId = useId();
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testSubject, setTestSubject] = useState("");
@@ -219,9 +232,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       .split(/[\n,]/)
       .map((entry) => entry.trim())
       .filter(Boolean);
+    const nextErrors: Record<string, string> = {};
     if (aiProvider === "workers-ai" && aiModel.trim() === "") {
-      setSaveError("A Workers AI model id is required.");
-      return;
+      nextErrors.aiModel = "A Workers AI model id is required.";
     }
     const parsedAiMaxTokens = Number(aiMaxTokens);
     if (
@@ -230,16 +243,19 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
         parsedAiMaxTokens < MIN_WORKERS_AI_MAX_TOKENS ||
         parsedAiMaxTokens > MAX_WORKERS_AI_MAX_TOKENS)
     ) {
-      setSaveError(
-        `Maximum output tokens must be an integer from ${MIN_WORKERS_AI_MAX_TOKENS} to ${MAX_WORKERS_AI_MAX_TOKENS}.`,
-      );
-      return;
+      nextErrors.aiMaxTokens = `Maximum output tokens must be an integer from ${MIN_WORKERS_AI_MAX_TOKENS} to ${MAX_WORKERS_AI_MAX_TOKENS}.`;
     }
     if (
       aiProvider === "anthropic" &&
       (keyMode === "remove" || (!anthropicKeyConfigured && anthropicApiKey.trim() === ""))
     ) {
-      setSaveError("Configure an Anthropic API key before selecting Anthropic.");
+      nextErrors.anthropicApiKey = "Configure an Anthropic API key before selecting Anthropic.";
+    }
+    const invalidFields = Object.keys(nextErrors);
+    if (invalidFields.length > 0) {
+      setFieldErrors(nextErrors);
+      setSaveError(nextErrors[invalidFields[0]!]!);
+      focusFirstInvalid(formRef.current, invalidFields);
       return;
     }
 
@@ -259,6 +275,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
     setBusy(true);
     setSaveError(null);
+    setFieldErrors({});
     try {
       const next = await api.settings.update(input);
       setSettings(next);
@@ -357,7 +374,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
             {isInstanceAdmin && <InstanceInvitesCard api={api} />}
             <CalendarFeeds api={api} canWrite={canWrite} />
             <AppearanceCard api={api} />
-            <form noValidate onSubmit={save} className="card settings-form">
+            <form ref={formRef} noValidate onSubmit={save} className="card settings-form">
               <h2 className="heading-section">Extraction agent</h2>
               {saveError && (
                 <p className="warning" role="alert" style={{ margin: 0 }}>
@@ -371,70 +388,77 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               )}
 
               <h3 className="section-kicker">Email ingest</h3>
-              <div className="field">
-                <label htmlFor="st-forward">Forward address</label>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input
-                    id="st-forward"
-                    className="input"
-                    placeholder="amber-otter-swiftly-7k4m9@thetravelhq.app"
-                    value={forwardAddress}
-                    readOnly
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
-                  {forwardAddress && (
-                    <button type="button" className="btn btn-secondary" onClick={copyAddress}>
-                      {copiedAddress ? (
-                        <>
-                          <Check size={14} /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} /> Copy
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-                <p className="text-muted field-hint">
-                  Forward flight, hotel, or rental confirmations here from any allowlisted email. In
-                  Gmail, you can also add this address under{" "}
-                  <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
-                </p>
-              </div>
+              <FormField
+                id="st-forward"
+                label="Forward address"
+                hint={
+                  <>
+                    Forward flight, hotel, or rental confirmations here from any allowlisted email.
+                    In Gmail, you can also add this address under{" "}
+                    <em>Settings → Forwarding and POP/IMAP</em> or a travel filter.
+                  </>
+                }
+              >
+                {(props) => (
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input
+                      {...props}
+                      className="input"
+                      placeholder="amber-otter-swiftly-7k4m9@thetravelhq.app"
+                      value={forwardAddress}
+                      readOnly
+                      style={{ flex: 1, minWidth: 0 }}
+                    />
+                    {forwardAddress && (
+                      <button type="button" className="btn btn-secondary" onClick={copyAddress}>
+                        {copiedAddress ? (
+                          <>
+                            <Check size={14} /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} /> Copy
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </FormField>
               {isOwner && (
                 <div>
                   <button
                     type="button"
                     className="btn btn-secondary"
                     disabled={busy}
+                    aria-describedby={regenerateHintId}
                     onClick={regenerateAddress}
                   >
                     Regenerate forward address
                   </button>
-                  <p className="text-muted field-hint">
+                  <p id={regenerateHintId} className="text-muted field-hint">
                     Regenerating permanently retires the previous address (up to 5 rotations per
                     day). Update your forwarding rules afterward.
                   </p>
                 </div>
               )}
-              <div className="field">
-                <label htmlFor="st-allowlist">Sender allowlist</label>
-                <textarea
-                  id="st-allowlist"
-                  className="input"
-                  rows={4}
-                  placeholder={"you@example.com\nairline.com"}
-                  value={allowlistText}
-                  onChange={(e) => setAllowlistText(e.target.value)}
-                  readOnly={!canWrite}
-                />
-                <p className="text-muted field-hint">
-                  One address or domain per line. Exact addresses can use verified DKIM when
-                  Cloudflare omits its authentication verdict; domain entries require Cloudflare
-                  verification. An empty list disables email ingest.
-                </p>
-              </div>
+              <FormField
+                id="st-allowlist"
+                label="Sender allowlist"
+                hint="One address or domain per line. Exact addresses can use verified DKIM when Cloudflare omits its authentication verdict; domain entries require Cloudflare verification. An empty list disables email ingest."
+              >
+                {(props) => (
+                  <textarea
+                    {...props}
+                    className="input"
+                    rows={4}
+                    placeholder={"you@example.com\nairline.com"}
+                    value={allowlistText}
+                    onChange={(e) => setAllowlistText(e.target.value)}
+                    readOnly={!canWrite}
+                  />
+                )}
+              </FormField>
 
               {/* The retention promise, in the place the forwarding address is
                   configured — the moment someone decides to send their mail
@@ -464,170 +488,213 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
               <h3 className="section-kicker">Extraction model</h3>
               {(usage || byoAnthropic) && <QuotaMeter usage={usage} byoAnthropic={byoAnthropic} />}
               {usageError && <p className="text-muted">{usageError}</p>}
-              <div className="field">
-                <label htmlFor="st-provider">AI provider</label>
-                <select
-                  id="st-provider"
-                  className="input"
-                  value={aiProvider}
-                  onChange={(e) => setAiProvider(e.target.value as AiProvider)}
-                  disabled={!canWrite}
-                >
-                  <option value="workers-ai">Workers AI</option>
-                  <option value="anthropic">Anthropic</option>
-                </select>
-              </div>
+              <FormField id="st-provider" label="AI provider">
+                {(props) => (
+                  <select
+                    {...props}
+                    className="input"
+                    value={aiProvider}
+                    onChange={(e) => {
+                      setAiProvider(e.target.value as AiProvider);
+                      setFieldErrors({});
+                    }}
+                    disabled={!canWrite}
+                  >
+                    <option value="workers-ai">Workers AI</option>
+                    <option value="anthropic">Anthropic</option>
+                  </select>
+                )}
+              </FormField>
 
               {aiProvider === "workers-ai" ? (
                 <>
-                  <div className="field">
-                    <label htmlFor="st-model-preset">Extraction model</label>
+                  <FormField
+                    id="st-model-preset"
+                    label="Extraction model"
+                    error={fieldErrors.aiModel}
+                    hint="Only current extraction-compatible models are listed. If strict schema mode fails, Travel HQ retries with validated JSON mode."
+                  >
+                    {(props) => (
+                      <select
+                        {...props}
+                        name="aiModel"
+                        className="input"
+                        value={aiModel}
+                        onChange={(e) => {
+                          setAiModel(e.target.value);
+                          clearFieldError("aiModel");
+                        }}
+                        disabled={!canWrite}
+                      >
+                        {workersModels.map(({ name, description }) => (
+                          <option value={name} key={name} title={description || undefined}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </FormField>
+                  <FormField
+                    id="st-ai-max-tokens"
+                    label="Maximum output tokens"
+                    error={fieldErrors.aiMaxTokens}
+                    hint="Includes reasoning and the structured result. Use 4096 for forwarded itineraries; lower values cost less but can truncate extraction."
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        name="aiMaxTokens"
+                        className="input"
+                        type="number"
+                        min={MIN_WORKERS_AI_MAX_TOKENS}
+                        max={MAX_WORKERS_AI_MAX_TOKENS}
+                        step={256}
+                        value={aiMaxTokens}
+                        onChange={(e) => {
+                          setAiMaxTokens(e.target.value);
+                          clearFieldError("aiMaxTokens");
+                        }}
+                        readOnly={!canWrite}
+                      />
+                    )}
+                  </FormField>
+                </>
+              ) : (
+                <FormField id="st-anthropic-model" label="Anthropic model">
+                  {(props) => (
                     <select
-                      id="st-model-preset"
+                      {...props}
                       className="input"
-                      value={aiModel}
-                      onChange={(e) => setAiModel(e.target.value)}
+                      value={anthropicModel}
+                      onChange={(e) => setAnthropicModel(e.target.value)}
                       disabled={!canWrite}
                     >
-                      {workersModels.map(({ name, description }) => (
-                        <option value={name} key={name} title={description || undefined}>
-                          {name}
+                      {ANTHROPIC_MODELS.map((model) => (
+                        <option value={model} key={model}>
+                          {model}
                         </option>
                       ))}
                     </select>
-                    <p className="text-muted field-hint">
-                      Only current extraction-compatible models are listed. If strict schema mode
-                      fails, Travel HQ retries with validated JSON mode.
-                    </p>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="st-ai-max-tokens">Maximum output tokens</label>
-                    <input
-                      id="st-ai-max-tokens"
-                      className="input"
-                      type="number"
-                      min={MIN_WORKERS_AI_MAX_TOKENS}
-                      max={MAX_WORKERS_AI_MAX_TOKENS}
-                      step={256}
-                      value={aiMaxTokens}
-                      onChange={(e) => setAiMaxTokens(e.target.value)}
-                      readOnly={!canWrite}
-                    />
-                    <p className="text-muted field-hint">
-                      Includes reasoning and the structured result. Use 4096 for forwarded
-                      itineraries; lower values cost less but can truncate extraction.
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <div className="field">
-                  <label htmlFor="st-anthropic-model">Anthropic model</label>
-                  <select
-                    id="st-anthropic-model"
-                    className="input"
-                    value={anthropicModel}
-                    onChange={(e) => setAnthropicModel(e.target.value)}
-                    disabled={!canWrite}
-                  >
-                    {ANTHROPIC_MODELS.map((model) => (
-                      <option value={model} key={model}>
-                        {model}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                  )}
+                </FormField>
               )}
 
-              <div className="field">
-                <label htmlFor="st-anthropic-key">Anthropic API key</label>
-                {anthropicKeyConfigured && keyMode === "unchanged" ? (
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <span>
-                      <Key size={14} /> Configured ••••
-                    </span>
-                    {isOwner && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => setKeyMode("replace")}
-                      >
-                        Replace
-                      </button>
-                    )}
-                    {isOwner && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => setKeyMode("remove")}
-                      >
-                        <Trash size={14} /> Remove
-                      </button>
-                    )}
-                  </div>
-                ) : keyMode === "remove" ? (
-                  <div>
-                    <span className="warning">Key will be removed when settings are saved.</span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() => setKeyMode("unchanged")}
+              {(anthropicKeyConfigured && keyMode === "unchanged") || keyMode === "remove" ? (
+                <div className="field">
+                  <span className="field-label">Anthropic API key</span>
+                  {anthropicKeyConfigured && keyMode === "unchanged" ? (
+                    <div
+                      style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
                     >
-                      Keep configured key
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <input
-                      id="st-anthropic-key"
-                      className="input"
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="sk-ant-…"
-                      value={anthropicApiKey}
-                      onChange={(e) => setAnthropicApiKey(e.target.value)}
-                      readOnly={!isOwner}
-                    />
-                    {anthropicKeyConfigured && (
+                      <span>
+                        <Key size={14} /> Configured ••••
+                      </span>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setKeyMode("replace")}
+                        >
+                          Replace
+                        </button>
+                      )}
+                      {isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setKeyMode("remove")}
+                        >
+                          <Trash size={14} /> Remove
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <span className="warning">Key will be removed when settings are saved.</span>
                       <button
                         type="button"
                         className="btn btn-ghost"
                         onClick={() => {
                           setKeyMode("unchanged");
-                          setAnthropicApiKey("");
+                          clearFieldError("anthropicApiKey");
                         }}
                       >
-                        Cancel replace
+                        Keep configured key
                       </button>
-                    )}
-                  </>
-                )}
-                {/* Owner-only on the server too (#92): the key bills the
-                    household's own Anthropic account. */}
-                {!isOwner && (
-                  <p className="text-muted field-hint">
-                    Only household owners can change the API key.
-                  </p>
-                )}
-              </div>
+                    </div>
+                  )}
+                  {fieldErrors.anthropicApiKey && (
+                    <p className="field-error">{fieldErrors.anthropicApiKey}</p>
+                  )}
+                  {/* Owner-only on the server too (#92): the key bills the
+                      household's own Anthropic account. */}
+                  {!isOwner && (
+                    <p className="text-muted field-hint">
+                      Only household owners can change the API key.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <FormField
+                  id="st-anthropic-key"
+                  label="Anthropic API key"
+                  error={fieldErrors.anthropicApiKey}
+                  hint={!isOwner ? "Only household owners can change the API key." : undefined}
+                >
+                  {(props) => (
+                    <>
+                      <input
+                        {...props}
+                        name="anthropicApiKey"
+                        className="input"
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="sk-ant-…"
+                        value={anthropicApiKey}
+                        onChange={(e) => {
+                          setAnthropicApiKey(e.target.value);
+                          clearFieldError("anthropicApiKey");
+                        }}
+                        readOnly={!isOwner}
+                      />
+                      {anthropicKeyConfigured && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => {
+                            setKeyMode("unchanged");
+                            setAnthropicApiKey("");
+                            clearFieldError("anthropicApiKey");
+                          }}
+                        >
+                          Cancel replace
+                        </button>
+                      )}
+                    </>
+                  )}
+                </FormField>
+              )}
 
               <hr className="hr" />
               <h3 className="section-kicker">Household guidance</h3>
-              <div className="field">
-                <label htmlFor="st-instructions">Household extraction instructions</label>
-                <textarea
-                  id="st-instructions"
-                  className="input"
-                  rows={5}
-                  maxLength={MAX_INSTRUCTIONS}
-                  value={extractionInstructions}
-                  onChange={(e) => setExtractionInstructions(e.target.value)}
-                  readOnly={!canWrite}
-                />
-                <p className="text-muted field-hint field-hint--end">
-                  Guidance is appended after fixed safety/schema rules.{" "}
-                  {extractionInstructions.length}/{MAX_INSTRUCTIONS}
-                </p>
-              </div>
+              <FormField
+                id="st-instructions"
+                label="Household extraction instructions"
+                hint={`Guidance is appended after fixed safety/schema rules. ${extractionInstructions.length}/${MAX_INSTRUCTIONS}`}
+                hintClassName="field-hint--end"
+              >
+                {(props) => (
+                  <textarea
+                    {...props}
+                    className="input"
+                    rows={5}
+                    maxLength={MAX_INSTRUCTIONS}
+                    value={extractionInstructions}
+                    onChange={(e) => setExtractionInstructions(e.target.value)}
+                    readOnly={!canWrite}
+                  />
+                )}
+              </FormField>
               {canWrite && (
                 <div>
                   <button type="submit" className="btn btn-primary" disabled={busy}>
@@ -797,6 +864,7 @@ function shortRef(id: string): string {
  * audit trail deserves to know what it does and does not retain.
  */
 function RevealLog({ entries }: { entries: AuditEntry[] }) {
+  const revealNoteId = useId();
   return (
     <section aria-label="Reveal activity">
       <h2 className="section-kicker" style={{ margin: 0 }}>
@@ -815,7 +883,7 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
         </div>
       ) : (
         <>
-          <ul className="reveal-list">
+          <ul className="reveal-list" aria-describedby={revealNoteId}>
             {entries.map((entry) => (
               <li className="reveal-item" key={entry.id}>
                 <span className="reveal-what">
@@ -832,7 +900,7 @@ function RevealLog({ entries }: { entries: AuditEntry[] }) {
               </li>
             ))}
           </ul>
-          <p className="text-muted field-hint" style={{ margin: 0 }}>
+          <p id={revealNoteId} className="text-muted field-hint" style={{ margin: 0 }}>
             Revealed values are never stored in this log.
           </p>
         </>

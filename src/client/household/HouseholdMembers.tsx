@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Copy, LinkSimple, UserPlus } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { CreatedHouseholdInvite, HouseholdInvite } from "../api/client.js";
@@ -119,12 +119,18 @@ export function HouseholdMembers({
     });
   }
 
+  const membersIntroId = useId();
   return (
-    <section className="card settings-form" aria-label="Household members" id="members">
+    <section
+      className="card settings-form"
+      aria-label="Household members"
+      aria-describedby={membersIntroId}
+      id="members"
+    >
       <h2 className="heading-section" style={{ margin: 0 }}>
         Members
       </h2>
-      <p className="text-muted field-hint" style={{ margin: 0 }}>
+      <p id={membersIntroId} className="text-muted field-hint" style={{ margin: 0 }}>
         Everyone who is in this household or can reach it. Adding somebody here is what makes them
         part of it — their travel documents live on their own profile.
       </p>
@@ -379,6 +385,8 @@ function InviteForm({
     }
   }
 
+  const invitedStatusId = useId();
+
   return (
     <>
       <div className="hr" />
@@ -410,6 +418,7 @@ function InviteForm({
             type="email"
             value={email}
             placeholder="traveler@example.com"
+            aria-describedby={invitedMessage ? invitedStatusId : undefined}
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
@@ -444,7 +453,12 @@ function InviteForm({
         </p>
       )}
       {invitedMessage && (
-        <p className="text-muted field-hint" style={{ margin: 0 }} role="status">
+        <p
+          id={invitedStatusId}
+          className="text-muted field-hint"
+          style={{ margin: 0 }}
+          role="status"
+        >
           {invitedMessage}
         </p>
       )}
@@ -460,6 +474,7 @@ function InviteForm({
  * useless to whoever it was forwarded to.
  */
 function InviteLinks({ api }: { api: typeof defaultApi }) {
+  const createdHintId = useId();
   const [invites, setInvites] = useState<HouseholdInvite[] | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InvitableRole>("viewer");
@@ -566,7 +581,7 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
 
       {created && (
         <div role="status" style={{ display: "grid", gap: 6 }}>
-          <p className="text-muted field-hint" style={{ margin: 0 }}>
+          <p id={createdHintId} className="text-muted field-hint" style={{ margin: 0 }}>
             {created.emailDelivery?.status === "sent"
               ? `Invite email sent to ${created.email}. You can also copy the one-time link below:`
               : created.emailDelivery?.status === "failed"
@@ -574,7 +589,12 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
                 : `Invite link created for ${created.email}. Copy and share it below:`}
           </p>
           <p className="member-invite-link" style={{ margin: 0 }}>
-            <input readOnly value={created.url} aria-label={`Invite link for ${created.email}`} />{" "}
+            <input
+              readOnly
+              value={created.url}
+              aria-label={`Invite link for ${created.email}`}
+              aria-describedby={createdHintId}
+            />{" "}
             <button
               type="button"
               className="btn btn-secondary"

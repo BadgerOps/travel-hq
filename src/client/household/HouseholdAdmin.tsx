@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { FloppyDisk, Trash } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { errorMessage } from "../lib/errors.js";
@@ -72,6 +72,8 @@ export function HouseholdAdmin({
     }
   }
 
+  const deleteHintId = useId();
+
   return (
     <section className="card settings-form" aria-label="Household">
       <h2 className="heading-section" style={{ margin: 0 }}>
@@ -109,7 +111,7 @@ export function HouseholdAdmin({
 
       <hr className="hr" />
       <h3 className="section-kicker">Delete household</h3>
-      <p className="text-muted field-hint" style={{ margin: 0 }}>
+      <p id={deleteHintId} className="text-muted field-hint" style={{ margin: 0 }}>
         Deletes every trip, booking, person and setting in this household, for everyone in it. This
         cannot be undone. Type the household's name to confirm.
       </p>
@@ -120,6 +122,7 @@ export function HouseholdAdmin({
           className="input"
           value={confirm}
           placeholder={current?.name ?? ""}
+          aria-describedby={deleteHintId}
           onChange={(e) => setConfirm(e.target.value)}
         />
       </div>

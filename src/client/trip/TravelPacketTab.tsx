@@ -146,6 +146,7 @@ export function TravelPacketTab({
             <p className="packet-empty">Card protections are visible to household members only.</p>
           ) : (
             <table className="packet-table">
+              <caption className="sr-only">What is covered?</caption>
               <thead>
                 <tr>
                   <th scope="col">Booking</th>
@@ -227,6 +228,7 @@ export function TravelPacketTab({
       <section className="packet-section" aria-labelledby="packet-documents">
         <h3 id="packet-documents">Travel documents</h3>
         <table className="packet-table">
+          <caption className="sr-only">Travel documents</caption>
           <thead>
             <tr>
               <th scope="col">Traveler</th>

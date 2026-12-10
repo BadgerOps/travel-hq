@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { Booking, Trip, TripRollup } from "../api/types.js";
 import { formatMoney } from "../lib/money.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -349,71 +349,100 @@ function DailyCostChart({ days, selectedDate }: { days: DailyCost[]; selectedDat
   const y = (cents: number) => top + plotHeight - (cents / max) * plotHeight;
   const points = days.map((day, index) => `${x(index)},${y(day.cents)}`).join(" ");
   const selectedIndex = days.findIndex((day) => day.date === selectedDate);
+  const tableId = useId();
+  const totalCents = days.reduce((sum, day) => sum + day.cents, 0);
+  const firstDay = days[0]!;
+  const lastDay = days[days.length - 1]!;
+  const peakDay = days.reduce((best, day) => (day.cents > best.cents ? day : best), firstDay);
+  const chartSummary =
+    days.length === 1
+      ? `Daily trip costs for ${formatDate(firstDay.date)}: total ${formatMoney(totalCents)}`
+      : `Daily trip costs from ${formatDate(firstDay.date)} to ${formatDate(lastDay.date)}: total ${formatMoney(totalCents)}, peak ${formatMoney(peakDay.cents)} on ${formatDate(peakDay.date)}`;
 
   return (
-    <div style={{ overflowX: "auto" }}>
-      <svg
-        role="img"
-        aria-label="Line graph of booking costs across the whole trip"
-        viewBox={`0 0 ${width} ${height}`}
-        style={{ display: "block", width: "100%", minWidth: 520 }}
-      >
-        {[0, 0.5, 1].map((fraction) => {
-          const gridY = top + plotHeight - fraction * plotHeight;
-          return (
-            <g key={fraction}>
-              <line
-                x1={left}
-                x2={width - right}
-                y1={gridY}
-                y2={gridY}
-                stroke="var(--color-divider)"
-              />
-              <text x={left - 8} y={gridY + 4} textAnchor="end" fill="currentColor" fontSize="10">
-                {formatCompactMoney(Math.round(max * fraction))}
-              </text>
-            </g>
-          );
-        })}
-        <polyline
-          points={points}
-          fill="none"
-          stroke="var(--color-accent)"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {days.map((day, index) => (
-          <circle
-            key={day.date}
-            data-date={day.date}
-            data-cost-cents={day.cents}
-            cx={x(index)}
-            cy={y(day.cents)}
-            r={index === selectedIndex ? 6 : 4}
-            fill={index === selectedIndex ? "var(--color-accent-100)" : "var(--color-accent)"}
+    <>
+      <div style={{ overflowX: "auto" }}>
+        <svg
+          role="img"
+          aria-label={chartSummary}
+          aria-describedby={tableId}
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ display: "block", width: "100%", minWidth: 520 }}
+        >
+          {[0, 0.5, 1].map((fraction) => {
+            const gridY = top + plotHeight - fraction * plotHeight;
+            return (
+              <g key={fraction}>
+                <line
+                  x1={left}
+                  x2={width - right}
+                  y1={gridY}
+                  y2={gridY}
+                  stroke="var(--color-divider)"
+                />
+                <text x={left - 8} y={gridY + 4} textAnchor="end" fill="currentColor" fontSize="10">
+                  {formatCompactMoney(Math.round(max * fraction))}
+                </text>
+              </g>
+            );
+          })}
+          <polyline
+            points={points}
+            fill="none"
             stroke="var(--color-accent)"
-            strokeWidth="2"
-          >
-            <title>
-              {formatDate(day.date)}: {formatMoney(day.cents)}
-            </title>
-          </circle>
-        ))}
-        {axisLabels(days).map(({ day, index }) => (
-          <text
-            key={day.date}
-            x={x(index)}
-            y={height - 12}
-            textAnchor="middle"
-            fill="currentColor"
-            fontSize="10"
-          >
-            {formatShortDate(day.date)}
-          </text>
-        ))}
-      </svg>
-    </div>
+            strokeWidth="3"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          {days.map((day, index) => (
+            <circle
+              key={day.date}
+              data-date={day.date}
+              data-cost-cents={day.cents}
+              cx={x(index)}
+              cy={y(day.cents)}
+              r={index === selectedIndex ? 6 : 4}
+              fill={index === selectedIndex ? "var(--color-accent-100)" : "var(--color-accent)"}
+              stroke="var(--color-accent)"
+              strokeWidth="2"
+            >
+              <title>
+                {formatDate(day.date)}: {formatMoney(day.cents)}
+              </title>
+            </circle>
+          ))}
+          {axisLabels(days).map(({ day, index }) => (
+            <text
+              key={day.date}
+              x={x(index)}
+              y={height - 12}
+              textAnchor="middle"
+              fill="currentColor"
+              fontSize="10"
+            >
+              {formatShortDate(day.date)}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <table id={tableId} className="sr-only">
+        <caption>Daily trip costs</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {days.map((day) => (
+            <tr key={day.date}>
+              <th scope="row">{formatDate(day.date)}</th>
+              <td>{formatMoney(day.cents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
