@@ -1141,6 +1141,198 @@ select.member-role option {
   font-size: var(--text-xs);
 }
 
+/* In-context Family Pro upgrade modal */
+.upgrade-modal-backdrop {
+  background: color-mix(in srgb, #0b0e14 75%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 120;
+}
+.upgrade-modal {
+  width: min(540px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-top: 2px solid var(--color-accent);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+.upgrade-modal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.upgrade-modal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.upgrade-modal-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+.upgrade-modal-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+.upgrade-modal-subtitle {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-pricing {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  border: 1px solid var(--color-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.upgrade-modal-price {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--color-text);
+}
+.upgrade-modal-price strong {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.upgrade-modal-price span {
+  font-size: 14px;
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-price-meta {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-benefits {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--color-text);
+}
+.upgrade-modal-benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.upgrade-modal-benefits svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-accent);
+}
+.upgrade-modal-error {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+.upgrade-modal-actions {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.upgrade-modal-checkout {
+  flex: 1 1 220px;
+  justify-content: center;
+}
+.upgrade-modal-owner-note {
+  margin: 0;
+  flex: 1 1 220px;
+  font-size: 13px;
+  color: var(--color-neutral-400);
+}
+.upgrade-modal-return-note {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--color-neutral-400);
+}
+@media (max-width: 520px) {
+  .upgrade-modal {
+    padding: 20px;
+  }
+  .upgrade-modal-title {
+    font-size: 20px;
+  }
+}
+
+/* Global post-checkout return & polling status banner */
+.billing-return-banner {
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  font-size: 13px;
+}
+.billing-return-banner--activated {
+  background: color-mix(in srgb, var(--color-ok) 14%, var(--color-surface));
+  border-bottom-color: color-mix(in srgb, var(--color-ok) 35%, transparent);
+  color: var(--color-ok);
+}
+.billing-return-banner--polling,
+.billing-return-banner--timeout {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  border-bottom-color: var(--color-accent-800);
+  color: var(--color-text);
+}
+.billing-return-banner--canceled {
+  color: var(--color-neutral-400);
+}
+.billing-return-banner-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 10px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.billing-return-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.billing-return-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Top nav. 14px 28px + bottom divider per docs/design/README.md, which wins
    over the token sheet's own `.nav` rule (space-3/space-4, no divider) — see
    the Global Constraints note. `.top-nav` is bespoke rather than `.nav`

@@ -99,6 +99,20 @@ one this file records.
   shell displays the last sync time, mutating controls are disabled while
   offline, uncached offline requests show an offline-specific message, and
   signing out or receiving HTTP 401 wipes all IndexedDB stores.
+- **In-context Family Pro upgrade modal, direct checkout return routing, and automatic activation polling.**
+  Clicking any `UpgradePrompt` CTA across all eight paywalled surfaces now opens
+  an in-context `UpgradeModal` over the current route instead of navigating away
+  to `/settings#billing`. `New trip` at the Free Starter cap and the `Import`
+  dropzone / `Import file` button when locked open `UpgradeModal` immediately
+  before any HTTP 402 fires, and both `TripForm` and `Import` catch HTTP 402 via
+  `isUpgradeRequiredError` to open the modal instead of showing plain-text
+  alerts. `POST /api/billing/checkout` accepts a validated same-origin relative
+  `returnTo` path for Stripe `successUrl` and `cancelUrl`, and a shared
+  `BillingProvider` caches `/api/billing`, polls automatically on
+  `?billing=success` for up to 15 seconds (with a manual refresh fallback), and
+  auto-opens the modal for signed-in owners arriving at `/settings?upgrade=1#billing`.
+  `BillingCard` also scrolls smoothly into view when `/settings#billing` finishes
+  loading.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

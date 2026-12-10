@@ -9,6 +9,7 @@ import { TripForm } from "../components/TripForm.js";
 import { PendingImportCard } from "../imports/PendingImportCard.js";
 import { UpgradePrompt, useBilling } from "../components/UpgradePrompt.js";
 import { LoadingState } from "../components/StatusMessage.js";
+import { useOpenUpgradeModal, useOptionalBillingContext } from "../api/billing.js";
 import { useCanWrite } from "../api/identity.js";
 import { useIsOffline } from "../lib/connectivity.js";
 import "../home/home.css";
@@ -29,11 +30,21 @@ export function Trips({
   const canWrite = useCanWrite();
   const offline = useIsOffline();
   const billing = useBilling(api);
+  const billingCtx = useOptionalBillingContext();
+  const openUpgradeModal = useOpenUpgradeModal();
   const atFreeTripCap = Boolean(
     billing?.billingEnforced &&
       billing.activeTripLimit !== null &&
       billing.activeTripCount >= billing.activeTripLimit,
   );
+
+  function handleNewTrip() {
+    if (atFreeTripCap) {
+      openUpgradeModal("unlimited_trips");
+      return;
+    }
+    setCreating(true);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +90,7 @@ export function Trips({
               disabled={offline}
               aria-disabled={offline || undefined}
               title={offline ? "Unavailable while offline" : undefined}
-              onClick={() => setCreating(true)}
+              onClick={handleNewTrip}
             >
               <Plus size={14} /> New trip
             </button>
@@ -101,6 +112,7 @@ export function Trips({
       {atFreeTripCap && (
         <div style={{ marginBottom: 14 }}>
           <UpgradePrompt
+            feature="unlimited_trips"
             title={`You've reached your ${billing!.activeTripLimit} active trip limit on Free Starter`}
             description="Complete or cancel your current trip to start another, or upgrade to Family Pro for unlimited household trips."
           />
@@ -130,7 +142,7 @@ export function Trips({
               disabled={offline}
               aria-disabled={offline || undefined}
               title={offline ? "Unavailable while offline" : undefined}
-              onClick={() => setCreating(true)}
+              onClick={handleNewTrip}
             >
               <Plus size={14} /> New trip
             </button>
@@ -159,6 +171,7 @@ export function Trips({
           onSaved={(trip) => {
             setTrips((prev) => [...(prev ?? []), trip]);
             setCreating(false);
+            void billingCtx?.refresh();
           }}
           onRosterError={setNotice}
           onClose={() => setCreating(false)}

@@ -66,6 +66,7 @@ export function CalendarFeeds({
       {feedsLocked ? (
         <UpgradePrompt
           compact
+          feature="calendar_feeds"
           title="Private calendar feeds (.ics)"
           description="Keep Apple and Google Calendar synced automatically with Family Pro."
         />

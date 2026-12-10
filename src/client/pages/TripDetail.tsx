@@ -568,6 +568,7 @@ export function TripDetail({
           <div style={{ marginBottom: 14 }}>
             <UpgradePrompt
               compact
+              feature="trip_linter"
               title="Trip Check warnings"
               description="Automatically spot uncovered hotel nights, double-booked travelers, and tight airport connections with Family Pro."
             />

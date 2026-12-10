@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
 import { Sparkle } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
+import { useOptionalBillingContext, useOpenUpgradeModal } from "../api/billing.js";
 import {
   FAMILY_PRO_PRICE_LABEL,
   type BillingSummary,
@@ -10,29 +10,34 @@ import {
 } from "../../shared/billing.js";
 
 /**
- * Loads the household's billing summary quietly. Returns `null` when the API
- * client stub omits `billing.get` (unit tests), when the fetch fails, or before
- * it resolves — so features never flicker behind a paywall on non-enforced or
+ * Loads the household's billing summary quietly. Reads from the shared
+ * `BillingProvider` cache whenever mounted inside one with the same API client,
+ * and falls back to a local fetch for isolated unit tests. Returns `null` when
+ * the API client stub omits `billing.get`, when the fetch fails, or before it
+ * resolves — so features never flicker behind a paywall on non-enforced or
  * self-hosted instances.
  */
 export function useBilling(api: typeof defaultApi = defaultApi): BillingSummary | null {
-  const [summary, setSummary] = useState<BillingSummary | null>(null);
+  const ctx = useOptionalBillingContext();
+  const useShared = ctx !== null && api === ctx.api;
+  const [localSummary, setLocalSummary] = useState<BillingSummary | null>(null);
 
   useEffect(() => {
+    if (useShared) return;
     const getBilling = api?.billing?.get;
     if (typeof getBilling !== "function") return;
     let cancelled = false;
     void getBilling()
       .then((data) => {
-        if (!cancelled) setSummary(data);
+        if (!cancelled) setLocalSummary(data);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, useShared]);
 
-  return summary;
+  return useShared ? ctx.summary : localSummary;
 }
 
 /**
@@ -46,17 +51,25 @@ export function isFeatureLocked(billing: BillingSummary | null, feature: ProFeat
 export function UpgradePrompt({
   title,
   description,
+  feature,
   compact = false,
   className = "",
 }: {
   title: string;
   description: string;
+  feature?: ProFeature;
   compact?: boolean;
   className?: string;
 }) {
   const identity = useIdentity();
+  const billingCtx = useOptionalBillingContext();
+  const openUpgradeModal = useOpenUpgradeModal();
   const isOwner = identity?.role === "owner";
   const isViewer = identity?.role === "viewer";
+
+  if (billingCtx?.summary && !billingCtx.summary.billingEnforced) {
+    return null;
+  }
 
   return (
     <aside
@@ -75,13 +88,21 @@ export function UpgradePrompt({
       </div>
       <div className="upgrade-prompt-cta">
         {isOwner ? (
-          <Link href="/settings#billing" className="btn btn-primary btn-sm">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => openUpgradeModal(feature ?? null)}
+          >
             Upgrade · {FAMILY_PRO_PRICE_LABEL}
-          </Link>
+          </button>
         ) : !isViewer ? (
-          <Link href="/settings#billing" className="btn btn-secondary btn-sm">
-            View plan in Settings
-          </Link>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => openUpgradeModal(feature ?? null)}
+          >
+            View Family Pro
+          </button>
         ) : (
           <span className="text-muted upgrade-prompt-owner-note">
             Ask a household owner to upgrade

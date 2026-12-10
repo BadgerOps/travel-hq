@@ -284,6 +284,7 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
       {hostingLocked ? (
         <UpgradePrompt
           compact
+          feature="trip_collaboration_host"
           title="Host multi-household trips"
           description="Upgrade to Family Pro to invite another household onto trips you host. Joining trips shared by others is always free."
         />

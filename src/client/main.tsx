@@ -18,6 +18,7 @@ import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/Invite
 import { AppRoutes } from "./routes.js";
 import { TRIP_INVITE_PATH, takeTripInviteToken } from "./lib/trip-invite-token.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
+import { BillingProvider } from "./api/billing.js";
 import { api } from "./api/client.js";
 import { createTimezoneReporter, ensureServiceWorker } from "./lib/push.js";
 
@@ -29,9 +30,11 @@ function App() {
   return (
     <IdentityProvider>
       <AuthGate>
-        <ShellWithIdentity>
-          <AppRoutes tripInviteToken={tripInviteToken} />
-        </ShellWithIdentity>
+        <BillingProvider>
+          <ShellWithIdentity>
+            <AppRoutes tripInviteToken={tripInviteToken} />
+          </ShellWithIdentity>
+        </BillingProvider>
       </AuthGate>
     </IdentityProvider>
   );

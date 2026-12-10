@@ -9,9 +9,17 @@ import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { useAnnounce } from "../components/LiveAnnouncer.js";
+import { useOpenUpgradeModal } from "../api/billing.js";
 import { Tab, TabList, TabPanel, Tabs } from "../components/Tabs.js";
-import { errorMessage } from "../lib/errors.js";
+import { errorMessage, isUpgradeRequiredError } from "../lib/errors.js";
+import { PRO_FEATURES, type ProFeature } from "../../shared/billing.js";
 import "./import.css";
+
+function toProFeature(value: string | undefined, fallback: ProFeature): ProFeature {
+  return value && (PRO_FEATURES as readonly string[]).includes(value)
+    ? (value as ProFeature)
+    : fallback;
+}
 
 export type ImportTab = "upload" | "extractions";
 
@@ -27,6 +35,7 @@ export function Import({
   const billing = useBilling(api);
   const dropzoneTitleId = useId();
   const dropzoneHintId = useId();
+  const openUpgradeModal = useOpenUpgradeModal();
   const importLocked = isFeatureLocked(billing, "email_import");
   const [location, setLocation] = useLocation();
   const [tab, setTab] = useState<ImportTab>(initialTab ?? "upload");
@@ -99,6 +108,10 @@ export function Import({
 
   async function upload(event: React.FormEvent) {
     event.preventDefault();
+    if (importLocked) {
+      openUpgradeModal("email_import");
+      return;
+    }
     if (!file) {
       setError("Choose a PDF or EML file to import.");
       return;
@@ -116,6 +129,10 @@ export function Import({
         setError(imported.error ?? "The itinerary could not be extracted.");
       }
     } catch (err) {
+      if (isUpgradeRequiredError(err)) {
+        openUpgradeModal(toProFeature(err.feature, "email_import"));
+        return;
+      }
       setError(importErrorMessage(err));
     } finally {
       setBusy(false);
@@ -166,6 +183,7 @@ export function Import({
       {importLocked && (
         <div style={{ marginBottom: 16 }}>
           <UpgradePrompt
+            feature="email_import"
             title="Automatic email & PDF booking imports"
             description="Forward airline, hotel, and rental confirmations to your household @thetravelhq.app address — or drop in PDFs — with Family Pro."
           />
@@ -210,52 +228,73 @@ export function Import({
               <section className="import-pane">
                 <h2 className="section-kicker">Upload a confirmation</h2>
                 <form className="import-upload" onSubmit={upload}>
-                  <label
-                    className={`import-dropzone${dragging ? " is-dragover" : ""}${
-                      busy ? " is-busy" : ""
-                    }`}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      if (!busy) setDragging(true);
-                    }}
-                    onDragLeave={() => setDragging(false)}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      setDragging(false);
-                      if (busy) return;
-                      const dropped = event.dataTransfer.files?.[0] ?? null;
-                      if (dropped) pickFile(dropped);
-                    }}
-                  >
-                    <input
-                      type="file"
-                      accept=".pdf,.eml,application/pdf,message/rfc822"
-                      aria-labelledby={dropzoneTitleId}
-                      aria-describedby={dropzoneHintId}
-                      disabled={busy}
-                      onChange={(event) => pickFile(event.currentTarget.files?.[0] ?? null)}
-                    />
-                    <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
-                    {file ? (
-                      <>
-                        <strong id={dropzoneTitleId} className="dz-title dz-file">
-                          {file.name}
-                        </strong>
-                        <span id={dropzoneHintId} className="dz-hint">
-                          Ready to import — or choose a different file
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <strong id={dropzoneTitleId} className="dz-title">
-                          Drop a confirmation here, or browse
-                        </strong>
-                        <span id={dropzoneHintId} className="dz-hint">
-                          PDF up to 10 MiB · EML email up to 1 MB
-                        </span>
-                      </>
-                    )}
-                  </label>
+                  {importLocked ? (
+                    <button
+                      type="button"
+                      className="import-dropzone is-locked"
+                      aria-label="Itinerary file — requires Family Pro"
+                      data-testid="import-dropzone-locked"
+                      onClick={() => openUpgradeModal("email_import")}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        openUpgradeModal("email_import");
+                      }}
+                    >
+                      <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
+                      <strong className="dz-title">Drop a confirmation here, or browse</strong>
+                      <span className="dz-hint">
+                        Family Pro unlocks PDF &amp; EML itinerary imports
+                      </span>
+                    </button>
+                  ) : (
+                    <label
+                      className={`import-dropzone${dragging ? " is-dragover" : ""}${
+                        busy ? " is-busy" : ""
+                      }`}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        if (!busy) setDragging(true);
+                      }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setDragging(false);
+                        if (busy) return;
+                        const dropped = event.dataTransfer.files?.[0] ?? null;
+                        if (dropped) pickFile(dropped);
+                      }}
+                    >
+                      <input
+                        type="file"
+                        accept=".pdf,.eml,application/pdf,message/rfc822"
+                        aria-labelledby={dropzoneTitleId}
+                        aria-describedby={dropzoneHintId}
+                        disabled={busy}
+                        onChange={(event) => pickFile(event.currentTarget.files?.[0] ?? null)}
+                      />
+                      <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
+                      {file ? (
+                        <>
+                          <strong id={dropzoneTitleId} className="dz-title dz-file">
+                            {file.name}
+                          </strong>
+                          <span id={dropzoneHintId} className="dz-hint">
+                            Ready to import — or choose a different file
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <strong id={dropzoneTitleId} className="dz-title">
+                            Drop a confirmation here, or browse
+                          </strong>
+                          <span id={dropzoneHintId} className="dz-hint">
+                            PDF up to 10 MiB · EML email up to 1 MB
+                          </span>
+                        </>
+                      )}
+                    </label>
+                  )}
                   <p className="import-note">
                     Travel HQ reads the file with your configured extraction model. Nothing writes
                     silently — every booking waits below as a draft.

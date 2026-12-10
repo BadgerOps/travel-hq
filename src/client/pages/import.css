@@ -90,6 +90,8 @@ button.import-chip--muted:hover {
   cursor: pointer;
   width: 100%;
   padding: clamp(24px, 4vw, 36px) 18px;
+  background: transparent;
+  font: inherit;
   border: 1px dashed var(--color-neutral-800);
   border-radius: var(--radius-md);
   color: var(--color-neutral-400);

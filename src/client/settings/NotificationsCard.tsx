@@ -341,6 +341,7 @@ export const NotificationsCard = memo(function NotificationsCard({
         ) : pushLocked ? (
           <UpgradePrompt
             compact
+            feature="push_notifications"
             title="Daily digests & flight reminders"
             description="Enable Web Push alerts on your phone and tablet with Family Pro."
           />
