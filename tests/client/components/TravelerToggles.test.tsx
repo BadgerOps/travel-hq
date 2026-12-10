@@ -32,6 +32,14 @@ describe("TravelerToggles", () => {
     expect(onToggle).toHaveBeenCalledWith("p2");
   });
 
+  it("marks avatar chips decorative so buttons announce only the traveler name", () => {
+    renderToggles();
+    const badgerButton = screen.getByRole("button", { name: "Badger" });
+    const chip = badgerButton.querySelector(".person-chip");
+    expect(chip).toHaveAttribute("aria-hidden", "true");
+    expect(chip).not.toHaveAttribute("title");
+  });
+
   it("says so when the household has no people yet", () => {
     render(<TravelerToggles people={[]} selected={[]} onToggle={vi.fn()} />);
     expect(screen.getByText(/no people yet/i)).toBeInTheDocument();

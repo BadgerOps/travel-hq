@@ -41,7 +41,7 @@ export function PersonFilter({
             onClick={() => onSelect(on ? null : p.id)}
           >
             {on && <Check size={12} weight="bold" aria-hidden="true" />}
-            <PersonChip person={p} />
+            <PersonChip person={p} decorative />
             {p.displayName}
           </button>
         );

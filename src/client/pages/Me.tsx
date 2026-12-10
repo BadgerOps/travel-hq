@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FloppyDisk, UserCircle } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { Person } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
+import { focusFirstInvalid } from "../components/FormField.js";
 import {
   PersonDetailFields,
   PersonDocumentFields,
@@ -155,6 +156,7 @@ function MeProfile({
   onSaved: (person: Person) => void;
 }) {
   const fields = usePersonFields(person);
+  const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -165,6 +167,7 @@ function MeProfile({
     const invalid = fields.validate();
     if (invalid) {
       setError(invalid);
+      focusFirstInvalid(formRef.current, ["displayName"]);
       return;
     }
     setBusy(true);
@@ -188,7 +191,7 @@ function MeProfile({
   }
 
   return (
-    <form noValidate onSubmit={submit} className="me-form">
+    <form ref={formRef} noValidate onSubmit={submit} className="me-form">
       {error && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
           {error}
