@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Copy, EnvelopeSimple } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { CreatedHouseholdInvite, HouseholdInvite } from "../api/client.js";
@@ -77,12 +77,14 @@ export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof default
     }
   }
 
+  const introHintId = useId();
+  const createdHintId = useId();
   const pending = (invites ?? []).filter((invite) => invite.status === "pending");
 
   return (
     <section className="card settings-form" aria-label="Invite a new household">
       <h4 style={{ margin: 0 }}>Invite a new family group</h4>
-      <p className="text-muted field-hint" style={{ margin: 0 }}>
+      <p id={introHintId} className="text-muted field-hint" style={{ margin: 0 }}>
         Instance admin only. Emails a one-time invitation (valid 14 days) so someone can found their
         own separate household on Travel HQ.
       </p>
@@ -95,6 +97,7 @@ export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof default
             value={email}
             placeholder="friend@example.com"
             aria-label="New household invite email"
+            aria-describedby={introHintId}
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
@@ -118,7 +121,7 @@ export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof default
 
       {created && (
         <div role="status" style={{ display: "grid", gap: 6 }}>
-          <p className="text-muted field-hint" style={{ margin: 0 }}>
+          <p id={createdHintId} className="text-muted field-hint" style={{ margin: 0 }}>
             {created.emailDelivery?.status === "sent"
               ? `Invite email sent to ${created.email}. You can also copy the one-time link below:`
               : created.emailDelivery?.status === "failed"
@@ -130,6 +133,7 @@ export function InstanceInvitesCard({ api = defaultApi }: { api?: typeof default
               readOnly
               value={created.url}
               aria-label={`Household invite link for ${created.email}`}
+              aria-describedby={createdHintId}
             />{" "}
             <button
               type="button"

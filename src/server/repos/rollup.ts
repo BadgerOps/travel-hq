@@ -1,4 +1,4 @@
-import { TenantRepo, NotFoundError } from "./base.js";
+import { TenantRepo, NotFoundError, householdRoleOf } from "./base.js";
 
 export type TripRollup = {
   bookedCents: number;
@@ -99,10 +99,14 @@ export class RollupRepo extends TenantRepo {
 
     // The card portfolio's balance per program (issue #2): lets the rollup
     // say "12,500 UR used · 85,000 available" instead of a bare usage count.
-    // Queried only when the trip actually used points -- most trips don't,
-    // and the join is in JS because bookings know a program, never a card.
+    // Queried only when the trip actually used points and the caller may see
+    // their own household's card portfolio (household writers only; household
+    // viewers and individual trip guests receive balance: null). The join is
+    // in JS because bookings know a program, never a card.
+    const canSeeCards =
+      householdRoleOf(this.ctx) !== "viewer" && !(this.ctx.tripRole && !this.isCollaborator);
     let balances = new Map<string, number>();
-    if (used.length > 0) {
+    if (used.length > 0 && canSeeCards) {
       // The CALLER household's card portfolio, never the trip household's:
       // on a shared trip those are two different households (#96).
       const rows = await this.unscoped<{ program: string; balance: number }>(
