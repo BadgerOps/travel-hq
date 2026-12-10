@@ -302,9 +302,7 @@ describe("decision list batching and visibility", () => {
       expect(scaledWriter.result).toHaveLength(6);
       expect(scaledWriter.result.find((g) => g.id === g2.id)?.options).toEqual([]);
       expect(
-        scaledWriter.result
-          .find((g) => g.id === g1.id)!
-          .options.find((o) => o.id === o2.id)!.votes,
+        scaledWriter.result.find((g) => g.id === g1.id)!.options.find((o) => o.id === o2.id)!.votes,
       ).toEqual([]);
       expect((await countQueries(householdViewer)).count).toBe(5);
       expect((await countQueries(tripGuestEditor)).count).toBe(4);
