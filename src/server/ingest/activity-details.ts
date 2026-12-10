@@ -74,14 +74,43 @@ const ARRIVE_EARLY =
  * ("1:30pm", "9 AM") and bare 24-hour-or-ambiguous ("17:00", "5:00"). The
  * bare form requires the colon so "15 minutes" and "2026" cannot match.
  */
-const CLOCK =
-  /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\.?\b|\b(\d{1,2}):(\d{2})\b/i;
+const CLOCK = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\.?\b|\b(\d{1,2}):(\d{2})\b/i;
 
 /** Abbreviations whose full stop does not end a sentence. */
 const ABBREVIATIONS = new Set([
-  "st", "ste", "ave", "blvd", "rd", "dr", "mt", "ft", "hwy", "pkwy", "ln",
-  "approx", "est", "no", "jr", "sr", "mr", "mrs", "ms", "inc", "co",
-  "n", "s", "e", "w", "ne", "nw", "se", "sw", "a", "p", "am", "pm",
+  "st",
+  "ste",
+  "ave",
+  "blvd",
+  "rd",
+  "dr",
+  "mt",
+  "ft",
+  "hwy",
+  "pkwy",
+  "ln",
+  "approx",
+  "est",
+  "no",
+  "jr",
+  "sr",
+  "mr",
+  "mrs",
+  "ms",
+  "inc",
+  "co",
+  "n",
+  "s",
+  "e",
+  "w",
+  "ne",
+  "nw",
+  "se",
+  "sw",
+  "a",
+  "p",
+  "am",
+  "pm",
 ]);
 
 type ClockTime = { hour: number; minute: number; meridiem: "AM" | "PM" | null };

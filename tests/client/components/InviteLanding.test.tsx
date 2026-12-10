@@ -16,7 +16,10 @@ describe("takeInviteToken", () => {
 
   it("reads the fragment and immediately erases it from history", () => {
     const replaceState = vi.fn();
-    const token = takeInviteToken(fakeLocation("/invite", "#abc_DEF-123"), { state: null, replaceState } as unknown as History);
+    const token = takeInviteToken(fakeLocation("/invite", "#abc_DEF-123"), {
+      state: null,
+      replaceState,
+    } as unknown as History);
     expect(token).toBe("abc_DEF-123");
     expect(replaceState).toHaveBeenCalledWith(null, "", "/invite");
   });
@@ -31,7 +34,12 @@ describe("takeInviteToken", () => {
 
   it("ignores other pages", () => {
     const replaceState = vi.fn();
-    expect(takeInviteToken(fakeLocation("/trips", "#x"), { state: null, replaceState } as unknown as History)).toBeNull();
+    expect(
+      takeInviteToken(fakeLocation("/trips", "#x"), {
+        state: null,
+        replaceState,
+      } as unknown as History),
+    ).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
   });
 
@@ -46,9 +54,13 @@ describe("takeInviteToken", () => {
 
 describe("InviteLanding", () => {
   it("sends nothing until Continue, then posts the token and follows the server to Google", async () => {
-    const startInvite = vi.fn(async () => ({ url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" }));
+    const startInvite = vi.fn(async () => ({
+      url: "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+    }));
     const navigate = vi.fn();
-    render(<InviteLanding token="tok-1" api={{ auth: { startInvite } } as never} navigate={navigate} />);
+    render(
+      <InviteLanding token="tok-1" api={{ auth: { startInvite } } as never} navigate={navigate} />,
+    );
     expect(startInvite).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
     expect(startInvite).toHaveBeenCalledWith("tok-1");
@@ -65,7 +77,9 @@ describe("InviteLanding", () => {
     const startInvite = vi.fn(async () => {
       throw new ApiError("x", 403, "Cross-site request refused");
     });
-    render(<InviteLanding token="tok-1" api={{ auth: { startInvite } } as never} navigate={vi.fn()} />);
+    render(
+      <InviteLanding token="tok-1" api={{ auth: { startInvite } } as never} navigate={vi.fn()} />,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Open the invite link again/);
   });
@@ -73,8 +87,14 @@ describe("InviteLanding", () => {
 
 describe("api.auth.startInvite", () => {
   it("POSTs the token as JSON to /auth/google/start, never in the URL", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ url: "https://accounts.google.com/x" })));
-    const result = await createApi({ fetch: fetchMock as unknown as typeof fetch, household: () => null }).auth.startInvite("tok-9");
+    const fetchMock = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response(JSON.stringify({ url: "https://accounts.google.com/x" })),
+    );
+    const result = await createApi({
+      fetch: fetchMock as unknown as typeof fetch,
+      household: () => null,
+    }).auth.startInvite("tok-9");
     expect(result).toEqual({ url: "https://accounts.google.com/x" });
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("/auth/google/start");

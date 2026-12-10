@@ -16,10 +16,7 @@ const trip: Trip = {
   photoUrl: null,
 };
 
-function draft(
-  id: string,
-  options: Partial<PendingImportDraft> = {},
-): PendingImportDraft {
+function draft(id: string, options: Partial<PendingImportDraft> = {}): PendingImportDraft {
   return {
     id,
     inboundEmailId: "email-delta",
@@ -76,19 +73,21 @@ afterEach(() => {
 
 describe("ImportReviewQueue", () => {
   it("shows extracted confirmation, cost, and useful booking details", async () => {
-    setup([draft("KOA", {
-      kind: "lodging",
-      title: "St. Mary / East Glacier KOA Holiday",
-      confirmationNumber: "90000017",
-      costCents: 42_500,
-      details: {
-        propertyName: "St. Mary / East Glacier KOA Holiday",
-        checkInDate: "2026-08-05",
-        checkOutDate: "2026-08-09",
-        nights: 4,
-        siteNumber: "1896",
-      },
-    })]);
+    setup([
+      draft("KOA", {
+        kind: "lodging",
+        title: "St. Mary / East Glacier KOA Holiday",
+        confirmationNumber: "90000017",
+        costCents: 42_500,
+        details: {
+          propertyName: "St. Mary / East Glacier KOA Holiday",
+          checkInDate: "2026-08-05",
+          checkOutDate: "2026-08-09",
+          nights: 4,
+          siteNumber: "1896",
+        },
+      }),
+    ]);
 
     expect(await screen.findByText("90000017")).toBeInTheDocument();
     expect(screen.getByText("$425.00")).toBeInTheDocument();
@@ -117,8 +116,7 @@ describe("ImportReviewQueue", () => {
     setup([]);
 
     expect(await screen.findByText("All caught up")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Settings/ }))
-      .toHaveAttribute("href", "/settings");
+    expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("href", "/settings");
   });
 
   it("groups one source and accepts all uniquely matched drafts into its suggested trip", async () => {
@@ -128,9 +126,7 @@ describe("ImportReviewQueue", () => {
 
     expect(await screen.findByText("Fwd: Delta trip information")).toBeInTheDocument();
     expect(screen.getByText("Suggested trip: Europe")).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Accept all into Europe" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Accept all into Europe" }));
 
     // The third argument is the duplicate override, always sent and always
     // false unless the reviewer answered a 409.
@@ -162,15 +158,12 @@ describe("ImportReviewQueue", () => {
     await userEvent.click(screen.getByLabelText("Select Hotel Stuttgart"));
     await userEvent.click(screen.getByRole("button", { name: "Create new trip" }));
 
-    expect(screen.getByRole("dialog", { name: "Create trip from imports" }))
-      .toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Create trip from imports" })).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toHaveValue("Delta trip information");
     expect(screen.getByLabelText("Starts on")).toHaveValue("2026-10-21");
     expect(screen.getByLabelText("Ends on")).toHaveValue("2026-10-24");
     await userEvent.type(screen.getByLabelText("Destination"), "Stuttgart");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Create trip and add bookings" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Create trip and add bookings" }));
 
     expect(createTrip).toHaveBeenCalledWith({
       draftIds: [first.id, second.id],
@@ -254,14 +247,17 @@ describe("ImportReviewQueue", () => {
         createTrip: vi.fn(),
         dismiss: vi.fn(),
       },
-      trips: { list: vi.fn(async () => { throw new Error("offline"); }) },
+      trips: {
+        list: vi.fn(async () => {
+          throw new Error("offline");
+        }),
+      },
     };
     render(<ImportReviewQueue api={api as never} />);
 
     expect(await screen.findByText("Flight DL2586")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create new trip" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Existing trip for selected imports"))
-      .not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Existing trip for selected imports")).not.toBeInTheDocument();
   });
 
   it("warns that a pending import is already on a trip", async () => {
@@ -296,7 +292,12 @@ describe("ImportReviewQueue", () => {
       )
       .mockResolvedValueOnce({ trip, acceptedDraftIds: [first.id] });
     const api = {
-      imports: { pending: vi.fn(async () => [first]), accept, createTrip: vi.fn(), dismiss: vi.fn() },
+      imports: {
+        pending: vi.fn(async () => [first]),
+        accept,
+        createTrip: vi.fn(),
+        dismiss: vi.fn(),
+      },
       trips: { list: vi.fn(async () => [trip]) },
     };
     render(<ImportReviewQueue api={api as never} />);

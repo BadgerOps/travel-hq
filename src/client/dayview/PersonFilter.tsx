@@ -36,7 +36,7 @@ export function PersonFilter({
             aria-pressed={on}
             onClick={() => onSelect(on ? null : p.id)}
           >
-            <PersonChip person={p} />
+            <PersonChip person={p} decorative />
             {p.displayName}
           </button>
         );

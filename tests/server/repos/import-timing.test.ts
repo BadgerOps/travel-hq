@@ -27,13 +27,15 @@ const ctx: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner"
 let ordinal = 0;
 
 /** A draft row written straight to D1, bypassing every repository check. */
-async function legacyDraft(over: {
-  startsAt?: string | null;
-  startsAtTz?: string | null;
-  endsAt?: string | null;
-  endsAtTz?: string | null;
-  extracted?: unknown;
-} = {}): Promise<string> {
+async function legacyDraft(
+  over: {
+    startsAt?: string | null;
+    startsAtTz?: string | null;
+    endsAt?: string | null;
+    endsAtTz?: string | null;
+    extracted?: unknown;
+  } = {},
+): Promise<string> {
   const id = `draft-${ordinal}`;
   await env.DB.prepare(
     `INSERT INTO draft_booking (

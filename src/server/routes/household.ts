@@ -126,7 +126,9 @@ household.delete("/members/:userId", async (c) => {
 
 // ------------------------------------------------------- the household itself
 
-household.get("/", async (c) => c.json(await new HouseholdRepo(c.get("db"), c.get("identity")).current()));
+household.get("/", async (c) =>
+  c.json(await new HouseholdRepo(c.get("db"), c.get("identity")).current()),
+);
 
 const renameSchema = z.object({ name: z.string().max(200) }).strict();
 
@@ -138,7 +140,8 @@ household.patch("/", async (c) => {
     return c.json({ error: "Invalid JSON body" }, 400);
   }
   const parsed = renameSchema.safeParse(body);
-  if (!parsed.success) return c.json({ error: "Invalid household", details: parsed.error.issues }, 400);
+  if (!parsed.success)
+    return c.json({ error: "Invalid household", details: parsed.error.issues }, 400);
   return c.json(await new HouseholdRepo(c.get("db"), c.get("identity")).rename(parsed.data.name));
 });
 
@@ -157,7 +160,8 @@ household.delete("/", async (c) => {
     return c.json({ error: "Invalid JSON body" }, 400);
   }
   const parsed = deleteSchema.safeParse(body);
-  if (!parsed.success) return c.json({ error: "Invalid confirmation", details: parsed.error.issues }, 400);
+  if (!parsed.success)
+    return c.json({ error: "Invalid confirmation", details: parsed.error.issues }, 400);
   await new HouseholdRepo(c.get("db"), c.get("identity")).delete(parsed.data.confirmName);
   return c.body(null, 204);
 });
@@ -185,7 +189,8 @@ household.post("/invites", async (c) => {
     return c.json({ error: "Invalid JSON body" }, 400);
   }
   const parsed = createInviteSchema.safeParse(body);
-  if (!parsed.success) return c.json({ error: "Invalid invitation", details: parsed.error.issues }, 400);
+  if (!parsed.success)
+    return c.json({ error: "Invalid invitation", details: parsed.error.issues }, 400);
   const identity = c.get("identity");
   const invite = await new HouseholdInviteRepo(c.get("db"), identity).create({
     email: parsed.data.email,
@@ -210,5 +215,7 @@ household.post("/invites", async (c) => {
 });
 
 household.delete("/invites/:inviteId", async (c) =>
-  c.json(await new HouseholdInviteRepo(c.get("db"), c.get("identity")).revoke(c.req.param("inviteId"))),
+  c.json(
+    await new HouseholdInviteRepo(c.get("db"), c.get("identity")).revoke(c.req.param("inviteId")),
+  ),
 );

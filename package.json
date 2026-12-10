@@ -12,6 +12,10 @@
     "test:watch": "vitest",
     "test:client": "vitest run -c vitest.client.config.ts",
     "test:all": "npm test && npx vitest run -c vitest.arch.config.ts && npm run test:client",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json && tsc -p tsconfig.test.json",
     "check:secrets": "node scripts/check-staged-secrets.mjs",
     "prepare": "node -e \"const fs = require('node:fs'); const cp = require('node:child_process'); if (process.env.CI === 'true' || !fs.existsSync('.git')) process.exit(0); const res = cp.spawnSync('husky', [], { stdio: 'inherit', shell: process.platform === 'win32' }); process.exit(res.status ?? 1);\"",
@@ -39,6 +43,7 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261203.1",
     "@fontsource/inter": "^5.3.1",

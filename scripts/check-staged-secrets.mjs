@@ -201,23 +201,75 @@ function runGit(args) {
   });
 }
 
-export function runStagedSecretCheck() {
-  const nameOutput = runGit([
-    "diff",
-    "--cached",
-    "--name-only",
-    "--diff-filter=ACMR",
-  ]);
-  const stagedPaths = nameOutput
+function hasMergeHead() {
+  try {
+    execFileSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], {
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getStagedPaths(baseRef) {
+  const args = ["diff", "--cached", "--name-only", "--diff-filter=ACMR"];
+  if (baseRef) {
+    args.push(baseRef);
+  }
+  return runGit(args)
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
 
-  if (stagedPaths.length === 0) {
+export function runStagedSecretCheck() {
+  const headPaths = getStagedPaths();
+  if (headPaths.length === 0) {
     return [];
   }
 
-  const violations = checkForbiddenPaths(stagedPaths);
+  if (hasMergeHead()) {
+    const mergeHeadPathSet = new Set(getStagedPaths("MERGE_HEAD"));
+    const mergePaths = headPaths.filter((p) => mergeHeadPathSet.has(p));
+    if (mergePaths.length === 0) {
+      return [];
+    }
+
+    const violations = checkForbiddenPaths(mergePaths);
+    const diffVsHead = runGit([
+      "diff",
+      "--cached",
+      "--unified=0",
+      "--no-color",
+      "--diff-filter=ACMR",
+      "--",
+      ...mergePaths,
+    ]);
+    const diffVsMergeHead = runGit([
+      "diff",
+      "--cached",
+      "--unified=0",
+      "--no-color",
+      "--diff-filter=ACMR",
+      "MERGE_HEAD",
+      "--",
+      ...mergePaths,
+    ]);
+    const mergeHeadViolationKeys = new Set(
+      scanStagedDiff(diffVsMergeHead).map(
+        (v) => `${v.file}:${v.line}:${v.rule}`,
+      ),
+    );
+    for (const v of scanStagedDiff(diffVsHead)) {
+      if (mergeHeadViolationKeys.has(`${v.file}:${v.line}:${v.rule}`)) {
+        violations.push(v);
+      }
+    }
+    return violations;
+  }
+
+  const violations = checkForbiddenPaths(headPaths);
   const diffOutput = runGit([
     "diff",
     "--cached",

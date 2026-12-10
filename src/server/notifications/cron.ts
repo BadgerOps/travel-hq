@@ -75,7 +75,11 @@ export async function runScheduledTasks(
   }
 
   try {
-    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, now, env.BLOBS);
+    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(
+      env.DB,
+      now,
+      env.BLOBS,
+    );
     if (result.purgedRawEmails > 0) {
       logger.info("raw_email_purge", { rows: result.purgedRawEmails, source: "cron" });
     }
@@ -98,7 +102,8 @@ export async function runScheduledTasks(
         { now },
       );
       result.orphanedBlobsDeleted = stats.deleted;
-      if (stats.deleted > 0) logger.info("orphaned_blob_purge", { objects: stats.deleted, scanned: stats.scanned });
+      if (stats.deleted > 0)
+        logger.info("orphaned_blob_purge", { objects: stats.deleted, scanned: stats.scanned });
     } catch (err) {
       logger.error("orphaned_blob_purge_failed", { reason: describe(err) });
     }

@@ -47,7 +47,8 @@ export async function createGoogleFake() {
   const tokenRequests: URLSearchParams[] = [];
 
   const fakeFetch: typeof fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (url !== "https://oauth2.googleapis.com/token") throw new Error(`unexpected fetch ${url}`);
     const body = new URLSearchParams(String(init?.body ?? ""));
     tokenRequests.push(body);
@@ -135,7 +136,9 @@ export async function signIn(
       )
     : await app.request(startUrl, {}, envBindings);
   expect(start.status).toBe(opts.invite ? 200 : 302);
-  const location = new URL(opts.invite ? ((await start.json()) as { url: string }).url : start.headers.get("location")!);
+  const location = new URL(
+    opts.invite ? ((await start.json()) as { url: string }).url : start.headers.get("location")!,
+  );
   const stateCookie = cookieFrom(start, "__Host-thq_oidc");
   expect(stateCookie).toBeTruthy();
   fake.expect(claims, location);
@@ -176,14 +179,20 @@ export async function seedHousehold(id: string, name = id): Promise<void> {
     .run();
 }
 
-export async function seedUser(id: string, email: string, authSubject: string | null = null): Promise<void> {
+export async function seedUser(
+  id: string,
+  email: string,
+  authSubject: string | null = null,
+): Promise<void> {
   await env.DB.prepare("INSERT INTO user (id, email, auth_subject, created_at) VALUES (?, ?, ?, ?)")
     .bind(id, email, authSubject, new Date().toISOString())
     .run();
 }
 
 export async function seedMember(householdId: string, userId: string, role: string): Promise<void> {
-  await env.DB.prepare("INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)")
+  await env.DB.prepare(
+    "INSERT INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)",
+  )
     .bind(householdId, userId, role)
     .run();
 }
