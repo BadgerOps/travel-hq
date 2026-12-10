@@ -28,6 +28,17 @@ one this file records.
   hides the source artifact section and skips fetching for household viewers
   and manual bookings.
 - **Interactive control borders, focus outlines, and mobile focus scrolling now meet WCAG 2.2 AA.** Added a dedicated `--color-control-border` semantic token with at least 3.0:1 contrast against `--color-bg`, `--color-surface`, and `--color-surface-2` in both Light and Dark modes (keeping `--color-divider` subtle for decorative rules), applied it to secondary buttons, form fields, radio buttons, segmented controls, filter/traveler chips, header controls, the Private/Shared switch, and card perk checkboxes; restored native `2px solid var(--color-accent)` focus outlines on form controls for keyboard and Windows Forced Colors Mode visibility; and added mobile `scroll-padding-bottom` so keyboard focus clears `.bottom-tabs`.
+- **Relative `rem` typography and 320px/200%-zoom reflow across client views.**
+  Defined a semantic `rem` typography token scale (`--text-2xs` through
+  `--text-5xl`) in `src/client/styles.css` and replaced all 188 fixed `px`
+  `font-size` declarations across all 14 client stylesheets so text scales with
+  browser font preferences (WCAG 1.4.4). Replaced fixed-pixel avatar chips and
+  time/day gutters with relative `rem` sizing, allowed `.btn`, `.sharing-label`,
+  and `.seg` / `.seg-opt` segmented tabs to wrap cleanly on narrow viewports
+  instead of scrolling horizontally, removed ellipsis truncation from overview
+  checklist rows and trip card day teasers, and wrapped both Travel Packet
+  tables in keyboard-focusable (`.table-scroll`, `tabIndex={0}`) scroll regions
+  that remain `overflow: visible` in `@media print` (WCAG 1.4.10).
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

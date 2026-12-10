@@ -111,6 +111,20 @@
   --font-heading-weight: 500;
   --font-body: "Inter", system-ui, sans-serif;
 
+  /* Typography scale — relative rem units so browser font-size settings
+     scale all text predictably (WCAG 1.4.4 / Technique G142). */
+  --text-2xs: 0.6875rem; /* 11px — micro badges, timezone suffixes */
+  --text-xs: 0.75rem; /* 12px — captions, metadata, kickers, table headers */
+  --text-sm: 0.8125rem; /* 13px — secondary copy, segmented controls, compact buttons */
+  --text-md: 0.875rem; /* 14px — buttons, inputs, nav links, table cells */
+  --text-base: 0.9375rem; /* 15px — body copy */
+  --text-lg: 1.0625rem; /* 17px — h5, card titles, section subheadings */
+  --text-xl: 1.125rem; /* 18px — nav brand, hero/group headings */
+  --text-2xl: 1.25rem; /* 20px — h4, dialog titles, stat prices */
+  --text-3xl: 1.5rem; /* 24px — h3, big stats */
+  --text-4xl: 2rem; /* 32px — h2 */
+  --text-5xl: 2.625rem; /* 42px — h1 */
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -161,7 +175,7 @@ h4 {
 }
 body {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 1.55;
   font-weight: 400;
 }
@@ -178,22 +192,22 @@ h6 {
   margin: 0 0 var(--space-2);
 }
 h1 {
-  font-size: 42px;
+  font-size: var(--text-5xl);
 }
 h2 {
-  font-size: 32px;
+  font-size: var(--text-4xl);
 }
 h3 {
-  font-size: 25px;
+  font-size: var(--text-3xl);
 }
 h4 {
-  font-size: 20px;
+  font-size: var(--text-2xl);
 }
 h5 {
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 h6 {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-neutral-400);
@@ -213,7 +227,7 @@ figure {
   margin: 0;
 }
 figcaption {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   margin-top: var(--space-1);
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
@@ -267,15 +281,18 @@ figcaption {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 2.25rem;
+  max-width: 100%;
   cursor: pointer;
   text-decoration: none;
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.25;
-  white-space: nowrap;
-  color: var(--color-text); /* matches the .input's 14px —
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
+  color: var(--color-text); /* matches the .input's --text-md —
      the pair sits side by side in sign-up rows */
   background: transparent;
   border: 1px solid transparent;
@@ -339,16 +356,16 @@ figcaption {
   background: color-mix(in srgb, var(--color-danger) 22%, transparent);
 }
 .btn-sm {
-  min-height: 30px;
-  font-size: 12.5px;
+  min-height: 1.875rem;
+  font-size: var(--text-sm);
   padding: 5px 12px;
   gap: 5px;
   line-height: 1.2;
 }
 .btn-icon {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
   padding: 0;
 }
 .btn-block {
@@ -368,7 +385,7 @@ label.field {
 .field-group > legend,
 label.field > span {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: color-mix(in srgb, var(--color-text) 72%, transparent);
 }
@@ -388,14 +405,14 @@ label.field > span {
 }
 .field-hint {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .field-hint--end {
   text-align: right;
 }
 .field-error {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-danger);
 }
 .input[aria-invalid="true"],
@@ -412,10 +429,10 @@ select.member-role {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  min-height: 38px;
+  min-height: 2.375rem;
   padding: 7px 11px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.3;
   color: var(--color-text);
   caret-color: var(--color-accent);
@@ -485,17 +502,17 @@ select.member-role option {
   flex-wrap: wrap;
 }
 .document-reader-fallback {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .document-reader-message {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .radio {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .radio input,
 .seg-opt input {
@@ -526,30 +543,32 @@ select.member-role option {
 }
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1px;
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
-  /* five trip-detail tabs overflow a 375px viewport; scroll inside the
-     control instead of pushing the page wide */
   max-width: 100%;
-  overflow-x: auto;
 }
 .seg-opt {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 7px 13px;
-  font-size: 13px;
-  cursor: pointer;
-  background: transparent;
+  flex: 1 1 auto;
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.8125rem;
+  font-size: var(--text-sm);
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
+  background: var(--color-surface);
   border: 0;
   color: inherit;
   font-family: inherit;
-  /* Labels never wrap ("Day by day" was folding to three lines at 390px);
-     the .seg container scrolls horizontally instead. */
-  white-space: nowrap;
+  cursor: pointer;
 }
 .seg-opt + .seg-opt {
   border-left: 1px solid var(--color-control-border);
@@ -573,11 +592,11 @@ select.member-role option {
 .seg-opt[role="tab"][aria-selected="true"] {
   color: var(--color-accent);
   font-weight: 500;
-  background: color-mix(in srgb, var(--color-accent) 11%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 11%, var(--color-surface));
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 .seg-opt:not(:has(input:checked)):not([role="tab"][aria-selected="true"]):hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  background: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
 }
 .seg-opt:has(input:focus-visible),
 .seg-opt[role="tab"]:focus-visible {
@@ -596,9 +615,10 @@ select.member-role option {
   padding: var(--space-6);
   border-radius: var(--radius-md);
   background: var(--color-surface);
+  min-width: 0;
 }
 .card-kicker {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-accent);
@@ -606,20 +626,21 @@ select.member-role option {
 .card-title {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 17px;
+  font-size: var(--text-lg);
   line-height: 1.2;
 }
 .card-body {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   opacity: 0.8;
   flex: 1;
 }
 .card-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: color-mix(in srgb, var(--color-text) 50%, transparent);
 }
 .elev-sm {
@@ -636,7 +657,7 @@ select.member-role option {
 .tag {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   padding: 3px 10px;
   border-radius: calc(var(--radius-md) * 0.75);
@@ -659,7 +680,9 @@ select.member-role option {
 }
 .tag {
   gap: 4px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  max-width: 100%;
 }
 .tag-warn {
   background: var(--color-warn-bg);
@@ -688,7 +711,7 @@ select.member-role option {
 }
 .tag-sm {
   padding: 1px 6px;
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 
 /* — meters — progress bar for quotas (Settings' Workers AI usage). */
@@ -716,7 +739,7 @@ select.member-role option {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* — navigation — */
@@ -730,13 +753,13 @@ select.member-role option {
 .nav-brand {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 18px;
+  font-size: var(--text-xl);
   margin-right: auto;
 }
 .nav a {
   color: inherit;
   text-decoration: none;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .nav a:hover,
 .nav a[aria-current="page"] {
@@ -744,14 +767,25 @@ select.member-role option {
 }
 
 /* — tables — */
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.table-scroll:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .table th {
   text-align: left;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: color-mix(in srgb, var(--color-text) 60%, transparent);
@@ -861,10 +895,10 @@ select.member-role option {
 .dialog-title {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 20px;
+  font-size: var(--text-2xl);
 }
 .dialog-body {
-  font-size: 14px;
+  font-size: var(--text-md);
   opacity: 0.85;
 }
 .dialog-actions {
@@ -884,7 +918,7 @@ select.member-role option {
   border-radius: var(--radius-md);
   border-left: 2px solid var(--color-accent-2);
   background: color-mix(in srgb, var(--color-accent-2) 9%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .booking-logistics-row {
   display: flex;
@@ -898,7 +932,7 @@ select.member-role option {
 }
 .booking-logistics-row--note {
   padding-left: 21px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: color-mix(in srgb, var(--color-text) 60%, transparent);
 }
 
@@ -921,16 +955,16 @@ select.member-role option {
   padding: clamp(16px, 3.5vw, 22px) clamp(16px, 3.5vw, 24px);
 }
 
-/* Person avatar chip — 22px circle, 10px/600 initial. */
+/* Person avatar chip — relative rem circle so initial scales with text (WCAG C28). */
 .person-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  min-width: 1.5rem;
+  height: 1.5rem;
   flex: none;
   border-radius: 50%;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
   user-select: none;
@@ -939,6 +973,7 @@ select.member-role option {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
 }
 
 /* Masked value with tap-to-reveal. Dotted underline signals the affordance. */
@@ -974,7 +1009,7 @@ select.member-role option {
   border-radius: var(--radius-sm);
   padding: 1px 6px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
   cursor: pointer;
 }
@@ -989,10 +1024,10 @@ select.member-role option {
 
 /* Time gutter used by the hero's "rest of today" list. */
 .time-gutter {
-  width: 60px;
+  min-width: 3.75rem;
   flex: none;
   text-align: right;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
@@ -1030,18 +1065,18 @@ select.member-role option {
   flex-wrap: wrap;
 }
 .upgrade-prompt-title {
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .upgrade-prompt-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .upgrade-prompt-cta {
   flex: none;
 }
 .upgrade-prompt-owner-note {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Top nav. 14px 28px + bottom divider per docs/design/README.md, which wins
@@ -1066,7 +1101,7 @@ select.member-role option {
 .top-nav a {
   color: inherit;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   padding-bottom: 2px;
   /* Transparent by default so gaining the accent underline does not shift
      the row by 2px. */
@@ -1092,7 +1127,7 @@ select.member-role option {
   gap: 6px;
 }
 .nav-soon-badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   padding: 1px 6px;
   line-height: 1.4;
 }
@@ -1103,11 +1138,11 @@ select.member-role option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  min-width: 1.75rem;
+  height: 1.75rem;
   flex: none;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   line-height: 1;
   user-select: none;
@@ -1128,20 +1163,21 @@ select.member-role option {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
 }
 /* Active-household pill beside the avatar (multi-tenant mockup). */
 .household-pill-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 220px;
+  max-width: min(14rem, 100%);
   padding: 4px 9px 4px 9px;
   border-radius: 999px;
   background: var(--color-surface);
   border: 1px solid var(--color-control-border);
   color: var(--color-neutral-200);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
   transition: border-color 0.12s ease;
 }
@@ -1165,7 +1201,7 @@ select.member-role option {
 }
 @media (max-width: 760px) {
   .household-pill-btn {
-    max-width: 150px;
+    max-width: min(9.5rem, 42vw);
     padding: 5px 9px;
   }
   .household-pill-role {
@@ -1178,6 +1214,7 @@ select.member-role option {
   right: 0;
   z-index: 50;
   min-width: 248px;
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1196,14 +1233,14 @@ select.member-role option {
 .nav-menu-section {
   display: block;
   padding: 8px 12px 3px;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-neutral-500);
 }
 .nav-user-email {
   padding: 2px 12px 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1218,7 +1255,7 @@ select.member-role option {
   border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   border-bottom: none;
 }
 .nav-user-menu a:hover {
@@ -1226,7 +1263,7 @@ select.member-role option {
 }
 .nav-user-name {
   padding: 6px 12px 0;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1255,7 +1292,7 @@ select.member-role option {
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   text-align: left;
   cursor: pointer;
 }
@@ -1302,7 +1339,7 @@ select.member-role option {
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   text-align: left;
   cursor: pointer;
 }
@@ -1358,7 +1395,7 @@ select.member-role option {
   min-height: 40px;
   padding: 0 10px;
   color: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
 }
 .menu-pop > .btn:hover {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
@@ -1395,19 +1432,21 @@ select.member-role option {
 }
 .page-header .page-subline {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-400);
 }
 .page-header .page-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 /* Section label above a group of rows. */
 .section-kicker {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   letter-spacing: 0.01em;
   font-weight: 500;
   color: var(--color-neutral-400);
@@ -1477,29 +1516,28 @@ select.member-role option {
   display: block;
 }
 
-/* Day-by-day teaser rows on trip cards (44px day gutter). */
+/* Day-by-day teaser rows on trip cards (relative day gutter, full wrapping labels). */
 .day-teaser {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
   margin-top: 2px;
 }
 .day-teaser-row {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: flex-start;
   min-width: 0;
 }
 .day-teaser-row > .day {
-  width: 44px;
+  min-width: 3.25rem;
   flex: none;
   color: var(--color-neutral-600);
 }
 .day-teaser-row > .what {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 /* Booking / itinerary rows — surface rows with icon, dual-tz detail, right meta. */
@@ -1520,19 +1558,22 @@ select.member-role option {
   flex: 1;
 }
 .booking-row .booking-title {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
+  overflow-wrap: break-word;
 }
 .booking-row .booking-sub {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
 }
 .booking-row .booking-meta {
   margin-left: auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   flex: none;
+  max-width: 100%;
 }
 .booking-row--planned {
   background: transparent;
@@ -1605,7 +1646,7 @@ select.member-role option {
 /* Day-view timeline (1c): time gutter, accent spine, dots. */
 .timeline {
   display: grid;
-  grid-template-columns: 150px 1fr;
+  grid-template-columns: 9.5rem 1fr;
   position: relative;
 }
 .timeline-time {
@@ -1614,21 +1655,22 @@ select.member-role option {
   text-align: right;
 }
 .timeline-time .t {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 .timeline-time .t .tz {
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
   font-weight: 400;
 }
 .timeline-time .t2 {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
 }
 .timeline-lane {
   grid-column: 2;
   position: relative;
+  min-width: 0;
   border-left: 1px solid var(--color-accent-800);
   padding: 10px 0 10px 22px;
 }
@@ -1674,16 +1716,16 @@ select.member-role option {
   }
   .timeline-inline-time {
     display: block;
-    width: 52px;
+    min-width: 3.5rem;
     flex: none;
     text-align: right;
   }
   .timeline-inline-time .t {
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 500;
   }
   .timeline-inline-time .tz {
-    font-size: 9.5px;
+    font-size: var(--text-2xs);
     color: var(--color-neutral-500);
   }
 }
@@ -1699,13 +1741,14 @@ select.member-role option {
   align-items: center;
   gap: 6px;
   padding: 5px 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
   border-radius: calc(var(--radius-md) * 0.75);
   border: 1px solid var(--color-control-border);
   color: var(--color-neutral-400);
   background: transparent;
   font-family: inherit;
+  max-width: 100%;
 }
 .chip-toggle[aria-pressed="true"],
 .chip-toggle.is-on {
@@ -1740,13 +1783,13 @@ select.member-role option {
 
 /* Big stat (cost rollups). */
 .stat-big {
-  font-size: 24px;
+  font-size: var(--text-3xl);
   font-weight: 500;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .stat-big .stat-note {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-500);
   font-weight: 400;
 }
@@ -1756,6 +1799,7 @@ select.member-role option {
   display: grid;
   gap: 14px;
   align-content: start;
+  min-width: 0;
 }
 .split-main-rail {
   display: grid;
@@ -1791,9 +1835,9 @@ select.member-role option {
     padding-top: calc(10px + env(safe-area-inset-top, 0px));
   }
   .nav-user {
-    width: 32px;
-    height: 32px;
-    font-size: 13px;
+    min-width: 2rem;
+    height: 2rem;
+    font-size: var(--text-sm);
   }
   .nav-user-menu a {
     min-height: 44px;
@@ -1823,6 +1867,7 @@ select.member-role option {
   }
   .bottom-tabs a {
     flex: 1;
+    min-width: 0;
     min-height: 48px;
     display: flex;
     flex-direction: column;
@@ -1831,9 +1876,10 @@ select.member-role option {
     gap: 2px;
     border-radius: var(--radius-sm);
     color: var(--color-neutral-400);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     letter-spacing: 0.02em;
     text-decoration: none;
+    text-align: center;
   }
   .bottom-tabs a[aria-current="page"] {
     color: var(--color-accent);

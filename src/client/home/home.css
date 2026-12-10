@@ -6,6 +6,7 @@
 .hero-kicker-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 14px;
 }
@@ -15,14 +16,15 @@
 .hero-kicker-row .hero-more {
   margin-left: auto;
   flex: none;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-400);
 }
 
-/* The featured next event: 30px icon, 18px title, 12.5px detail line. */
+/* The featured next event: 30px icon, xl title, sm detail line. */
 .hero-next {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
   min-width: 0;
 }
@@ -33,11 +35,12 @@
   min-width: 0;
 }
 .hero-next .hero-next-title {
-  font-size: 18px;
+  font-size: var(--text-xl);
   font-weight: 500;
+  overflow-wrap: break-word;
 }
 .hero-next .hero-next-sub {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-300);
 }
 .hero-next .hero-next-chips {
@@ -45,16 +48,17 @@
   flex: none;
 }
 
-/* Rest-of-today list: 58px time gutter (styles.css) + icon + label + chips. */
+/* Rest-of-today list: relative time gutter (styles.css) + icon + label + chips. */
 .hero-rest {
   display: grid;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-300);
 }
 .hero-rest-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   min-width: 0;
 }
@@ -75,18 +79,18 @@
 
 /* Idle hero (no trip today): same bones, muted kicker, dates + meta lines. */
 .hero-idle .hero-trip-title {
-  font-size: 18px;
+  font-size: var(--text-xl);
   font-weight: 500;
   margin-top: 8px;
 }
 .hero-idle .hero-trip-meta {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-300);
 }
 .hero-idle .hero-trip-sub {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-500);
 }
 
@@ -94,7 +98,7 @@
 .card-date {
   margin-left: auto;
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-500);
 }
@@ -130,7 +134,7 @@
   font-weight: 600;
 }
 .cancel-radar-note {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-300);
 }
 .cancel-radar-count {
@@ -159,7 +163,7 @@
 }
 .cancel-radar-title {
   font-weight: 500;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   color: inherit;
   text-decoration: none;
 }
@@ -168,12 +172,12 @@
   text-decoration: underline;
 }
 .cancel-radar-sub {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
 }
 .cancel-countdown {
   flex: none;
-  min-width: 72px;
+  min-width: 4.5rem;
   justify-content: center;
   font-variant-numeric: tabular-nums;
 }

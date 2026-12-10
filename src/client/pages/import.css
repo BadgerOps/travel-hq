@@ -37,7 +37,7 @@ button.import-chip {
   cursor: pointer;
   background: transparent;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 .import-chip--muted {
   border: 1px solid var(--color-divider);
@@ -121,7 +121,7 @@ button.import-chip--muted:hover {
   color: var(--color-accent);
 }
 .import-dropzone .dz-title {
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 500;
   color: var(--color-neutral-200);
 }
@@ -129,7 +129,7 @@ button.import-chip--muted:hover {
   overflow-wrap: anywhere;
 }
 .import-dropzone .dz-hint {
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
 }
 
@@ -143,7 +143,7 @@ button.import-chip--muted:hover {
 }
 .import-note {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
 }
 
@@ -173,13 +173,13 @@ button.import-chip--muted:hover {
   gap: 2px;
 }
 .draft-title {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .draft-location {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
 }
 /* The chip stack sits hard right; the tags inside it never shrink. Wrapping is
@@ -203,7 +203,7 @@ button.import-chip--muted:hover {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 18px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .draft-field {
   min-width: 0;
@@ -211,7 +211,7 @@ button.import-chip--muted:hover {
 }
 .draft-field-label {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   color: var(--color-neutral-500);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -236,7 +236,7 @@ button.import-chip--muted:hover {
 }
 .import-fresh .text-muted {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .import-draft-list {
   display: grid;
@@ -265,7 +265,7 @@ button.import-chip--muted:hover {
 }
 .import-queue-head p {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .import-queue-head .btn {
   flex: none;
@@ -292,7 +292,7 @@ button.import-chip--muted:hover {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .import-source-card {
@@ -352,7 +352,7 @@ button.import-chip--muted:hover {
   padding: 13px 16px;
   border-radius: var(--radius-md);
   border: 1px dashed var(--color-neutral-800);
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
 }
 .import-queue-empty svg {
@@ -361,7 +361,7 @@ button.import-chip--muted:hover {
 }
 .import-queue-empty strong {
   display: block;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--color-neutral-200);
 }
@@ -386,7 +386,7 @@ button.import-chip--muted:hover {
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--color-warn);
   background: var(--color-warn-bg);
@@ -420,7 +420,7 @@ button.import-chip--muted:hover {
   background: transparent;
   color: var(--color-neutral-300);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .extractions-filter-btn:hover {
@@ -433,7 +433,7 @@ button.import-chip--muted:hover {
   color: var(--color-text);
 }
 .extractions-filter-count {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }
@@ -481,7 +481,7 @@ button.import-chip--muted:hover {
   background: transparent;
   color: var(--color-text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -500,13 +500,13 @@ button.import-chip--muted:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-400);
   overflow-wrap: anywhere;
 }
 .extraction-card-msg {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .extraction-card-success {
   display: flex;
@@ -518,7 +518,7 @@ button.import-chip--muted:hover {
   border-radius: var(--radius-md);
   border: 1px solid var(--color-accent-800);
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .extraction-card-actions {
   display: flex;
