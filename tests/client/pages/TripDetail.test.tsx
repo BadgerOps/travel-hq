@@ -107,14 +107,17 @@ describe("TripDetail", () => {
       "Checklist",
       "Travel packet",
     ]) {
-      expect(await screen.findByRole("radio", { name: tab })).toBeInTheDocument();
+      expect(await screen.findByRole("tab", { name: tab })).toBeInTheDocument();
     }
   });
 
   it("opens the travel packet from its hash, so it can be linked and printed", async () => {
     window.history.replaceState(null, "", "/trips/t1#packet");
     renderDetail();
-    expect(await screen.findByRole("radio", { name: "Travel packet" })).toBeChecked();
+    expect(await screen.findByRole("tab", { name: "Travel packet" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(
       await screen.findByRole("article", { name: "Travel packet for Mary & Winter Wedding" }),
     ).toBeInTheDocument();
@@ -124,14 +127,20 @@ describe("TripDetail", () => {
 
   it("opens on Overview", async () => {
     renderDetail();
-    expect(await screen.findByRole("radio", { name: "Overview" })).toBeChecked();
+    expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("switches tabs on click", async () => {
     renderDetail();
-    await userEvent.click(await screen.findByRole("radio", { name: "Day by day" }));
-    expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Overview" })).not.toBeChecked();
+    await userEvent.click(await screen.findByRole("tab", { name: "Day by day" }));
+    expect(screen.getByRole("tab", { name: "Day by day" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("fetches the cost rollup once and reuses it for the Costs tab", async () => {
@@ -141,33 +150,37 @@ describe("TripDetail", () => {
     renderDetail(api);
     await screen.findByText("Mary & Winter Wedding");
     await vi.waitFor(() => expect(api.trips.rollup).toHaveBeenCalledTimes(1));
-    await userEvent.click(screen.getByRole("radio", { name: "Costs" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Costs" }));
     expect(await screen.findByText("Total trip cost")).toBeInTheDocument();
     expect(api.trips.rollup).toHaveBeenCalledTimes(1);
   });
 
   it("switches tabs from the keyboard", async () => {
-    // The whole point of keeping the native radio group: arrow keys move
-    // between options with no roving-tabindex code of our own. A test that
-    // only clicks would pass just as well against a broken custom widget.
     renderDetail();
-    const overview = await screen.findByRole("radio", { name: "Overview" });
+    const overview = await screen.findByRole("tab", { name: "Overview" });
     overview.focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
-    expect(overview).not.toBeChecked();
+    expect(screen.getByRole("tab", { name: "Day by day" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Day by day" })).toHaveFocus();
+    expect(overview).toHaveAttribute("aria-selected", "false");
   });
 
   it("opens on the tab named in the URL hash", async () => {
     window.history.replaceState(null, "", "/trips/t1#travelers");
     renderDetail();
-    expect(await screen.findByRole("radio", { name: "Travelers" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Overview" })).not.toBeChecked();
+    expect(await screen.findByRole("tab", { name: "Travelers" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("writes the selected tab to the URL hash", async () => {
     renderDetail();
-    await userEvent.click(await screen.findByRole("radio", { name: "Checklist" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Checklist" }));
     expect(window.location.hash).toBe("#checklist");
   });
 
@@ -187,7 +200,10 @@ describe("TripDetail", () => {
         name: /^Sun 11.*Sunday, October 11, open in day-by-day view$/,
       }),
     );
-    expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
+    expect(screen.getByRole("tab", { name: "Day by day" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(await screen.findByText("Farewell brunch")).toBeInTheDocument();
     // In the hash, so the day survives a reload and can be sent to someone.
     expect(window.location.hash).toBe("#days:2026-10-11");
@@ -218,7 +234,10 @@ describe("TripDetail", () => {
     window.history.replaceState(null, "", "/trips/t1#days");
     renderDetail(makeItineraryApi());
     expect(await screen.findByText("Welcome dinner")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
+    expect(screen.getByRole("tab", { name: "Day by day" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it.each(["#days:", "#days:garbage", "#days:2026-13-45", "#days:2026-02-30"])(
@@ -227,7 +246,10 @@ describe("TripDetail", () => {
       window.history.replaceState(null, "", `/trips/t1${hash}`);
       renderDetail(makeItineraryApi());
       expect(await screen.findByText("Welcome dinner")).toBeInTheDocument();
-      expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
+      expect(screen.getByRole("tab", { name: "Day by day" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     },
   );
 
@@ -236,7 +258,10 @@ describe("TripDetail", () => {
     renderDetail(makeItineraryApi());
     // A date means nothing outside the day view; the suffix is ignored rather
     // than disqualifying the tab.
-    expect(await screen.findByRole("radio", { name: "Checklist" })).toBeChecked();
+    expect(await screen.findByRole("tab", { name: "Checklist" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("reports a missing trip rather than rendering blank", async () => {
@@ -280,7 +305,10 @@ describe("TripDetail", () => {
       const panel = await screen.findByTestId("trip-linter");
       expect(panel).toHaveTextContent(/No lodging booked yet for 2 nights \(Oct 9–Oct 10\)/);
       await userEvent.click(screen.getByRole("button", { name: "Open day view" }));
-      expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
+      expect(screen.getByRole("tab", { name: "Day by day" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
 
     it("opens the offending booking's details from a conflict", async () => {

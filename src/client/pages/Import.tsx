@@ -8,6 +8,7 @@ import { DraftBookingCard } from "../components/DraftBookingCard.js";
 import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { Tab, TabList, TabPanel, Tabs } from "../components/Tabs.js";
 import { errorMessage } from "../lib/errors.js";
 import "./import.css";
 
@@ -176,26 +177,10 @@ export function Import({
           </p>
         </div>
       ) : (
-        <>
-          <div className="seg import-tabs" role="radiogroup" aria-label="Import views">
-            <label className="seg-opt">
-              <input
-                type="radio"
-                name="import-tab"
-                value="upload"
-                checked={tab === "upload"}
-                onChange={() => selectTab("upload")}
-              />
-              Upload &amp; review
-            </label>
-            <label className="seg-opt">
-              <input
-                type="radio"
-                name="import-tab"
-                value="extractions"
-                checked={tab === "extractions"}
-                onChange={() => selectTab("extractions")}
-              />
+        <Tabs value={tab} onChange={selectTab}>
+          <TabList className="seg import-tabs" aria-label="Import views">
+            <Tab value="upload">Upload &amp; review</Tab>
+            <Tab value="extractions">
               Email extractions
               {failedCount > 0 && (
                 <span
@@ -206,16 +191,18 @@ export function Import({
                   {failedCount} failed
                 </span>
               )}
-            </label>
-          </div>
+            </Tab>
+          </TabList>
 
-          {tab === "extractions" ? (
+          <TabPanel value="extractions">
             <EmailExtractionsView
               api={api}
               onExtracted={() => setQueueRefresh((value) => value + 1)}
               onReviewDrafts={() => selectTab("upload")}
             />
-          ) : (
+          </TabPanel>
+
+          <TabPanel value="upload">
             <div className="import-grid">
               <section className="import-pane">
                 <h6 className="section-kicker">Upload a confirmation</h6>
@@ -314,8 +301,8 @@ export function Import({
                 <ImportReviewQueue api={api} refreshToken={queueRefresh} />
               </section>
             </div>
-          )}
-        </>
+          </TabPanel>
+        </Tabs>
       )}
     </>
   );

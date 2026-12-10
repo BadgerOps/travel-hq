@@ -154,7 +154,7 @@ describe("Import page", () => {
     expect(await screen.findByLabelText("1 failed")).toBeInTheDocument();
 
     // Switch to the Email extractions tab.
-    await userEvent.click(screen.getByRole("radio", { name: /email extractions/i }));
+    await userEvent.click(screen.getByRole("tab", { name: /email extractions/i }));
     expect(
       await screen.findByText("Fwd: Your Jun-01-2030 Confirmation #TEST000123"),
     ).toBeInTheDocument();
@@ -173,6 +173,9 @@ describe("Import page", () => {
     await userEvent.click(screen.getByRole("button", { name: /all/i }));
     expect(await screen.findByText(/extracted 1 booking/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /review drafts/i }));
-    expect(screen.getByRole("radio", { name: /upload & review/i })).toBeChecked();
+    expect(screen.getByRole("tab", { name: /upload & review/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });
