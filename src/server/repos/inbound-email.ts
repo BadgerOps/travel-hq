@@ -619,6 +619,48 @@ export class InboundEmailRepo extends TenantRepo {
     return row !== null;
   }
 
+  /**
+   * Batched counterpart to `blobReferenced` for the hourly orphan sweep:
+   * checks a page of candidate keys in chunks of 90 bound parameters (staying
+   * below D1's bind-variable ceiling) and returns only keys whose exact
+   * `(household_id, id, raw_r2_key)` triple exists in `inbound_email`.
+   */
+  static async referencedBlobKeys(
+    db: D1Database,
+    candidates: readonly { householdId: string; id: string; key: string }[],
+  ): Promise<Set<string>> {
+    const referenced = new Set<string>();
+    if (candidates.length === 0) return referenced;
+
+    const uniqueKeys = [...new Set(candidates.map((c) => c.key))];
+    const matchedTriples = new Set<string>();
+    const batchSize = 90;
+
+    for (let offset = 0; offset < uniqueKeys.length; offset += batchSize) {
+      const batch = uniqueKeys.slice(offset, offset + batchSize);
+      const placeholders = batch.map(() => "?").join(", ");
+      const { results } = await db
+        .prepare(
+          `SELECT household_id, id, raw_r2_key
+             FROM inbound_email
+            WHERE raw_r2_key IS NOT NULL
+              AND raw_r2_key IN (${placeholders})`,
+        )
+        .bind(...batch)
+        .all<{ household_id: string; id: string; raw_r2_key: string }>();
+      for (const row of results) {
+        matchedTriples.add(`${row.household_id}\0${row.id}\0${row.raw_r2_key}`);
+      }
+    }
+
+    for (const candidate of candidates) {
+      if (matchedTriples.has(`${candidate.householdId}\0${candidate.id}\0${candidate.key}`)) {
+        referenced.add(candidate.key);
+      }
+    }
+    return referenced;
+  }
+
   /** received → extracted. The extractor (#6) calls this on success. */
   async markExtracted(id: string): Promise<InboundEmail> {
     // `return await`, not `return`: transition() can reject synchronously
