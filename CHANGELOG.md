@@ -19,6 +19,8 @@ one this file records.
 
 ## Unreleased
 
+- **Interactive control borders, focus outlines, and mobile focus scrolling now meet WCAG 2.2 AA.** Added a dedicated `--color-control-border` semantic token with at least 3.0:1 contrast against `--color-bg`, `--color-surface`, and `--color-surface-2` in both Light and Dark modes (keeping `--color-divider` subtle for decorative rules), applied it to secondary buttons, form fields, radio buttons, segmented controls, filter/traveler chips, header controls, the Private/Shared switch, and card perk checkboxes; restored native `2px solid var(--color-accent)` focus outlines on form controls for keyboard and Windows Forced Colors Mode visibility; and added mobile `scroll-padding-bottom` so keyboard focus clears `.bottom-tabs`.
+
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

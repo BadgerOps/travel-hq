@@ -75,16 +75,16 @@
 }
 :root[data-theme-mode="light"] .btn-secondary {
   background: var(--color-surface);
-  border-color: color-mix(in srgb, var(--color-text) 18%, transparent);
+  border-color: var(--color-control-border);
 }
 :root[data-theme-mode="light"] .btn-secondary:hover:not(:disabled) {
   background: var(--color-surface-2);
-  border-color: color-mix(in srgb, var(--color-text) 28%, transparent);
+  border-color: var(--color-neutral-400);
 }
 :root[data-theme-mode="light"] .hero-active .btn-secondary,
 :root[data-theme-mode="light"] .hero-idle .btn-secondary {
   background: color-mix(in srgb, var(--color-surface) 84%, transparent);
-  border-color: color-mix(in srgb, var(--color-text) 22%, transparent);
+  border-color: var(--color-control-border);
 }
 :root[data-theme-mode="light"] .card:not(.trip-linter):not(.metric-featured):not(.trip-warnings),
 :root[data-theme-mode="light"] .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
@@ -92,7 +92,7 @@
 }
 :root[data-theme-mode="light"] .household-pill-btn {
   color: var(--color-text);
-  border-color: color-mix(in srgb, var(--color-text) 16%, transparent);
+  border-color: var(--color-control-border);
 }
 :root[data-theme-mode="light"] select.input,
 :root[data-theme-mode="light"] .field select,
@@ -118,11 +118,11 @@
 }
 :root[data-theme-mode="dark"] .btn-secondary {
   background: var(--color-surface);
-  border-color: var(--color-divider);
+  border-color: var(--color-control-border);
 }
 :root[data-theme-mode="dark"] .btn-secondary:hover:not(:disabled) {
   background: var(--color-surface-2);
-  border-color: color-mix(in srgb, var(--color-text) 28%, transparent);
+  border-color: var(--color-neutral-400);
 }
 :root[data-theme-mode="dark"] .card:not(.trip-linter):not(.metric-featured):not(.trip-warnings),
 :root[data-theme-mode="dark"] .booking-row:not(.booking-row--planned):not(.is-shared):not(.is-private) {
@@ -235,7 +235,7 @@
   height: 34px;
   padding: 0;
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-divider);
+  border: 1px solid var(--color-control-border);
   background: var(--color-surface);
   color: var(--color-neutral-300);
   cursor: pointer;

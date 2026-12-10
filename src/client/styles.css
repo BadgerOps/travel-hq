@@ -50,6 +50,7 @@
   --color-accent-2: #a7a1db; /* the machine-derived stand-in follows: same
      hue, same L 0.734, chroma at the same 2:3 proportion it held */
   --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
+  --color-control-border: #9397ab;
 
   /* Tonal ramps — generated in OKLCH on one shared lightness scale, so the
      same step of any role matches the others in visual value. */
@@ -205,7 +206,7 @@ figcaption {
 .btn-primary { color: var(--color-accent); border-color: var(--color-accent); }
 .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
 .btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
-.btn-secondary { border-color: var(--color-divider); }
+.btn-secondary { border-color: var(--color-control-border); }
 .btn-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
 .btn-secondary:active:not(:disabled) { background: color-mix(in srgb, var(--color-text) 14%, transparent); }
 .btn-ghost { color: var(--color-accent); padding-inline: 8px; }
@@ -237,23 +238,24 @@ select.member-role {
   min-height: 38px; padding: 7px 11px; font: inherit;
   font-size: 14px; line-height: 1.3; color: var(--color-text); caret-color: var(--color-accent);
   background: var(--color-surface);
-  border: 1px solid var(--color-divider); border-radius: var(--radius-md);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  border: 1px solid var(--color-control-border); border-radius: var(--radius-md);
+  transition: border-color 0.14s ease;
 }
 .input:hover,
 .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
 .field select:hover,
 .field textarea:hover,
 select.member-role:hover {
-  border-color: color-mix(in srgb, var(--color-text) 42%, transparent);
+  border-color: var(--color-neutral-400);
 }
 .input:focus-visible,
 .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus-visible,
 .field select:focus-visible,
 .field textarea:focus-visible,
 select.member-role:focus-visible {
-  border-color: var(--color-accent); outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  border-color: var(--color-accent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 textarea.input,
 .field textarea { min-height: 90px; resize: vertical; }
@@ -294,7 +296,7 @@ select.member-role option {
 }
 .radio .dot {
   width: 16px; height: 16px; flex: none; border-radius: 50%;
-  border: 1.5px solid var(--color-divider);
+  border: 1.5px solid var(--color-control-border);
 }
 .radio:hover .dot { border-color: var(--color-accent); }
 .radio input:checked + .dot {
@@ -305,7 +307,7 @@ select.member-role option {
 .seg {
   display: inline-flex; overflow: hidden;
   background: var(--color-surface);
-  border: 1px solid var(--color-divider); border-radius: var(--radius-md);
+  border: 1px solid var(--color-control-border); border-radius: var(--radius-md);
   /* five trip-detail tabs overflow a 375px viewport; scroll inside the
      control instead of pushing the page wide */
   max-width: 100%; overflow-x: auto;
@@ -317,7 +319,7 @@ select.member-role option {
      the .seg container scrolls horizontally instead. */
   white-space: nowrap;
 }
-.seg-opt + .seg-opt { border-left: 1px solid var(--color-divider); }
+.seg-opt + .seg-opt { border-left: 1px solid var(--color-control-border); }
 .seg.seg-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -328,10 +330,10 @@ select.member-role option {
   border-left: none;
 }
 .seg.seg-grid .seg-opt:nth-child(even) {
-  border-left: 1px solid var(--color-divider);
+  border-left: 1px solid var(--color-control-border);
 }
 .seg.seg-grid .seg-opt:nth-child(n + 3) {
-  border-top: 1px solid var(--color-divider);
+  border-top: 1px solid var(--color-control-border);
 }
 .seg-opt:has(input:checked) {
   color: var(--color-accent);
@@ -681,7 +683,7 @@ select.member-role option {
 .household-pill-btn {
   display: inline-flex; align-items: center; gap: 6px; max-width: 220px;
   padding: 4px 9px 4px 9px; border-radius: 999px;
-  background: var(--color-surface); border: 1px solid var(--color-divider);
+  background: var(--color-surface); border: 1px solid var(--color-control-border);
   color: var(--color-neutral-200); font: inherit; font-size: 12px; cursor: pointer;
   transition: border-color .12s ease;
 }
@@ -946,7 +948,7 @@ select.member-role option {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 12px; font-size: 12px; cursor: pointer;
   border-radius: calc(var(--radius-md) * 0.75);
-  border: 1px solid var(--color-divider); color: var(--color-neutral-400);
+  border: 1px solid var(--color-control-border); color: var(--color-neutral-400);
   background: transparent; font-family: inherit;
 }
 .chip-toggle[aria-pressed="true"], .chip-toggle.is-on {
@@ -972,6 +974,10 @@ select.member-role option {
 .bottom-tabs { display: none; }
 
 @media (max-width: 760px) {
+  html {
+    scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
   /* header collapses to brand + avatar — direct children only, so the
      account-menu links (nested in .nav-user-wrap) stay visible */
   .top-nav > a:not(.nav-brand), .top-nav > .btn { display: none; }
