@@ -5,7 +5,7 @@ import { memoryLocation } from "wouter/memory-location";
 import { AppRoutes } from "../../../src/client/routes.js";
 
 describe("Cards & Points Optimizer Coming Soon route", () => {
-  it("renders the Coming Soon page at /cards with a link back to Trips", () => {
+  it("renders the Coming Soon page at /cards with a link back to Trips", async () => {
     const { hook } = memoryLocation({ path: "/cards" });
     render(
       <Router hook={hook}>
@@ -13,7 +13,7 @@ describe("Cards & Points Optimizer Coming Soon route", () => {
       </Router>,
     );
 
-    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+    expect(await screen.findByText("Coming soon", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Cards & Points Optimizer" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Back to Trips/ })).toHaveAttribute("href", "/trips");
     expect(screen.getByText("Credit card perks & expiring credits")).toBeInTheDocument();

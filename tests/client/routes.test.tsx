@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { AppRoutes } from "../../src/client/routes.js";
 import { Shell } from "../../src/client/components/Shell.js";
+import { ChunkErrorBoundary } from "../../src/client/components/ChunkErrorBoundary.js";
 import { api } from "../../src/client/api/client.js";
 
 // Every page under AppRoutes fetches on mount. Nothing here asserts on what
@@ -19,6 +21,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+function Boom(): never {
+  throw new Error("Failed to fetch dynamically imported module");
+}
 
 function renderAt(path: string) {
   const { hook, history } = memoryLocation({ path, record: true });
@@ -48,7 +54,7 @@ describe("routes", () => {
     // would be asserting the test double's behaviour, not the app's.
   });
 
-  it("routes /me and /audit rather than falling through to Not found", () => {
+  it("routes /me and /audit rather than falling through to Not found", async () => {
     const { unmount } = render(
       <Router hook={memoryLocation({ path: "/me" }).hook}>
         <AppRoutes />
@@ -62,7 +68,9 @@ describe("routes", () => {
         <AppRoutes />
       </Router>,
     );
-    expect(screen.getByRole("heading", { name: "Activity" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Activity" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("still answers an unknown path with Not found", () => {
@@ -70,13 +78,13 @@ describe("routes", () => {
     expect(screen.getByText("Not found")).toBeInTheDocument();
   });
 
-  it("routes /trip-invite to the household trip invite landing (#96)", () => {
+  it("routes /trip-invite to the household trip invite landing (#96)", async () => {
     render(
       <Router hook={memoryLocation({ path: "/trip-invite" }).hook}>
         <AppRoutes tripInviteToken={null} />
       </Router>,
     );
-    expect(screen.getByText("Trip invite link incomplete")).toBeInTheDocument();
+    expect(await screen.findByText("Trip invite link incomplete")).toBeInTheDocument();
     expect(screen.queryByText("Not found")).toBeNull();
   });
 
@@ -105,12 +113,18 @@ describe("routes", () => {
           <AppRoutes tripInviteToken={null} />
         </Router>,
       );
-      await waitFor(() => {
-        expect(document.title).toBe(expectedTitle);
-      });
-      await waitFor(() => {
-        expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-      });
+      await waitFor(
+        () => {
+          expect(document.title).toBe(expectedTitle);
+        },
+        { timeout: 5000 },
+      );
+      await waitFor(
+        () => {
+          expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+        },
+        { timeout: 5000 },
+      );
       unmount();
     }
   });
@@ -131,13 +145,16 @@ describe("routes", () => {
     vi.spyOn(api.trips, "bookings").mockResolvedValue([]);
 
     renderAt("/trips/tokyo-1");
-    await waitFor(() => {
-      expect(document.title).toBe("Tokyo · Travel HQ");
-    });
+    await waitFor(
+      () => {
+        expect(document.title).toBe("Tokyo · Travel HQ");
+      },
+      { timeout: 5000 },
+    );
     expect(screen.getByRole("heading", { level: 1, name: "Tokyo" })).toBeInTheDocument();
   });
 
-  it("renders a single main landmark with no nested main on /trip-invite inside Shell", () => {
+  it("renders a single main landmark with no nested main on /trip-invite inside Shell", async () => {
     render(
       <Router hook={memoryLocation({ path: "/trip-invite" }).hook}>
         <Shell>
@@ -149,7 +166,37 @@ describe("routes", () => {
     expect(mains).toHaveLength(1);
     expect(mains[0]).toHaveAttribute("id", "main-content");
     expect(
-      screen.getByRole("heading", { level: 1, name: "Trip invite link incomplete" }),
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Trip invite link incomplete" },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
+  });
+
+  it("shows a reload prompt when a lazy chunk fails to load and resets on route change", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onReload = vi.fn();
+
+    try {
+      const { rerender } = render(
+        <ChunkErrorBoundary resetKey="/broken" onReload={onReload}>
+          <Boom />
+        </ChunkErrorBoundary>,
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load/i);
+      await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+      expect(onReload).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <ChunkErrorBoundary resetKey="/recovered" onReload={onReload}>
+          <p>Recovered view</p>
+        </ChunkErrorBoundary>,
+      );
+      expect(screen.getByText("Recovered view")).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
