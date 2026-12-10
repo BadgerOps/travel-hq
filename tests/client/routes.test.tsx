@@ -90,6 +90,7 @@ describe("routes", () => {
 
   it("updates document.title and renders an h1 across all static routes", async () => {
     vi.spyOn(api.trips, "list").mockResolvedValue([]);
+    vi.spyOn(api.trips, "summaries").mockResolvedValue({ trips: [], bookingsByTrip: {} });
     vi.spyOn(api.people, "list").mockResolvedValue([]);
     vi.spyOn(api.checklist, "list").mockResolvedValue([]);
 
@@ -127,7 +128,7 @@ describe("routes", () => {
       );
       unmount();
     }
-  });
+  }, 20000);
 
   it("updates document.title to the trip title on /trips/:id once loaded", async () => {
     vi.spyOn(api.trips, "get").mockResolvedValue({

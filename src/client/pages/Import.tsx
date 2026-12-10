@@ -232,7 +232,8 @@ export function Import({
                     <button
                       type="button"
                       className="import-dropzone is-locked"
-                      aria-label="Itinerary file — requires Family Pro"
+                      aria-labelledby={dropzoneTitleId}
+                      aria-describedby={dropzoneHintId}
                       data-testid="import-dropzone-locked"
                       onClick={() => openUpgradeModal("email_import")}
                       onDragOver={(event) => event.preventDefault()}
@@ -242,8 +243,10 @@ export function Import({
                       }}
                     >
                       <FileArrowUp size={26} aria-hidden="true" className="dz-icon" />
-                      <strong className="dz-title">Drop a confirmation here, or browse</strong>
-                      <span className="dz-hint">
+                      <strong id={dropzoneTitleId} className="dz-title">
+                        Drop a confirmation here, or browse
+                      </strong>
+                      <span id={dropzoneHintId} className="dz-hint">
                         Family Pro unlocks PDF &amp; EML itinerary imports
                       </span>
                     </button>

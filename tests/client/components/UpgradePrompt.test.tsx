@@ -237,7 +237,7 @@ describe("UpgradePrompt and inline Freemium gating", () => {
       },
     };
     wrap(<Import api={api as never} />, "owner", api);
-    const input = await screen.findByLabelText("Itinerary file");
+    const input = await screen.findByLabelText("Drop a confirmation here, or browse");
     const pdf = new File(["%PDF-1.4"], "flight.pdf", { type: "application/pdf" });
     await userEvent.upload(input, pdf);
     await userEvent.click(screen.getByRole("button", { name: /Import file/ }));

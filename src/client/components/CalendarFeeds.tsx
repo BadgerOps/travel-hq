@@ -4,6 +4,7 @@ import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
 import { CalendarBlank, Check, Copy, EyeSlash, Plus, Warning } from "@phosphor-icons/react";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 import { useAnnounce } from "./LiveAnnouncer.js";
+import { SrOnly } from "./SrOnly.js";
 export function CalendarFeeds({
   api = defaultApi,
   canWrite = true,
@@ -137,7 +138,6 @@ export function CalendarFeeds({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              aria-label="Copy URL"
               onClick={() => {
                 void navigator.clipboard
                   .writeText(url)
@@ -153,7 +153,14 @@ export function CalendarFeeds({
               ) : (
                 <Copy size={13} aria-hidden="true" />
               )}
-              {copied ? "Copied" : "Copy URL"}
+              {copied ? (
+                <>
+                  <span aria-hidden="true">Copied</span>
+                  <SrOnly>Copy URL</SrOnly>
+                </>
+              ) : (
+                "Copy URL"
+              )}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUrl("")}>
               <EyeSlash size={13} aria-hidden="true" /> Hide URL

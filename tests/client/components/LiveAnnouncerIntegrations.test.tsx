@@ -13,6 +13,7 @@ import { Home } from "../../../src/client/pages/Home.js";
 import { Settings } from "../../../src/client/pages/Settings.js";
 import { createApi } from "../../../src/client/api/client.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
+import { markOnline } from "../../../src/client/lib/connectivity.js";
 import type { DecisionGroup } from "../../../src/server/repos/decision.js";
 
 function politeRegion(): HTMLElement {
@@ -23,6 +24,7 @@ function politeRegion(): HTMLElement {
 
 describe("LiveAnnouncer and StatusMessage integrations", () => {
   afterEach(() => {
+    markOnline();
     vi.restoreAllMocks();
   });
 
@@ -303,7 +305,10 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
 
   it("Home exposes role='status' while loading and role='alert' on error", async () => {
     const pendingApi = {
-      trips: { list: vi.fn(() => new Promise(() => {})) },
+      trips: {
+        list: vi.fn(() => new Promise(() => {})),
+        summaries: vi.fn(() => new Promise(() => {})),
+      },
       people: { list: vi.fn(() => new Promise(() => {})) },
       imports: { list: vi.fn(async () => []) },
     };
@@ -314,6 +319,9 @@ describe("LiveAnnouncer and StatusMessage integrations", () => {
     const failingApi = {
       trips: {
         list: vi.fn(async () => {
+          throw new Error("Network down");
+        }),
+        summaries: vi.fn(async () => {
           throw new Error("Network down");
         }),
       },

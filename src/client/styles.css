@@ -231,19 +231,19 @@ figure {
 /* Decoupled typography utilities so semantic heading levels (h1–h6) do not
    dictate visual font size (WCAG 2.2 G140). */
 .heading-page {
-  font-size: 25px;
+  font-size: var(--text-3xl);
 }
 .heading-banner {
-  font-size: 32px;
+  font-size: var(--text-4xl);
 }
 .heading-section {
-  font-size: 20px;
+  font-size: var(--text-2xl);
 }
 .heading-subsection {
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 .heading-kicker {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--color-neutral-400);
@@ -308,7 +308,7 @@ figcaption {
   color: var(--color-text);
   border: 2px solid var(--color-accent);
   box-shadow: var(--shadow-md);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   text-decoration: none;
 }
@@ -1174,7 +1174,7 @@ select.member-role option {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .upgrade-modal-close {
@@ -1189,7 +1189,7 @@ select.member-role option {
 .upgrade-modal-title {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: 23px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -1197,7 +1197,7 @@ select.member-role option {
 }
 .upgrade-modal-subtitle {
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--color-neutral-400);
 }
@@ -1220,16 +1220,16 @@ select.member-role option {
   color: var(--color-text);
 }
 .upgrade-modal-price strong {
-  font-size: 21px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .upgrade-modal-price span {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--color-neutral-400);
 }
 .upgrade-modal-price-meta {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--color-neutral-400);
 }
@@ -1239,7 +1239,7 @@ select.member-role option {
   padding: 0;
   display: grid;
   gap: 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.45;
   color: var(--color-text);
 }
@@ -1255,7 +1255,7 @@ select.member-role option {
 }
 .upgrade-modal-error {
   margin: 14px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .upgrade-modal-actions {
   margin-top: 24px;
@@ -1274,13 +1274,13 @@ select.member-role option {
 .upgrade-modal-owner-note {
   margin: 0;
   flex: 1 1 220px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-neutral-400);
 }
 .upgrade-modal-return-note {
   margin: 14px 0 0;
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--color-neutral-400);
 }
 @media (max-width: 520px) {
@@ -1288,7 +1288,7 @@ select.member-role option {
     padding: 20px;
   }
   .upgrade-modal-title {
-    font-size: 20px;
+    font-size: var(--text-2xl);
   }
 }
 
@@ -1296,7 +1296,7 @@ select.member-role option {
 .billing-return-banner {
   border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .billing-return-banner--activated {
   background: color-mix(in srgb, var(--color-ok) 14%, var(--color-surface));
@@ -1405,7 +1405,7 @@ select.member-role option {
   gap: 8px;
   width: 100%;
   padding: 8px 28px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.3;
   background: var(--color-warn-bg);
