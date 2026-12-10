@@ -1,6 +1,6 @@
-/* Signed-out screens (sign in, sign up, verify, reset). Built from the same
-   tokens, buttons, fields and cards as the app; the hero reuses the active
-   theme's hero gradient (--theme-hero-bg) and the LED-matrix dot texture. */
+/* Signed-out screens (sign in, sign up, email code, magic link, verify, reset).
+   Built from the same tokens, buttons, fields and cards as the app; the hero
+   reuses the active theme's hero gradient (--theme-hero-bg) and dot texture. */
 
 .auth-page {
   min-height: 100vh;
@@ -12,6 +12,11 @@
 
 .auth-topbar {
   gap: 12px;
+}
+.auth-header-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .auth-brand {
   display: inline-flex;
@@ -105,9 +110,10 @@
   padding: 28px;
   box-shadow: var(--shadow-md);
 }
-.auth-card h2 {
+.auth-card-title {
   margin: 0;
   font-size: var(--text-3xl);
+  line-height: 1.2;
 }
 .auth-sub {
   margin: 6px 0 0;
@@ -118,6 +124,26 @@
   font-weight: 500;
 }
 
+.auth-quick-methods {
+  display: grid;
+  gap: 10px;
+}
+
+.auth-mode-seg {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.auth-mode-seg .seg-opt {
+  justify-content: center;
+  gap: 6px;
+}
+.auth-mode-note {
+  margin: -2px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
 .auth-form {
   display: flex;
   flex-direction: column;
@@ -126,9 +152,38 @@
 .auth-wide {
   width: 100%;
   min-height: 44px;
+  justify-content: center;
 }
 .auth-cta {
   margin-top: 2px;
+}
+
+.auth-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.auth-password-wrap input {
+  width: 100%;
+  padding-right: 40px;
+}
+.auth-password-toggle {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.auth-password-toggle:hover {
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 
 .auth-label-row {
@@ -204,6 +259,9 @@
 }
 
 .auth-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
   font-size: var(--text-2xl) !important;
   font-weight: 500;
   letter-spacing: 0.3em;
@@ -258,7 +316,7 @@
   border: 1px solid color-mix(in srgb, var(--color-ok) 32%, transparent);
 }
 
-.auth-intro h2 {
+.auth-intro .auth-card-title {
   margin: 0 0 6px;
 }
 .auth-intro p {

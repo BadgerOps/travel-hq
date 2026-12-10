@@ -309,6 +309,7 @@ describe("architecture", () => {
       join("routes", "local-auth.ts"),
       join("routes", "account-security.ts"),
       join("local-auth", "password.ts"),
+      join("local-auth", "webauthn.ts"),
     ]) {
       expect(isAllowed(rel), rel).toBe(false);
       const stripped = stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"));
@@ -342,16 +343,24 @@ describe("architecture", () => {
    * Local sign-in: an emailed code is a short-lived bearer secret and a
    * password is a long-lived one. Neither may ever be stored as typed.
    */
-  it("stores email codes and passwords only as hashes", () => {
+  it("stores email codes, magic tokens, WebAuthn challenges, and passwords only as hashes", () => {
     const migration = readFileSync(
       join(REPO_ROOT, "migrations", "0032_local_password_auth.sql"),
       "utf8",
     );
     expect(migration).toMatch(/code_hash\s+TEXT NOT NULL/);
-    expect(migration).not.toMatch(/^\s*(code|password)\s+TEXT/m);
-    const challenges = stripComments(readFileSync(join(SERVER_ROOT, "repos", "email-challenge.ts"), "utf8"));
+    expect(migration).toMatch(/magic_token_hash\s+TEXT UNIQUE/);
+    expect(migration).toMatch(/challenge_hash\s+TEXT NOT NULL UNIQUE/);
+    expect(migration).not.toMatch(/^\s*(code|password|magic_token|challenge)\s+TEXT/m);
+    const challenges = stripComments(
+      readFileSync(join(SERVER_ROOT, "repos", "email-challenge.ts"), "utf8"),
+    );
     expect(challenges).toContain("sha256Hex(");
-    const routes = stripComments(readFileSync(join(SERVER_ROOT, "routes", "local-auth.ts"), "utf8"));
+    const passkeys = stripComments(readFileSync(join(SERVER_ROOT, "repos", "passkey.ts"), "utf8"));
+    expect(passkeys).toContain("sha256Hex(");
+    const routes = stripComments(
+      readFileSync(join(SERVER_ROOT, "routes", "local-auth.ts"), "utf8"),
+    );
     // Every password the routes persist goes through the KDF first.
     expect(routes).toContain("hashPassword(");
     expect(routes).not.toMatch(/passwordHash:\s*input\.data\.password\b/);

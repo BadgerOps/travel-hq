@@ -231,7 +231,8 @@ export function loggablePath(pathname: string): string {
   if (pathname.startsWith("/api/calendar/")) return "/api/calendar/[redacted].ics";
   return pathname
     .replace(/^\/invite\/[^/]*/, "/invite/:token")
-    .replace(/^\/trip-invite\/[^/]*/, "/trip-invite/:token");
+    .replace(/^\/trip-invite\/[^/]*/, "/trip-invite/:token")
+    .replace(/^\/magic-signin\/[^/]*/, "/magic-signin/:token");
 }
 
 /**

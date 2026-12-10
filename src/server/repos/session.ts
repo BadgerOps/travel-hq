@@ -15,7 +15,7 @@ import { isThemeId, type ThemeId } from "../../shared/themes.js";
  */
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type SessionMethod = "google" | "password";
+export type SessionMethod = "google" | "password" | "email_code" | "passkey";
 
 export type SessionSummary = {
   id: string;
@@ -115,7 +115,13 @@ export class SessionStore {
       .all<{ id: string; method: string | null; user_agent: string | null; created_at: string }>();
     return results.map((r) => ({
       id: r.id,
-      method: r.method === "google" || r.method === "password" ? r.method : null,
+      method:
+        r.method === "google" ||
+        r.method === "password" ||
+        r.method === "email_code" ||
+        r.method === "passkey"
+          ? r.method
+          : null,
       device: r.user_agent,
       createdAt: r.created_at,
     }));

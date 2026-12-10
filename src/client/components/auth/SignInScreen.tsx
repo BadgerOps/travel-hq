@@ -1,20 +1,39 @@
-import { useState, type FormEvent, type ReactNode } from "react";
-import { Check, EnvelopeSimple, GoogleLogo, Moon, PaperPlaneTilt, Sun } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Check,
+  EnvelopeSimple,
+  Eye,
+  EyeSlash,
+  Fingerprint,
+  GoogleLogo,
+  LockSimple,
+  Moon,
+  PaperPlaneTilt,
+  Sparkle,
+  Sun,
+} from "@phosphor-icons/react";
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import type { SignInMethods } from "../../api/client.js";
 import { applyTheme, useTheme } from "../../lib/theme.js";
 import { errorMessage } from "../../lib/errors.js";
+import {
+  passkeyErrorMessage,
+  startPasskeyAuthentication,
+  supportsConditionalPasskeys,
+  supportsPasskeys,
+} from "../../lib/webauthn.js";
 import "./auth.css";
 
 /**
- * Travel HQ's own sign-in screens (Option A): Google, or email + password,
- * with sign-up, email verification and password reset. Rendered by AuthGate
- * when signed out, and by the /invite page with the invite's token.
+ * Travel HQ's own sign-in screens: Google, passkeys (Face ID / Touch ID /
+ * security keys + Conditional UI autofill), one-time email magic link & 6-digit
+ * OTP, and email + password. Rendered by AuthGate when signed out, and by the
+ * /invite page with the invite's token.
  *
  * Every successful step answers `{ next }` and the browser does a full
  * navigation there, so the app boots fresh with the new session cookie.
  */
-export type AuthView = "signin" | "signup" | "verify" | "forgot" | "reset";
+export type AuthView = "signin" | "signup" | "verify" | "email-code" | "forgot" | "reset";
 
 export const SIGNUP_PATH = "/signup";
 export const FORGOT_PASSWORD_PATH = "/forgot-password";
@@ -29,7 +48,9 @@ export function initialAuthView(pathname: string): AuthView {
 }
 
 /** Where to go after signing in: back to the page that needed it, never to an auth screen. */
-export function returnPath(loc: Pick<Location, "pathname" | "search" | "hash"> = window.location): string {
+export function returnPath(
+  loc: Pick<Location, "pathname" | "search" | "hash"> = window.location,
+): string {
   if (AUTH_PATHS.has(loc.pathname)) return "/";
   return `${loc.pathname}${loc.search}${loc.hash}`;
 }
@@ -60,13 +81,85 @@ export function SignInScreen({
   navigate?: (url: string) => void;
 }) {
   const passwordOn = methods.password;
+  const emailCodeOn = methods.emailCode ?? methods.password;
+  const passkeyOn = (methods.passkey ?? (methods.google || methods.password)) && supportsPasskeys();
   const [view, setView] = useState<AuthView>(passwordOn ? initialView : "signin");
   const [email, setEmail] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const conditionalAbortRef = useRef<AbortController | null>(null);
 
   function go(nextView: AuthView, message: string | null = null) {
     setNotice(message);
+    setPasskeyError(null);
     setView(nextView);
+  }
+
+  // Silent Conditional UI passkey autofill when on the sign-in screen:
+  // browsers that support it surface the user's saved passkey right in the
+  // email input's autofill sheet without popping up a modal.
+  useEffect(() => {
+    if (!passkeyOn || view !== "signin" || !api.auth.passkeyOptions || !api.auth.verifyPasskey) {
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    conditionalAbortRef.current = controller;
+
+    void (async () => {
+      if (!(await supportsConditionalPasskeys()) || cancelled) return;
+      try {
+        const { challengeId, options } = await api.auth.passkeyOptions({
+          ...(invite ? { invite } : {}),
+        });
+        if (cancelled) return;
+        const credential = await startPasskeyAuthentication(options, {
+          conditional: true,
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        setPasskeyBusy(true);
+        const result = await api.auth.verifyPasskey({ challengeId, credential, next });
+        if (!cancelled) navigate(result.next);
+      } catch {
+        // Conditional prompts are purely opportunistic; ignore aborts/dismissals.
+      } finally {
+        if (!cancelled) setPasskeyBusy(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (conditionalAbortRef.current === controller) conditionalAbortRef.current = null;
+    };
+  }, [api, invite, navigate, next, passkeyOn, view]);
+
+  async function signInWithPasskey() {
+    if (!api.auth.passkeyOptions || !api.auth.verifyPasskey) return;
+    // Cancel any pending conditional request before starting a modal ceremony.
+    conditionalAbortRef.current?.abort();
+    conditionalAbortRef.current = null;
+    setPasskeyBusy(true);
+    setPasskeyError(null);
+    try {
+      const { challengeId, options } = await api.auth.passkeyOptions({
+        ...(invite ? { invite } : {}),
+      });
+      const credential = await startPasskeyAuthentication(options);
+      const result = await api.auth.verifyPasskey({ challengeId, credential, next });
+      navigate(result.next);
+    } catch (err) {
+      const friendly = passkeyErrorMessage(err);
+      if (friendly) setPasskeyError(friendly);
+      else if (err instanceof DOMException && err.name === "AbortError") {
+        // User aborted silently.
+      } else {
+        setPasskeyError(failure(err));
+      }
+      setPasskeyBusy(false);
+    }
   }
 
   const google = methods.google ? (
@@ -79,13 +172,34 @@ export function SignInScreen({
     />
   ) : null;
 
+  const passkeyButton =
+    passkeyOn && view === "signin" ? (
+      <button
+        type="button"
+        className="btn btn-secondary auth-wide"
+        disabled={passkeyBusy}
+        onClick={() => void signInWithPasskey()}
+      >
+        <Fingerprint size={18} weight="bold" aria-hidden="true" />
+        {passkeyBusy ? "Waiting for passkey…" : "Sign in with a passkey"}
+      </button>
+    ) : null;
+
+  const showHero = view === "signin" && !intro;
+  const cardHeadingIsH1 = !showHero && !intro;
+
   let card: ReactNode;
   switch (view) {
     case "signin":
       card = (
         <SignInCard
           google={google}
+          passkeyButton={passkeyButton}
+          passkeyError={passkeyError}
           passwordOn={passwordOn}
+          emailCodeOn={emailCodeOn}
+          passkeyOn={passkeyOn}
+          headingIsH1={cardHeadingIsH1}
           email={email}
           setEmail={setEmail}
           invite={invite}
@@ -99,25 +213,77 @@ export function SignInScreen({
       break;
     case "signup":
       card = (
-        <SignUpCard google={google} email={email} setEmail={setEmail} invite={invite} api={api} go={go} />
+        <SignUpCard
+          google={google}
+          emailCodeOn={emailCodeOn}
+          headingIsH1={cardHeadingIsH1}
+          email={email}
+          setEmail={setEmail}
+          invite={invite}
+          next={next}
+          api={api}
+          go={go}
+        />
       );
       break;
     case "verify":
-      card = <VerifyCard email={email} next={next} notice={notice} api={api} navigate={navigate} go={go} />;
+      card = (
+        <VerifyCard
+          headingIsH1={cardHeadingIsH1}
+          email={email}
+          next={next}
+          notice={notice}
+          api={api}
+          navigate={navigate}
+          go={go}
+        />
+      );
+      break;
+    case "email-code":
+      card = (
+        <EmailCodeVerifyCard
+          headingIsH1={cardHeadingIsH1}
+          email={email}
+          invite={invite}
+          next={next}
+          notice={notice}
+          api={api}
+          navigate={navigate}
+          go={go}
+        />
+      );
       break;
     case "forgot":
-      card = <ForgotCard email={email} setEmail={setEmail} api={api} go={go} />;
+      card = (
+        <ForgotCard
+          headingIsH1={cardHeadingIsH1}
+          email={email}
+          setEmail={setEmail}
+          api={api}
+          go={go}
+        />
+      );
       break;
     case "reset":
-      card = <ResetCard email={email} next={next} notice={notice} api={api} navigate={navigate} go={go} />;
+      card = (
+        <ResetCard
+          headingIsH1={cardHeadingIsH1}
+          email={email}
+          next={next}
+          notice={notice}
+          api={api}
+          navigate={navigate}
+          go={go}
+        />
+      );
       break;
   }
 
   return (
     <div className="auth-page">
       <AuthHeader passwordOn={passwordOn} view={view} go={go} />
-      <main className={view === "signin" && !intro ? "auth-main auth-main--hero" : "auth-main"}>
-        {view === "signin" && !intro && <AuthHero passwordOn={passwordOn} />}
+      <main className={showHero ? "auth-main auth-main--hero" : "auth-main"}>
+        {showHero && <AuthHero passwordOn={passwordOn} passkeyOn={passkeyOn} />}
         <div className="auth-column">
           {intro}
           {card}
@@ -129,11 +295,39 @@ export function SignInScreen({
 
 // ------------------------------------------------------------------ chrome
 
-function AuthHeader({ passwordOn, view, go }: { passwordOn: boolean; view: AuthView; go: (v: AuthView) => void }) {
+function CardHeading({
+  id,
+  asH1,
+  children,
+}: {
+  id: string;
+  asH1: boolean;
+  children: ReactNode;
+}) {
+  return asH1 ? (
+    <h1 id={id} className="auth-card-title">
+      {children}
+    </h1>
+  ) : (
+    <h2 id={id} className="auth-card-title">
+      {children}
+    </h2>
+  );
+}
+
+function AuthHeader({
+  passwordOn,
+  view,
+  go,
+}: {
+  passwordOn: boolean;
+  view: AuthView;
+  go: (v: AuthView) => void;
+}) {
   const themeId = useTheme();
   const nextTheme = themeId === "dark" ? "light" : "dark";
   return (
-    <nav className="top-nav auth-topbar" aria-label="Account">
+    <header className="top-nav auth-topbar">
       <span className="nav-brand auth-brand">
         <PaperPlaneTilt size={20} color="var(--color-accent)" aria-hidden="true" />
         <span>Travel HQ</span>
@@ -147,41 +341,55 @@ function AuthHeader({ passwordOn, view, go }: { passwordOn: boolean; view: AuthV
         {themeId === "dark" ? <Sun size={16} /> : <Moon size={16} />}
       </button>
       {passwordOn && (
-        <>
-          <button type="button" className="btn btn-ghost" aria-pressed={view === "signin"} onClick={() => go("signin")}>
+        <nav className="auth-header-nav" aria-label="Account">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-pressed={view === "signin" || view === "email-code"}
+            onClick={() => go("signin")}
+          >
             Sign in
           </button>
-          <button type="button" className="btn btn-primary" aria-pressed={view === "signup"} onClick={() => go("signup")}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            aria-pressed={view === "signup" || view === "verify"}
+            onClick={() => go("signup")}
+          >
             Sign up
           </button>
-        </>
+        </nav>
       )}
-    </nav>
+    </header>
   );
 }
 
-function AuthHero({ passwordOn }: { passwordOn: boolean }) {
+function AuthHero({ passwordOn, passkeyOn }: { passwordOn: boolean; passkeyOn: boolean }) {
   return (
     <section className="auth-hero" aria-label="About Travel HQ">
       <span className="card-kicker">For households that travel together</span>
       <h1>Every booking for the household, in one trip plan.</h1>
       <p>
-        Forward confirmation emails, see who is travelling when, and keep checklists in step — for everyone you plan
-        with.
+        Forward confirmation emails, see who is travelling when, and keep checklists in step — for
+        everyone you plan with.
       </p>
       <ul className="auth-points">
         <li>
           <Check size={16} weight="bold" aria-hidden="true" />
-          {passwordOn ? "Sign in with Google, or with your email and a password" : "Sign in with Google"}
+          {passwordOn
+            ? passkeyOn
+              ? "Sign in with a passkey, one-time email link, Google, or a password"
+              : "Sign in with Google, a one-time email link, or your password"
+            : "Sign in with Google"}
         </li>
         <li>
           <Check size={16} weight="bold" aria-hidden="true" />
-          Join a household from an invite link
+          Join a household directly from an invite link
         </li>
         {passwordOn && (
           <li>
             <Check size={16} weight="bold" aria-hidden="true" />
-            Add or remove sign-in methods any time in Settings
+            Manage passkeys, passwords, and active devices anytime under You
           </li>
         )}
       </ul>
@@ -231,7 +439,12 @@ function GoogleButton({
   }
   return (
     <>
-      <button type="button" className="btn btn-secondary auth-wide" disabled={busy} onClick={() => void start()}>
+      <button
+        type="button"
+        className="btn btn-secondary auth-wide"
+        disabled={busy}
+        onClick={() => void start()}
+      >
         <GoogleLogo size={17} weight="bold" aria-hidden="true" />
         {label}
       </button>
@@ -241,6 +454,47 @@ function GoogleButton({
         </p>
       )}
     </>
+  );
+}
+
+function PasswordInput({
+  id,
+  value,
+  onChange,
+  autoComplete,
+  ariaDescribedBy,
+  maxLength = 256,
+}: {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  ariaDescribedBy?: string;
+  maxLength?: number;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="auth-password-wrap">
+      <input
+        id={id}
+        type={shown ? "text" : "password"}
+        autoComplete={autoComplete}
+        required
+        maxLength={maxLength}
+        aria-describedby={ariaDescribedBy}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <button
+        type="button"
+        className="auth-password-toggle"
+        aria-label={shown ? "Hide password" : "Show password"}
+        aria-pressed={shown}
+        onClick={() => setShown((s) => !s)}
+      >
+        {shown ? <EyeSlash size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+      </button>
+    </div>
   );
 }
 
@@ -297,7 +551,12 @@ type Go = (view: AuthView, message?: string | null) => void;
 
 function SignInCard({
   google,
+  passkeyButton,
+  passkeyError,
   passwordOn,
+  emailCodeOn,
+  passkeyOn,
+  headingIsH1,
   email,
   setEmail,
   invite,
@@ -308,7 +567,12 @@ function SignInCard({
   go,
 }: {
   google: ReactNode;
+  passkeyButton: ReactNode;
+  passkeyError: string | null;
   passwordOn: boolean;
+  emailCodeOn: boolean;
+  passkeyOn: boolean;
+  headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
   invite?: string;
@@ -318,10 +582,11 @@ function SignInCard({
   navigate: (url: string) => void;
   go: Go;
 }) {
+  const [mode, setMode] = useState<"password" | "code">("password");
   const [password, setPassword] = useState("");
-  const { busy, error, run } = useSubmit();
+  const { busy, error, run, setError } = useSubmit();
 
-  function submit(e: FormEvent) {
+  function submitPassword(e: FormEvent) {
     e.preventDefault();
     void run(async () => {
       const result = await api.auth.login({ email, password, next, ...(invite ? { invite } : {}) });
@@ -329,48 +594,126 @@ function SignInCard({
     });
   }
 
+  function submitEmailCode(e: FormEvent) {
+    e.preventDefault();
+    void run(async () => {
+      const result = await api.auth.startEmailCode({
+        email,
+        next,
+        ...(invite ? { invite } : {}),
+      });
+      setEmail(result.email);
+      go("email-code");
+    });
+  }
+
+  const hasQuickMethods = Boolean(google || passkeyButton);
+
   return (
     <section className="card auth-card" aria-labelledby="auth-signin-h">
-      <h2 id="auth-signin-h">Sign in</h2>
+      <CardHeading id="auth-signin-h" asH1={headingIsH1}>
+        Sign in
+      </CardHeading>
       <Notice message={notice} />
-      {google}
+      {hasQuickMethods && (
+        <div className="auth-quick-methods">
+          {google}
+          {passkeyButton}
+        </div>
+      )}
+      <Alert message={passkeyError} />
       {passwordOn && (
         <>
-          {google && <Divider>or use your email</Divider>}
-          <form className="auth-form" onSubmit={submit}>
-            <label className="field">
-              <span>Email</span>
-              <input
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </label>
-            {/* A div, not a <label>: the reset button must not sit inside the input's label. */}
-            <div className="field">
-              <div className="auth-label-row">
-                <label htmlFor="auth-signin-password">Password</label>
-                <button type="button" className="auth-link auth-link-sm" onClick={() => go("forgot")}>
-                  Forgot password?
-                </button>
-              </div>
-              <input
-                id="auth-signin-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+          {hasQuickMethods && <Divider>or use your email</Divider>}
+          {emailCodeOn && (
+            <div className="seg auth-mode-seg" role="group" aria-label="Email sign-in method">
+              <button
+                type="button"
+                className={`seg-opt${mode === "password" ? " is-active" : ""}`}
+                aria-pressed={mode === "password"}
+                onClick={() => {
+                  setError(null);
+                  setMode("password");
+                }}
+              >
+                <LockSimple size={14} aria-hidden="true" />
+                Password
+              </button>
+              <button
+                type="button"
+                className={`seg-opt${mode === "code" ? " is-active" : ""}`}
+                aria-pressed={mode === "code"}
+                onClick={() => {
+                  setError(null);
+                  setMode("code");
+                }}
+              >
+                <Sparkle size={14} aria-hidden="true" />
+                Email link &amp; code
+              </button>
             </div>
-            <Alert message={error} />
-            <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
-              {busy ? "Signing in…" : "Sign in"}
-            </button>
-          </form>
+          )}
+
+          {mode === "password" ? (
+            <form className="auth-form" onSubmit={submitPassword}>
+              <label className="field">
+                <span>Email</span>
+                <input
+                  type="email"
+                  autoComplete={passkeyOn ? "username webauthn" : "username"}
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                />
+              </label>
+              {/* A div, not a <label>: the reset button must not sit inside the input's label. */}
+              <div className="field">
+                <div className="auth-label-row">
+                  <label htmlFor="auth-signin-password">Password</label>
+                  <button
+                    type="button"
+                    className="auth-link auth-link-sm"
+                    onClick={() => go("forgot")}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <PasswordInput
+                  id="auth-signin-password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={setPassword}
+                />
+              </div>
+              <Alert message={error} />
+              <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            </form>
+          ) : (
+            <form className="auth-form" onSubmit={submitEmailCode}>
+              <label className="field">
+                <span>Email</span>
+                <input
+                  type="email"
+                  autoComplete={passkeyOn ? "username webauthn" : "username"}
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                />
+              </label>
+              <p className="text-muted auth-mode-note">
+                We'll email you a one-click sign-in link and a 6-digit code — no password required.
+              </p>
+              <Alert message={error} />
+              <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
+                {busy ? "Sending link & code…" : "Email me a sign-in link"}
+              </button>
+            </form>
+          )}
+
           <p className="auth-foot">
             New to Travel HQ?{" "}
             <button type="button" className="auth-link" onClick={() => go("signup")}>
@@ -389,7 +732,8 @@ function PasswordRules({ password }: { password: string }) {
     <ul className="auth-rules" id="auth-password-rules">
       <li className={longEnough ? "is-met" : undefined}>
         <Check size={14} weight="bold" aria-hidden="true" />
-        At least {MIN_PASSWORD_CHARS} characters{longEnough ? "" : ` (${[...password].length} so far)`}
+        At least {MIN_PASSWORD_CHARS} characters
+        {longEnough ? "" : ` (${[...password].length} so far)`}
       </li>
       <li>
         <Check size={14} weight="bold" aria-hidden="true" />
@@ -401,25 +745,45 @@ function PasswordRules({ password }: { password: string }) {
 
 function SignUpCard({
   google,
+  emailCodeOn,
+  headingIsH1,
   email,
   setEmail,
   invite,
+  next,
   api,
   go,
 }: {
   google: ReactNode;
+  emailCodeOn: boolean;
+  headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
   invite?: string;
+  next: string;
   api: AuthApi;
   go: Go;
 }) {
+  const [mode, setMode] = useState<"password" | "code">("password");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const { busy, error, run, setError } = useSubmit();
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (mode === "code") {
+      void run(async () => {
+        const result = await api.auth.startEmailCode({
+          email,
+          next,
+          ...(name.trim() ? { name: name.trim() } : {}),
+          ...(invite ? { invite } : {}),
+        });
+        setEmail(result.email);
+        go("email-code");
+      });
+      return;
+    }
     if ([...password].length < MIN_PASSWORD_CHARS) {
       setError(`Use at least ${MIN_PASSWORD_CHARS} characters.`);
       return;
@@ -439,15 +803,55 @@ function SignUpCard({
   return (
     <section className="card auth-card" aria-labelledby="auth-signup-h">
       <div>
-        <h2 id="auth-signup-h">Create your account</h2>
-        <p className="text-muted auth-sub">{google ? "Use Google, or your email and a password." : "Use your email and a password."}</p>
+        <CardHeading id="auth-signup-h" asH1={headingIsH1}>
+          Create your account
+        </CardHeading>
+        <p className="text-muted auth-sub">
+          {google
+            ? "Use Google, a one-time email link, or your email and a password."
+            : "Create an account with your email."}
+        </p>
       </div>
       {google}
       {google && <Divider>or</Divider>}
+      {emailCodeOn && (
+        <div className="seg auth-mode-seg" role="group" aria-label="Sign-up method">
+          <button
+            type="button"
+            className={`seg-opt${mode === "password" ? " is-active" : ""}`}
+            aria-pressed={mode === "password"}
+            onClick={() => {
+              setError(null);
+              setMode("password");
+            }}
+          >
+            <LockSimple size={14} aria-hidden="true" />
+            With password
+          </button>
+          <button
+            type="button"
+            className={`seg-opt${mode === "code" ? " is-active" : ""}`}
+            aria-pressed={mode === "code"}
+            onClick={() => {
+              setError(null);
+              setMode("code");
+            }}
+          >
+            <Sparkle size={14} aria-hidden="true" />
+            Passwordless
+          </button>
+        </div>
+      )}
       <form className="auth-form" onSubmit={submit}>
         <label className="field">
           <span>Your name</span>
-          <input type="text" autoComplete="name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+          <input
+            type="text"
+            autoComplete="name"
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
         <label className="field">
           <span>Email</span>
@@ -460,23 +864,40 @@ function SignUpCard({
             placeholder="you@example.com"
           />
         </label>
-        <label className="field">
-          <span>Password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            maxLength={256}
-            aria-describedby="auth-password-rules"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <PasswordRules password={password} />
-        {invite && <p className="auth-invite-note">Your invite is applied when you confirm your email.</p>}
+        {mode === "password" ? (
+          <>
+            <div className="field">
+              <div className="auth-label-row">
+                <label htmlFor="auth-signup-password">Password</label>
+              </div>
+              <PasswordInput
+                id="auth-signup-password"
+                autoComplete="new-password"
+                ariaDescribedBy="auth-password-rules"
+                value={password}
+                onChange={setPassword}
+              />
+            </div>
+            <PasswordRules password={password} />
+          </>
+        ) : (
+          <p className="text-muted auth-mode-note">
+            No password to remember — we'll send a one-time link &amp; code, and you can add a
+            passkey (Face ID / Touch ID) once you're in.
+          </p>
+        )}
+        {invite && (
+          <p className="auth-invite-note">Your invite is applied when you confirm your email.</p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
-          {busy ? "Creating account…" : "Create account"}
+          {mode === "code"
+            ? busy
+              ? "Sending link & code…"
+              : "Email me a sign-in link"
+            : busy
+              ? "Creating account…"
+              : "Create account"}
         </button>
       </form>
       <p className="auth-foot">
@@ -489,7 +910,15 @@ function SignUpCard({
   );
 }
 
-function CodeField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+function CodeField({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+}) {
   return (
     <label className="field">
       <span>{label}</span>
@@ -519,7 +948,83 @@ function CheckInbox({ email, children }: { email: string; children: ReactNode })
   );
 }
 
+function EmailCodeVerifyCard({
+  headingIsH1,
+  email,
+  invite,
+  next,
+  notice,
+  api,
+  navigate,
+  go,
+}: {
+  headingIsH1: boolean;
+  email: string;
+  invite?: string;
+  next: string;
+  notice: string | null;
+  api: AuthApi;
+  navigate: (url: string) => void;
+  go: Go;
+}) {
+  const [code, setCode] = useState("");
+  const [resent, setResent] = useState<string | null>(notice);
+  const { busy, error, run, setError } = useSubmit();
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void run(async () => {
+      const result = await api.auth.verifyEmailCode({ email, code, next });
+      navigate(result.next);
+    });
+  }
+
+  async function resend() {
+    setError(null);
+    try {
+      await api.auth.startEmailCode({ email, next, ...(invite ? { invite } : {}) });
+      setResent("We sent a fresh link and code. Use the newest email.");
+    } catch (err) {
+      setError(failure(err));
+    }
+  }
+
+  return (
+    <section className="card auth-card" aria-labelledby="auth-email-code-h">
+      <CardHeading id="auth-email-code-h" asH1={headingIsH1}>
+        Check your inbox
+      </CardHeading>
+      <CheckInbox email={email}>
+        If this address can sign in, we sent a one-click sign-in link and a 6-digit code to
+      </CheckInbox>
+      <Notice message={resent} />
+      <form className="auth-form" onSubmit={submit}>
+        <CodeField label="Sign-in code" value={code} onChange={setCode} />
+        <Alert message={error} />
+        <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in with code"}
+        </button>
+      </form>
+      <div className="auth-row">
+        <span className="text-muted">
+          No email?{" "}
+          <button type="button" className="auth-link" onClick={() => void resend()}>
+            Resend link &amp; code
+          </button>
+        </span>
+        <button type="button" className="auth-link" onClick={() => go("signin")}>
+          Back to sign in
+        </button>
+      </div>
+      <p className="auth-small">
+        You can either click the button in your email or type the 6-digit code here — both work once.
+      </p>
+    </section>
+  );
+}
+
 function VerifyCard({
+  headingIsH1,
   email,
   next,
   notice,
@@ -527,6 +1032,7 @@ function VerifyCard({
   navigate,
   go,
 }: {
+  headingIsH1: boolean;
   email: string;
   next: string;
   notice: string | null;
@@ -558,7 +1064,9 @@ function VerifyCard({
 
   return (
     <section className="card auth-card" aria-labelledby="auth-verify-h">
-      <h2 id="auth-verify-h">Check your inbox</h2>
+      <CardHeading id="auth-verify-h" asH1={headingIsH1}>
+        Check your inbox
+      </CardHeading>
       <CheckInbox email={email}>If this address can sign up, we sent a 6-digit code to</CheckInbox>
       <Notice message={resent} />
       <form className="auth-form" onSubmit={submit}>
@@ -587,11 +1095,13 @@ function VerifyCard({
 }
 
 function ForgotCard({
+  headingIsH1,
   email,
   setEmail,
   api,
   go,
 }: {
+  headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
   api: AuthApi;
@@ -609,13 +1119,21 @@ function ForgotCard({
   return (
     <section className="card auth-card" aria-labelledby="auth-forgot-h">
       <div>
-        <h2 id="auth-forgot-h">Reset your password</h2>
+        <CardHeading id="auth-forgot-h" asH1={headingIsH1}>
+          Reset your password
+        </CardHeading>
         <p className="text-muted auth-sub">We'll email you a code to choose a new password.</p>
       </div>
       <form className="auth-form" onSubmit={submit}>
         <label className="field">
           <span>Email</span>
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </label>
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
@@ -632,6 +1150,7 @@ function ForgotCard({
 }
 
 function ResetCard({
+  headingIsH1,
   email,
   next,
   notice,
@@ -639,6 +1158,7 @@ function ResetCard({
   navigate,
   go,
 }: {
+  headingIsH1: boolean;
   email: string;
   next: string;
   notice: string | null;
@@ -662,23 +1182,27 @@ function ResetCard({
   }
   return (
     <section className="card auth-card" aria-labelledby="auth-reset-h">
-      <h2 id="auth-reset-h">Choose a new password</h2>
-      <CheckInbox email={email}>If there's an account for this address, we sent a 6-digit code to</CheckInbox>
+      <CardHeading id="auth-reset-h" asH1={headingIsH1}>
+        Choose a new password
+      </CardHeading>
+      <CheckInbox email={email}>
+        If there's an account for this address, we sent a 6-digit code to
+      </CheckInbox>
       <Notice message={notice} />
       <form className="auth-form" onSubmit={submit}>
         <CodeField label="Reset code" value={code} onChange={setCode} />
-        <label className="field">
-          <span>New password</span>
-          <input
-            type="password"
+        <div className="field">
+          <div className="auth-label-row">
+            <label htmlFor="auth-reset-password">New password</label>
+          </div>
+          <PasswordInput
+            id="auth-reset-password"
             autoComplete="new-password"
-            required
-            maxLength={256}
-            aria-describedby="auth-password-rules"
+            ariaDescribedBy="auth-password-rules"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={setPassword}
           />
-        </label>
+        </div>
         <PasswordRules password={password} />
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>

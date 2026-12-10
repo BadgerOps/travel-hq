@@ -13,7 +13,8 @@ export type AuthEmailPayload =
   | { kind: "add_password_code"; to: string; code: string; appUrl: string }
   | { kind: "already_registered"; to: string; appUrl: string }
   | { kind: "invite_required"; to: string; appUrl: string }
-  | { kind: "reset_code"; to: string; code: string; appUrl: string };
+  | { kind: "reset_code"; to: string; code: string; appUrl: string }
+  | { kind: "signin_code"; to: string; code: string; magicUrl: string; appUrl: string };
 
 const IGNORE = "If you didn't ask for this, you can safely ignore this email.";
 
@@ -81,11 +82,26 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
         preheader: `Enter ${spaced(payload.code)} to choose a new Travel HQ password.`,
         eyebrow: "Password reset",
         heading: "Reset your password",
-        intro: "Enter this code on the Travel HQ password reset screen to choose a new password. It expires in 15 minutes. Resetting signs you out on every other device.",
+        intro:
+          "Enter this code on the Travel HQ password reset screen to choose a new password. It expires in 15 minutes. Resetting signs you out on every other device.",
         facts: [{ label: "Reset code", value: spaced(payload.code) }],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,
         footnote: `This code works once. If you didn't ask to reset your password, ignore this email: your password is unchanged.`,
+        footer: IGNORE,
+      });
+    case "signin_code":
+      return buildEmail({
+        subject: `${spaced(payload.code)} is your Travel HQ sign-in code`,
+        preheader: `Click to sign in to Travel HQ, or enter ${spaced(payload.code)}.`,
+        eyebrow: "One-time sign-in",
+        heading: "Sign in to Travel HQ",
+        intro:
+          "Use the button below to sign in right away, or enter this 6-digit code in the browser tab you already have open. It expires in 15 minutes.",
+        facts: [{ label: "Sign-in code", value: spaced(payload.code) }],
+        ctaLabel: "Sign in to Travel HQ",
+        ctaUrl: payload.magicUrl,
+        footnote: `This link and code work once. ${IGNORE}`,
         footer: IGNORE,
       });
   }

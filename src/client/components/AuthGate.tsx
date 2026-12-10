@@ -38,7 +38,7 @@ export function AuthGate({
  */
 function SignedOut({ methods }: { methods: SignInMethods | null }) {
   usePageTitle("Sign in");
-  if (methods && (methods.google || methods.password)) {
+  if (methods && (methods.google || methods.password || methods.emailCode || methods.passkey)) {
     return (
       <SignInScreen
         methods={methods}

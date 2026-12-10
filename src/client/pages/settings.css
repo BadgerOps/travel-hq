@@ -428,10 +428,30 @@
   font-size: var(--text-base);
   font-weight: 500;
 }
+.method-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.method-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+}
 .method-form {
   display: grid;
   gap: 12px;
   max-width: 420px;
+}
+.method-rename-form {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.method-rename-form input {
+  flex: 1 1 160px;
 }
 .method-actions {
   display: flex;

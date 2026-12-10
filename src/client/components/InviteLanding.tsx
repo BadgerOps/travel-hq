@@ -85,7 +85,7 @@ export function InviteLanding({
       navigate={navigate}
       intro={
         <div className="auth-intro">
-          <h2>You've been invited to Travel HQ</h2>
+          <h1 className="auth-card-title">You've been invited to Travel HQ</h1>
           <p className="text-muted">
             {methods.password
               ? "Create an account, or sign in, with the email address this invite was sent to."

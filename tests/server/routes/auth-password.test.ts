@@ -405,7 +405,12 @@ describe("local sign-in hardening", () => {
     expect(ok.status).toBe(200);
     expect((await me(sessionOf(ok)!, noGoogle)).status).toBe(200);
 
-    expect(await (await app().request("/auth/methods", {}, noGoogle)).json()).toEqual({ google: false, password: true });
+    expect(await (await app().request("/auth/methods", {}, noGoogle)).json()).toEqual({
+      google: false,
+      password: true,
+      emailCode: true,
+      passkey: true,
+    });
     const both = await app().request("/api/me", {}, bindings());
     expect(await both.json()).toMatchObject({ signIn: "google", signInMethods: { google: true, password: true } });
   });

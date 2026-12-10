@@ -55,6 +55,8 @@ describe("migrated schema", () => {
       "trip_member",
       "trip_person",
       "user",
+      "user_passkey",
+      "webauthn_challenge",
       "write_claim",
     ]);
   });

@@ -109,9 +109,109 @@ describe("SignInScreen", () => {
   });
 
   it("with only Google, shows no password form and no sign-up", () => {
-    render(<SignInScreen methods={{ google: true, password: false }} next="/" initialView="signup" api={{ auth: {} } as never} />);
+    render(
+      <SignInScreen
+        methods={{ google: true, password: false }}
+        next="/"
+        initialView="signup"
+        api={{ auth: {} } as never}
+      />,
+    );
     expect(screen.getByRole("link", { name: "Continue with Google" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign up" })).not.toBeInTheDocument();
+  });
+
+  it("signs in via one-time email link & 6-digit code", async () => {
+    const startEmailCode = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const verifyEmailCode = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
+    const navigate = vi.fn();
+
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true }}
+        next="/trips"
+        api={{ auth: { startEmailCode, verifyEmailCode } } as never}
+        navigate={navigate}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    expect(startEmailCode).toHaveBeenCalledWith({ email: "jordan@example.com", next: "/trips" });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Check your inbox" }),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Sign-in code"), "418 207");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
+    expect(verifyEmailCode).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418 207",
+      next: "/trips",
+    });
+    expect(navigate).toHaveBeenCalledWith("/trips");
+  });
+
+  it("signs in with a passkey when the browser supports WebAuthn", async () => {
+    const origPkc = window.PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    const getMock = vi.fn(async () => ({
+      id: "cred-1",
+      rawId: new Uint8Array([1, 2, 3]).buffer,
+      type: "public-key",
+      response: {
+        clientDataJSON: new Uint8Array([4, 5]).buffer,
+        authenticatorData: new Uint8Array([6, 7]).buffer,
+        signature: new Uint8Array([8, 9]).buffer,
+        userHandle: null,
+      },
+    }));
+    Object.defineProperty(window, "PublicKeyCredential", {
+      configurable: true,
+      value: { isConditionalMediationAvailable: async () => false },
+    });
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: vi.fn(), get: getMock },
+    });
+
+    try {
+      const passkeyOptions = vi.fn(async () => ({
+        challengeId: "ch-1",
+        options: { challenge: "QUFB", rpId: "trips.example.com", allowCredentials: [] },
+      }));
+      const verifyPasskey = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
+      const navigate = vi.fn();
+
+      render(
+        <SignInScreen
+          methods={{ google: true, password: true, passkey: true }}
+          next="/trips"
+          api={{ auth: { passkeyOptions, verifyPasskey } } as never}
+          navigate={navigate}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+      expect(passkeyOptions).toHaveBeenCalledWith({});
+      expect(getMock).toHaveBeenCalledTimes(1);
+      expect(verifyPasskey).toHaveBeenCalledWith({
+        challengeId: "ch-1",
+        credential: expect.objectContaining({ id: "cred-1", type: "public-key" }),
+        next: "/trips",
+      });
+      expect(navigate).toHaveBeenCalledWith("/trips");
+    } finally {
+      Object.defineProperty(window, "PublicKeyCredential", {
+        configurable: true,
+        value: origPkc,
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: origCreds,
+      });
+    }
   });
 });

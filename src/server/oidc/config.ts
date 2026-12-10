@@ -67,10 +67,22 @@ export function appSessionsEnabled(env: AuthConfigEnv): boolean {
   return googleEnabled(env) || passwordSignInEnabled(env);
 }
 
-export type SignInMethods = { google: boolean; password: boolean };
+export type SignInMethods = {
+  google: boolean;
+  password: boolean;
+  emailCode?: boolean;
+  passkey?: boolean;
+};
 
-export function signInMethods(env: AuthConfigEnv): SignInMethods {
-  return { google: googleEnabled(env), password: passwordSignInEnabled(env) };
+export function signInMethods(env: AuthConfigEnv): Required<SignInMethods> {
+  const password = passwordSignInEnabled(env);
+  const sessions = appSessionsEnabled(env);
+  return {
+    google: googleEnabled(env),
+    password,
+    emailCode: password,
+    passkey: sessions,
+  };
 }
 
 /**

@@ -2,6 +2,12 @@ import type { DecisionGroup } from "../../server/repos/decision.js";
 import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
 import type { BillingSummary } from "../../shared/billing.js";
 import type {
+  PasskeyCreationOptionsJson,
+  PasskeyRequestOptionsJson,
+  SerializedAuthenticationCredential,
+  SerializedRegistrationCredential,
+} from "../lib/webauthn.js";
+import type {
   AuditEntry,
   HouseholdMember,
   Booking,
@@ -103,24 +109,51 @@ export class ApiError extends Error {
 }
 
 /** Which of Travel HQ's own sign-in methods a deployment offers. */
-export type SignInMethods = { google: boolean; password: boolean };
+export type SignInMethods = {
+  google: boolean;
+  password: boolean;
+  emailCode?: boolean;
+  passkey?: boolean;
+};
 
 export function parseSignInMethods(value: unknown): SignInMethods | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const v = value as { google?: unknown; password?: unknown };
+  const v = value as {
+    google?: unknown;
+    password?: unknown;
+    emailCode?: unknown;
+    passkey?: unknown;
+  };
   if (typeof v.google !== "boolean" || typeof v.password !== "boolean") return undefined;
-  return { google: v.google, password: v.password };
+  return {
+    google: v.google,
+    password: v.password,
+    ...(typeof v.emailCode === "boolean" ? { emailCode: v.emailCode } : {}),
+    ...(typeof v.passkey === "boolean" ? { passkey: v.passkey } : {}),
+  };
 }
 
-/** Settings › Sign-in methods. */
+export type PasskeyInfo = {
+  id: string;
+  name: string;
+  credentialId: string;
+  backedUp: boolean;
+  transports: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+};
+
+/** You › Sign-in methods. */
 export type SignInMethodsInfo = {
   email: string;
   google: { available: boolean; linked: boolean };
   password: { available: boolean; set: boolean; updatedAt: string | null };
+  emailCode?: { available: boolean };
+  passkeys?: { available: boolean; items: PasskeyInfo[] };
   sessions: Array<{
     id: string;
     current: boolean;
-    method: "google" | "password" | null;
+    method: "google" | "password" | "email_code" | "passkey" | null;
     device: string | null;
     createdAt: string;
   }>;
@@ -429,8 +462,27 @@ export function createApi(config: ApiConfig = {}) {
       setPassword: (input: { currentPassword?: string; newPassword: string }) =>
         request<void>("/api/account/password", jsonBody("PUT", input)),
       removePassword: () => request<void>("/api/account/password", { method: "DELETE" }),
-      revokeSession: (id: string) => request<void>(`/api/account/sessions/${seg(id)}`, { method: "DELETE" }),
-      signOutOtherSessions: () => request<void>("/api/account/sessions/sign-out-others", jsonBody("POST", {})),
+      passkeyOptions: () =>
+        request<{ challengeId: string; options: PasskeyCreationOptionsJson }>(
+          "/api/account/passkeys/options",
+          jsonBody("POST", {}),
+        ),
+      registerPasskey: (input: {
+        challengeId: string;
+        name?: string;
+        credential: SerializedRegistrationCredential;
+      }) => request<{ passkey: PasskeyInfo }>("/api/account/passkeys/verify", jsonBody("POST", input)),
+      renamePasskey: (id: string, name: string) =>
+        request<{ id: string; name: string }>(
+          `/api/account/passkeys/${seg(id)}`,
+          jsonBody("PATCH", { name }),
+        ),
+      removePasskey: (id: string) =>
+        request<void>(`/api/account/passkeys/${seg(id)}`, { method: "DELETE" }),
+      revokeSession: (id: string) =>
+        request<void>(`/api/account/sessions/${seg(id)}`, { method: "DELETE" }),
+      signOutOtherSessions: () =>
+        request<void>("/api/account/sessions/sign-out-others", jsonBody("POST", {})),
       update: (input: { displayName?: string | null; theme?: Identity["theme"] }) =>
         request<{
           userId: string;
@@ -448,12 +500,30 @@ export function createApi(config: ApiConfig = {}) {
         request<SignedIn>("/auth/password/login", jsonBody("POST", input)),
       signup: (input: { name?: string; email: string; password: string; invite?: string }) =>
         request<CheckEmail>("/auth/password/signup", jsonBody("POST", input)),
-      resendSignup: (email: string) => request<CheckEmail>("/auth/password/signup/resend", jsonBody("POST", { email })),
+      resendSignup: (email: string) =>
+        request<CheckEmail>("/auth/password/signup/resend", jsonBody("POST", { email })),
       verifySignup: (input: { email: string; code: string; next?: string }) =>
         request<SignedIn>("/auth/password/signup/verify", jsonBody("POST", input)),
-      forgotPassword: (email: string) => request<CheckEmail>("/auth/password/forgot", jsonBody("POST", { email })),
+      forgotPassword: (email: string) =>
+        request<CheckEmail>("/auth/password/forgot", jsonBody("POST", { email })),
       resetPassword: (input: { email: string; code: string; password: string; next?: string }) =>
         request<SignedIn>("/auth/password/reset", jsonBody("POST", input)),
+      startEmailCode: (input: { email: string; name?: string; invite?: string; next?: string }) =>
+        request<CheckEmail>("/auth/email/start", jsonBody("POST", input)),
+      verifyEmailCode: (input: { email: string; code: string; next?: string }) =>
+        request<SignedIn>("/auth/email/verify", jsonBody("POST", input)),
+      verifyMagicLink: (input: { token: string; next?: string }) =>
+        request<SignedIn>("/auth/email/magic", jsonBody("POST", input)),
+      passkeyOptions: (input: { invite?: string } = {}) =>
+        request<{ challengeId: string; options: PasskeyRequestOptionsJson }>(
+          "/auth/passkey/options",
+          jsonBody("POST", input),
+        ),
+      verifyPasskey: (input: {
+        challengeId: string;
+        credential: SerializedAuthenticationCredential;
+        next?: string;
+      }) => request<SignedIn>("/auth/passkey/verify", jsonBody("POST", input)),
       /**
        * Starts Google sign-in carrying an invite. The token goes in the JSON
        * body -- never a URL -- and the server answers with Google's URL.

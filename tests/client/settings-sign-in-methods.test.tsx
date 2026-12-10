@@ -23,6 +23,28 @@ function makeApi(first: SignInMethodsInfo) {
     signInMethods: vi.fn(async () => first),
     setPassword: vi.fn(async () => undefined),
     removePassword: vi.fn(async () => undefined),
+    passkeyOptions: vi.fn(async () => ({
+      challengeId: "ch-reg",
+      options: {
+        challenge: "QUFB",
+        rp: { id: "trips.example.com", name: "Travel HQ" },
+        user: { id: "dTE", name: "jordan@example.com", displayName: "Jordan" },
+        pubKeyCredParams: [{ type: "public-key" as const, alg: -7 }],
+      },
+    })),
+    registerPasskey: vi.fn(async () => ({
+      passkey: {
+        id: "pk-1",
+        name: "Mac passkey",
+        credentialId: "cred-1",
+        backedUp: true,
+        transports: ["internal"],
+        createdAt: "2026-12-10T00:00:00.000Z",
+        lastUsedAt: null,
+      },
+    })),
+    renamePasskey: vi.fn(async () => ({ id: "pk-1", name: "iPhone Face ID" })),
+    removePasskey: vi.fn(async () => undefined),
     revokeSession: vi.fn(async () => undefined),
     signOutOtherSessions: vi.fn(async () => undefined),
   };
@@ -64,10 +86,99 @@ describe("SignInMethodsCard", () => {
     expect(api.account.revokeSession).toHaveBeenCalledWith("s2");
   });
 
-  it("only offers to remove the password while Google is linked", async () => {
-    const api = makeApi(info({ google: { available: true, linked: false }, password: { available: true, set: true, updatedAt: null } }));
+  it("only offers to remove the password while Google or a passkey is linked", async () => {
+    const api = makeApi(
+      info({
+        google: { available: true, linked: false },
+        password: { available: true, set: true, updatedAt: null },
+        passkeys: { available: true, items: [] },
+      }),
+    );
     render(<SignInMethodsCard api={api as never} />);
     await screen.findByText("Password");
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+  });
+
+  it("registers, renames, and removes passkeys", async () => {
+    const origPkc = window.PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    Object.defineProperty(window, "PublicKeyCredential", {
+      configurable: true,
+      value: {},
+    });
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: {
+        create: vi.fn(async () => ({
+          id: "cred-1",
+          rawId: new Uint8Array([1, 2]).buffer,
+          type: "public-key",
+          response: {
+            clientDataJSON: new Uint8Array([3]).buffer,
+            attestationObject: new Uint8Array([4]).buffer,
+            getTransports: () => ["internal"],
+          },
+        })),
+        get: vi.fn(),
+      },
+    });
+
+    try {
+      const api = makeApi(
+        info({
+          emailCode: { available: true },
+          passkeys: {
+            available: true,
+            items: [
+              {
+                id: "pk-1",
+                name: "Mac passkey",
+                credentialId: "cred-1",
+                backedUp: true,
+                transports: ["internal"],
+                createdAt: "2026-12-10T00:00:00.000Z",
+                lastUsedAt: null,
+              },
+            ],
+          },
+          sessions: [
+            {
+              id: "s1",
+              current: true,
+              method: "passkey",
+              device: "Safari on macOS",
+              createdAt: "2026-12-10T00:00:00.000Z",
+            },
+          ],
+        }),
+      );
+      render(<SignInMethodsCard api={api as never} />);
+      expect(await screen.findByText("Mac passkey")).toBeInTheDocument();
+      expect(screen.getByText("Synced")).toBeInTheDocument();
+      expect(screen.getByText(/with a passkey/)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+      expect(api.account.passkeyOptions).toHaveBeenCalledTimes(1);
+      expect(api.account.registerPasskey).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+      const nameInput = screen.getByLabelText("Passkey name");
+      await userEvent.clear(nameInput);
+      await userEvent.type(nameInput, "iPhone Face ID");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(api.account.renamePasskey).toHaveBeenCalledWith("pk-1", "iPhone Face ID");
+
+      await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(api.account.removePasskey).toHaveBeenCalledWith("pk-1");
+    } finally {
+      Object.defineProperty(window, "PublicKeyCredential", {
+        configurable: true,
+        value: origPkc,
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: origCreds,
+      });
+    }
   });
 });

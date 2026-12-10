@@ -139,32 +139,35 @@ one this file records.
   data table, and added visually hidden `<caption>` elements to both
   `TravelPacketTab` tables.
 - **Revoked trip guests and household viewers no longer receive notifications for unshared trips.** Scheduled reminder and morning digest queries now restrict household-wide reachability to `owner` and `admin` roles (matching `TripAccessRepo.roleForTrip`), so household `viewer` accounts only receive notifications for trips where they hold an active `trip_member` row. Removing a guest via `DELETE /api/trips/:tripId/members/:userId` also atomically deletes their `notification_subscription` rows for that trip and its bookings.
-- **Sign up and sign in with an email and password, alongside Google.** The
-  signed-out screen now has a **Sign up** button, a sign-in form with
-  *Forgot password?*, a create-account form, and a 6-digit email
-  verification step. The **/invite** page offers the same, carrying the
-  invite. Invite-only rules are unchanged and shared with Google sign-in
-  (one code path, `admitVerifiedEmail`). Sign-up and "forgot password" answer
-  identically for every address; which email arrives (a code, "you already
-  have an account", or "you need an invite") is what tells the mailbox owner,
-  so the forms are not an account-existence oracle. Passwords are hashed with
-  PBKDF2-SHA256 (100,000 iterations, the Workers maximum), must be at least
-  12 characters, and are checked against Have I Been Pwned's k-anonymity
-  range API (only a 5-character SHA-1 prefix leaves the Worker; fails open).
-  Codes are stored hashed, expire after 15 minutes, allow 5 guesses, and at
-  most 5 are sent per address per hour. Ten wrong passwords lock password
-  sign-in for 15 minutes; a reset signs out every other device. A Google
-  account can add a password (and a password account links Google on its
-  first Google sign-in). New endpoints: `POST /auth/password/signup`,
-  `/signup/resend`, `/signup/verify`, `/login`, `/forgot`, `/reset`,
+- **Local sign-in with passwords, email magic links / 6-digit OTPs, and WebAuthn passkeys alongside Google.** The
+  signed-out screen now offers **Continue with Google**, **Sign in with a passkey**
+  (Face ID / Touch ID / security keys + Conditional UI autofill), **Email link & code**
+  (one-click `/magic-signin#<token>` link + 6-digit OTP in the same email), and
+  email + password with *Forgot password?* and password visibility toggles. The
+  **/invite** page offers the same, carrying the invite. Invite-only rules are
+  unchanged and shared across every method (`admitVerifiedEmail`). Sign-up,
+  email-code sign-in, and "forgot password" answer identically for every address;
+  which email arrives (a code/link, "you already have an account", or "you need
+  an invite") is what tells the mailbox owner, so the forms are not an
+  account-existence oracle. Passwords are hashed with PBKDF2-SHA256 (100,000
+  iterations), must be at least 12 characters, and are checked against Have I
+  Been Pwned's k-anonymity range API (fails open). Codes and magic tokens are
+  stored only as SHA-256 hashes, expire after 15 minutes, allow 5 guesses, and
+  cap at 5 per address per hour. Passkeys use WebCrypto ES256/RS256 verification
+  with hashed 5-minute challenges, origin/rpId checks, and sign-count replay
+  detection; expired email and WebAuthn challenges are swept hourly by cron.
+  New endpoints: `POST /auth/password/{signup,signup/resend,signup/verify,login,forgot,reset}`,
+  `POST /auth/email/{start,verify,magic}`, `POST /auth/passkey/{options,verify}`,
   `GET /auth/methods`, and on the account `GET /api/account/sign-in-methods`,
-  `PUT|DELETE /api/account/password`, `DELETE /api/account/sessions/:id`,
+  `PUT|DELETE /api/account/password`, `POST /api/account/passkeys/{options,verify}`,
+  `PATCH|DELETE /api/account/passkeys/:id`, `DELETE /api/account/sessions/:id`,
   `POST /api/account/sessions/sign-out-others`. The **You** page gains a
-  *Sign-in methods* card (Google status, set or change a password, signed-in
-  devices). 401 bodies now carry `signInMethods`. Migration
-  `0032_local_password_auth.sql` adds the password columns, session
-  `method`/`user_agent`, and the `email_challenge` table. Config:
-  `PASSWORD_SIGN_IN` (`off` | `on`) and `PASSWORD_BREACH_CHECK` (`off`).
+  *Sign-in methods* card (Google, passkey registration/rename/removal, active
+  email link & code status, password management, and signed-in devices).
+  Migration `0032_local_password_auth.sql` adds the password columns, session
+  `method`/`user_agent`, `email_challenge`, `user_passkey`, and
+  `webauthn_challenge`. Config: `PASSWORD_SIGN_IN` (`off` | `on`) and
+  `PASSWORD_BREACH_CHECK` (`off`).
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**
