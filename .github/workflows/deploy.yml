@@ -22,11 +22,12 @@ on:
   push:
     branches: [master]
 
-# Cancel an in-progress deploy for the same ref so overlapping pushes/PR
-# updates don't race each other's `wrangler deploy`.
+# Queue production deploys on master so remote D1 migrations and Worker deploys
+# finish cleanly without mid-flight cancellation; cancel superseded runs for
+# the same pull request so the latest commit builds and deploys promptly.
 concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.ref == 'refs/heads/master' && 'deploy-production' || format('deploy-testing-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
