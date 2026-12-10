@@ -223,8 +223,8 @@ describe("tenancy-scope bugs are logged unconditionally", () => {
         return this.all("SELECT id FROM trip WHERE title = ?2", "x");
       }
     }
-    const before = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-      ?.env?.NODE_ENV;
+    const before = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+      .process?.env?.NODE_ENV;
     const processEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } })
       .process?.env;
     if (processEnv) processEnv.NODE_ENV = "production";

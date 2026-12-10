@@ -9,8 +9,7 @@ import { ValidationError } from "../repos/base.js";
  */
 export function isJsonAction(req: Request): boolean {
   return (
-    req.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ===
-    "application/json"
+    req.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "application/json"
   );
 }
 

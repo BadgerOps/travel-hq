@@ -23,9 +23,11 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
-    .bind("hh-a", "A", now).run();
+    .bind("hh-a", "A", now)
+    .run();
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
-    .bind("hh-b", "B", now).run();
+    .bind("hh-b", "B", now)
+    .run();
 });
 
 function appAs(who: Identity = identity) {
@@ -47,11 +49,16 @@ function postJson(
   body: unknown,
   db: D1Database = env.DB,
 ) {
-  return request(app, path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  }, db);
+  return request(
+    app,
+    path,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    db,
+  );
 }
 
 /**
@@ -126,19 +133,21 @@ describe("import review routes", () => {
 
     const res = await request(appAs(), "/api/imports/pending");
     expect(res.status).toBe(200);
-    const pending = await res.json() as Array<Record<string, unknown>>;
+    const pending = (await res.json()) as Array<Record<string, unknown>>;
     expect(pending).toHaveLength(3);
-    expect(pending).toMatchObject(DELTA_BOOKINGS_90_DAYS.map((booking, index) => ({
-      title: booking.title,
-      // DL 162 departs on Oct 21 local Chicago time even though its UTC
-      // instant is already Oct 22.
-      localStartsOn: index < 2 ? "2026-10-21" : "2026-10-22",
-      suggestedTrip: { id: trip.id, title: "Europe" },
-      source: {
-        from: "receipts@delta.example",
-        subject: "Delta.com Trip Information",
-      },
-    })));
+    expect(pending).toMatchObject(
+      DELTA_BOOKINGS_90_DAYS.map((booking, index) => ({
+        title: booking.title,
+        // DL 162 departs on Oct 21 local Chicago time even though its UTC
+        // instant is already Oct 22.
+        localStartsOn: index < 2 ? "2026-10-21" : "2026-10-22",
+        suggestedTrip: { id: trip.id, title: "Europe" },
+        source: {
+          from: "receipts@delta.example",
+          subject: "Delta.com Trip Information",
+        },
+      })),
+    );
   });
 
   it("leaves an ambiguous date match unassigned", async () => {
@@ -154,7 +163,7 @@ describe("import review routes", () => {
     });
     await seedDelta();
 
-    const pending = await (await request(appAs(), "/api/imports/pending")).json() as Array<{
+    const pending = (await (await request(appAs(), "/api/imports/pending")).json()) as Array<{
       suggestedTrip: unknown;
     }>;
     expect(pending.every((draft) => draft.suggestedTrip === null)).toBe(true);
@@ -189,15 +198,19 @@ describe("import review routes", () => {
       confirmation_number: string;
     }>();
     expect(bookings).toHaveLength(2);
-    expect(bookings.every((booking) =>
-      booking.trip_id === trip.id &&
-      booking.source_inbound_email_id === drafts[0]!.inboundEmailId &&
-      booking.status === "booked" &&
-      booking.confirmation_number !== "TRIP90"
-    )).toBe(true);
     expect(
-      (await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending"))
-        .map((draft) => draft.id),
+      bookings.every(
+        (booking) =>
+          booking.trip_id === trip.id &&
+          booking.source_inbound_email_id === drafts[0]!.inboundEmailId &&
+          booking.status === "booked" &&
+          booking.confirmation_number !== "TRIP90",
+      ),
+    ).toBe(true);
+    expect(
+      (await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending")).map(
+        (draft) => draft.id,
+      ),
     ).toEqual([drafts[2]!.id]);
   });
 
@@ -205,10 +218,14 @@ describe("import review routes", () => {
     const now = new Date().toISOString();
     await env.DB.prepare(
       "INSERT INTO person (id, household_id, display_name, email, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind("p-david", "hh-a", "Dana Guest", "dana.guest@example.com", now).run();
+    )
+      .bind("p-david", "hh-a", "Dana Guest", "dana.guest@example.com", now)
+      .run();
     await env.DB.prepare(
       "INSERT INTO person (id, household_id, display_name, email, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind("p-sid", "hh-a", "Sid", "sid@example.net", now).run();
+    )
+      .bind("p-sid", "hh-a", "Sid", "sid@example.net", now)
+      .run();
     const trip = await new TripRepo(env.DB, ctx).create({
       title: "Silverwood",
       startsOn: "2026-07-29",
@@ -225,18 +242,20 @@ describe("import review routes", () => {
         "From: Dana Guest <dana.guest@example.com>",
       ].join("\r\n"),
     });
-    const [draft] = await DraftBookingRepo.forIngest(env.DB, "hh-a").createMany([{
-      inboundEmailId: email.id,
-      ordinal: 0,
-      kind: "lodging",
-      title: "Silverwood RV Park",
-      source: "ai",
-      extracted: {
-        details: { propertyName: "Silverwood RV Park" },
-        travelerNames: ["Dana Guest"],
-        travelerEmails: ["david.apsley@work.example"],
+    const [draft] = await DraftBookingRepo.forIngest(env.DB, "hh-a").createMany([
+      {
+        inboundEmailId: email.id,
+        ordinal: 0,
+        kind: "lodging",
+        title: "Silverwood RV Park",
+        source: "ai",
+        extracted: {
+          details: { propertyName: "Silverwood RV Park" },
+          travelerNames: ["Dana Guest"],
+          travelerEmails: ["david.apsley@work.example"],
+        },
       },
-    }]);
+    ]);
 
     const res = await postJson(appAs(), "/api/imports/accept", {
       draftIds: [draft!.id],
@@ -252,7 +271,8 @@ describe("import review routes", () => {
     ).toEqual({ person_id: "p-david" });
     expect(
       await env.DB.prepare("SELECT person_id FROM trip_person WHERE trip_id = ?")
-        .bind(trip.id).first(),
+        .bind(trip.id)
+        .first(),
     ).toEqual({ person_id: "p-david" });
     expect(
       await env.DB.prepare(
@@ -274,10 +294,12 @@ describe("import review routes", () => {
       tripId: selectedTrip.id,
     });
     expect(res.status).toBe(200);
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first())
-      .toEqual({ count: 1 });
-    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending"))
-      .toHaveLength(2);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first()).toEqual({
+      count: 1,
+    });
+    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending")).toHaveLength(
+      2,
+    );
   });
 
   it("does not manually assign imports to a cancelled trip", async () => {
@@ -294,8 +316,9 @@ describe("import review routes", () => {
       tripId: selectedTrip.id,
     });
     expect(res.status).toBe(400);
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first())
-      .toEqual({ count: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first()).toEqual({
+      count: 0,
+    });
   });
 
   it("creates one dated trip and bookings atomically from multiple pending drafts", async () => {
@@ -306,7 +329,7 @@ describe("import review routes", () => {
       destination: "Stuttgart",
     });
     expect(res.status).toBe(201);
-    const result = await res.json() as {
+    const result = (await res.json()) as {
       trip: { id: string; startsOn: string; endsOn: string };
       acceptedDraftIds: string[];
     };
@@ -319,10 +342,10 @@ describe("import review routes", () => {
     });
     expect(
       await env.DB.prepare("SELECT COUNT(*) AS count FROM booking WHERE trip_id = ?")
-        .bind(result.trip.id).first(),
+        .bind(result.trip.id)
+        .first(),
     ).toEqual({ count: 3 });
-    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending"))
-      .toEqual([]);
+    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending")).toEqual([]);
   });
 
   it("rejects cross-household selections without creating a partial trip", async () => {
@@ -334,11 +357,13 @@ describe("import review routes", () => {
     });
     expect(res.status).toBe(404);
     expect(
-      await env.DB.prepare("SELECT COUNT(*) AS count FROM trip WHERE household_id = 'hh-a'")
-        .first(),
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM trip WHERE household_id = 'hh-a'",
+      ).first(),
     ).toEqual({ count: 0 });
-    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending"))
-      .toHaveLength(3);
+    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending")).toHaveLength(
+      3,
+    );
   });
 
   it("dismisses pending drafts and blocks viewers from the review queue", async () => {
@@ -351,10 +376,14 @@ describe("import review routes", () => {
 
     const viewer = appAs({ ...identity, role: "viewer" });
     expect((await request(viewer, "/api/imports/pending")).status).toBe(403);
-    expect((await postJson(viewer, "/api/imports/accept", {
-      draftIds: [drafts[1]!.id],
-      tripId: "anything",
-    })).status).toBe(403);
+    expect(
+      (
+        await postJson(viewer, "/api/imports/accept", {
+          draftIds: [drafts[1]!.id],
+          tripId: "anything",
+        })
+      ).status,
+    ).toBe(403);
   });
 
   /**
@@ -369,19 +398,25 @@ describe("import review routes", () => {
     const drafts = await seedDelta();
     const before = new Date().toISOString();
 
-    expect((await postJson(appAs(), "/api/imports/dismiss", {
-      draftIds: [drafts[0]!.id],
-    })).status).toBe(200);
+    expect(
+      (
+        await postJson(appAs(), "/api/imports/dismiss", {
+          draftIds: [drafts[0]!.id],
+        })
+      ).status,
+    ).toBe(200);
 
     const row = await env.DB.prepare(
       "SELECT household_id, title, status, booking_id, resolved_at FROM draft_booking WHERE id = ?",
-    ).bind(drafts[0]!.id).first<{
-      household_id: string;
-      title: string;
-      status: string;
-      booking_id: string | null;
-      resolved_at: string | null;
-    }>();
+    )
+      .bind(drafts[0]!.id)
+      .first<{
+        household_id: string;
+        title: string;
+        status: string;
+        booking_id: string | null;
+        resolved_at: string | null;
+      }>();
     expect(row).toMatchObject({
       household_id: "hh-a",
       title: drafts[0]!.title,
@@ -389,8 +424,9 @@ describe("import review routes", () => {
       booking_id: null,
     });
     expect(row!.resolved_at! >= before).toBe(true);
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM draft_booking").first())
-      .toEqual({ count: 3 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM draft_booking").first()).toEqual({
+      count: 3,
+    });
   });
 
   /**
@@ -409,13 +445,21 @@ describe("import review routes", () => {
     });
     const drafts = await seedDelta();
 
-    expect((await postJson(appAs(), "/api/imports/accept", {
-      draftIds: [drafts[0]!.id],
-      tripId: trip.id,
-    })).status).toBe(200);
-    expect((await postJson(appAs(), "/api/imports/dismiss", {
-      draftIds: [drafts[1]!.id],
-    })).status).toBe(200);
+    expect(
+      (
+        await postJson(appAs(), "/api/imports/accept", {
+          draftIds: [drafts[0]!.id],
+          tripId: trip.id,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postJson(appAs(), "/api/imports/dismiss", {
+          draftIds: [drafts[1]!.id],
+        })
+      ).status,
+    ).toBe(200);
 
     const reaccepted = await postJson(appAs(), "/api/imports/accept", {
       draftIds: [drafts[0]!.id],
@@ -438,13 +482,18 @@ describe("import review routes", () => {
 
     // The refusals changed nothing: one booking from the one accept, and the
     // untouched draft still waiting.
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first())
-      .toEqual({ count: 1 });
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM trip WHERE title = 'Should not exist'").first())
-      .toEqual({ count: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first()).toEqual({
+      count: 1,
+    });
     expect(
-      (await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending"))
-        .map((draft) => draft.id),
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM trip WHERE title = 'Should not exist'",
+      ).first(),
+    ).toEqual({ count: 0 });
+    expect(
+      (await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending")).map(
+        (draft) => draft.id,
+      ),
     ).toEqual([drafts[2]!.id]);
   });
 
@@ -478,35 +527,46 @@ describe("import review routes", () => {
     const db = dbInterceptingFirstBatch(async () => {
       await env.DB.prepare(
         "UPDATE draft_booking SET status = 'dismissed', resolved_at = ? WHERE id = ?",
-      ).bind(new Date().toISOString(), raced.id).run();
+      )
+        .bind(new Date().toISOString(), raced.id)
+        .run();
     });
 
-    const res = await postJson(appAs(), "/api/imports/accept", {
-      draftIds: [raced.id, bystander.id],
-      tripId: trip.id,
-    }, db);
+    const res = await postJson(
+      appAs(),
+      "/api/imports/accept",
+      {
+        draftIds: [raced.id, bystander.id],
+        tripId: trip.id,
+      },
+      db,
+    );
     expect(res.status).toBe(500);
     // Contentless on purpose — a 500 says nothing about internals (mapError).
     expect(await res.json()).toEqual({ error: "Internal error" });
 
     // No orphan: not the racing draft's booking, and not the bystander's
     // either. Half a batch is the failure mode this design exists to prevent.
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first())
-      .toEqual({ count: 0 });
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking_person").first())
-      .toEqual({ count: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first()).toEqual({
+      count: 0,
+    });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking_person").first()).toEqual({
+      count: 0,
+    });
 
     // The draft the other reviewer resolved keeps THEIR outcome; ours did not
     // half-apply on top of it.
     expect(
       await env.DB.prepare("SELECT status, booking_id FROM draft_booking WHERE id = ?")
-        .bind(raced.id).first(),
+        .bind(raced.id)
+        .first(),
     ).toEqual({ status: "dismissed", booking_id: null });
 
     // And the bystander is exactly where it was, so a plain retry is safe.
     expect(
-      (await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending"))
-        .map((draft) => draft.id),
+      (await DraftBookingRepo.forIngest(env.DB, "hh-a").listByStatus("pending")).map(
+        (draft) => draft.id,
+      ),
     ).toEqual([bystander.id, drafts[2]!.id]);
 
     const retry = await postJson(appAs(), "/api/imports/accept", {
@@ -514,8 +574,9 @@ describe("import review routes", () => {
       tripId: trip.id,
     });
     expect(retry.status).toBe(200);
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first())
-      .toEqual({ count: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM booking").first()).toEqual({
+      count: 1,
+    });
   });
 
   /**
@@ -548,10 +609,12 @@ describe("import review routes", () => {
         `INSERT INTO draft_booking
            (id, household_id, inbound_email_id, ordinal, kind, title, status, source, extracted_json, created_at)
          VALUES (?, 'hh-a', ?, ?, 'flight', ?, 'pending', 'ai', '{}', ?)`,
-      ).bind(row.id, email.id, row.ordinal, row.title, now).run();
+      )
+        .bind(row.id, email.id, row.ordinal, row.title, now)
+        .run();
     }
 
-    const pending = await (await request(appAs(), "/api/imports/pending")).json() as Array<{
+    const pending = (await (await request(appAs(), "/api/imports/pending")).json()) as Array<{
       title: string;
     }>;
     expect(pending.map((draft) => draft.title)).toEqual(["first", "second", "third"]);

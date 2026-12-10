@@ -110,7 +110,9 @@ function TriggerHarness({ open }: { open: boolean }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={triggerRef}>open</button>
+      <button type="button" ref={triggerRef}>
+        open
+      </button>
       {open && (
         <Dialog title="t" onClose={() => {}} restoreFocusTo={triggerRef}>
           <input aria-label="field" />

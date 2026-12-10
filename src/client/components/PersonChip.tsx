@@ -21,21 +21,13 @@ export function personColor(personId: string): { bg: string; fg: string } {
 export function PersonChip({ person }: { person: Pick<Person, "id" | "displayName"> }) {
   const { bg, fg } = personColor(person.id);
   return (
-    <span
-      className="person-chip"
-      style={{ background: bg, color: fg }}
-      title={person.displayName}
-    >
+    <span className="person-chip" style={{ background: bg, color: fg }} title={person.displayName}>
       {person.displayName.slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-export function PersonChips({
-  people,
-}: {
-  people: Pick<Person, "id" | "displayName">[];
-}) {
+export function PersonChips({ people }: { people: Pick<Person, "id" | "displayName">[] }) {
   return (
     <span className="person-chips">
       {people.map((p) => (

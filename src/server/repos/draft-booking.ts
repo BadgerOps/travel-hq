@@ -429,11 +429,13 @@ export class DraftBookingRepo extends TenantRepo {
 
     if (patch.costCents !== undefined || details !== undefined) {
       sets.push(`extracted_json = ?${next++}`);
-      params.push(JSON.stringify({
-        ...asRecord(current.extracted),
-        ...(patch.costCents === undefined ? {} : { costCents: patch.costCents }),
-        ...(details === undefined ? {} : { details }),
-      }));
+      params.push(
+        JSON.stringify({
+          ...asRecord(current.extracted),
+          ...(patch.costCents === undefined ? {} : { costCents: patch.costCents }),
+          ...(details === undefined ? {} : { details }),
+        }),
+      );
     }
 
     if (sets.length > 0) {
@@ -486,7 +488,9 @@ export class DraftBookingRepo extends TenantRepo {
     const current = await this.findById(id);
     if (!current) throw new NotFoundError("Draft booking not found in this household");
     if (current.status !== "pending") {
-      throw new ValidationError(`Only a pending draft can transition; this one is ${current.status}`);
+      throw new ValidationError(
+        `Only a pending draft can transition; this one is ${current.status}`,
+      );
     }
     const resolvedAt = new Date().toISOString();
     await this.run(
@@ -532,7 +536,11 @@ function blankToNull(value: string | null | undefined): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function assertPair(name: string, at: string | null | undefined, tz: string | null | undefined): void {
+function assertPair(
+  name: string,
+  at: string | null | undefined,
+  tz: string | null | undefined,
+): void {
   if (!at) {
     if (tz) throw new ValidationError(`${name}Tz requires ${name}`);
     return;

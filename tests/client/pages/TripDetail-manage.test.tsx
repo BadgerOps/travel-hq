@@ -26,7 +26,11 @@ function makeApi(trip: Record<string, unknown> = TRIP, bookings: unknown[] = [])
       travelers: vi.fn(async () => PEOPLE),
       itinerary: vi.fn(async () => []),
       rollup: vi.fn(async () => ({
-        bookedCents: 0, plannedCents: 0, totalCents: 0, draftCount: 0, points: [],
+        bookedCents: 0,
+        plannedCents: 0,
+        totalCents: 0,
+        draftCount: 0,
+        points: [],
       })),
       revealConfirmation: vi.fn(),
       update: vi.fn(async () => ({ ...trip, status: "cancelled" })),
@@ -61,9 +65,7 @@ beforeEach(() => {
 
 /** Edit/Share/Check duplicates live behind the banner's ⋯ disclosure. */
 async function openTripMenu(title = TRIP.title) {
-  await userEvent.click(
-    await screen.findByRole("button", { name: `Trip menu for ${title}` }),
-  );
+  await userEvent.click(await screen.findByRole("button", { name: `Trip menu for ${title}` }));
   return within(screen.getByTestId("trip-menu"));
 }
 
@@ -83,7 +85,10 @@ describe("TripDetail management", () => {
     await userEvent.click((await openTripMenu()).getByRole("button", { name: "Edit trip" }));
     const getCalls = api.trips.get.mock.calls.length;
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
-    expect(api.trips.update).toHaveBeenCalledWith("t1", expect.objectContaining({ title: TRIP.title }));
+    expect(api.trips.update).toHaveBeenCalledWith(
+      "t1",
+      expect.objectContaining({ title: TRIP.title }),
+    );
     // The page reloads rather than hand-patching state.
     await waitFor(() => expect(api.trips.get.mock.calls.length).toBeGreaterThan(getCalls));
   });
@@ -94,7 +99,9 @@ describe("TripDetail management", () => {
     // behind the dialog it just opened.
     await userEvent.click((await openTripMenu()).getByRole("button", { name: "Edit trip" }));
     expect(screen.queryByTestId("trip-menu")).not.toBeInTheDocument();
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }),
+    );
 
     const trigger = screen.getByRole("button", { name: `Trip menu for ${TRIP.title}` });
     await openTripMenu();
@@ -113,9 +120,7 @@ describe("TripDetail management", () => {
   it("runs a duplicate check from the trip menu", async () => {
     const api = makeApi();
     renderDetail(api);
-    await userEvent.click(
-      (await openTripMenu()).getByRole("button", { name: "Check duplicates" }),
-    );
+    await userEvent.click((await openTripMenu()).getByRole("button", { name: "Check duplicates" }));
     expect(screen.queryByTestId("trip-menu")).not.toBeInTheDocument();
   });
 
@@ -143,7 +148,44 @@ describe("TripDetail management", () => {
   });
 
   it("hard-deletes only after the double confirm, with the cascade warning", async () => {
-    const api = makeApi(TRIP, [{ id: "b1", status: "booked", personIds: [], kind: "flight", title: "F", location: null, startsAt: null, startsAtTz: null, endsAt: null, endsAtTz: null, confirmationNumberMasked: null, costCents: null, pointsUsed: null, pointsProgram: null, details: {}, tripId: "t1" }, { id: "b2", status: "planned", personIds: [], kind: "lodging", title: "L", location: null, startsAt: null, startsAtTz: null, endsAt: null, endsAtTz: null, confirmationNumberMasked: null, costCents: null, pointsUsed: null, pointsProgram: null, details: {}, tripId: "t1" }]);
+    const api = makeApi(TRIP, [
+      {
+        id: "b1",
+        status: "booked",
+        personIds: [],
+        kind: "flight",
+        title: "F",
+        location: null,
+        startsAt: null,
+        startsAtTz: null,
+        endsAt: null,
+        endsAtTz: null,
+        confirmationNumberMasked: null,
+        costCents: null,
+        pointsUsed: null,
+        pointsProgram: null,
+        details: {},
+        tripId: "t1",
+      },
+      {
+        id: "b2",
+        status: "planned",
+        personIds: [],
+        kind: "lodging",
+        title: "L",
+        location: null,
+        startsAt: null,
+        startsAtTz: null,
+        endsAt: null,
+        endsAtTz: null,
+        confirmationNumberMasked: null,
+        costCents: null,
+        pointsUsed: null,
+        pointsProgram: null,
+        details: {},
+        tripId: "t1",
+      },
+    ]);
     renderDetail(api);
     await screen.findByText(TRIP.title);
     await userEvent.click(screen.getByRole("button", { name: "Delete trip" }));
@@ -174,21 +216,14 @@ describe("TripDetail management", () => {
 
   it("adds selected people to an existing trip and reloads its roster", async () => {
     const api = makeApi();
-    api.people.list = vi.fn(async () => [
-      ...PEOPLE,
-      { id: "p2", displayName: "Ava" },
-    ]);
+    api.people.list = vi.fn(async () => [...PEOPLE, { id: "p2", displayName: "Ava" }]);
     renderDetail(api);
     await screen.findByText(TRIP.title);
     await userEvent.click(screen.getByRole("radio", { name: "Travelers" }));
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Add travelers" }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "Add travelers" }));
     await userEvent.click(screen.getByRole("button", { name: /Ava/ }));
     const travelerCalls = api.trips.travelers.mock.calls.length;
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add selected travelers" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Add selected travelers" }));
 
     expect(api.trips.addTraveler).toHaveBeenCalledWith("t1", "p2");
     await waitFor(() =>
@@ -240,7 +275,10 @@ describe("TripDetail management", () => {
   });
 
   it("badges a trip shared with other households in the header", async () => {
-    renderDetail(makeApi({ ...TRIP, accessRole: "owner", collaboratingHouseholdCount: 2 }), "owner");
+    renderDetail(
+      makeApi({ ...TRIP, accessRole: "owner", collaboratingHouseholdCount: 2 }),
+      "owner",
+    );
     const badge = await screen.findByText(/Shared · 3 households/);
     expect(badge).toHaveClass("tag", "tag-shared");
   });

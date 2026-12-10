@@ -64,7 +64,11 @@ describe("recommendCard", () => {
   it("weighs primary rental CDW and unspent credits for a car", () => {
     const rec = recommendCard("car", [RESERVE, AIRLINE, CASHBACK]);
     expect(rec?.card.name).toBe("Sapphire Reserve");
-    expect(rec?.reasons).toEqual(["3× on travel", "$300.00 Travel credit unspent", "Primary rental CDW"]);
+    expect(rec?.reasons).toEqual([
+      "3× on travel",
+      "$300.00 Travel credit unspent",
+      "Primary rental CDW",
+    ]);
   });
 
   it("ignores a credit already used this period", () => {
@@ -75,7 +79,9 @@ describe("recommendCard", () => {
   });
 
   it("counts a free night only for a stay", () => {
-    const hotel = card("Hotel card", { perks: [perk({ kind: "free_night", name: "Anniversary night" })] });
+    const hotel = card("Hotel card", {
+      perks: [perk({ kind: "free_night", name: "Anniversary night" })],
+    });
     expect(recommendCard("lodging", [hotel])?.reasons).toEqual(["Anniversary night unspent"]);
     expect(recommendCard("flight", [hotel])).toBeNull();
   });
