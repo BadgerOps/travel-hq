@@ -75,12 +75,13 @@ describe("Trips", () => {
     expect(api.trips.bookings).not.toHaveBeenCalled();
   });
 
-  it("renders photo cards with the fallback cover art", async () => {
+  it("renders photo cards with a built-in scenic cover when no photo is uploaded", async () => {
     renderTrips();
     await screen.findByText("Mary & Winter Wedding");
     const card = screen.getByRole("link", { name: /Mary & Winter Wedding/ });
-    expect(card.querySelector("svg.cover-fallback")).not.toBeNull();
-    expect(card.querySelector("img")).toBeNull();
+    const img = card.querySelector("img.cover-preset");
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute("src", "/covers/countryside-vineyard.webp");
   });
 
   it("loads trip summaries in one request and renders the day teaser with chips", async () => {

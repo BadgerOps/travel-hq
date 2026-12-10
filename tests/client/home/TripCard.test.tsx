@@ -75,13 +75,13 @@ describe("TripCard", () => {
     expect(screen.getByText(/1 booked · 1 to go/)).toBeInTheDocument();
   });
 
-  // The original "renders no photo header" decision is superseded by the
-  // 2026-07-27 redesign spec: every trip card carries a 150px cover, either
-  // the trip's photo or the deterministic fallback art.
-  it("renders the fallback cover art when the trip has no photo", () => {
+  // Every trip card carries a 150px cover, either the trip's uploaded photo
+  // or a built-in scenic cover matched to the destination / trip id.
+  it("renders a built-in scenic cover when the trip has no photo", () => {
     const { container } = renderCard([]);
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("svg.cover-fallback")).not.toBeNull();
+    const img = container.querySelector("img.cover-preset");
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute("src", "/covers/countryside-vineyard.webp");
   });
 
   it("renders the photo when the trip has one", () => {
@@ -91,7 +91,7 @@ describe("TripCard", () => {
     });
     const img = container.querySelector("img");
     expect(img).toHaveAttribute("src", "https://photos.example/guerneville.jpg");
-    expect(container.querySelector("svg.cover-fallback")).toBeNull();
+    expect(container.querySelector("img.cover-preset")).toBeNull();
   });
 
   it("shows a day-by-day teaser with unbooked items in warning amber", () => {
