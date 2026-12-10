@@ -12,8 +12,14 @@ import { ApiError, setActiveHousehold } from "../../../src/client/api/client.js"
 afterEach(() => setActiveHousehold(null));
 
 function renderSignedOut(signIn: "google" | "access" | undefined) {
-  const unauthorized = () => Promise.reject(new ApiError("/api/households failed: Unauthorized", 401, "Unauthorized", undefined, signIn));
-  const api = { me: unauthorized, households: { list: unauthorized, select: unauthorized, create: unauthorized } };
+  const unauthorized = () =>
+    Promise.reject(
+      new ApiError("/api/households failed: Unauthorized", 401, "Unauthorized", undefined, signIn),
+    );
+  const api = {
+    me: unauthorized,
+    households: { list: unauthorized, select: unauthorized, create: unauthorized },
+  };
   render(
     <IdentityProvider api={api as never}>
       <AuthGate api={api as never}>

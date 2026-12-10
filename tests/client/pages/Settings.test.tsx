@@ -82,9 +82,13 @@ function renderSettings(api = makeApi(), role: Identity["role"] = "owner") {
 
 describe("Settings", () => {
   it("explains how to recover when an extraction test exhausts quota", async () => {
-    renderSettings(makeApi({
-      testExtraction: vi.fn(async () => { throw new ApiError("quota", 429); }),
-    }));
+    renderSettings(
+      makeApi({
+        testExtraction: vi.fn(async () => {
+          throw new ApiError("quota", 429);
+        }),
+      }),
+    );
     await userEvent.type(await screen.findByLabelText("Email body"), "A booking");
     await userEvent.click(screen.getByRole("button", { name: /run test/i }));
     const alert = await screen.findByRole("alert");
@@ -183,11 +187,13 @@ describe("Settings", () => {
     await userEvent.type(allowlist, "one@example.com{enter}hotels.com");
     await userEvent.click(screen.getByRole("button", { name: /save settings/i }));
     expect(await screen.findByText(/settings saved/i)).toBeInTheDocument();
-    expect(api.settings.update).toHaveBeenCalledWith(expect.objectContaining({
-      forwardAddress: "trips@example.foo",
-      senderAllowlist: ["one@example.com", "hotels.com"],
-      aiModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    }));
+    expect(api.settings.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        forwardAddress: "trips@example.foo",
+        senderAllowlist: ["one@example.com", "hotels.com"],
+        aiModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      }),
+    );
   });
 
   it("saves an in-app household model change", async () => {
@@ -220,14 +226,21 @@ describe("Settings", () => {
   });
 
   it("shows usage and lets only the owner regenerate a read-only address", async () => {
-    const regenerateForwardAddress = vi.fn(async () => ({ ...SETTINGS, forwardAddress: "h-new@ingest.example.com" }));
-    renderSettings(makeApi({
-      aiUsage: vi.fn(async () => ({ monthly: 12, monthlyLimit: 200, daily: 2, dailyLimit: 20 })),
-      regenerateForwardAddress,
+    const regenerateForwardAddress = vi.fn(async () => ({
+      ...SETTINGS,
+      forwardAddress: "h-new@ingest.example.com",
     }));
+    renderSettings(
+      makeApi({
+        aiUsage: vi.fn(async () => ({ monthly: 12, monthlyLimit: 200, daily: 2, dailyLimit: 20 })),
+        regenerateForwardAddress,
+      }),
+    );
     expect(await screen.findByText(/12 \/ 200 extractions this month/)).toBeInTheDocument();
     expect(await screen.findByLabelText("Forward address")).toHaveAttribute("readonly");
-    await userEvent.click(await screen.findByRole("button", { name: /regenerate forward address/i }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: /regenerate forward address/i }),
+    );
     expect(await screen.findByDisplayValue("h-new@ingest.example.com")).toBeInTheDocument();
     expect(regenerateForwardAddress).toHaveBeenCalledOnce();
   });
@@ -235,7 +248,9 @@ describe("Settings", () => {
   it("does not offer address regeneration to admins", async () => {
     renderSettings(makeApi(), "admin");
     await screen.findByLabelText("Forward address");
-    expect(screen.queryByRole("button", { name: /regenerate forward address/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /regenerate forward address/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the owners-and-admins card to a viewer (server 403), not the form", async () => {
@@ -319,17 +334,16 @@ describe("Settings", () => {
     await userEvent.selectOptions(screen.getByLabelText("AI provider"), "anthropic");
     expect(screen.getByLabelText("Anthropic model")).toHaveValue("claude-opus-4-8");
     await userEvent.type(screen.getByLabelText("Anthropic API key"), "sk-ant-new");
-    await userEvent.type(
-      screen.getByLabelText("Household extraction instructions"),
-      "Prefer BOI.",
-    );
+    await userEvent.type(screen.getByLabelText("Household extraction instructions"), "Prefer BOI.");
     expect(screen.getByText(/11\/2000/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /save settings/i }));
-    expect(api.settings.update).toHaveBeenCalledWith(expect.objectContaining({
-      aiProvider: "anthropic",
-      anthropicApiKey: "sk-ant-new",
-      extractionInstructions: "Prefer BOI.",
-    }));
+    expect(api.settings.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aiProvider: "anthropic",
+        anthropicApiKey: "sk-ant-new",
+        extractionInstructions: "Prefer BOI.",
+      }),
+    );
   });
 
   it("shows configured key controls without rendering a key value even on Workers AI", async () => {
@@ -349,18 +363,20 @@ describe("Settings", () => {
   it("runs a dry extraction and renders draft-style results", async () => {
     const api = makeApi({
       testExtraction: vi.fn(async () => ({
-        bookings: [{
-          kind: "flight",
-          title: "BOI to STS",
-          location: "Boise",
-          startsAt: null,
-          startsAtTz: null,
-          endsAt: null,
-          endsAtTz: null,
-          confirmationNumber: "FLY123",
-          costCents: null,
-          details: {},
-        }],
+        bookings: [
+          {
+            kind: "flight",
+            title: "BOI to STS",
+            location: "Boise",
+            startsAt: null,
+            startsAtTz: null,
+            endsAt: null,
+            endsAtTz: null,
+            confirmationNumber: "FLY123",
+            costCents: null,
+            details: {},
+          },
+        ],
       })),
     });
     renderSettings(api);
@@ -377,15 +393,17 @@ describe("Settings", () => {
 
   it("renders recent ingest failure metadata", async () => {
     const api = makeApi();
-    api.inboundEmails.list.mockResolvedValue([{
-      id: "ie-fail",
-      from: "airline@example.com",
-      to: "trips@example.com",
-      subject: "Broken extraction",
-      status: "failed",
-      error: "Extraction failed: rate limited",
-      receivedAt: "2026-07-23T12:00:00.000Z",
-    }]);
+    api.inboundEmails.list.mockResolvedValue([
+      {
+        id: "ie-fail",
+        from: "airline@example.com",
+        to: "trips@example.com",
+        subject: "Broken extraction",
+        status: "failed",
+        error: "Extraction failed: rate limited",
+        receivedAt: "2026-07-23T12:00:00.000Z",
+      },
+    ]);
     renderSettings(api);
     expect(await screen.findByText("Broken extraction")).toBeInTheDocument();
     expect(screen.getByText("Extraction failed: rate limited")).toBeInTheDocument();
@@ -465,31 +483,35 @@ describe("Settings", () => {
       rawUnavailableReason: null,
       textBody: "Site A12, arriving July 30.",
       calendars: [],
-      drafts: [{
-        id: "draft-1",
-        inboundEmailId: "ie-1",
-        ordinal: 0,
-        kind: "lodging",
-        title: "Silverwood RV Park",
-        location: "Athol, ID",
-        startsAt: null,
-        startsAtTz: null,
-        endsAt: null,
-        endsAtTz: null,
-        confirmationNumber: "RV-4001",
-        source: "ai",
-        extracted: { costCents: 12_500 },
-        status: "pending",
-        bookingId: null,
-        createdAt: "2026-07-27T14:37:20.000Z",
-        resolvedAt: null,
-      }],
+      drafts: [
+        {
+          id: "draft-1",
+          inboundEmailId: "ie-1",
+          ordinal: 0,
+          kind: "lodging",
+          title: "Silverwood RV Park",
+          location: "Athol, ID",
+          startsAt: null,
+          startsAtTz: null,
+          endsAt: null,
+          endsAtTz: null,
+          confirmationNumber: "RV-4001",
+          source: "ai",
+          extracted: { costCents: 12_500 },
+          status: "pending",
+          bookingId: null,
+          createdAt: "2026-07-27T14:37:20.000Z",
+          resolvedAt: null,
+        },
+      ],
     });
     renderSettings(api);
 
-    await userEvent.click(await screen.findByRole("button", {
-      name: /view parsed data for fwd: your silverwood/i,
-    }));
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: /view parsed data for fwd: your silverwood/i,
+      }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     expect(api.inboundEmails.get).toHaveBeenCalledWith("ie-1");
@@ -553,8 +575,22 @@ describe("Settings — members", () => {
 describe("Settings — Nocturne cards (calendar feeds, AI quota)", () => {
   const feeds = () => ({
     list: vi.fn(async () => [
-      { id: "f1", label: "Phone", person_id: null, include_confirmations: 0, revoked_at: null, created_at: "x" },
-      { id: "f2", label: "Work", person_id: "p1", include_confirmations: 1, revoked_at: null, created_at: "x" },
+      {
+        id: "f1",
+        label: "Phone",
+        person_id: null,
+        include_confirmations: 0,
+        revoked_at: null,
+        created_at: "x",
+      },
+      {
+        id: "f2",
+        label: "Work",
+        person_id: "p1",
+        include_confirmations: 1,
+        revoked_at: null,
+        created_at: "x",
+      },
     ]),
     create: vi.fn(),
     revoke: vi.fn(),
@@ -593,7 +629,14 @@ describe("Settings — Nocturne cards (calendar feeds, AI quota)", () => {
 
   it("shows Workers AI usage as monthly and daily meters", async () => {
     renderSettings(
-      makeApi({ aiUsage: vi.fn(async () => ({ monthly: 150, monthlyLimit: 200, daily: 19, dailyLimit: 20 })) }),
+      makeApi({
+        aiUsage: vi.fn(async () => ({
+          monthly: 150,
+          monthlyLimit: 200,
+          daily: 19,
+          dailyLimit: 20,
+        })),
+      }),
     );
     const quota = await screen.findByRole("group", { name: "Workers AI quota" });
     const month = within(quota).getByRole("progressbar", { name: /this month/ });
@@ -610,12 +653,18 @@ describe("Settings — Nocturne cards (calendar feeds, AI quota)", () => {
   it("badges a saved BYO Anthropic key as uncapped", async () => {
     renderSettings(
       makeApi({
-        get: vi.fn(async () => ({ ...SETTINGS, aiProvider: "anthropic", anthropicKeyConfigured: true })),
+        get: vi.fn(async () => ({
+          ...SETTINGS,
+          aiProvider: "anthropic",
+          anthropicKeyConfigured: true,
+        })),
         aiUsage: vi.fn(async () => ({ monthly: 3, monthlyLimit: 200, daily: 1, dailyLimit: 20 })),
       }),
     );
     const quota = await screen.findByRole("group", { name: "Workers AI quota" });
     expect(await within(quota).findByText("BYO Anthropic Key · Uncapped")).toHaveClass("tag-ok");
-    expect(within(quota).getByRole("progressbar", { name: /this month/ }).firstElementChild).toHaveClass("is-ok");
+    expect(
+      within(quota).getByRole("progressbar", { name: /this month/ }).firstElementChild,
+    ).toHaveClass("is-ok");
   });
 });

@@ -42,8 +42,12 @@ inboundEmails.get("/:id", async (c) => {
   if (identity.role === "viewer") {
     throw new ForbiddenError("Viewers may not access inbound email activity");
   }
-  const email = await new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS)
-    .findById(c.req.param("id"));
+  const email = await new InboundEmailRepo(
+    c.get("db"),
+    identity,
+    c.get("ring"),
+    c.env.BLOBS,
+  ).findById(c.req.param("id"));
   if (!email) throw new NotFoundError("Inbound email not found in this household");
   const drafts = await new DraftBookingRepo(c.get("db"), identity).listByEmail(email.id);
 

@@ -18,7 +18,11 @@ export function TravelerToggles({
   onToggle: (personId: string) => void;
 }) {
   if (people.length === 0) {
-    return <p className="text-muted" style={{ margin: 0 }}>No people yet — add the family first.</p>;
+    return (
+      <p className="text-muted" style={{ margin: 0 }}>
+        No people yet — add the family first.
+      </p>
+    );
   }
 
   return (
@@ -41,7 +45,7 @@ export function TravelerToggles({
               background: "none",
             }}
           >
-            <PersonChip person={p} />
+            <PersonChip person={p} decorative />
             {p.displayName}
             {on && <Check size={11} />}
           </button>

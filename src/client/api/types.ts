@@ -10,7 +10,13 @@ export type {
   TripMemberRole,
   TripAccessRole,
 } from "../../server/repos/trip-access.js";
-export type { Booking, BookingStatus, Sharing, SharingInput, Visibility } from "../../server/repos/booking.js";
+export type {
+  Booking,
+  BookingStatus,
+  Sharing,
+  SharingInput,
+  Visibility,
+} from "../../server/repos/booking.js";
 export type { CollaboratorRole } from "../../server/repos/base.js";
 export type {
   TripCollaboratorHousehold,

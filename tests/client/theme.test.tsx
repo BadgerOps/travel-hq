@@ -119,7 +119,9 @@ describe("theme engine & AppearanceCard", () => {
       expect(contrastRatio(border, vars["--color-surface-2"])).toBeGreaterThanOrEqual(3.0);
 
       applyTheme(theme.id, { persist: false });
-      expect(document.documentElement.style.getPropertyValue("--color-control-border")).toBe(border);
+      expect(document.documentElement.style.getPropertyValue("--color-control-border")).toBe(
+        border,
+      );
     }
   });
 });

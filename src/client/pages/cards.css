@@ -50,13 +50,13 @@
 .perk-list > li + li {
   background:
     linear-gradient(
-        to right,
-        transparent,
-        var(--color-divider) 32px,
-        var(--color-divider) calc(100% - 32px),
-        transparent
-      )
-      top / 100% 1px no-repeat;
+      to right,
+      transparent,
+      var(--color-divider) 32px,
+      var(--color-divider) calc(100% - 32px),
+      transparent
+    )
+    top / 100% 1px no-repeat;
 }
 .perk-main {
   min-width: 0;
@@ -175,9 +175,14 @@
   color: var(--color-accent-200);
   text-decoration: none;
 }
-.card-protection-hotline:hover { background: color-mix(in srgb, var(--color-accent) 18%, transparent); }
+.card-protection-hotline:hover {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
 @media (max-width: 420px) {
-  .card-protection-row { grid-template-columns: 1fr; gap: 0; }
+  .card-protection-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }
 
 /* Cards & Points Optimizer — Coming Soon teaser */
@@ -228,4 +233,3 @@
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);
 }
-

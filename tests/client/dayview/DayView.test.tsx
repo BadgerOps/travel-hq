@@ -10,11 +10,22 @@ const PEOPLE = [
 
 function booking(id: string, title: string, personIds: string[]) {
   return {
-    id, tripId: "t1", kind: "other", title, location: null,
-    startsAt: "2026-10-09T15:00:00Z", startsAtTz: "America/Boise",
-    endsAt: null, endsAtTz: null, confirmationNumberMasked: null,
-    costCents: null, pointsUsed: null, pointsProgram: null,
-    status: "booked" as const, details: {}, personIds,
+    id,
+    tripId: "t1",
+    kind: "other",
+    title,
+    location: null,
+    startsAt: "2026-10-09T15:00:00Z",
+    startsAtTz: "America/Boise",
+    endsAt: null,
+    endsAtTz: null,
+    confirmationNumberMasked: null,
+    costCents: null,
+    pointsUsed: null,
+    pointsProgram: null,
+    status: "booked" as const,
+    details: {},
+    personIds,
   };
 }
 
@@ -196,12 +207,7 @@ describe("DayView", () => {
   // With no date requested, mid-trip still means "today", not day one.
   it("prefers today over the first day when no date is requested", async () => {
     render(
-      <DayView
-        tripId="t1"
-        people={PEOPLE as never}
-        api={makeApi() as never}
-        today="2026-10-10"
-      />,
+      <DayView tripId="t1" people={PEOPLE as never} api={makeApi() as never} today="2026-10-10" />,
     );
     expect(await screen.findByText("Wedding")).toBeInTheDocument();
   });
@@ -281,7 +287,13 @@ describe("DayView", () => {
   });
 
   it("reports a failed itinerary load rather than spinning forever", async () => {
-    const api = { trips: { itinerary: vi.fn(async () => { throw new Error("404"); }) } };
+    const api = {
+      trips: {
+        itinerary: vi.fn(async () => {
+          throw new Error("404");
+        }),
+      },
+    };
     renderDayView(api as never);
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load|could not load/i);
     expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
@@ -317,5 +329,12 @@ describe("DayView", () => {
     const flightCard = screen.getByText("Shared flight").closest(".booking-row") as HTMLElement;
     expect(within(flightCard).getByTitle("Badger")).toBeInTheDocument();
     expect(within(flightCard).getByTitle("Ava")).toBeInTheDocument();
+    expect(within(flightCard).getByText("Badger")).toHaveClass("sr-only");
+    expect(within(flightCard).getByText("Ava")).toHaveClass("sr-only");
+
+    const avaFilter = screen.getByRole("button", { name: "Ava" });
+    const filterChip = avaFilter.querySelector(".person-chip");
+    expect(filterChip).toHaveAttribute("aria-hidden", "true");
+    expect(filterChip).not.toHaveAttribute("title");
   });
 });

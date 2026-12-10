@@ -12,12 +12,15 @@ export type CalendarEvent = {
 };
 /** RFC 5545 TEXT, including untrusted CR/LF. Never interpolate raw values into content lines. */
 export function escapeCalendarText(value: string): string {
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/\r\n|\r|\n/g, "\\n")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+  return (
+    value
+      .replace(/\\/g, "\\\\")
+      .replace(/\r\n|\r|\n/g, "\\n")
+      .replace(/;/g, "\\;")
+      .replace(/,/g, "\\,")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: RFC 5545 text escaping strips control characters
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+  );
 }
 function fold(line: string) {
   let result = "",
@@ -42,8 +45,7 @@ function instant(value: string) {
     .replace(/\.\d{3}Z$/, "Z");
 }
 function dateValue(value: string): string {
-  if (!isValidCalendarDate(value))
-    throw new Error("Invalid all-day calendar date");
+  if (!isValidCalendarDate(value)) throw new Error("Invalid all-day calendar date");
   return value.replace(/-/g, "");
 }
 
@@ -59,22 +61,16 @@ export function calendar(events: CalendarEvent[], now = new Date()): string {
       "BEGIN:VEVENT",
       `UID:${escapeCalendarText(e.id)}@travel-hq`,
       `DTSTAMP:${instant(now.toISOString())}`,
-      e.allDay
-        ? `DTSTART;VALUE=DATE:${dateValue(e.startsAt)}`
-        : `DTSTART:${instant(e.startsAt)}`,
+      e.allDay ? `DTSTART;VALUE=DATE:${dateValue(e.startsAt)}` : `DTSTART:${instant(e.startsAt)}`,
     );
     if (e.endsAt)
       lines.push(
-        e.allDay
-          ? `DTEND;VALUE=DATE:${dateValue(e.endsAt)}`
-          : `DTEND:${instant(e.endsAt)}`,
+        e.allDay ? `DTEND;VALUE=DATE:${dateValue(e.endsAt)}` : `DTEND:${instant(e.endsAt)}`,
       );
     lines.push(`SUMMARY:${escapeCalendarText(e.title)}`);
     if (e.location) lines.push(`LOCATION:${escapeCalendarText(e.location)}`);
     if (e.confirmation)
-      lines.push(
-        `DESCRIPTION:${escapeCalendarText("Confirmation: " + e.confirmation)}`,
-      );
+      lines.push(`DESCRIPTION:${escapeCalendarText("Confirmation: " + e.confirmation)}`);
     lines.push("END:VEVENT");
   }
   lines.push("END:VCALENDAR");

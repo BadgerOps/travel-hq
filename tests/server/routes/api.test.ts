@@ -8,7 +8,12 @@ import type { Identity } from "../../../src/server/auth.js";
 import { seedMembers } from "../helpers/members.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
-const identity: Identity = { userId: "u1", email: "badger@example.com", householdId: "hh-a", role: "owner" };
+const identity: Identity = {
+  userId: "u1",
+  email: "badger@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
 const testEnv = { DB: env.DB } as unknown as AppBindings;
 
 function appAs(who: Identity | (() => Promise<never>)) {
@@ -22,17 +27,23 @@ function request(a: ReturnType<typeof createApp>, path: string, init?: RequestIn
   return a.request(path, init, testEnv);
 }
 function postJson(path: string, body: unknown) {
-  return request(app, path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return request(app, path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 async function shareWithViewer(tripId: string) {
   const now = new Date().toISOString();
-  await env.DB.prepare(
-    "INSERT OR IGNORE INTO user (id, email, created_at) VALUES (?, ?, ?)",
-  ).bind(identity.userId, identity.email, now).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO user (id, email, created_at) VALUES (?, ?, ?)")
+    .bind(identity.userId, identity.email, now)
+    .run();
   await env.DB.prepare(
     `INSERT INTO trip_member (trip_id, user_id, role, invited_by_user_id, created_at)
      VALUES (?, ?, 'viewer', ?, ?)`,
-  ).bind(tripId, identity.userId, identity.userId, now).run();
+  )
+    .bind(tripId, identity.userId, identity.userId, now)
+    .run();
 }
 const revealInit: RequestInit = {
   method: "POST",
@@ -48,16 +59,24 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM person");
   await env.DB.exec("DELETE FROM trip");
   await env.DB.exec("DELETE FROM household");
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-a", "Badger", new Date().toISOString()).run();
-  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)").bind("hh-b", "Other", new Date().toISOString()).run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-a", "Badger", new Date().toISOString())
+    .run();
+  await env.DB.prepare("INSERT INTO household (id, name, created_at) VALUES (?, ?, ?)")
+    .bind("hh-b", "Other", new Date().toISOString())
+    .run();
   app = appAs(identity);
   await seedMembers(env.DB, [identity]);
 });
 
 describe("API", () => {
   it("creates and lists people with masked documents", async () => {
-    expect((await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })).status).toBe(201);
-    const body = (await (await request(app, "/api/people")).json()) as { passportNumberMasked: string }[];
+    expect(
+      (await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })).status,
+    ).toBe(201);
+    const body = (await (await request(app, "/api/people")).json()) as {
+      passportNumberMasked: string;
+    }[];
     expect(body[0]?.passportNumberMasked).toBe("••••2119");
     expect(JSON.stringify(body)).not.toContain("C03X72119");
   });
@@ -67,39 +86,65 @@ describe("API", () => {
   });
 
   it("returns a per-person itinerary", async () => {
-    const person = (await (await postJson("/api/people", { displayName: "Ava" })).json()) as { id: string };
-    const trip = (await (await postJson("/api/trips", { title: "Guerneville" })).json()) as { id: string };
-    const booking = (await (await postJson(`/api/trips/${trip.id}/bookings`, {
-      kind: "other", title: "Rehearsal dinner", startsAt: "2026-10-10T02:00:00Z", startsAtTz: "America/Los_Angeles", details: {},
-    })).json()) as { id: string };
-    expect((await request(app, `/api/bookings/${booking.id}/people/${person.id}`, { method: "PUT" })).status).toBe(204);
-    const days = (await (await request(app, `/api/trips/${trip.id}/itinerary?personId=${person.id}`)).json()) as { date: string }[];
+    const person = (await (await postJson("/api/people", { displayName: "Ava" })).json()) as {
+      id: string;
+    };
+    const trip = (await (await postJson("/api/trips", { title: "Guerneville" })).json()) as {
+      id: string;
+    };
+    const booking = (await (
+      await postJson(`/api/trips/${trip.id}/bookings`, {
+        kind: "other",
+        title: "Rehearsal dinner",
+        startsAt: "2026-10-10T02:00:00Z",
+        startsAtTz: "America/Los_Angeles",
+        details: {},
+      })
+    ).json()) as { id: string };
+    expect(
+      (await request(app, `/api/bookings/${booking.id}/people/${person.id}`, { method: "PUT" }))
+        .status,
+    ).toBe(204);
+    const days = (await (
+      await request(app, `/api/trips/${trip.id}/itinerary?personId=${person.id}`)
+    ).json()) as { date: string }[];
     expect(days).toHaveLength(1);
     expect(days[0]?.date).toBe("2026-10-09");
-    expect((await request(app, `/api/bookings/${booking.id}/people/${person.id}`, {
-      method: "DELETE",
-    })).status).toBe(204);
-    const bookingAfter = (await (await request(
-      app,
-      `/api/trips/${trip.id}/bookings`,
-    )).json()) as Array<{ personIds: string[] }>;
+    expect(
+      (
+        await request(app, `/api/bookings/${booking.id}/people/${person.id}`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(204);
+    const bookingAfter = (await (
+      await request(app, `/api/trips/${trip.id}/bookings`)
+    ).json()) as Array<{ personIds: string[] }>;
     expect(bookingAfter[0]?.personIds).toEqual([]);
   });
 
   it("returns 401 when authentication fails", async () => {
-    const unauthed = appAs(async () => { throw new AuthError("nope"); });
+    const unauthed = appAs(async () => {
+      throw new AuthError("nope");
+    });
     expect((await request(unauthed, "/api/people")).status).toBe(401);
   });
 
   it("returns 403 when a viewer attempts a write", async () => {
     const viewerApp = appAs({ ...identity, role: "viewer" });
-    const res = await request(viewerApp, "/api/trips", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Nope" }) });
+    const res = await request(viewerApp, "/api/trips", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Nope" }),
+    });
     expect(res.status).toBe(403);
   });
 
   it("returns 404 for a resource outside the caller's household", async () => {
     const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-    const res = await request(app, `/api/trips/${trip.id}/people/does-not-exist`, { method: "PUT" });
+    const res = await request(app, `/api/trips/${trip.id}/people/does-not-exist`, {
+      method: "PUT",
+    });
     expect(res.status).toBe(404);
   });
 
@@ -108,11 +153,15 @@ describe("API", () => {
   });
 
   it("reveals a document only on the explicit endpoint", async () => {
-    const person = (await (await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })).json()) as { id: string };
+    const person = (await (
+      await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })
+    ).json()) as { id: string };
     const res = await request(app, `/api/people/${person.id}/reveal/passport_number`, revealInit);
     expect(await res.json()).toEqual({ value: "C03X72119" });
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect((await request(app, `/api/people/${person.id}/reveal/passport_number`)).status).toBe(404);
+    expect((await request(app, `/api/people/${person.id}/reveal/passport_number`)).status).toBe(
+      404,
+    );
   });
 
   it("rejects a simple form-style POST to a reveal endpoint", async () => {
@@ -142,13 +191,25 @@ describe("API", () => {
 
   it("rejects a booking with an unpaired timezone", async () => {
     const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-    const res = await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "No tz", startsAt: "2026-10-10T02:00:00Z", details: {} });
+    const res = await postJson(`/api/trips/${trip.id}/bookings`, {
+      kind: "other",
+      title: "No tz",
+      startsAt: "2026-10-10T02:00:00Z",
+      details: {},
+    });
     expect(res.status).toBe(400);
   });
 
   it("masks booking confirmations in lists and reveals them on request", async () => {
     const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-    const booking = (await (await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "Hotel", confirmationNumber: "ABCDX4T2", details: {} })).json()) as { id: string };
+    const booking = (await (
+      await postJson(`/api/trips/${trip.id}/bookings`, {
+        kind: "other",
+        title: "Hotel",
+        confirmationNumber: "ABCDX4T2",
+        details: {},
+      })
+    ).json()) as { id: string };
     const listed = await (await request(app, `/api/trips/${trip.id}/bookings`)).json();
     expect(JSON.stringify(listed)).not.toContain("ABCDX4T2");
     expect(JSON.stringify(listed)).toContain("••••X4T2");
@@ -160,9 +221,9 @@ describe("API", () => {
     const revealed = await revealResponse.json();
     expect(revealed).toEqual({ value: "ABCDX4T2" });
     expect(revealResponse.headers.get("cache-control")).toBe("no-store");
-    expect(
-      (await request(app, `/api/trips/${trip.id}/bookings/${booking.id}/reveal`)).status,
-    ).toBe(404);
+    expect((await request(app, `/api/trips/${trip.id}/bookings/${booking.id}/reveal`)).status).toBe(
+      404,
+    );
   });
 
   it("marks every API response, including errors, as non-cacheable", async () => {
@@ -176,20 +237,40 @@ describe("API", () => {
 
   describe("C1: booking timestamp/timezone validation", () => {
     it("rejects an unparseable startsAt with 400", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const res = await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "Bad ts", startsAt: "garbage", startsAtTz: "America/Boise", details: {} });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const res = await postJson(`/api/trips/${trip.id}/bookings`, {
+        kind: "other",
+        title: "Bad ts",
+        startsAt: "garbage",
+        startsAtTz: "America/Boise",
+        details: {},
+      });
       expect(res.status).toBe(400);
     });
     it("rejects an unrecognized startsAtTz with 400", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const res = await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "Bad tz", startsAt: "2026-10-10T02:00:00Z", startsAtTz: "Not/AZone", details: {} });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const res = await postJson(`/api/trips/${trip.id}/bookings`, {
+        kind: "other",
+        title: "Bad tz",
+        startsAt: "2026-10-10T02:00:00Z",
+        startsAtTz: "Not/AZone",
+        details: {},
+      });
       expect(res.status).toBe(400);
     });
   });
 
   it("rejects a booking with an unrecognized kind", async () => {
     const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-    const res = await postJson(`/api/trips/${trip.id}/bookings`, { kind: "banana", title: "Bad kind", details: {} });
+    const res = await postJson(`/api/trips/${trip.id}/bookings`, {
+      kind: "banana",
+      title: "Bad kind",
+      details: {},
+    });
     expect(res.status).toBe(400);
   });
 
@@ -212,7 +293,9 @@ describe("API", () => {
 
   describe("I3: reveal endpoints reject a viewer", () => {
     it("rejects a viewer revealing a document with 403", async () => {
-      const person = (await (await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })).json()) as { id: string };
+      const person = (await (
+        await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })
+      ).json()) as { id: string };
       const viewerApp = appAs({ ...identity, role: "viewer" });
       expect(
         (
@@ -223,8 +306,17 @@ describe("API", () => {
       ).toBe(403);
     });
     it("rejects a viewer revealing a booking confirmation with 403", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const booking = (await (await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "Hotel", confirmationNumber: "ABCDX4T2", details: {} })).json()) as { id: string };
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const booking = (await (
+        await postJson(`/api/trips/${trip.id}/bookings`, {
+          kind: "other",
+          title: "Hotel",
+          confirmationNumber: "ABCDX4T2",
+          details: {},
+        })
+      ).json()) as { id: string };
       await shareWithViewer(trip.id);
       const viewerApp = appAs({ ...identity, role: "viewer" });
       expect(
@@ -248,7 +340,9 @@ describe("API", () => {
       ).toBe(404);
     });
     it("404s revealing a confirmation for a booking that does not exist", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
       expect(
         (
           await request(app, `/api/trips/${trip.id}/bookings/does-not-exist/reveal`, {
@@ -278,9 +372,23 @@ describe("API", () => {
 
   describe("GET /api/trips/:tripId/rollup", () => {
     it("wires bookings and drafts through to the rollup", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "Booked", costCents: 20000, status: "booked", details: {} });
-      await postJson(`/api/trips/${trip.id}/bookings`, { kind: "other", title: "Draft", costCents: 50000, status: "draft", details: {} });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      await postJson(`/api/trips/${trip.id}/bookings`, {
+        kind: "other",
+        title: "Booked",
+        costCents: 20000,
+        status: "booked",
+        details: {},
+      });
+      await postJson(`/api/trips/${trip.id}/bookings`, {
+        kind: "other",
+        title: "Draft",
+        costCents: 50000,
+        status: "draft",
+        details: {},
+      });
       const res = await request(app, `/api/trips/${trip.id}/rollup`);
       expect(res.status).toBe(200);
       const body = (await res.json()) as { totalCents: number; draftCount: number };
@@ -293,7 +401,9 @@ describe("API", () => {
       expect(await res.json()).toEqual({ error: "Not found" });
     });
     it("404s for a trip belonging to another household", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
       const otherApp = appAs({ ...identity, householdId: "hh-b" });
       expect((await request(otherApp, `/api/trips/${trip.id}/rollup`)).status).toBe(404);
     });
@@ -301,8 +411,13 @@ describe("API", () => {
 
   describe("/api/checklist", () => {
     it("wires creation and cross-trip listing", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const createRes = await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const createRes = await postJson("/api/checklist", {
+        tripId: trip.id,
+        label: "Pack passports",
+      });
       expect(createRes.status).toBe(201);
       const created = (await createRes.json()) as { id: string; label: string };
       expect(created.label).toBe("Pack passports");
@@ -310,61 +425,119 @@ describe("API", () => {
       expect(listed.map((i) => i.id)).toContain(created.id);
     });
     it("rejects a malformed JSON body on create with 400", async () => {
-      const res = await request(app, "/api/checklist", { method: "POST", headers: { "content-type": "application/json" }, body: "{ not json" });
+      const res = await request(app, "/api/checklist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{ not json",
+      });
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ error: expect.any(String) });
     });
     it("rejects a checklist item for a trip that does not exist with 404", async () => {
-      expect((await postJson("/api/checklist", { tripId: "does-not-exist", label: "Pack passports" })).status).toBe(404);
+      expect(
+        (await postJson("/api/checklist", { tripId: "does-not-exist", label: "Pack passports" }))
+          .status,
+      ).toBe(404);
     });
     it("rejects a viewer creating a checklist item with 403", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
       await shareWithViewer(trip.id);
       const viewerApp = appAs({ ...identity, role: "viewer" });
-      const res = await request(viewerApp, "/api/checklist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tripId: trip.id, label: "Pack passports" }) });
+      const res = await request(viewerApp, "/api/checklist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tripId: trip.id, label: "Pack passports" }),
+      });
       expect(res.status).toBe(403);
     });
     it("rejects an invalid create payload with 400", async () => {
       expect((await postJson("/api/checklist", { tripId: "t1" })).status).toBe(400);
     });
     it("wires setDone through to the item", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const created = (await (await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })).json()) as { id: string };
-      const res = await request(app, `/api/checklist/${created.id}/done`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ done: true }) });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const created = (await (
+        await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })
+      ).json()) as { id: string };
+      const res = await request(app, `/api/checklist/${created.id}/done`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ done: true }),
+      });
       expect(res.status).toBe(204);
-      const listed = (await (await request(app, "/api/checklist")).json()) as { id: string; doneAt: string | null }[];
+      const listed = (await (await request(app, "/api/checklist")).json()) as {
+        id: string;
+        doneAt: string | null;
+      }[];
       expect(listed.find((i) => i.id === created.id)?.doneAt).not.toBeNull();
     });
     it("rejects a malformed JSON body on setDone with 400", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const created = (await (await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })).json()) as { id: string };
-      const res = await request(app, `/api/checklist/${created.id}/done`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{ not json" });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const created = (await (
+        await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })
+      ).json()) as { id: string };
+      const res = await request(app, `/api/checklist/${created.id}/done`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: "{ not json",
+      });
       expect(res.status).toBe(400);
     });
     it("rejects a setDone body that is not { done: boolean } with 400", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const created = (await (await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })).json()) as { id: string };
-      const res = await request(app, `/api/checklist/${created.id}/done`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ done: "yes" }) });
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const created = (await (
+        await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })
+      ).json()) as { id: string };
+      const res = await request(app, `/api/checklist/${created.id}/done`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ done: "yes" }),
+      });
       expect(res.status).toBe(400);
     });
     it("404s setDone for an item that does not exist", async () => {
-      const res = await request(app, "/api/checklist/does-not-exist/done", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ done: true }) });
+      const res = await request(app, "/api/checklist/does-not-exist/done", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ done: true }),
+      });
       expect(res.status).toBe(404);
     });
     it("rejects a viewer toggling a checklist item with 403", async () => {
-      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as { id: string };
-      const created = (await (await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })).json()) as { id: string };
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const created = (await (
+        await postJson("/api/checklist", { tripId: trip.id, label: "Pack passports" })
+      ).json()) as { id: string };
       await shareWithViewer(trip.id);
       const viewerApp = appAs({ ...identity, role: "viewer" });
-      const res = await request(viewerApp, `/api/checklist/${created.id}/done`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ done: true }) });
+      const res = await request(viewerApp, `/api/checklist/${created.id}/done`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ done: true }),
+      });
       expect(res.status).toBe(403);
     });
   });
 
   it("lists a trip's travelers with documents still masked", async () => {
-    const person = (await (await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })).json()) as { id: string };
-    const trip = (await (await postJson("/api/trips", { title: "Guerneville" })).json()) as { id: string };
-    expect((await request(app, `/api/trips/${trip.id}/people/${person.id}`, { method: "PUT" })).status).toBe(204);
+    const person = (await (
+      await postJson("/api/people", { displayName: "Ava", passportNumber: "C03X72119" })
+    ).json()) as { id: string };
+    const trip = (await (await postJson("/api/trips", { title: "Guerneville" })).json()) as {
+      id: string;
+    };
+    expect(
+      (await request(app, `/api/trips/${trip.id}/people/${person.id}`, { method: "PUT" })).status,
+    ).toBe(204);
     const res = await request(app, `/api/trips/${trip.id}/travelers`);
     const body = (await res.json()) as { id: string; displayName: string }[];
     expect(body.map((p) => p.displayName)).toEqual(["Ava"]);

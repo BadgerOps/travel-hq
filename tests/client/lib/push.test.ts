@@ -117,7 +117,12 @@ describe("createTimezoneReporter", () => {
   function makeApi(stored: string | null, source: "device" | "manual" | null = null) {
     let current = { timezone: stored, source, updatedAt: null as string | null };
     const preferences = vi.fn(async () => ({
-      preferences: { digestEnabled: false, digestSendTime: null, remindersEnabled: true, reminderLeadMinutes: 60 },
+      preferences: {
+        digestEnabled: false,
+        digestSendTime: null,
+        remindersEnabled: true,
+        reminderLeadMinutes: 60,
+      },
       timezone: current,
       vapidPublicKey: "key",
     }));
@@ -127,12 +132,19 @@ describe("createTimezoneReporter", () => {
         current = { timezone, source: timezone === null ? null : src, updatedAt: "now" };
       }
       return {
-        preferences: { digestEnabled: false, digestSendTime: null, remindersEnabled: true, reminderLeadMinutes: 60 },
+        preferences: {
+          digestEnabled: false,
+          digestSendTime: null,
+          remindersEnabled: true,
+          reminderLeadMinutes: 60,
+        },
         timezone: current,
         vapidPublicKey: "key",
       };
     });
-    return { notifications: { preferences, setTimezone } } as never as Parameters<typeof createTimezoneReporter>[0];
+    return { notifications: { preferences, setTimezone } } as never as Parameters<
+      typeof createTimezoneReporter
+    >[0];
   }
 
   it("posts the device zone when the server has none", async () => {

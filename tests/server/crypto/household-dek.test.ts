@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
-import {
-  HouseholdCipher,
-  Keyring,
-  fieldAad,
-} from "../../../src/server/crypto/envelope.js";
+import { HouseholdCipher, Keyring, fieldAad } from "../../../src/server/crypto/envelope.js";
 import type { FieldRef } from "../../../src/server/crypto/envelope.js";
 import { HouseholdKeyStore, householdCipher } from "../../../src/server/repos/household-key.js";
 import { PersonRepo } from "../../../src/server/repos/person.js";
@@ -53,7 +49,9 @@ describe("household DEK provisioning", () => {
     const a2 = householdCipher(env.DB, "hh-a", kek);
     const [s1, s2] = await Promise.all([a1.seal(REF, "one"), a2.seal(REF, "two")]);
 
-    const { results } = await env.DB.prepare("SELECT * FROM household_key WHERE household_id = 'hh-a'").all();
+    const { results } = await env.DB.prepare(
+      "SELECT * FROM household_key WHERE household_id = 'hh-a'",
+    ).all();
     expect(results).toHaveLength(1);
     // Whichever request lost the race re-read the winner's key, so a fresh
     // cipher opens both values.
@@ -65,7 +63,9 @@ describe("household DEK provisioning", () => {
   it("gives each household a different DEK", async () => {
     await householdCipher(env.DB, "hh-a", kek).seal(REF, SECRET);
     await householdCipher(env.DB, "hh-b", kek).seal(REF, SECRET);
-    expect((await wrappedRow("hh-a"))!.wrapped_dek).not.toBe((await wrappedRow("hh-b"))!.wrapped_dek);
+    expect((await wrappedRow("hh-a"))!.wrapped_dek).not.toBe(
+      (await wrappedRow("hh-b"))!.wrapped_dek,
+    );
   });
 });
 
@@ -119,7 +119,9 @@ describe("adversarial: Household A ciphertext under Household B", () => {
 
   it("fails when B has no DEK at all", async () => {
     const sealedA = await householdCipher(env.DB, "hh-a", kek).seal(REF, SECRET);
-    await expect(householdCipher(env.DB, "hh-b", kek).open(REF, sealedA)).rejects.toThrow(/no data key/i);
+    await expect(householdCipher(env.DB, "hh-b", kek).open(REF, sealedA)).rejects.toThrow(
+      /no data key/i,
+    );
   });
 
   it("refuses A's wrapped DEK copied onto B's key row (the wrap is household-bound)", async () => {
@@ -168,8 +170,14 @@ describe("adversarial: PersonRepo end to end", () => {
   const ctxB: HouseholdContext = { householdId: "hh-b", userId: "u2", role: "owner" };
 
   it("stores document numbers as v2 and a column copied across households will not reveal", async () => {
-    const ava = await new PersonRepo(env.DB, ctxA, kek).create({ displayName: "Ava", passportNumber: SECRET });
-    const bob = await new PersonRepo(env.DB, ctxB, kek).create({ displayName: "Bob", passportNumber: "B0000001" });
+    const ava = await new PersonRepo(env.DB, ctxA, kek).create({
+      displayName: "Ava",
+      passportNumber: SECRET,
+    });
+    const bob = await new PersonRepo(env.DB, ctxB, kek).create({
+      displayName: "Bob",
+      passportNumber: "B0000001",
+    });
 
     const stolen = await env.DB.prepare("SELECT passport_number FROM person WHERE id = ?")
       .bind(ava.id)
@@ -181,7 +189,9 @@ describe("adversarial: PersonRepo end to end", () => {
     await env.DB.prepare("UPDATE person SET passport_number = ? WHERE id = ?")
       .bind(stolen!.passport_number, bob.id)
       .run();
-    await expect(new PersonRepo(env.DB, ctxB, kek).revealDocument(bob.id, "passport_number")).rejects.toThrow();
+    await expect(
+      new PersonRepo(env.DB, ctxB, kek).revealDocument(bob.id, "passport_number"),
+    ).rejects.toThrow();
   });
 
   it("a column copied between two people in the SAME household will not reveal either", async () => {

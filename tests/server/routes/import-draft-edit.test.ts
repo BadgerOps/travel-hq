@@ -36,11 +36,7 @@ function request(app: ReturnType<typeof createApp>, path: string, init?: Request
   return app.request(path, init, { DB: env.DB } as unknown as AppBindings);
 }
 
-function patchDraft(
-  app: ReturnType<typeof createApp>,
-  draftId: string,
-  body: unknown,
-) {
+function patchDraft(app: ReturnType<typeof createApp>, draftId: string, body: unknown) {
   return request(app, `/api/imports/drafts/${draftId}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
@@ -55,27 +51,29 @@ async function seedDraft(householdId = "hh-a") {
     subject: "Delta.com Trip Information",
     raw: "raw message",
   });
-  const [draft] = await DraftBookingRepo.forIngest(env.DB, householdId).createMany([{
-    inboundEmailId: email.id,
-    ordinal: 0,
-    kind: "flight",
-    title: "DL 2586",
-    location: "DEN → AMS",
-    // Extracted a day early — the correction this endpoint exists for.
-    startsAt: "2026-10-19T22:00:00.000Z",
-    startsAtTz: "America/Denver",
-    confirmationNumber: "TRIP90",
-    source: "ai",
-    extracted: {
-      costCents: 42_500,
-      details: {
-        carrier: "Delta",
-        flightNumber: "2586",
-        originIata: "DEN",
-        destinationIata: "AMS",
+  const [draft] = await DraftBookingRepo.forIngest(env.DB, householdId).createMany([
+    {
+      inboundEmailId: email.id,
+      ordinal: 0,
+      kind: "flight",
+      title: "DL 2586",
+      location: "DEN → AMS",
+      // Extracted a day early — the correction this endpoint exists for.
+      startsAt: "2026-10-19T22:00:00.000Z",
+      startsAtTz: "America/Denver",
+      confirmationNumber: "TRIP90",
+      source: "ai",
+      extracted: {
+        costCents: 42_500,
+        details: {
+          carrier: "Delta",
+          flightNumber: "2586",
+          originIata: "DEN",
+          destinationIata: "AMS",
+        },
       },
     },
-  }]);
+  ]);
   return draft!;
 }
 
@@ -89,7 +87,7 @@ describe("PATCH /api/imports/drafts/:draftId", () => {
     const draft = await seedDraft();
 
     // Before: the extracted date falls outside the trip, so nothing matches.
-    const before = await (await request(appAs(), "/api/imports/pending")).json() as Array<{
+    const before = (await (await request(appAs(), "/api/imports/pending")).json()) as Array<{
       suggestedTrip: unknown;
     }>;
     expect(before[0]!.suggestedTrip).toBeNull();
@@ -115,7 +113,7 @@ describe("PATCH /api/imports/drafts/:draftId", () => {
       status: "pending",
     });
 
-    const after = await (await request(appAs(), "/api/imports/pending")).json() as Array<{
+    const after = (await (await request(appAs(), "/api/imports/pending")).json()) as Array<{
       title: string;
       confirmationNumber: string;
       costCents: number;
@@ -148,8 +146,10 @@ describe("PATCH /api/imports/drafts/:draftId", () => {
     // Unknown keys are refused at the boundary rather than silently ignored.
     expect((await patchDraft(appAs(), draft.id, { tripId: "trip-1" })).status).toBe(400);
 
-    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").findById(draft.id))
-      .toMatchObject({ title: "DL 2586", startsAtTz: "America/Denver" });
+    expect(await DraftBookingRepo.forIngest(env.DB, "hh-a").findById(draft.id)).toMatchObject({
+      title: "DL 2586",
+      startsAtTz: "America/Denver",
+    });
   });
 
   it("answers 400 once the draft has been resolved", async () => {
@@ -165,16 +165,16 @@ describe("PATCH /api/imports/drafts/:draftId", () => {
     const res = await patchDraft(appAs(), draft.id, { title: "Too late" });
     expect(res.status).toBe(400);
     // The booking the accept created keeps the title it was committed with.
-    expect(await env.DB.prepare("SELECT title FROM booking").first())
-      .toEqual({ title: "DL 2586" });
+    expect(await env.DB.prepare("SELECT title FROM booking").first()).toEqual({ title: "DL 2586" });
   });
 
   it("answers 404 for another household's draft and 403 for a viewer", async () => {
     const foreign = await seedDraft("hh-b");
     expect((await patchDraft(appAs(), foreign.id, { title: "Theirs" })).status).toBe(404);
     expect((await patchDraft(appAs(), "no-such-draft", { title: "Nobody's" })).status).toBe(404);
-    expect(await DraftBookingRepo.forIngest(env.DB, "hh-b").findById(foreign.id))
-      .toMatchObject({ title: "DL 2586" });
+    expect(await DraftBookingRepo.forIngest(env.DB, "hh-b").findById(foreign.id)).toMatchObject({
+      title: "DL 2586",
+    });
 
     const own = await seedDraft();
     const viewer = appAs({ ...identity, role: "viewer" });
