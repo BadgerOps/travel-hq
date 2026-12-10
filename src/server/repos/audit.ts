@@ -164,6 +164,13 @@ const READ_LIMIT = 200;
 const ACTIVITY_PAGE = 50;
 const MAX_ACTIVITY_PAGE = 200;
 
+/**
+ * Multi-row INSERT chunk size for calendar feed confirmation reveals. Each row
+ * binds 8 parameters (80 per statement), staying safely under D1's 100-param
+ * per-statement limit while keeping all chunks in one atomic db.batch() call.
+ */
+const CALENDAR_FEED_REVEAL_CHUNK_SIZE = 10;
+
 export class AuditRepo extends TenantRepo {
   /**
    * Writes the record of an action that ALREADY SUCCEEDED. Call it after the
@@ -342,6 +349,96 @@ export class AuditRepo extends TenantRepo {
       throw new Error("Cross-household reveal could not be recorded in both audit logs");
     }
     return entry;
+  }
+
+  /**
+   * Batched audit writer for private `.ics` calendar feeds with confirmation
+   * numbers enabled. Validates the feed token once and writes all reveal rows
+   * atomically in one D1 `batch()` call, chunked at 10 rows (80 bound params)
+   * per statement to stay below D1's 100-parameter limit. Any chunk failure or
+   * change-count mismatch throws so D1 rolls back the entire batch and the
+   * feed fails closed without returning plaintext secrets.
+   */
+  async recordCalendarFeedReveals(
+    calendarFeedId: string,
+    reveals: readonly { subjectId: string; tripId: string }[],
+  ): Promise<AuditEntry[]> {
+    this.requireWrite();
+    if (reveals.length === 0) return [];
+
+    for (const item of reveals) {
+      if (typeof item.subjectId !== "string" || item.subjectId.trim() === "") {
+        throw new ValidationError("An audit entry requires the id of the record it describes");
+      }
+      if (typeof item.tripId !== "string" || item.tripId.trim() === "") {
+        throw new ValidationError("A booking audit entry requires its validated trip id");
+      }
+    }
+
+    if (
+      typeof calendarFeedId !== "string" ||
+      calendarFeedId.trim() === "" ||
+      !(await this.get(
+        "SELECT id FROM calendar_feed_token WHERE {scope} AND id=?2 AND user_id=?3",
+        calendarFeedId,
+        this.ctx.userId,
+      ))
+    ) {
+      throw new ValidationError("Invalid calendar feed audit context");
+    }
+
+    const at = new Date().toISOString();
+    const actorEmail = this.actorEmail();
+    const entries: AuditEntry[] = reveals.map((item) => ({
+      id: newId(),
+      event: "confirmation_reveal",
+      actorUserId: this.ctx.userId,
+      actorEmail,
+      calendarFeedId,
+      subjectType: "booking",
+      subjectId: item.subjectId,
+      field: "confirmation_number",
+      tripId: item.tripId,
+      selfService: false,
+      fields: null,
+      at,
+    }));
+
+    const chunks: AuditEntry[][] = [];
+    for (let i = 0; i < entries.length; i += CALENDAR_FEED_REVEAL_CHUNK_SIZE) {
+      chunks.push(entries.slice(i, i + CALENDAR_FEED_REVEAL_CHUNK_SIZE));
+    }
+
+    const rowPlaceholder =
+      "(?, ?, 'confirmation_reveal', ?, ?, ?, 'booking', ?, 'confirmation_number', ?, 0, NULL, ?)";
+    const statements = chunks.map((chunk) => ({
+      sql:
+        `INSERT INTO audit_log` +
+        ` (id, household_id, event, actor_user_id, actor_email, calendar_feed_id, subject_type, subject_id, field, trip_id, self_service, detail, at)` +
+        ` VALUES ${chunk.map(() => rowPlaceholder).join(", ")}`,
+      params: chunk.flatMap((entry) => [
+        entry.id,
+        this.ctx.householdId,
+        entry.actorUserId,
+        entry.actorEmail,
+        calendarFeedId,
+        entry.subjectId,
+        entry.tripId,
+        entry.at,
+      ]),
+    }));
+
+    const results = await this.unscopedBatchRun(
+      "calendar feed confirmation reveals: batch insert into the caller's household audit log for a validated feed token",
+      statements,
+    );
+    if (
+      results.length !== chunks.length ||
+      results.some((r, i) => (r.meta?.changes ?? 0) !== chunks[i]!.length)
+    ) {
+      throw new Error("Calendar feed confirmation reveals could not be recorded in the audit log");
+    }
+    return entries;
   }
 
   /**
