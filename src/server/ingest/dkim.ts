@@ -86,11 +86,7 @@ async function verifySignature(
   resolver: DnsTxtResolver,
 ): Promise<boolean> {
   const tags = parseTagList(signatureHeader.value);
-  if (
-    tags.get("v") !== "1" ||
-    tags.get("a")?.toLowerCase() !== "rsa-sha256" ||
-    tags.has("l")
-  ) {
+  if (tags.get("v") !== "1" || tags.get("a")?.toLowerCase() !== "rsa-sha256" || tags.has("l")) {
     return false;
   }
 
@@ -98,7 +94,8 @@ async function verifySignature(
   const selector = tags.get("s")?.trim();
   const signature = decodeBase64(tags.get("b"));
   const expectedBodyHash = tags.get("bh")?.replace(/[ \t]/g, "");
-  const signedHeaderNames = tags.get("h")
+  const signedHeaderNames = tags
+    .get("h")
     ?.split(":")
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean);
@@ -279,14 +276,16 @@ function validDnsLabelSequence(value: string): boolean {
   return (
     value.length > 0 &&
     value.length <= 253 &&
-    value.split(".").every(
-      (label) =>
-        label.length > 0 &&
-        label.length <= 63 &&
-        /^[a-z0-9_-]+$/i.test(label) &&
-        !label.startsWith("-") &&
-        !label.endsWith("-"),
-    )
+    value
+      .split(".")
+      .every(
+        (label) =>
+          label.length > 0 &&
+          label.length <= 63 &&
+          /^[a-z0-9_-]+$/i.test(label) &&
+          !label.startsWith("-") &&
+          !label.endsWith("-"),
+      )
   );
 }
 
@@ -321,9 +320,10 @@ function parseCanonicalization(
 
 function canonicalizeBody(body: string, mode: "simple" | "relaxed"): string {
   const lines = body.split("\r\n");
-  const canonical = mode === "relaxed"
-    ? lines.map((line) => line.replace(/[ \t]+/g, " ").replace(/[ \t]+$/, ""))
-    : lines;
+  const canonical =
+    mode === "relaxed"
+      ? lines.map((line) => line.replace(/[ \t]+/g, " ").replace(/[ \t]+$/, ""))
+      : lines;
   while (canonical.at(-1) === "") canonical.pop();
   if (canonical.length === 0) return mode === "relaxed" ? "" : "\r\n";
   return `${canonical.join("\r\n")}\r\n`;
@@ -389,11 +389,7 @@ function parseTimestamp(value: string | undefined): number | undefined | null {
 function decodeBase64(value: string | undefined): Uint8Array | null {
   if (value === undefined) return null;
   const compact = value.replace(/[ \t\r\n]/g, "");
-  if (
-    compact === "" ||
-    compact.length % 4 === 1 ||
-    !/^[a-z0-9+/]*={0,2}$/i.test(compact)
-  ) {
+  if (compact === "" || compact.length % 4 === 1 || !/^[a-z0-9+/]*={0,2}$/i.test(compact)) {
     return null;
   }
   try {
@@ -412,10 +408,7 @@ function encodeBase64(value: Uint8Array): string {
 }
 
 function asArrayBuffer(value: Uint8Array): ArrayBuffer {
-  return value.buffer.slice(
-    value.byteOffset,
-    value.byteOffset + value.byteLength,
-  ) as ArrayBuffer;
+  return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer;
 }
 
 type DnsJsonResponse = {
@@ -453,9 +446,7 @@ export const resolveDnsTxt: DnsTxtResolver = async (name) => {
 function parseDnsTxt(data: string): string[] {
   const quoted = [...data.matchAll(/"((?:\\.|[^"\\])*)"/g)].map((match) =>
     match[1]!.replace(/\\(\d{3}|.)/g, (_whole, escaped: string) =>
-      /^\d{3}$/.test(escaped)
-        ? String.fromCharCode(Number.parseInt(escaped, 10))
-        : escaped,
+      /^\d{3}$/.test(escaped) ? String.fromCharCode(Number.parseInt(escaped, 10)) : escaped,
     ),
   );
   return quoted.length > 0 ? quoted : [data];

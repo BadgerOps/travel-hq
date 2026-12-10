@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Printer } from "@phosphor-icons/react";
 import type { Booking, CardWithPerks, Person, Trip } from "../api/types.js";
-import { formatBookingWhen, formatDateRange, formatDayLabel, utcToZonedLocal } from "../lib/dates.js";
+import {
+  formatBookingWhen,
+  formatDateRange,
+  formatDayLabel,
+  utcToZonedLocal,
+} from "../lib/dates.js";
 import { formatDeadline } from "../lib/cancellation.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -84,8 +89,8 @@ export function TravelPacketTab({
         </div>
       </header>
       <p className="packet-note no-print">
-        Print this page or save it as a PDF to keep an offline copy. Document numbers are
-        left out by default.
+        Print this page or save it as a PDF to keep an offline copy. Document numbers are left out
+        by default.
       </p>
 
       <section className="packet-section" aria-labelledby="packet-itinerary">
@@ -105,12 +110,15 @@ export function TravelPacketTab({
                     <div className="packet-when">{formatBookingWhen(b, "Time TBD")}</div>
                     <div className="packet-what">
                       <div className="packet-item-title">
-                        {b.title} <span className="packet-kind">({KIND_LABELS[b.kind] ?? b.kind})</span>
+                        {b.title}{" "}
+                        <span className="packet-kind">({KIND_LABELS[b.kind] ?? b.kind})</span>
                       </div>
                       {address && <div className="packet-address">{address}</div>}
                       {logisticsLine(b) && <div className="packet-detail">{logisticsLine(b)}</div>}
                       <div className="packet-detail">
-                        {b.confirmationNumberMasked && <>Confirmation {b.confirmationNumberMasked}</>}
+                        {b.confirmationNumberMasked && (
+                          <>Confirmation {b.confirmationNumberMasked}</>
+                        )}
                         {b.confirmationNumberMasked && names.length > 0 && " · "}
                         {names.length > 0 && names.join(", ")}
                       </div>
@@ -135,9 +143,7 @@ export function TravelPacketTab({
         <section className="packet-section" aria-labelledby="packet-coverage">
           <h4 id="packet-coverage">What is covered?</h4>
           {cards === undefined ? (
-            <p className="packet-empty">
-              Card protections are visible to household members only.
-            </p>
+            <p className="packet-empty">Card protections are visible to household members only.</p>
           ) : (
             <table className="packet-table">
               <caption className="sr-only">What is covered?</caption>
@@ -200,7 +206,9 @@ export function TravelPacketTab({
                 </>
               )}
               {p.email && <> · {p.email}</>}
-              {!p.phone && !p.email && <span className="packet-muted"> · no contact details on file</span>}
+              {!p.phone && !p.email && (
+                <span className="packet-muted"> · no contact details on file</span>
+              )}
             </li>
           ))}
           {usedCards
@@ -236,7 +244,9 @@ export function TravelPacketTab({
                   {p.passportNumberMasked || p.passportExpiry ? (
                     <>
                       On file
-                      {showDocumentEndings && p.passportNumberMasked && ` (${p.passportNumberMasked})`}
+                      {showDocumentEndings &&
+                        p.passportNumberMasked &&
+                        ` (${p.passportNumberMasked})`}
                       {p.passportCountry && ` · ${p.passportCountry}`}
                       {p.passportExpiry && ` · expires ${p.passportExpiry}`}
                     </>
@@ -313,7 +323,8 @@ function logisticsLine(b: Booking): string | null {
     if (text(d.seat)) parts.push(`Seat ${text(d.seat)}`);
   }
   if (text(d.pickupTime)) parts.push(`Pickup ${text(d.pickupTime)}`);
-  if (typeof d.arriveMinutesBefore === "number") parts.push(`arrive ${d.arriveMinutesBefore} min early`);
+  if (typeof d.arriveMinutesBefore === "number")
+    parts.push(`arrive ${d.arriveMinutesBefore} min early`);
   if (text(d.returnTime)) parts.push(`Return ${text(d.returnTime)}`);
   if (text(d.dropoffLocation)) parts.push(`Drop-off ${text(d.dropoffLocation)}`);
   return parts.length > 0 ? parts.join(" · ") : null;

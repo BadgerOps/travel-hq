@@ -4,9 +4,7 @@ import { PersonChip, PersonChips } from "../../../src/client/components/PersonCh
 
 describe("PersonChip", () => {
   it("announces the full displayName via sr-only and hides the single initial by default", () => {
-    const { container } = render(
-      <PersonChip person={{ id: "p1", displayName: "Badger" }} />,
-    );
+    const { container } = render(<PersonChip person={{ id: "p1", displayName: "Badger" }} />);
 
     const chip = container.querySelector(".person-chip") as HTMLElement;
     expect(chip).not.toHaveAttribute("aria-hidden");

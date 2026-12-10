@@ -50,7 +50,10 @@ describe("api client notifications", () => {
   it("posts a browser subscription verbatim", async () => {
     const fetchMock = mockFetch({ device: { id: "d1" } }, 201);
     const api = createApi({ fetch: fetchMock, baseUrl: "" });
-    const subscription = { endpoint: "https://push.example.com/x", keys: { p256dh: "p", auth: "a" } };
+    const subscription = {
+      endpoint: "https://push.example.com/x",
+      keys: { p256dh: "p", auth: "a" },
+    };
     await api.notifications.registerDevice(subscription);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/notifications/subscriptions",

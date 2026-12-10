@@ -144,7 +144,9 @@ describe("GET /api/trips/:tripId/travelers existence-checks its parent", () => {
   });
 
   it("404s for a trip in ANOTHER household", async () => {
-    await env.DB.prepare("INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)")
+    await env.DB.prepare(
+      "INSERT INTO trip (id, household_id, title, created_at) VALUES (?, ?, ?, ?)",
+    )
       .bind("t-foreign", "hh-b", "Not yours", new Date().toISOString())
       .run();
     expect((await request("/api/trips/t-foreign/travelers")).status).toBe(404);
@@ -159,8 +161,8 @@ describe("GET /api/trips/:tripId/travelers existence-checks its parent", () => {
 
   it("agrees with its sibling routes, which already 404'd for the same input", async () => {
     const statuses = await Promise.all(
-      ["travelers", "bookings", "rollup", "itinerary"].map(async (leaf) =>
-        (await request(`/api/trips/t-does-not-exist/${leaf}`)).status,
+      ["travelers", "bookings", "rollup", "itinerary"].map(
+        async (leaf) => (await request(`/api/trips/t-does-not-exist/${leaf}`)).status,
       ),
     );
     expect(statuses).toEqual([404, 404, 404, 404]);

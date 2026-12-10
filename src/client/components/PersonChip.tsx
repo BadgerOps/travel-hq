@@ -29,32 +29,20 @@ export function PersonChip({
   const initial = person.displayName.slice(0, 1).toUpperCase();
   if (decorative) {
     return (
-      <span
-        className="person-chip"
-        style={{ background: bg, color: fg }}
-        aria-hidden="true"
-      >
+      <span className="person-chip" style={{ background: bg, color: fg }} aria-hidden="true">
         {initial}
       </span>
     );
   }
   return (
-    <span
-      className="person-chip"
-      style={{ background: bg, color: fg }}
-      title={person.displayName}
-    >
+    <span className="person-chip" style={{ background: bg, color: fg }} title={person.displayName}>
       <span aria-hidden="true">{initial}</span>
       <span className="sr-only">{person.displayName}</span>
     </span>
   );
 }
 
-export function PersonChips({
-  people,
-}: {
-  people: Pick<Person, "id" | "displayName">[];
-}) {
+export function PersonChips({ people }: { people: Pick<Person, "id" | "displayName">[] }) {
   return (
     <span className="person-chips">
       {people.map((p) => (

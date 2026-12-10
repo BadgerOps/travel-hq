@@ -45,8 +45,7 @@ describe("BookingDetailDialog", () => {
       />,
     );
 
-    expect(await screen.findByText("Your Silverwood RV Park Reservation"))
-      .toBeInTheDocument();
+    expect(await screen.findByText("Your Silverwood RV Park Reservation")).toBeInTheDocument();
     expect(screen.getByText("Your site A12 is confirmed.")).toBeInTheDocument();
     expect(screen.getByText(/Calendar artifact/)).toBeInTheDocument();
     expect(artifact).toHaveBeenCalledWith(booking.id);
@@ -61,10 +60,12 @@ describe("BookingDetailDialog", () => {
     render(
       <BookingDetailDialog
         booking={booking}
-        api={{
-          bookings: { artifact: vi.fn(async () => ({ artifact: null })) },
-          trips: { revealConfirmation },
-        } as never}
+        api={
+          {
+            bookings: { artifact: vi.fn(async () => ({ artifact: null })) },
+            trips: { revealConfirmation },
+          } as never
+        }
         onClose={vi.fn()}
       />,
     );
@@ -92,29 +93,33 @@ describe("BookingDetailDialog", () => {
     render(
       <BookingDetailDialog
         booking={booking}
-        people={[{
-          id: "person-david",
-          displayName: "Dana Guest",
-          dob: null,
-          email: "dana.guest@example.org",
-          phone: null,
-          notes: null,
-          passportExpiry: null,
-          passportCountry: null,
-          passportNumberMasked: null,
-          driverLicenseExpiry: null,
-          driverLicenseJurisdiction: null,
-          driverLicenseNumberMasked: null,
-          knownTravelerNumberMasked: null,
-          redressNumberMasked: null,
-        }]}
-        api={{
-          bookings: {
-            artifact: vi.fn(async () => ({ artifact: null })),
-            assignPerson,
-            unassignPerson,
+        people={[
+          {
+            id: "person-david",
+            displayName: "Dana Guest",
+            dob: null,
+            email: "dana.guest@example.org",
+            phone: null,
+            notes: null,
+            passportExpiry: null,
+            passportCountry: null,
+            passportNumberMasked: null,
+            driverLicenseExpiry: null,
+            driverLicenseJurisdiction: null,
+            driverLicenseNumberMasked: null,
+            knownTravelerNumberMasked: null,
+            redressNumberMasked: null,
           },
-        } as never}
+        ]}
+        api={
+          {
+            bookings: {
+              artifact: vi.fn(async () => ({ artifact: null })),
+              assignPerson,
+              unassignPerson,
+            },
+          } as never
+        }
         onPeopleChanged={changed}
         onClose={vi.fn()}
       />,
@@ -155,8 +160,7 @@ describe("BookingDetailDialog excursion logistics", () => {
   it("puts the pickup, the call time and the return above the detail grid", async () => {
     render(<BookingDetailDialog booking={tour} api={noArtifact as never} onClose={vi.fn()} />);
 
-    expect(await screen.findByText(/Quarter Circle\/West Side Parking Lot/))
-      .toBeInTheDocument();
+    expect(await screen.findByText(/Quarter Circle\/West Side Parking Lot/)).toBeInTheDocument();
     expect(screen.getByText("Pickup")).toBeInTheDocument();
     expect(screen.getByText(/1:30 PM/)).toBeInTheDocument();
     expect(screen.getByText("Arrive 15 minutes early")).toBeInTheDocument();
@@ -181,9 +185,7 @@ describe("BookingDetailDialog excursion logistics", () => {
     expect(screen.queryByText("Pickup")).not.toBeInTheDocument();
     // The dialog's own subtitle is also "Booking details"; the heading over
     // the (now empty) label–value grid is what must be gone.
-    expect(
-      screen.queryByRole("heading", { name: "Booking details" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Booking details" })).not.toBeInTheDocument();
   });
 
   it("swaps to the edit form and reports the save to its parent", async () => {
@@ -229,9 +231,11 @@ describe("BookingDetailDialog traveler edits before an edit", () => {
       <BookingDetailDialog
         booking={{ ...tour, personIds: [] }}
         people={[{ id: "p1", displayName: "Badger" }] as never}
-        api={{
-          bookings: { ...noArtifact.bookings, assignPerson, unassignPerson, update },
-        } as never}
+        api={
+          {
+            bookings: { ...noArtifact.bookings, assignPerson, unassignPerson, update },
+          } as never
+        }
         onClose={vi.fn()}
       />,
     );
@@ -273,7 +277,13 @@ describe("BookingDetailDialog — notifications", () => {
   const base = { bookingId: "booking-1", tripId: "trip-1" };
 
   it("explains an implicit subscription for somebody travelling on it", async () => {
-    renderWith({ ...base, implicit: true, bookingChoice: null, tripChoice: null, subscribed: true });
+    renderWith({
+      ...base,
+      implicit: true,
+      bookingChoice: null,
+      tripChoice: null,
+      subscribed: true,
+    });
     expect(await screen.findByText(/you are travelling on this/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /stop notifying me/i })).toBeInTheDocument();
   });
@@ -296,7 +306,13 @@ describe("BookingDetailDialog — notifications", () => {
   });
 
   it("names the trip-wide decision as the reason, when that is what it is", async () => {
-    renderWith({ ...base, implicit: false, bookingChoice: null, tripChoice: true, subscribed: true });
+    renderWith({
+      ...base,
+      implicit: false,
+      bookingChoice: null,
+      tripChoice: true,
+      subscribed: true,
+    });
     expect(await screen.findByText(/you follow this whole trip/i)).toBeInTheDocument();
     // No "use the default" while there is no per-booking decision to drop.
     expect(screen.queryByRole("button", { name: /use the default/i })).toBeNull();
@@ -394,10 +410,12 @@ describe("BookingDetailDialog — add myself with no profile", () => {
       <BookingDetailDialog
         booking={{ ...tour, personIds: [] }}
         people={[{ id: "p1", displayName: "Badger" }] as never}
-        api={{
-          bookings: { ...noArtifact.bookings, assignPerson },
-          people: { ensureMe: vi.fn(ensureMe) },
-        } as never}
+        api={
+          {
+            bookings: { ...noArtifact.bookings, assignPerson },
+            people: { ensureMe: vi.fn(ensureMe) },
+          } as never
+        }
         onPeopleChanged={onPeopleChanged}
         onClose={vi.fn()}
       />,

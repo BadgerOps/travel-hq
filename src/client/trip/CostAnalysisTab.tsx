@@ -44,15 +44,21 @@ export function CostAnalysisTab({
   // THIS household's own spend; what another household chose to share is
   // reported separately, never mixed into "your" totals.
   const costed = useMemo(() => allCosted.filter((b) => b.ownedByViewer !== false), [allCosted]);
-  const sharedCosted = useMemo(() => allCosted.filter((b) => b.ownedByViewer === false), [allCosted]);
-  const split = rollup.shared !== undefined && (sharedCosted.length > 0 || rollup.shared.totalCents > 0 ||
-    trip.isSharedTrip === true || (trip.collaboratingHouseholdCount ?? 0) > 0);
+  const sharedCosted = useMemo(
+    () => allCosted.filter((b) => b.ownedByViewer === false),
+    [allCosted],
+  );
+  const split =
+    rollup.shared !== undefined &&
+    (sharedCosted.length > 0 ||
+      rollup.shared.totalCents > 0 ||
+      trip.isSharedTrip === true ||
+      (trip.collaboratingHouseholdCount ?? 0) > 0);
   const days = useMemo(() => dailyCosts(trip, costed), [trip, costed]);
   const [selectedDate, setSelectedDate] = useState("");
   const selectedDay = days.find((day) => day.date === selectedDate);
   const shownBookings = selectedDay ? selectedDay.bookings : costed;
-  const average =
-    costed.length > 0 ? Math.round(rollup.totalCents / costed.length) : 0;
+  const average = costed.length > 0 ? Math.round(rollup.totalCents / costed.length) : 0;
 
   return (
     <div style={{ display: "grid", gap: 20 }}>
@@ -76,11 +82,15 @@ export function CostAnalysisTab({
       </section>
 
       {split && rollup.shared && (
-        <section className="card" aria-label="Shared trip costs" style={{ display: "grid", gap: 10 }}>
+        <section
+          className="card"
+          aria-label="Shared trip costs"
+          style={{ display: "grid", gap: 10 }}
+        >
           <h5 style={{ margin: 0 }}>Shared trip costs</h5>
           <p className="card-body" style={{ margin: 0 }}>
-            What other households on this trip chose to share. Private bookings, and shared
-            ones whose cost was kept private, are never counted here.
+            What other households on this trip chose to share. Private bookings, and shared ones
+            whose cost was kept private, are never counted here.
           </p>
           <div
             style={{
@@ -128,8 +138,8 @@ export function CostAnalysisTab({
           <div>
             <h5 style={{ margin: 0 }}>Day-by-day cost</h5>
             <p className="card-body" style={{ marginTop: 4 }}>
-              The line shows spend across the whole trip. Choose a day to focus
-              the booking breakdown without losing the full-trip view.
+              The line shows spend across the whole trip. Choose a day to focus the booking
+              breakdown without losing the full-trip view.
             </p>
           </div>
           <label className="field" style={{ minWidth: 190 }}>
@@ -187,9 +197,7 @@ export function CostAnalysisTab({
             {rollup.points.map((point) => (
               <div key={point.program} className="card-meta">
                 <strong>{number.format(point.used)}</strong> {point.program}
-                {point.balance != null && (
-                  <> · {number.format(point.balance)} available</>
-                )}
+                {point.balance != null && <> · {number.format(point.balance)} available</>}
               </div>
             ))}
           </div>
@@ -209,10 +217,7 @@ function Metric({
   featured?: boolean;
 }) {
   return (
-    <article
-      className="card"
-      style={featured ? { borderColor: "var(--color-accent)" } : undefined}
-    >
+    <article className="card" style={featured ? { borderColor: "var(--color-accent)" } : undefined}>
       <span className="card-kicker">{label}</span>
       <strong style={{ display: "block", marginTop: 6, fontSize: featured ? 25 : 20 }}>
         {formatMoney(cents)}
@@ -221,13 +226,7 @@ function Metric({
   );
 }
 
-function CategoryBreakdown({
-  bookings,
-  totalCents,
-}: {
-  bookings: Booking[];
-  totalCents: number;
-}) {
+function CategoryBreakdown({ bookings, totalCents }: { bookings: Booking[]; totalCents: number }) {
   const rows = CATEGORIES.map((category) => ({
     label: category.label,
     cents: bookings
@@ -239,13 +238,13 @@ function CategoryBreakdown({
     <section className="card" aria-label="Cost by category">
       <h6 className="card-kicker">By category</h6>
       {rows.length === 0 ? (
-        <p className="text-muted" style={{ margin: 0 }}>No priced bookings yet.</p>
+        <p className="text-muted" style={{ margin: 0 }}>
+          No priced bookings yet.
+        </p>
       ) : (
         <div style={{ display: "grid", gap: 13 }}>
           {rows.map((row) => {
-            const percent = totalCents > 0
-              ? Math.round((row.cents / totalCents) * 100)
-              : 0;
+            const percent = totalCents > 0 ? Math.round((row.cents / totalCents) * 100) : 0;
             return (
               <div key={row.label}>
                 <div
@@ -253,7 +252,9 @@ function CategoryBreakdown({
                   style={{ display: "flex", justifyContent: "space-between" }}
                 >
                   <span>{row.label}</span>
-                  <span>{formatMoney(row.cents)} · {percent}%</span>
+                  <span>
+                    {formatMoney(row.cents)} · {percent}%
+                  </span>
                 </div>
                 <div
                   role="progressbar"
@@ -286,33 +287,27 @@ function CategoryBreakdown({
   );
 }
 
-function BookingCostBreakdown({
-  bookings,
-  heading,
-}: {
-  bookings: Booking[];
-  heading: string;
-}) {
+function BookingCostBreakdown({ bookings, heading }: { bookings: Booking[]; heading: string }) {
   return (
     <section className="card" aria-label={heading}>
       <h6 className="card-kicker">{heading}</h6>
       {bookings.length === 0 ? (
-        <p className="text-muted" style={{ margin: 0 }}>No priced bookings for this view.</p>
+        <p className="text-muted" style={{ margin: 0 }}>
+          No priced bookings for this view.
+        </p>
       ) : (
         <div style={{ display: "grid", gap: 10 }}>
           {bookings
             .slice()
-            .sort((a, b) =>
-              (a.startsAt ?? "9999").localeCompare(b.startsAt ?? "9999") ||
-              a.title.localeCompare(b.title)
+            .sort(
+              (a, b) =>
+                (a.startsAt ?? "9999").localeCompare(b.startsAt ?? "9999") ||
+                a.title.localeCompare(b.title),
             )
             .map((booking) => {
               const date = bookingDate(booking);
               return (
-                <div
-                  key={booking.id}
-                  style={{ display: "flex", alignItems: "baseline", gap: 10 }}
-                >
+                <div key={booking.id} style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
                   <span style={{ minWidth: 0 }}>
                     <strong style={{ display: "block", fontSize: 13 }}>{booking.title}</strong>
                     <span className="card-meta">
@@ -331,13 +326,7 @@ function BookingCostBreakdown({
   );
 }
 
-function DailyCostChart({
-  days,
-  selectedDate,
-}: {
-  days: DailyCost[];
-  selectedDate: string;
-}) {
+function DailyCostChart({ days, selectedDate }: { days: DailyCost[]; selectedDate: string }) {
   const width = 720;
   const height = 220;
   const left = 52;
@@ -356,10 +345,7 @@ function DailyCostChart({
   const totalCents = days.reduce((sum, day) => sum + day.cents, 0);
   const firstDay = days[0]!;
   const lastDay = days[days.length - 1]!;
-  const peakDay = days.reduce(
-    (best, day) => (day.cents > best.cents ? day : best),
-    firstDay,
-  );
+  const peakDay = days.reduce((best, day) => (day.cents > best.cents ? day : best), firstDay);
   const chartSummary =
     days.length === 1
       ? `Daily trip costs for ${formatDate(firstDay.date)}: total ${formatMoney(totalCents)}`
@@ -375,65 +361,61 @@ function DailyCostChart({
           viewBox={`0 0 ${width} ${height}`}
           style={{ display: "block", width: "100%", minWidth: 520 }}
         >
-        {[0, 0.5, 1].map((fraction) => {
-          const gridY = top + plotHeight - fraction * plotHeight;
-          return (
-            <g key={fraction}>
-              <line
-                x1={left}
-                x2={width - right}
-                y1={gridY}
-                y2={gridY}
-                stroke="var(--color-divider)"
-              />
-              <text
-                x={left - 8}
-                y={gridY + 4}
-                textAnchor="end"
-                fill="currentColor"
-                fontSize="10"
-              >
-                {formatCompactMoney(Math.round(max * fraction))}
-              </text>
-            </g>
-          );
-        })}
-        <polyline
-          points={points}
-          fill="none"
-          stroke="var(--color-accent)"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {days.map((day, index) => (
-          <circle
-            key={day.date}
-            data-date={day.date}
-            data-cost-cents={day.cents}
-            cx={x(index)}
-            cy={y(day.cents)}
-            r={index === selectedIndex ? 6 : 4}
-            fill={index === selectedIndex ? "var(--color-accent-100)" : "var(--color-accent)"}
+          {[0, 0.5, 1].map((fraction) => {
+            const gridY = top + plotHeight - fraction * plotHeight;
+            return (
+              <g key={fraction}>
+                <line
+                  x1={left}
+                  x2={width - right}
+                  y1={gridY}
+                  y2={gridY}
+                  stroke="var(--color-divider)"
+                />
+                <text x={left - 8} y={gridY + 4} textAnchor="end" fill="currentColor" fontSize="10">
+                  {formatCompactMoney(Math.round(max * fraction))}
+                </text>
+              </g>
+            );
+          })}
+          <polyline
+            points={points}
+            fill="none"
             stroke="var(--color-accent)"
-            strokeWidth="2"
-          >
-            <title>{formatDate(day.date)}: {formatMoney(day.cents)}</title>
-          </circle>
-        ))}
-        {axisLabels(days).map(({ day, index }) => (
-          <text
-            key={day.date}
-            x={x(index)}
-            y={height - 12}
-            textAnchor="middle"
-            fill="currentColor"
-            fontSize="10"
-          >
-            {formatShortDate(day.date)}
-          </text>
-        ))}
-      </svg>
+            strokeWidth="3"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          {days.map((day, index) => (
+            <circle
+              key={day.date}
+              data-date={day.date}
+              data-cost-cents={day.cents}
+              cx={x(index)}
+              cy={y(day.cents)}
+              r={index === selectedIndex ? 6 : 4}
+              fill={index === selectedIndex ? "var(--color-accent-100)" : "var(--color-accent)"}
+              stroke="var(--color-accent)"
+              strokeWidth="2"
+            >
+              <title>
+                {formatDate(day.date)}: {formatMoney(day.cents)}
+              </title>
+            </circle>
+          ))}
+          {axisLabels(days).map(({ day, index }) => (
+            <text
+              key={day.date}
+              x={x(index)}
+              y={height - 12}
+              textAnchor="middle"
+              fill="currentColor"
+              fontSize="10"
+            >
+              {formatShortDate(day.date)}
+            </text>
+          ))}
+        </svg>
       </div>
       <table id={tableId} className="sr-only">
         <caption>Daily trip costs</caption>

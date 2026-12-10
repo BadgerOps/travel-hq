@@ -44,7 +44,8 @@ const inviteToken = onInvitePage ? takeInviteToken() : null;
 // A household trip invite (#96) is /trip-invite#<token>: same rule. Unlike an
 // account invite it renders INSIDE the signed-in app -- it is accepted for
 // the active household, by one of its owners.
-const tripInviteToken = window.location.pathname === TRIP_INVITE_PATH ? takeTripInviteToken() : null;
+const tripInviteToken =
+  window.location.pathname === TRIP_INVITE_PATH ? takeTripInviteToken() : null;
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

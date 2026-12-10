@@ -25,10 +25,7 @@ export interface StripeClient {
     successUrl: string;
     cancelUrl: string;
   }): Promise<{ id: string; url: string }>;
-  createPortalSession(input: {
-    customerId: string;
-    returnUrl: string;
-  }): Promise<{ url: string }>;
+  createPortalSession(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
 }
 
 export class StripeApiError extends Error {
@@ -55,9 +52,7 @@ async function stripePost<T>(
     },
     body: body.toString(),
   });
-  const json = (await res.json().catch(() => null)) as
-    | { error?: { message?: string } }
-    | null;
+  const json = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
   if (!res.ok) {
     throw new StripeApiError(
       json?.error?.message ?? `Stripe API error (${res.status})`,
@@ -67,10 +62,7 @@ async function stripePost<T>(
   return json as T;
 }
 
-export function createStripeClient(
-  secretKey: string,
-  fetcher: typeof fetch = fetch,
-): StripeClient {
+export function createStripeClient(secretKey: string, fetcher: typeof fetch = fetch): StripeClient {
   return {
     async createCustomer({ email, name, householdId }) {
       const data = await stripePost<{ id: string }>(
@@ -87,13 +79,7 @@ export function createStripeClient(
       return { id: data.id };
     },
 
-    async createCheckoutSession({
-      customerId,
-      priceId,
-      householdId,
-      successUrl,
-      cancelUrl,
-    }) {
+    async createCheckoutSession({ customerId, priceId, householdId, successUrl, cancelUrl }) {
       const data = await stripePost<{ id: string; url?: string | null }>(
         secretKey,
         "/checkout/sessions",
@@ -243,9 +229,7 @@ function normalizeStripeStatus(raw: unknown): SubscriptionStatus {
 }
 
 function planForStatus(status: SubscriptionStatus): PlanTier {
-  return status === "active" || status === "trialing" || status === "past_due"
-    ? "pro"
-    : "free";
+  return status === "active" || status === "trialing" || status === "past_due" ? "pro" : "free";
 }
 
 function extractPriceId(obj: Record<string, unknown>): string | null {

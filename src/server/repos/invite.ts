@@ -99,7 +99,11 @@ function validEmail(raw: string): string {
  */
 export class InviteRedemptionError extends Error {
   constructor(readonly reason: "invalid" | "email_mismatch") {
-    super(reason === "invalid" ? "This invite link is no longer valid" : "This invite was sent to a different email address");
+    super(
+      reason === "invalid"
+        ? "This invite link is no longer valid"
+        : "This invite was sent to a different email address",
+    );
   }
 }
 
@@ -119,7 +123,10 @@ export class HouseholdInviteRepo extends TenantRepo {
     return rows.map((row) => toInvite(row));
   }
 
-  async create(input: { email: string; role: InvitableRole }, now: Date = new Date()): Promise<CreatedInvite> {
+  async create(
+    input: { email: string; role: InvitableRole },
+    now: Date = new Date(),
+  ): Promise<CreatedInvite> {
     this.requireOwner("Only household owners may manage invites");
     if (!INVITABLE_ROLES.includes(input.role)) {
       throw new ValidationError("Choose a role of admin or viewer");
@@ -132,7 +139,8 @@ export class HouseholdInviteRepo extends TenantRepo {
       this.ctx.householdId,
       email,
     );
-    if (existing.length > 0) throw new ValidationError("That address is already a member of this household");
+    if (existing.length > 0)
+      throw new ValidationError("That address is already a member of this household");
 
     const at = now.toISOString();
     const token = randomToken();
@@ -156,11 +164,23 @@ export class HouseholdInviteRepo extends TenantRepo {
           sql: `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
                                     invited_by_user_id, expires_at, created_at)
                 VALUES (?, ?, 'join_household', ?, NULL, ?, ?, ?, ?, ?)`,
-          params: [id, email, this.ctx.householdId, input.role, await sha256Hex(token), this.ctx.userId, expiresAt, at],
+          params: [
+            id,
+            email,
+            this.ctx.householdId,
+            input.role,
+            await sha256Hex(token),
+            this.ctx.userId,
+            expiresAt,
+            at,
+          ],
         },
       ],
     );
-    const row = await this.get<InviteRow>(`SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`, id);
+    const row = await this.get<InviteRow>(
+      `SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`,
+      id,
+    );
     if (!row) throw new Error("Invite disappeared after being written");
     return { ...toInvite(row, now), token };
   }
@@ -175,9 +195,13 @@ export class HouseholdInviteRepo extends TenantRepo {
       now.toISOString(),
       id,
     );
-    const row = await this.get<InviteRow>(`SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`, id);
+    const row = await this.get<InviteRow>(
+      `SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`,
+      id,
+    );
     if (!row || row.kind !== "join_household") throw new NotFoundError("Invite not found");
-    if (changed === 0 && row.accepted_at) throw new ValidationError("That invite has already been accepted");
+    if (changed === 0 && row.accepted_at)
+      throw new ValidationError("That invite has already been accepted");
     return toInvite(row, now);
   }
 }
@@ -230,7 +254,9 @@ export class InviteStore {
 
   async listHouseholdInvites(now: Date = new Date()): Promise<Invite[]> {
     const { results } = await this.db
-      .prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE kind = 'create_household' ORDER BY created_at DESC`)
+      .prepare(
+        `SELECT ${INVITE_COLUMNS} FROM invite WHERE kind = 'create_household' ORDER BY created_at DESC`,
+      )
       .all<InviteRow>();
     return results.map((row) => toInvite(row, now));
   }
@@ -334,7 +360,14 @@ export class InviteStore {
             `INSERT INTO user (id, email, auth_subject, display_name, created_at)
              SELECT ?, ?, ?, ?, ? WHERE ${claim.sql}`,
           )
-          .bind(userId, email, redeemer.newUser.authSubject, redeemer.newUser.displayName, at, ...claim.params),
+          .bind(
+            userId,
+            email,
+            redeemer.newUser.authSubject,
+            redeemer.newUser.displayName,
+            at,
+            ...claim.params,
+          ),
       );
     }
 
@@ -359,7 +392,14 @@ export class InviteStore {
           )
           .bind(newId(), householdId, userId, displayName, email, at, ...claim.params),
         await initialHouseholdKeyStatement(this.db, householdId, ring, at, claim),
-        await initialHouseholdSettingsStatement(this.db, householdId, email, ingestDomain, at, claim),
+        await initialHouseholdSettingsStatement(
+          this.db,
+          householdId,
+          email,
+          ingestDomain,
+          at,
+          claim,
+        ),
       );
     } else {
       if (!invite.householdId) throw new InviteRedemptionError("invalid");
@@ -385,7 +425,17 @@ export class InviteStore {
                    WHERE household_id = ? AND (user_id = ? OR lower(trim(email)) = ?)
                 )`,
           )
-          .bind(newId(), householdId, displayName, email, at, ...claim.params, householdId, userId, email),
+          .bind(
+            newId(),
+            householdId,
+            displayName,
+            email,
+            at,
+            ...claim.params,
+            householdId,
+            userId,
+            email,
+          ),
       );
     }
 
@@ -395,6 +445,9 @@ export class InviteStore {
   }
 
   private async byId(id: string): Promise<InviteRow | null> {
-    return this.db.prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE id = ?`).bind(id).first<InviteRow>();
+    return this.db
+      .prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE id = ?`)
+      .bind(id)
+      .first<InviteRow>();
   }
 }
