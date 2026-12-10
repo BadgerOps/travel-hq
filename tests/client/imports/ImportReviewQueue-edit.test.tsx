@@ -126,22 +126,25 @@ describe("ImportReviewQueue — correcting an import before accepting it", () =>
     await userEvent.click(screen.getByRole("button", { name: "Save import" }));
 
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
-    expect(updateDraft).toHaveBeenCalledWith("DL2586", expect.objectContaining({
-      kind: "flight",
-      title: "Delta 2586",
-      confirmationNumber: "ABC123",
-      costCents: 51_000,
-      location: "Stuttgart, Germany",
-      startsAt: "2026-10-21T22:00:00.000Z",
-      startsAtTz: "America/Denver",
-      // The per-kind record travels with the edit, so the accept commits the
-      // corrected details rather than the extractor's.
-      details: expect.objectContaining({
-        carrier: "Delta",
-        flightNumber: "2586",
-        originIata: "DEN",
+    expect(updateDraft).toHaveBeenCalledWith(
+      "DL2586",
+      expect.objectContaining({
+        kind: "flight",
+        title: "Delta 2586",
+        confirmationNumber: "ABC123",
+        costCents: 51_000,
+        location: "Stuttgart, Germany",
+        startsAt: "2026-10-21T22:00:00.000Z",
+        startsAtTz: "America/Denver",
+        // The per-kind record travels with the edit, so the accept commits the
+        // corrected details rather than the extractor's.
+        details: expect.objectContaining({
+          carrier: "Delta",
+          flightNumber: "2586",
+          originIata: "DEN",
+        }),
       }),
-    }));
+    );
 
     // The queue is reloaded, not patched in place: an edit changes which trip
     // is suggested and what the draft looks like a duplicate of.
@@ -191,14 +194,16 @@ describe("ImportReviewQueue — correcting an import before accepting it", () =>
     };
     render(
       <IdentityProvider
-        api={{
-          me: vi.fn(async () => ({
-            userId: "u2",
-            email: "viewer@example.com",
-            householdId: "hh-a",
-            role: "viewer",
-          })),
-        } as never}
+        api={
+          {
+            me: vi.fn(async () => ({
+              userId: "u2",
+              email: "viewer@example.com",
+              householdId: "hh-a",
+              role: "viewer",
+            })),
+          } as never
+        }
       >
         <ImportReviewQueue api={api as never} />
       </IdentityProvider>,
@@ -206,8 +211,7 @@ describe("ImportReviewQueue — correcting an import before accepting it", () =>
 
     await screen.findByText("Flight DL2586");
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Edit Flight DL2586" }))
-        .not.toBeInTheDocument(),
+      expect(screen.queryByRole("button", { name: "Edit Flight DL2586" })).not.toBeInTheDocument(),
     );
     for (const name of [
       "Dismiss Flight DL2586",
@@ -218,8 +222,7 @@ describe("ImportReviewQueue — correcting an import before accepting it", () =>
     ]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
-    expect(screen.queryByLabelText("Existing trip for selected imports"))
-      .not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Existing trip for selected imports")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Select Flight DL2586")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/select all pending imports/i)).not.toBeInTheDocument();
 
@@ -261,14 +264,41 @@ describe("ImportReviewQueue — the trip picker", () => {
     // scores 0, so the far-away trips used to sit in API order and the picker
     // read "ends 2 days before / ends 103 days before / starts 67 days
     // later" — correct arithmetic that reads as a broken feature.
-    const july = draft({ location: "DEN → AMS", localStartsOn: "2026-07-30", localEndsOn: "2026-07-30" });
-    setup([july], [
-      trip({ id: "t-ams", title: "Amsterdam spring", startsOn: "2026-04-10", endsOn: "2026-04-18" }),
-      trip({ id: "t-someday", title: "Someday list" }),
-      trip({ id: "t-crawl", title: "Tokyo food crawl", startsOn: "2026-10-18", endsOn: "2026-10-28" }),
-      trip({ id: "t-maui", title: "Maui summer week", startsOn: "2026-07-21", endsOn: "2026-07-28" }),
-      trip({ id: "t-tokyo", title: "Tokyo in autumn", startsOn: "2026-10-05", endsOn: "2026-10-15" }),
-    ]);
+    const july = draft({
+      location: "DEN → AMS",
+      localStartsOn: "2026-07-30",
+      localEndsOn: "2026-07-30",
+    });
+    setup(
+      [july],
+      [
+        trip({
+          id: "t-ams",
+          title: "Amsterdam spring",
+          startsOn: "2026-04-10",
+          endsOn: "2026-04-18",
+        }),
+        trip({ id: "t-someday", title: "Someday list" }),
+        trip({
+          id: "t-crawl",
+          title: "Tokyo food crawl",
+          startsOn: "2026-10-18",
+          endsOn: "2026-10-28",
+        }),
+        trip({
+          id: "t-maui",
+          title: "Maui summer week",
+          startsOn: "2026-07-21",
+          endsOn: "2026-07-28",
+        }),
+        trip({
+          id: "t-tokyo",
+          title: "Tokyo in autumn",
+          startsOn: "2026-10-05",
+          endsOn: "2026-10-15",
+        }),
+      ],
+    );
 
     await screen.findByText("Flight DL2586");
     await userEvent.click(screen.getByLabelText("Select Flight DL2586"));

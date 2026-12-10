@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowClockwise,
   Check,
@@ -81,43 +81,43 @@ export function ImportReviewQueue({
   const [confirmingDismiss, setConfirmingDismiss] = useState<string | null>(null);
   const canWrite = useCanWrite();
 
-  async function load(signal?: AbortSignal) {
-    setLoading(true);
-    setError(null);
-    // A reload can retire the very draft a dismiss was armed against; the
-    // question it was asking no longer has a subject.
-    setConfirmingDismiss(null);
-    try {
-      const [pendingResult, tripsResult] = await Promise.allSettled([
-        api.imports.pending(),
-        api.trips.list(),
-      ]);
-      if (pendingResult.status === "rejected") throw pendingResult.reason;
-      if (signal?.aborted) return;
-      const pending = pendingResult.value;
-      setDrafts(pending);
-      setTrips(
-        tripsResult.status === "fulfilled"
-          ? tripsResult.value.filter((trip) => trip.status !== "cancelled")
-          : [],
-      );
-      setSelected((current) =>
-        current.filter((id) => pending.some((draft) => draft.id === id)),
-      );
-    } catch (err) {
-      if (!signal?.aborted) setError(errorMessage(err));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      // A reload can retire the very draft a dismiss was armed against; the
+      // question it was asking no longer has a subject.
+      setConfirmingDismiss(null);
+      try {
+        const [pendingResult, tripsResult] = await Promise.allSettled([
+          api.imports.pending(),
+          api.trips.list(),
+        ]);
+        if (pendingResult.status === "rejected") throw pendingResult.reason;
+        if (signal?.aborted) return;
+        const pending = pendingResult.value;
+        setDrafts(pending);
+        setTrips(
+          tripsResult.status === "fulfilled"
+            ? tripsResult.value.filter((trip) => trip.status !== "cancelled")
+            : [],
+        );
+        setSelected((current) => current.filter((id) => pending.some((draft) => draft.id === id)));
+      } catch (err) {
+        if (!signal?.aborted) setError(errorMessage(err));
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [api],
+  );
 
   useEffect(() => {
+    void refreshToken;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-    // A completed upload increments refreshToken so its drafts appear here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, refreshToken]);
+  }, [load, refreshToken]);
 
   const groups = useMemo(() => groupBySource(drafts), [drafts]);
   const selectedDrafts = drafts.filter((draft) => selected.includes(draft.id));
@@ -141,9 +141,7 @@ export function ImportReviewQueue({
 
   function toggle(id: string) {
     setSelected((current) =>
-      current.includes(id)
-        ? current.filter((selectedId) => selectedId !== id)
-        : [...current, id],
+      current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id],
     );
   }
 
@@ -239,7 +237,9 @@ export function ImportReviewQueue({
         </p>
       )}
       {loading ? (
-        <p className="text-muted" role="status">Loading pending imports…</p>
+        <p className="text-muted" role="status">
+          Loading pending imports…
+        </p>
       ) : drafts.length === 0 ? (
         // A failed load renders the alert above instead — never this empty
         // state, so an outage can't masquerade as "nothing to review".
@@ -255,8 +255,8 @@ export function ImportReviewQueue({
                 something that will never arrive.
               */}
               <p>
-                Forward a confirmation to your household address, or upload a PDF
-                or EML above, and it will appear here as a draft.{" "}
+                Forward a confirmation to your household address, or upload a PDF or EML above, and
+                it will appear here as a draft.{" "}
                 <Link href="/settings">Set up email forwarding in Settings</Link>.
               </p>
             </div>
@@ -281,21 +281,16 @@ export function ImportReviewQueue({
                   checked={selected.length === drafts.length}
                   ref={(node) => {
                     if (node) {
-                      node.indeterminate =
-                        selected.length > 0 && selected.length < drafts.length;
+                      node.indeterminate = selected.length > 0 && selected.length < drafts.length;
                     }
                   }}
                   onChange={() =>
                     setSelected(
-                      selected.length === drafts.length
-                        ? []
-                        : drafts.map((draft) => draft.id),
+                      selected.length === drafts.length ? [] : drafts.map((draft) => draft.id),
                     )
                   }
                 />
-                {selected.length === 0
-                  ? `${drafts.length} pending`
-                  : `${selected.length} selected`}
+                {selected.length === 0 ? `${drafts.length} pending` : `${selected.length} selected`}
                 <SrOnly>, select all pending imports</SrOnly>
               </label>
               <button
@@ -310,9 +305,7 @@ export function ImportReviewQueue({
               <DismissControl
                 text="Dismiss selected"
                 label={`Dismiss selected ${selected.length === 1 ? "import" : "imports"}`}
-                targetLabel={`${selected.length} ${
-                  selected.length === 1 ? "import" : "imports"
-                }`}
+                targetLabel={`${selected.length} ${selected.length === 1 ? "import" : "imports"}`}
                 disabled={selected.length === 0 || busy}
                 confirming={confirmingDismiss === BULK_DISMISS}
                 onArm={() => setConfirmingDismiss(BULK_DISMISS)}
@@ -353,10 +346,7 @@ export function ImportReviewQueue({
           {groups.map((group) => {
             const suggested = oneGroupSuggestion(group);
             return (
-              <article
-                key={group.inboundEmailId}
-                className="card import-source-card"
-              >
+              <article key={group.inboundEmailId} className="card import-source-card">
                 <header>
                   <span className="card-kicker">
                     {group.from === "file-import@travel-hq.invalid"
@@ -373,9 +363,7 @@ export function ImportReviewQueue({
 
                 {suggested && (
                   <div className="import-suggest-row">
-                    <span className="tag tag-accent">
-                      Suggested trip: {suggested.title}
-                    </span>
+                    <span className="tag tag-accent">Suggested trip: {suggested.title}</span>
                     {canWrite && (
                       <button
                         type="button"
@@ -446,9 +434,7 @@ export function ImportReviewQueue({
                                   type="button"
                                   className="btn btn-ghost"
                                   disabled={busy}
-                                  onClick={() =>
-                                    void accept([draft.id], draft.suggestedTrip!.id)
-                                  }
+                                  onClick={() => void accept([draft.id], draft.suggestedTrip!.id)}
                                 >
                                   <Check size={14} />
                                   Accept into {draft.suggestedTrip.title}
@@ -461,8 +447,7 @@ export function ImportReviewQueue({
                           {draft.localStartsOn && (
                             <span className="card-meta">
                               Local dates {draft.localStartsOn}
-                              {draft.localEndsOn &&
-                              draft.localEndsOn !== draft.localStartsOn
+                              {draft.localEndsOn && draft.localEndsOn !== draft.localStartsOn
                                 ? ` – ${draft.localEndsOn}`
                                 : ""}
                             </span>
@@ -562,15 +547,9 @@ function DismissControl({
   }
   return (
     <span className="import-dismiss-confirm">
-      <button
-        type="button"
-        className="btn btn-secondary"
-        disabled={disabled}
-        onClick={onConfirm}
-      >
+      <button type="button" className="btn btn-secondary" disabled={disabled} onClick={onConfirm}>
         <Trash size={14} aria-hidden="true" />
-        Confirm dismiss{" "}
-        <SrOnly>for {targetLabel}</SrOnly>
+        Confirm dismiss <SrOnly>for {targetLabel}</SrOnly>
       </button>
       <button type="button" className="btn btn-ghost" onClick={onCancel}>
         Keep

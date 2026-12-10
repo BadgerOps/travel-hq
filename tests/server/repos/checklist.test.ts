@@ -12,24 +12,41 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM trip");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t1", "hh-a", "Trip", now).run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)").bind("p-ava", "hh-a", "Ava", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
+    .bind("t1", "hh-a", "Trip", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
+    .bind("p-ava", "hh-a", "Ava", now)
+    .run();
 });
 
 describe("ChecklistRepo", () => {
   it("creates a family-wide item with a null personId", async () => {
-    const item = await new ChecklistRepo(env.DB, ctxA).create({ tripId: "t1", label: "Pack passports" });
+    const item = await new ChecklistRepo(env.DB, ctxA).create({
+      tripId: "t1",
+      label: "Pack passports",
+    });
     expect(item.personId).toBeNull();
   });
 
   it("creates a person-assigned item", async () => {
-    const item = await new ChecklistRepo(env.DB, ctxA).create({ tripId: "t1", label: "Pack", personId: "p-ava" });
+    const item = await new ChecklistRepo(env.DB, ctxA).create({
+      tripId: "t1",
+      label: "Pack",
+      personId: "p-ava",
+    });
     expect(item.personId).toBe("p-ava");
   });
 
   it("404s for a trip that does not exist", async () => {
-    await expect(new ChecklistRepo(env.DB, ctxA).create({ tripId: "nope", label: "X" })).rejects.toThrow(NotFoundError);
+    await expect(
+      new ChecklistRepo(env.DB, ctxA).create({ tripId: "nope", label: "X" }),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("listAll returns items across trips", async () => {

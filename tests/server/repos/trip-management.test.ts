@@ -1,11 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
 import { TripRepo } from "../../../src/server/repos/trip.js";
-import {
-  NotFoundError,
-  ForbiddenError,
-  ValidationError,
-} from "../../../src/server/repos/base.js";
+import { NotFoundError, ForbiddenError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 
 const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
@@ -40,11 +36,27 @@ beforeEach(async () => {
     await env.DB.exec(`DELETE FROM ${table}`);
   }
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)").bind("p-ava", "hh-a", "Ava", now).run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)").bind("p-finn", "hh-a", "Finn", now).run();
-  await env.DB.prepare("INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)").bind("p-zoe", "hh-b", "Zoe", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-b", "B", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
+    .bind("p-ava", "hh-a", "Ava", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
+    .bind("p-finn", "hh-a", "Finn", now)
+    .run();
+  await env.DB.prepare(
+    "INSERT INTO person (id,household_id,display_name,created_at) VALUES (?,?,?,?)",
+  )
+    .bind("p-zoe", "hh-b", "Zoe", now)
+    .run();
 });
 
 describe("TripRepo.update", () => {
@@ -151,7 +163,9 @@ describe("TripRepo.delete", () => {
     const trip = await repo.create({ title: "Guerneville" });
     await repo.addTraveler(trip.id, "p-ava");
     await seedBooking("b1", trip.id);
-    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)").bind("b1", "p-ava").run();
+    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)")
+      .bind("b1", "p-ava")
+      .run();
     await env.DB.prepare(
       "INSERT INTO checklist_item (id, household_id, trip_id, label, created_at) VALUES (?, ?, ?, ?, ?)",
     )
@@ -189,16 +203,24 @@ describe("TripRepo.removeTraveler", () => {
     await repo.addTraveler(trip.id, "p-ava");
     await repo.addTraveler(trip.id, "p-finn");
     await seedBooking("b1", trip.id);
-    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)").bind("b1", "p-ava").run();
-    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)").bind("b1", "p-finn").run();
+    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)")
+      .bind("b1", "p-ava")
+      .run();
+    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)")
+      .bind("b1", "p-finn")
+      .run();
 
     await repo.removeTraveler(trip.id, "p-ava");
 
     expect(await repo.travelers(trip.id)).toEqual(["p-finn"]);
-    expect(await count("booking_person", "booking_id = ? AND person_id = ?", "b1", "p-ava")).toBe(0);
+    expect(await count("booking_person", "booking_id = ? AND person_id = ?", "b1", "p-ava")).toBe(
+      0,
+    );
     // Unassign only: the booking survives, as does Finn's assignment.
     expect(await count("booking", "id = ?", "b1")).toBe(1);
-    expect(await count("booking_person", "booking_id = ? AND person_id = ?", "b1", "p-finn")).toBe(1);
+    expect(await count("booking_person", "booking_id = ? AND person_id = ?", "b1", "p-finn")).toBe(
+      1,
+    );
   });
 
   it("touches only THIS trip's bookings (regression)", async () => {
@@ -209,8 +231,12 @@ describe("TripRepo.removeTraveler", () => {
     await repo.addTraveler(skiing.id, "p-ava");
     await seedBooking("b-wed", wedding.id);
     await seedBooking("b-ski", skiing.id);
-    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)").bind("b-wed", "p-ava").run();
-    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)").bind("b-ski", "p-ava").run();
+    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)")
+      .bind("b-wed", "p-ava")
+      .run();
+    await env.DB.prepare("INSERT INTO booking_person (booking_id, person_id) VALUES (?, ?)")
+      .bind("b-ski", "p-ava")
+      .run();
 
     await repo.removeTraveler(wedding.id, "p-ava");
 

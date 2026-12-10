@@ -3,10 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
-import {
-  computeAccessibleDescription,
-  computeAccessibleName,
-} from "dom-accessibility-api";
+import { computeAccessibleDescription, computeAccessibleName } from "dom-accessibility-api";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
 import { Shell } from "../../../src/client/components/Shell.js";
 import { DatePager } from "../../../src/client/dayview/DatePager.js";
@@ -118,27 +115,31 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
     };
     render(
       <OverviewTab
-        trip={{
-          id: "t1",
-          title: "Fall Weekend",
-          startsOn: "2026-10-09",
-          endsOn: "2026-10-10",
-          status: "upcoming",
-          notes: null,
-          createdAt: "2026-01-01T00:00:00Z",
-          updatedAt: "2026-01-01T00:00:00Z",
-        } as never}
+        trip={
+          {
+            id: "t1",
+            title: "Fall Weekend",
+            startsOn: "2026-10-09",
+            endsOn: "2026-10-10",
+            status: "upcoming",
+            notes: null,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+          } as never
+        }
         bookings={[dinner as never]}
         people={[]}
-        api={{
-          trips: {
-            revealConfirmation: vi.fn(),
-            itinerary: vi.fn(async () => [
-              { date: "2026-10-09", bookings: [dinner] },
-              { date: "2026-10-10", bookings: [] },
-            ]),
-          },
-        } as never}
+        api={
+          {
+            trips: {
+              revealConfirmation: vi.fn(),
+              itinerary: vi.fn(async () => [
+                { date: "2026-10-09", bookings: [dinner] },
+                { date: "2026-10-10", bookings: [] },
+              ]),
+            },
+          } as never
+        }
         onOpenTab={vi.fn()}
       />,
     );
@@ -152,13 +153,7 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
   });
 
   it("DatePager: day radio accessible name matches short day label and full date is in description", () => {
-    render(
-      <DatePager
-        dates={["2026-10-09", "2026-10-10"]}
-        index={0}
-        onChange={vi.fn()}
-      />,
-    );
+    render(<DatePager dates={["2026-10-09", "2026-10-10"]} index={0} onChange={vi.fn()} />);
 
     const friRadio = screen.getByRole("radio", { name: "Fri 9" });
     expect(expectLabelInName(friRadio, "Fri 9")).toBe("Fri 9");
@@ -172,27 +167,29 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
   it("CostAnalysisTab: day filter select uses wrapping label text", () => {
     render(
       <CostAnalysisTab
-        trip={{
-          id: "t1",
-          title: "Fall Weekend",
-          startsOn: "2026-10-09",
-          endsOn: "2026-10-10",
-          status: "upcoming",
-        } as never}
+        trip={
+          {
+            id: "t1",
+            title: "Fall Weekend",
+            startsOn: "2026-10-09",
+            endsOn: "2026-10-10",
+            status: "upcoming",
+          } as never
+        }
         bookings={[]}
-        rollup={{
-          totalCents: 0,
-          byCategory: {},
-          byCurrency: {},
-          unpricedCount: 0,
-        } as never}
+        rollup={
+          {
+            totalCents: 0,
+            byCategory: {},
+            byCurrency: {},
+            unpricedCount: 0,
+          } as never
+        }
       />,
     );
 
     const select = screen.getByLabelText("Filter booking breakdown");
-    expect(expectLabelInName(select, "Filter booking breakdown")).toBe(
-      "Filter booking breakdown",
-    );
+    expect(expectLabelInName(select, "Filter booking breakdown")).toBe("Filter booking breakdown");
   });
 
   it("Import: file input uses .dz-title via aria-labelledby and .dz-hint via aria-describedby", async () => {
@@ -233,15 +230,17 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
   it("InstanceInvitesCard: household name input uses wrapping label text", async () => {
     render(
       <InstanceInvitesCard
-        api={{
-          admin: {
-            invites: {
-              list: vi.fn(async () => []),
-              create: vi.fn(),
-              revoke: vi.fn(),
+        api={
+          {
+            admin: {
+              invites: {
+                list: vi.fn(async () => []),
+                create: vi.fn(),
+                revoke: vi.fn(),
+              },
             },
-          },
-        } as never}
+          } as never
+        }
       />,
     );
 
@@ -256,30 +255,30 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
     render(
       <Router hook={hook}>
         <EmailExtractionsView
-          api={{
-            inboundEmails: {
-              list: vi.fn(async () => [
-                {
-                  id: "ie-1",
-                  from: "reservations@hotel.example.com",
-                  to: "trip@example.com",
-                  subject: "Hotel confirmation",
-                  status: "extracted",
-                  error: null,
-                  receivedAt: "2026-10-01T12:00:00.000Z",
-                },
-              ]),
-            },
-          } as never}
+          api={
+            {
+              inboundEmails: {
+                list: vi.fn(async () => [
+                  {
+                    id: "ie-1",
+                    from: "reservations@hotel.example.com",
+                    to: "trip@example.com",
+                    subject: "Hotel confirmation",
+                    status: "extracted",
+                    error: null,
+                    receivedAt: "2026-10-01T12:00:00.000Z",
+                  },
+                ]),
+              },
+            } as never
+          }
         />
       </Router>,
     );
 
     const btn = await screen.findByRole("button", { name: /^View details/ });
     expect(visibleTextOf(btn)).toBe("View details");
-    expect(expectLabelInName(btn, "View details")).toBe(
-      "View details for Hotel confirmation",
-    );
+    expect(expectLabelInName(btn, "View details")).toBe("View details for Hotel confirmation");
   });
 
   it("ImportReviewQueue: select-all checkbox and armed Confirm dismiss buttons preserve visible labels", async () => {
@@ -334,9 +333,7 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
 
     // Control 8: select-all checkbox
     const selectAll = screen.getByLabelText(/select all pending imports/i);
-    expect(expectLabelInName(selectAll, "1 pending")).toBe(
-      "1 pending, select all pending imports",
-    );
+    expect(expectLabelInName(selectAll, "1 pending")).toBe("1 pending, select all pending imports");
 
     // Control 9 (per-row): armed Confirm dismiss button
     await userEvent.click(screen.getByRole("button", { name: "Dismiss Flight DL2586" }));
@@ -355,9 +352,7 @@ describe("WCAG 2.2 SC 2.5.3 Label in Name", () => {
     await userEvent.click(screen.getByRole("button", { name: "Dismiss selected import" }));
     const bulkConfirm = screen.getByRole("button", { name: /^Confirm dismiss/ });
     expect(visibleTextOf(bulkConfirm)).toBe("Confirm dismiss");
-    expect(expectLabelInName(bulkConfirm, "Confirm dismiss")).toBe(
-      "Confirm dismiss for 1 import",
-    );
+    expect(expectLabelInName(bulkConfirm, "Confirm dismiss")).toBe("Confirm dismiss for 1 import");
   });
 
   it("Settings: ingest row button starts with visible email metadata and appends action", async () => {

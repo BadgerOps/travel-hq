@@ -20,9 +20,24 @@ import { generateVapidKeys } from "../../../src/server/push/index.js";
 
 const ring = new Keyring("server-v1", { "server-v1": crypto.getRandomValues(new Uint8Array(32)) });
 
-const ava: Identity = { userId: "u-ava", email: "ava@example.com", householdId: "hh-a", role: "owner" };
-const viewer: Identity = { userId: "u-vi", email: "vi@example.com", householdId: "hh-a", role: "viewer" };
-const outsider: Identity = { userId: "u-zed", email: "zed@example.com", householdId: "hh-b", role: "owner" };
+const ava: Identity = {
+  userId: "u-ava",
+  email: "ava@example.com",
+  householdId: "hh-a",
+  role: "owner",
+};
+const viewer: Identity = {
+  userId: "u-vi",
+  email: "vi@example.com",
+  householdId: "hh-a",
+  role: "viewer",
+};
+const outsider: Identity = {
+  userId: "u-zed",
+  email: "zed@example.com",
+  householdId: "hh-b",
+  role: "owner",
+};
 
 /** Generated once: a real P-256 pair, so sendPush's VAPID signing is exercised. */
 const vapid = await generateVapidKeys();
@@ -55,7 +70,10 @@ function json(method: "POST" | "PUT", body: unknown): RequestInit {
 }
 
 const b64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 
 /**
  * A REAL subscription: an actual P-256 point and 16 auth bytes, because
@@ -66,9 +84,7 @@ async function realSubscription(endpoint: string) {
   const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
     "deriveBits",
   ])) as CryptoKeyPair;
-  const raw = new Uint8Array(
-    (await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer,
-  );
+  const raw = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
   return {
     endpoint,
     keys: { p256dh: b64url(raw), auth: b64url(crypto.getRandomValues(new Uint8Array(16))) },
@@ -113,7 +129,9 @@ beforeEach(async () => {
   await member.bind("hh-a", "u-vi", "viewer").run();
   await member.bind("hh-b", "u-zed", "owner").run();
 
-  const trip = env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)");
+  const trip = env.DB.prepare(
+    "INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)",
+  );
   await trip.bind("t1", "hh-a", "Tokyo", now).run();
   await trip.bind("t2", "hh-b", "Elsewhere", now).run();
 
@@ -126,8 +144,12 @@ beforeEach(async () => {
     `INSERT INTO booking (id,household_id,trip_id,kind,title,starts_at,starts_at_tz,status,created_at)
      VALUES (?,?,?,'flight',?,?,?,'booked',?)`,
   );
-  await booking.bind("b1", "hh-a", "t1", "NRT -> BOI", "2026-08-02T15:00:00Z", "Asia/Tokyo", now).run();
-  await booking.bind("b-zed", "hh-b", "t2", "Not yours", "2026-08-02T15:00:00Z", "Asia/Tokyo", now).run();
+  await booking
+    .bind("b1", "hh-a", "t1", "NRT -> BOI", "2026-08-02T15:00:00Z", "Asia/Tokyo", now)
+    .run();
+  await booking
+    .bind("b-zed", "hh-b", "t2", "Not yours", "2026-08-02T15:00:00Z", "Asia/Tokyo", now)
+    .run();
 
   await env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES (?,?)")
     .bind("b1", "p-ava")
@@ -182,7 +204,11 @@ describe("GET /api/notifications/preferences", () => {
 
 describe("PUT /api/notifications/preferences", () => {
   it("round-trips a partial update and leaves absent keys alone", async () => {
-    const first = await request(app, "/api/notifications/preferences", json("PUT", { digestEnabled: true, digestSendTime: "07:15" }));
+    const first = await request(
+      app,
+      "/api/notifications/preferences",
+      json("PUT", { digestEnabled: true, digestSendTime: "07:15" }),
+    );
     expect(first.status).toBe(200);
     await request(app, "/api/notifications/preferences", json("PUT", { reminderLeadMinutes: 15 }));
     const body = (await (await request(app, "/api/notifications/preferences")).json()) as {
@@ -197,9 +223,16 @@ describe("PUT /api/notifications/preferences", () => {
   });
 
   it("accepts 0 minutes: 'at the moment it starts' is a lead time, not 'off'", async () => {
-    const res = await request(app, "/api/notifications/preferences", json("PUT", { reminderLeadMinutes: 0 }));
+    const res = await request(
+      app,
+      "/api/notifications/preferences",
+      json("PUT", { reminderLeadMinutes: 0 }),
+    );
     expect(res.status).toBe(200);
-    expect((await res.json() as { preferences: { reminderLeadMinutes: number } }).preferences.reminderLeadMinutes).toBe(0);
+    expect(
+      ((await res.json()) as { preferences: { reminderLeadMinutes: number } }).preferences
+        .reminderLeadMinutes,
+    ).toBe(0);
   });
 
   it("rejects a malformed JSON body with 400", async () => {
@@ -213,17 +246,33 @@ describe("PUT /api/notifications/preferences", () => {
   });
 
   it("rejects an unknown key with 400 (strict schema)", async () => {
-    const res = await request(app, "/api/notifications/preferences", json("PUT", { digestEnabled: true, extra: 1 }));
+    const res = await request(
+      app,
+      "/api/notifications/preferences",
+      json("PUT", { digestEnabled: true, extra: 1 }),
+    );
     expect(res.status).toBe(400);
   });
 
   it("rejects a send time that is not a wall clock with 400", async () => {
-    const res = await request(app, "/api/notifications/preferences", json("PUT", { digestSendTime: "half past eight" }));
+    const res = await request(
+      app,
+      "/api/notifications/preferences",
+      json("PUT", { digestSendTime: "half past eight" }),
+    );
     expect(res.status).toBe(400);
   });
 
   it("rejects a negative lead time with 400", async () => {
-    expect((await request(app, "/api/notifications/preferences", json("PUT", { reminderLeadMinutes: -1 }))).status).toBe(400);
+    expect(
+      (
+        await request(
+          app,
+          "/api/notifications/preferences",
+          json("PUT", { reminderLeadMinutes: -1 }),
+        )
+      ).status,
+    ).toBe(400);
   });
 });
 
@@ -234,31 +283,60 @@ describe("PUT /api/notifications/preferences", () => {
  */
 describe("a household viewer and their OWN notification settings", () => {
   it("may set their own digest time", async () => {
-    const res = await request(appAs(viewer), "/api/notifications/preferences", json("PUT", { digestEnabled: true, digestSendTime: "06:30" }));
+    const res = await request(
+      appAs(viewer),
+      "/api/notifications/preferences",
+      json("PUT", { digestEnabled: true, digestSendTime: "06:30" }),
+    );
     expect(res.status).toBe(200);
-    expect((await res.json() as { preferences: { digestSendTime: string } }).preferences.digestSendTime).toBe("06:30");
+    expect(
+      ((await res.json()) as { preferences: { digestSendTime: string } }).preferences
+        .digestSendTime,
+    ).toBe("06:30");
   });
 
   it("may pin their own timezone", async () => {
-    const res = await request(appAs(viewer), "/api/notifications/timezone", json("PUT", { timezone: "America/Boise", source: "manual" }));
+    const res = await request(
+      appAs(viewer),
+      "/api/notifications/timezone",
+      json("PUT", { timezone: "America/Boise", source: "manual" }),
+    );
     expect(res.status).toBe(200);
-    expect((await res.json() as { timezone: { timezone: string } }).timezone.timezone).toBe("America/Boise");
+    expect(((await res.json()) as { timezone: { timezone: string } }).timezone.timezone).toBe(
+      "America/Boise",
+    );
   });
 
   it("may register and remove their own push device", async () => {
     const subscription = await realSubscription("https://push.example.com/viewer-1");
-    const created = await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", subscription));
+    const created = await request(
+      appAs(viewer),
+      "/api/notifications/subscriptions",
+      json("POST", subscription),
+    );
     expect(created.status).toBe(201);
     const { device } = (await created.json()) as { device: { id: string; host: string } };
     expect(device.host).toBe("push.example.com");
 
-    const removed = await request(appAs(viewer), `/api/notifications/subscriptions/${device.id}`, { method: "DELETE" });
+    const removed = await request(appAs(viewer), `/api/notifications/subscriptions/${device.id}`, {
+      method: "DELETE",
+    });
     expect(removed.status).toBe(204);
-    expect((await (await request(appAs(viewer), "/api/notifications/subscriptions")).json() as { devices: unknown[] }).devices).toEqual([]);
+    expect(
+      (
+        (await (await request(appAs(viewer), "/api/notifications/subscriptions")).json()) as {
+          devices: unknown[];
+        }
+      ).devices,
+    ).toEqual([]);
   });
 
   it("may follow a booking they CAN see", async () => {
-    const res = await request(appAs(viewer), "/api/bookings/b1/notification", json("PUT", { subscribed: true }));
+    const res = await request(
+      appAs(viewer),
+      "/api/bookings/b1/notification",
+      json("PUT", { subscribed: true }),
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ bookingId: "b1", subscribed: true, implicit: false });
   });
@@ -270,27 +348,55 @@ describe("a household viewer and their OWN notification settings", () => {
    * one.
    */
   it("still cannot follow a booking they cannot see", async () => {
-    const res = await request(appAs(viewer), "/api/bookings/b-zed/notification", json("PUT", { subscribed: true }));
+    const res = await request(
+      appAs(viewer),
+      "/api/bookings/b-zed/notification",
+      json("PUT", { subscribed: true }),
+    );
     expect(res.status).toBe(404);
-    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_subscription").first<{ n: number }>();
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_subscription").first<{
+      n: number;
+    }>();
     expect(rows?.n).toBe(0);
   });
 });
 
 describe("cross-household reachability", () => {
   it("404s another household's booking for an OWNER too", async () => {
-    expect((await request(appAs(outsider), "/api/bookings/b1/notification", json("PUT", { subscribed: true }))).status).toBe(404);
+    expect(
+      (
+        await request(
+          appAs(outsider),
+          "/api/bookings/b1/notification",
+          json("PUT", { subscribed: true }),
+        )
+      ).status,
+    ).toBe(404);
   });
 
   it("404s another household's trip", async () => {
-    expect((await request(appAs(outsider), "/api/trips/t1/notification", json("PUT", { subscribed: true }))).status).toBe(404);
+    expect(
+      (
+        await request(
+          appAs(outsider),
+          "/api/trips/t1/notification",
+          json("PUT", { subscribed: true }),
+        )
+      ).status,
+    ).toBe(404);
   });
 });
 
 describe("PUT /api/notifications/timezone", () => {
   it("stores a device report", async () => {
-    const res = await request(app, "/api/notifications/timezone", json("PUT", { timezone: "America/Boise", source: "device" }));
-    expect(await res.json()).toMatchObject({ timezone: { timezone: "America/Boise", source: "device" } });
+    const res = await request(
+      app,
+      "/api/notifications/timezone",
+      json("PUT", { timezone: "America/Boise", source: "device" }),
+    );
+    expect(await res.json()).toMatchObject({
+      timezone: { timezone: "America/Boise", source: "device" },
+    });
   });
 
   /**
@@ -299,34 +405,78 @@ describe("PUT /api/notifications/timezone", () => {
    * survive until the next time the app was backgrounded in another country.
    */
   it("does not let an automatic device report displace a manual pin", async () => {
-    await request(app, "/api/notifications/timezone", json("PUT", { timezone: "America/Boise", source: "manual" }));
-    const res = await request(app, "/api/notifications/timezone", json("PUT", { timezone: "Europe/Amsterdam", source: "device" }));
+    await request(
+      app,
+      "/api/notifications/timezone",
+      json("PUT", { timezone: "America/Boise", source: "manual" }),
+    );
+    const res = await request(
+      app,
+      "/api/notifications/timezone",
+      json("PUT", { timezone: "Europe/Amsterdam", source: "device" }),
+    );
     expect(res.status).toBe(200);
     // 200, not 403: the client sends this unprompted, and the answer carries
     // the pin that won so the UI corrects itself.
-    expect(await res.json()).toMatchObject({ timezone: { timezone: "America/Boise", source: "manual" } });
+    expect(await res.json()).toMatchObject({
+      timezone: { timezone: "America/Boise", source: "manual" },
+    });
   });
 
   it("clearing the zone clears the pin, so the next device report lands", async () => {
-    await request(app, "/api/notifications/timezone", json("PUT", { timezone: "America/Boise", source: "manual" }));
-    await request(app, "/api/notifications/timezone", json("PUT", { timezone: null, source: "device" }));
-    const res = await request(app, "/api/notifications/timezone", json("PUT", { timezone: "Europe/Amsterdam", source: "device" }));
-    expect(await res.json()).toMatchObject({ timezone: { timezone: "Europe/Amsterdam", source: "device" } });
+    await request(
+      app,
+      "/api/notifications/timezone",
+      json("PUT", { timezone: "America/Boise", source: "manual" }),
+    );
+    await request(
+      app,
+      "/api/notifications/timezone",
+      json("PUT", { timezone: null, source: "device" }),
+    );
+    const res = await request(
+      app,
+      "/api/notifications/timezone",
+      json("PUT", { timezone: "Europe/Amsterdam", source: "device" }),
+    );
+    expect(await res.json()).toMatchObject({
+      timezone: { timezone: "Europe/Amsterdam", source: "device" },
+    });
   });
 
   it("rejects a fixed offset with 400 — an offset is only true until the next DST change", async () => {
-    expect((await request(app, "/api/notifications/timezone", json("PUT", { timezone: "-08:00", source: "manual" }))).status).toBe(400);
+    expect(
+      (
+        await request(
+          app,
+          "/api/notifications/timezone",
+          json("PUT", { timezone: "-08:00", source: "manual" }),
+        )
+      ).status,
+    ).toBe(400);
   });
 
   it("rejects an unknown source with 400", async () => {
-    expect((await request(app, "/api/notifications/timezone", json("PUT", { timezone: "UTC", source: "guess" }))).status).toBe(400);
+    expect(
+      (
+        await request(
+          app,
+          "/api/notifications/timezone",
+          json("PUT", { timezone: "UTC", source: "guess" }),
+        )
+      ).status,
+    ).toBe(400);
   });
 });
 
 describe("push subscriptions", () => {
   it("never returns the content-encryption secrets", async () => {
     const subscription = await realSubscription("https://push.example.com/ava-1");
-    const created = await request(app, "/api/notifications/subscriptions", json("POST", subscription));
+    const created = await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", subscription),
+    );
     const body = await created.text();
     // The endpoint IS returned (the client matches it against its own), but
     // p256dh and auth are the encryption secrets and must never leave.
@@ -340,13 +490,23 @@ describe("push subscriptions", () => {
     await request(app, "/api/notifications/subscriptions", json("POST", subscription));
     const again = await realSubscription("https://push.example.com/ava-1");
     await request(app, "/api/notifications/subscriptions", json("POST", again));
-    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as { devices: unknown[] };
+    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as {
+      devices: unknown[];
+    };
     expect(devices).toHaveLength(1);
   });
 
   it("lists only the caller's own devices", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/ava-1")));
-    await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/vi-1")));
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/ava-1")),
+    );
+    await request(
+      appAs(viewer),
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/vi-1")),
+    );
     const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as {
       devices: { endpoint: string }[];
     };
@@ -354,26 +514,57 @@ describe("push subscriptions", () => {
   });
 
   it("404s a delete of somebody else's device id", async () => {
-    const created = await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/vi-1")));
+    const created = await request(
+      appAs(viewer),
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/vi-1")),
+    );
     const { device } = (await created.json()) as { device: { id: string } };
-    expect((await request(app, `/api/notifications/subscriptions/${device.id}`, { method: "DELETE" })).status).toBe(404);
+    expect(
+      (await request(app, `/api/notifications/subscriptions/${device.id}`, { method: "DELETE" }))
+        .status,
+    ).toBe(404);
   });
 
   it("rejects a body without the browser's keys with 400", async () => {
-    expect((await request(app, "/api/notifications/subscriptions", json("POST", { endpoint: "https://push.example.com/x" }))).status).toBe(400);
+    expect(
+      (
+        await request(
+          app,
+          "/api/notifications/subscriptions",
+          json("POST", { endpoint: "https://push.example.com/x" }),
+        )
+      ).status,
+    ).toBe(400);
   });
 });
 
 describe("POST /api/notifications/test", () => {
   it("reports success per device", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/ava-1")));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 201 })));
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/ava-1")),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 201 })),
+    );
 
     const res = await request(app, "/api/notifications/test", json("POST", {}));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { results: { outcome: string; host: string; pruned: boolean }[] };
+    const body = (await res.json()) as {
+      results: { outcome: string; host: string; pruned: boolean }[];
+    };
     expect(body.results).toEqual([
-      { id: expect.any(String), host: "push.example.com", outcome: "sent", status: 201, reason: null, pruned: false },
+      {
+        id: expect.any(String),
+        host: "push.example.com",
+        outcome: "sent",
+        status: 201,
+        reason: null,
+        pruned: false,
+      },
     ]);
   });
 
@@ -383,46 +574,79 @@ describe("POST /api/notifications/test", () => {
    * row that is never pruned earns rate limits that hurt the live ones.
    */
   it("prunes an endpoint the push service reports as gone", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/dead")));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("gone", { status: 410 })));
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/dead")),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("gone", { status: 410 })),
+    );
 
     const res = await request(app, "/api/notifications/test", json("POST", {}));
     const body = (await res.json()) as { results: { outcome: string; pruned: boolean }[] };
     expect(body.results[0]).toMatchObject({ outcome: "gone", pruned: true });
-    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as { devices: unknown[] };
+    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as {
+      devices: unknown[];
+    };
     expect(devices).toEqual([]);
   });
 
   it("does NOT prune on a transient 503 — a bad afternoon is not a dead device", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/flaky")));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("later", { status: 503 })));
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/flaky")),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("later", { status: 503 })),
+    );
 
     const res = await request(app, "/api/notifications/test", json("POST", {}));
     const body = (await res.json()) as { results: { outcome: string; pruned: boolean }[] };
     expect(body.results[0]).toMatchObject({ outcome: "retryable", pruned: false });
-    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as { devices: unknown[] };
+    const { devices } = (await (await request(app, "/api/notifications/subscriptions")).json()) as {
+      devices: unknown[];
+    };
     expect(devices).toHaveLength(1);
   });
 
   it("answers 200 with an explanation when no device is registered", async () => {
     const res = await request(app, "/api/notifications/test", json("POST", {}));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ results: [], error: "No devices are registered for this account" });
+    expect(await res.json()).toEqual({
+      results: [],
+      error: "No devices are registered for this account",
+    });
   });
 
   it("answers 200 with an explanation when the server has no VAPID key", async () => {
-    await request(app, "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/ava-1")), unconfiguredEnv);
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/ava-1")),
+      unconfiguredEnv,
+    );
     const res = await request(app, "/api/notifications/test", json("POST", {}), unconfiguredEnv);
     expect(res.status).toBe(200);
-    expect((await res.json() as { error: string }).error).toMatch(/not configured/i);
+    expect(((await res.json()) as { error: string }).error).toMatch(/not configured/i);
   });
 
   it("is available to a viewer, who has their own devices to prove out", async () => {
-    await request(appAs(viewer), "/api/notifications/subscriptions", json("POST", await realSubscription("https://push.example.com/vi-1")));
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 201 })));
+    await request(
+      appAs(viewer),
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription("https://push.example.com/vi-1")),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 201 })),
+    );
     const res = await request(appAs(viewer), "/api/notifications/test", json("POST", {}));
     expect(res.status).toBe(200);
-    expect((await res.json() as { results: unknown[] }).results).toHaveLength(1);
+    expect(((await res.json()) as { results: unknown[] }).results).toHaveLength(1);
   });
 });
 
@@ -435,35 +659,88 @@ describe("per-booking and per-trip subscriptions", () => {
   it("reports the implicit answer for someone travelling on it", async () => {
     const res = await request(app, "/api/bookings/b1/notification");
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ implicit: true, bookingChoice: null, tripChoice: null, subscribed: true });
+    expect(await res.json()).toMatchObject({
+      implicit: true,
+      bookingChoice: null,
+      tripChoice: null,
+      subscribed: true,
+    });
   });
 
   it("lets someone travelling on it turn it OFF", async () => {
-    const res = await request(app, "/api/bookings/b1/notification", json("PUT", { subscribed: false }));
-    expect(await res.json()).toMatchObject({ implicit: true, bookingChoice: false, subscribed: false });
+    const res = await request(
+      app,
+      "/api/bookings/b1/notification",
+      json("PUT", { subscribed: false }),
+    );
+    expect(await res.json()).toMatchObject({
+      implicit: true,
+      bookingChoice: false,
+      subscribed: false,
+    });
   });
 
   it("null clears the explicit choice and falls back to the implicit one", async () => {
     await request(app, "/api/bookings/b1/notification", json("PUT", { subscribed: false }));
-    const res = await request(app, "/api/bookings/b1/notification", json("PUT", { subscribed: null }));
-    expect(await res.json()).toMatchObject({ bookingChoice: null, implicit: true, subscribed: true });
+    const res = await request(
+      app,
+      "/api/bookings/b1/notification",
+      json("PUT", { subscribed: null }),
+    );
+    expect(await res.json()).toMatchObject({
+      bookingChoice: null,
+      implicit: true,
+      subscribed: true,
+    });
   });
 
   it("a booking decision beats a trip decision", async () => {
-    expect((await request(appAs(viewer), "/api/trips/t1/notification", json("PUT", { subscribed: true }))).status).toBe(204);
+    expect(
+      (
+        await request(
+          appAs(viewer),
+          "/api/trips/t1/notification",
+          json("PUT", { subscribed: true }),
+        )
+      ).status,
+    ).toBe(204);
     const followsTrip = await request(appAs(viewer), "/api/bookings/b1/notification");
-    expect(await followsTrip.json()).toMatchObject({ implicit: false, tripChoice: true, subscribed: true });
+    expect(await followsTrip.json()).toMatchObject({
+      implicit: false,
+      tripChoice: true,
+      subscribed: true,
+    });
 
-    await request(appAs(viewer), "/api/bookings/b1/notification", json("PUT", { subscribed: false }));
+    await request(
+      appAs(viewer),
+      "/api/bookings/b1/notification",
+      json("PUT", { subscribed: false }),
+    );
     const res = await request(appAs(viewer), "/api/bookings/b1/notification");
-    expect(await res.json()).toMatchObject({ bookingChoice: false, tripChoice: true, subscribed: false });
+    expect(await res.json()).toMatchObject({
+      bookingChoice: false,
+      tripChoice: true,
+      subscribed: false,
+    });
   });
 
   it("clearing the trip choice returns the booking to its implicit answer", async () => {
     await request(appAs(viewer), "/api/trips/t1/notification", json("PUT", { subscribed: true }));
-    expect((await request(appAs(viewer), "/api/trips/t1/notification", json("PUT", { subscribed: null }))).status).toBe(204);
+    expect(
+      (
+        await request(
+          appAs(viewer),
+          "/api/trips/t1/notification",
+          json("PUT", { subscribed: null }),
+        )
+      ).status,
+    ).toBe(204);
     const res = await request(appAs(viewer), "/api/bookings/b1/notification");
-    expect(await res.json()).toMatchObject({ tripChoice: null, implicit: false, subscribed: false });
+    expect(await res.json()).toMatchObject({
+      tripChoice: null,
+      implicit: false,
+      subscribed: false,
+    });
   });
 
   it("rejects a body without `subscribed` with 400", async () => {
@@ -482,20 +759,32 @@ describe("per-booking and per-trip subscriptions", () => {
 describe("PUT /api/bookings/:id — the reminder override", () => {
   it("accepts inherit / custom / off", async () => {
     for (const reminderMode of ["custom", "off", "inherit"] as const) {
-      const res = await request(app, "/api/bookings/b1", json("PUT", { reminderMode, reminderLeadMinutes: reminderMode === "custom" ? 30 : null }));
+      const res = await request(
+        app,
+        "/api/bookings/b1",
+        json("PUT", { reminderMode, reminderLeadMinutes: reminderMode === "custom" ? 30 : null }),
+      );
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ reminderMode });
     }
   });
 
   it("accepts a lead of 0 — 'at the moment it starts' is not 'off'", async () => {
-    const res = await request(app, "/api/bookings/b1", json("PUT", { reminderMode: "custom", reminderLeadMinutes: 0 }));
+    const res = await request(
+      app,
+      "/api/bookings/b1",
+      json("PUT", { reminderMode: "custom", reminderLeadMinutes: 0 }),
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ reminderMode: "custom", reminderLeadMinutes: 0 });
   });
 
   it("rejects an unknown mode and a negative lead with 400", async () => {
-    expect((await request(app, "/api/bookings/b1", json("PUT", { reminderMode: "maybe" }))).status).toBe(400);
-    expect((await request(app, "/api/bookings/b1", json("PUT", { reminderLeadMinutes: -5 }))).status).toBe(400);
+    expect(
+      (await request(app, "/api/bookings/b1", json("PUT", { reminderMode: "maybe" }))).status,
+    ).toBe(400);
+    expect(
+      (await request(app, "/api/bookings/b1", json("PUT", { reminderLeadMinutes: -5 }))).status,
+    ).toBe(400);
   });
 });

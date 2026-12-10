@@ -36,38 +36,38 @@ const INTERACTIVE_TAGS = new Set(["button", "input", "select", "a"]);
  * Key format: `<relative path from src/client>:<tag>:<aria-label attribute text>`
  */
 const LEGACY_COMPLIANT_ALLOWLIST = new Set<string>([
-  'components/BookingDetailDialog.tsx:button:aria-label={`Edit ${booking.title}`}',
-  'components/BookingDetailDialog.tsx:button:aria-label={`Delete ${booking.title}`}',
-  'components/BookingDetailDialog.tsx:button:aria-label={`Confirm delete ${booking.title}`}',
-  'components/MaskedValue.tsx:button:aria-label={label ? `Reveal ${label}` : undefined}',
-  'components/PersonFields.tsx:button:aria-label={`Clear stored ${label.toLowerCase()}`}',
-  'components/SharingSlider.tsx:button:aria-label={`Visibility: ${label}`}',
+  "components/BookingDetailDialog.tsx:button:aria-label={`Edit ${booking.title}`}",
+  "components/BookingDetailDialog.tsx:button:aria-label={`Delete ${booking.title}`}",
+  "components/BookingDetailDialog.tsx:button:aria-label={`Confirm delete ${booking.title}`}",
+  "components/MaskedValue.tsx:button:aria-label={label ? `Reveal ${label}` : undefined}",
+  "components/PersonFields.tsx:button:aria-label={`Clear stored ${label.toLowerCase()}`}",
+  "components/SharingSlider.tsx:button:aria-label={`Visibility: ${label}`}",
   'components/Shell.tsx:button:aria-label="Account menu"',
-  'dayview/SharedAgenda.tsx:button:aria-label={`View details for ${b.title}`}',
-  'home/CancellationRadar.tsx:button:aria-label={`Add 48h checklist reminder for ${booking.title}`}',
-  'household/HouseholdMembers.tsx:button:aria-label={`Remove ${name} from the household`}',
-  'household/HouseholdMembers.tsx:button:aria-label={`Revoke invite for ${invite.email}`}',
+  "dayview/SharedAgenda.tsx:button:aria-label={`View details for ${b.title}`}",
+  "home/CancellationRadar.tsx:button:aria-label={`Add 48h checklist reminder for ${booking.title}`}",
+  "household/HouseholdMembers.tsx:button:aria-label={`Remove ${name} from the household`}",
+  "household/HouseholdMembers.tsx:button:aria-label={`Revoke invite for ${invite.email}`}",
   'household/HouseholdMembers.tsx:input:aria-label="Invite link email"',
   'household/HouseholdMembers.tsx:select:aria-label="Invite link role"',
-  'household/InstanceInvitesCard.tsx:button:aria-label={`Revoke household invite for ${invite.email}`}',
+  "household/InstanceInvitesCard.tsx:button:aria-label={`Revoke household invite for ${invite.email}`}",
   'household/InstanceInvitesCard.tsx:input:aria-label="New household invite email"',
-  'imports/ImportReviewQueue.tsx:button:aria-label={`Edit ${draft.title}`}',
-  'imports/ImportReviewQueue.tsx:button:aria-label={label}',
+  "imports/ImportReviewQueue.tsx:button:aria-label={`Edit ${draft.title}`}",
+  "imports/ImportReviewQueue.tsx:button:aria-label={label}",
   'imports/ImportReviewQueue.tsx:select:aria-label="Existing trip for selected imports"',
-  'imports/PendingImportCard.tsx:input:aria-label={`Select pending import ${draft.title}`}',
+  "imports/PendingImportCard.tsx:input:aria-label={`Select pending import ${draft.title}`}",
   'imports/PendingImportCard.tsx:select:aria-label="Existing trip for selected imports"',
-  'pages/Cards.tsx:input:aria-label={`Mark ${perk.name} used`}',
+  "pages/Cards.tsx:input:aria-label={`Mark ${perk.name} used`}",
   'pages/Checklist.tsx:button:aria-label="dismiss"',
-  'settings/NotificationsCard.tsx:button:aria-label={`Remove ${device.host}`}',
+  "settings/NotificationsCard.tsx:button:aria-label={`Remove ${device.host}`}",
   'trip/ChecklistTab.tsx:button:aria-label="dismiss"',
-  'trip/OverviewTab.tsx:button:aria-label={`Book ${b.title}`}',
-  'trip/OverviewTab.tsx:button:aria-label={`View details for ${b.title}`}',
-  'trip/TripAccessDialog.tsx:button:aria-label={`Revoke ${COLLABORATOR_LABELS[invite.role]} invite`}',
+  "trip/OverviewTab.tsx:button:aria-label={`Book ${b.title}`}",
+  "trip/OverviewTab.tsx:button:aria-label={`View details for ${b.title}`}",
+  "trip/TripAccessDialog.tsx:button:aria-label={`Revoke ${COLLABORATOR_LABELS[invite.role]} invite`}",
   'trip/TripAccessDialog.tsx:input:aria-label="Household invite link"',
   'trip/TripAccessDialog.tsx:input:aria-label="Trip link"',
   'trip/TripAccessDialog.tsx:select:aria-label="Household access"',
-  'trip/TripWarnings.tsx:button:aria-label={`Dismiss: ${f.message}`}',
-  'trip/TripWarnings.tsx:button:aria-label={`Restore: ${f.message}`}',
+  "trip/TripWarnings.tsx:button:aria-label={`Dismiss: ${f.message}`}",
+  "trip/TripWarnings.tsx:button:aria-label={`Restore: ${f.message}`}",
 ]);
 
 function withProject<T>(
@@ -237,9 +237,7 @@ describe("client a11y architecture: WCAG 2.2 SC 2.5.3 Label in Name", () => {
 
     const unallowlisted = allHits.filter((hit) => !LEGACY_COMPLIANT_ALLOWLIST.has(hit.key));
     if (unallowlisted.length > 0) {
-      const formatted = unallowlisted
-        .map((hit) => `${hit.key} (line ${hit.line})`)
-        .join("\n  ");
+      const formatted = unallowlisted.map((hit) => `${hit.key} (line ${hit.line})`).join("\n  ");
       throw new Error(
         `Raw aria-label on text-labeled interactive control(s):\n  ${formatted}\n` +
           `Use native DOM labels, <SrOnly>, or aria-describedby instead so WCAG 2.2 SC 2.5.3 (Label in Name) holds.`,

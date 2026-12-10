@@ -32,7 +32,8 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household_settings");
   await env.DB.exec("DELETE FROM household");
   await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
-    .bind("hh-a", "A", new Date().toISOString()).run();
+    .bind("hh-a", "A", new Date().toISOString())
+    .run();
 });
 
 function makeApp(who = identity) {
@@ -75,11 +76,17 @@ describe("POST /api/settings/extraction-test", () => {
     expect(await res.json()).toMatchObject({
       bookings: [{ title: "BOI to STS", confirmationNumber: "FLY123" }],
     });
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      system: expect.stringContaining("Home airport is BOI."),
-    }));
-    expect(await env.DB.prepare("SELECT COUNT(*) n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 0 });
-    expect(await env.DB.prepare("SELECT COUNT(*) n FROM draft_booking").first<{ n: number }>()).toEqual({ n: 0 });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringContaining("Home airport is BOI."),
+      }),
+    );
+    expect(
+      await env.DB.prepare("SELECT COUNT(*) n FROM inbound_email").first<{ n: number }>(),
+    ).toEqual({ n: 0 });
+    expect(
+      await env.DB.prepare("SELECT COUNT(*) n FROM draft_booking").first<{ n: number }>(),
+    ).toEqual({ n: 0 });
   });
 
   it("rejects oversized input and viewers", async () => {
