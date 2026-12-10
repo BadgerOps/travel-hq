@@ -13,6 +13,8 @@
     "test:client": "vitest run -c vitest.client.config.ts",
     "test:all": "npm test && npx vitest run -c vitest.arch.config.ts && npm run test:client",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json && tsc -p tsconfig.test.json",
+    "check:secrets": "node scripts/check-staged-secrets.mjs",
+    "prepare": "node -e \"const fs = require('node:fs'); const cp = require('node:child_process'); if (process.env.CI === 'true' || !fs.existsSync('.git')) process.exit(0); const res = cp.spawnSync('husky', [], { stdio: 'inherit', shell: process.platform === 'win32' }); process.exit(res.status ?? 1);\"",
     "predeploy:testing": "npm run build",
     "deploy:testing": "wrangler deploy --env testing",
     "predeploy:production": "npm run build",
@@ -46,9 +48,17 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "husky": "^9.1.7",
     "jsdom": "^31.0.1",
+    "lint-staged": "^17.7.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mts,cts}": [
+      "sh -c 'npm run typecheck'",
+      "sh -c 'npx vitest run -c vitest.arch.config.ts'"
+    ]
   }
 }
