@@ -289,8 +289,10 @@ export abstract class TenantRepo {
         );
       }
       if (
-        typeof c.tripId !== "string" || c.tripId.trim() === "" ||
-        typeof c.callerHouseholdId !== "string" || c.callerHouseholdId.trim() === "" ||
+        typeof c.tripId !== "string" ||
+        c.tripId.trim() === "" ||
+        typeof c.callerHouseholdId !== "string" ||
+        c.callerHouseholdId.trim() === "" ||
         c.callerHouseholdId === ctx.householdId ||
         !ROLES.includes(c.callerHouseholdRole) ||
         (c.collaboratorRole !== "contributor" && c.collaboratorRole !== "viewer")
@@ -399,13 +401,19 @@ export abstract class TenantRepo {
    * <writerFence>`, returning whether the row was written. The household id
    * still comes from the context, never the caller.
    */
-  protected async fencedInsert(table: string, values: Record<string, unknown>, tripId: string): Promise<boolean> {
+  protected async fencedInsert(
+    table: string,
+    values: Record<string, unknown>,
+    tripId: string,
+  ): Promise<boolean> {
     this.requireWrite();
-    if (!IDENTIFIER_RE.test(table)) scopeBug("fencedInsert(): invalid table identifier", `table=${table}`);
+    if (!IDENTIFIER_RE.test(table))
+      scopeBug("fencedInsert(): invalid table identifier", `table=${table}`);
     const withScope: Record<string, unknown> = { ...values, household_id: this.ctx.householdId };
     const cols = Object.keys(withScope);
     for (const col of cols) {
-      if (!IDENTIFIER_RE.test(col)) scopeBug("fencedInsert(): invalid column identifier", `table=${table} column=${col}`);
+      if (!IDENTIFIER_RE.test(col))
+        scopeBug("fencedInsert(): invalid column identifier", `table=${table} column=${col}`);
     }
     const fence = this.writerFence(tripId, cols.length + 1);
     const sql = `INSERT INTO ${table} (${cols.join(", ")}) SELECT ${cols
@@ -462,7 +470,10 @@ export abstract class TenantRepo {
     this.assertCollaborationTrip(tripId);
     const memo = this.tripCipherMemo.get(tripId);
     if (memo?.ring === ring) return memo.cipher;
-    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    const trip = await this.get<{ id: string }>(
+      "SELECT id FROM trip WHERE {scope} AND id = ?2",
+      tripId,
+    );
     if (!trip) throw new NotFoundError("Trip not found");
     const cipher = tripCipher(this.db, tripId, ring);
     this.tripCipherMemo.set(tripId, { ring, cipher });
@@ -675,11 +686,7 @@ export abstract class TenantRepo {
    * `person.user_id === ctx.userId` (or that the row records this caller's own
    * action) BEFORE calling, or this is simply a hole in the write gate.
    */
-  protected async roleExemptRun(
-    reason: string,
-    sql: string,
-    ...params: unknown[]
-  ): Promise<void> {
+  protected async roleExemptRun(reason: string, sql: string, ...params: unknown[]): Promise<void> {
     this.requireReason(reason);
     const scoped = this.scopeQuery(sql);
     await this.db
@@ -712,7 +719,10 @@ export abstract class TenantRepo {
    */
   protected async unscoped<T>(reason: string, sql: string, ...params: unknown[]): Promise<T[]> {
     this.requireReason(reason);
-    const { results } = await this.db.prepare(sql).bind(...(params as never[])).all<T>();
+    const { results } = await this.db
+      .prepare(sql)
+      .bind(...(params as never[]))
+      .all<T>();
     return results;
   }
 
@@ -720,7 +730,10 @@ export abstract class TenantRepo {
   protected async unscopedRun(reason: string, sql: string, ...params: unknown[]): Promise<void> {
     this.requireReason(reason);
     if (isWriteQuery(sql)) this.requireWrite();
-    await this.db.prepare(sql).bind(...(params as never[])).run();
+    await this.db
+      .prepare(sql)
+      .bind(...(params as never[]))
+      .run();
   }
 
   /**
@@ -738,7 +751,9 @@ export abstract class TenantRepo {
     this.requireReason(reason);
     if (statements.some((s) => isWriteQuery(s.sql))) this.requireWrite();
     if (statements.length === 0) return [];
-    return await this.db.batch(statements.map((s) => this.db.prepare(s.sql).bind(...(s.params as never[]))));
+    return await this.db.batch(
+      statements.map((s) => this.db.prepare(s.sql).bind(...(s.params as never[]))),
+    );
   }
 
   /**

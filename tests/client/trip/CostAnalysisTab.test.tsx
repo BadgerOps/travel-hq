@@ -78,8 +78,9 @@ describe("CostAnalysisTab", () => {
 
   it("shows points used when cardsEnabled is on", () => {
     render(<CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} cardsEnabled />);
-    expect(screen.getByText("18,500").closest(".card-meta"))
-      .toHaveTextContent("18,500 SkyMiles · 60,000 available");
+    expect(screen.getByText("18,500").closest(".card-meta")).toHaveTextContent(
+      "18,500 SkyMiles · 60,000 available",
+    );
   });
 
   it("graphs the whole trip and filters the booking breakdown to one day", async () => {
@@ -87,20 +88,36 @@ describe("CostAnalysisTab", () => {
       <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />,
     );
 
-    expect(
-      screen.getByRole("img", {
-        name: "Line graph of booking costs across the whole trip",
-      }),
-    ).toBeInTheDocument();
+    const chart = screen.getByRole("img", {
+      name: "Daily trip costs from Fri, Oct 9 to Sun, Oct 11: total $1,000.00, peak $600.00 on Fri, Oct 9",
+    });
+    expect(chart).toBeInTheDocument();
+
+    const table = screen.getByRole("table", { name: "Daily trip costs" });
+    expect(table).toHaveClass("sr-only");
+    expect(chart).toHaveAttribute("aria-describedby", table.id);
+    expect(within(table).getByRole("columnheader", { name: "Date" })).toHaveAttribute(
+      "scope",
+      "col",
+    );
+    expect(within(table).getByRole("columnheader", { name: "Cost" })).toHaveAttribute(
+      "scope",
+      "col",
+    );
+
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toHaveTextContent("Fri, Oct 9$600.00");
+    expect(rows[2]).toHaveTextContent("Sat, Oct 10$400.00");
+    expect(rows[3]).toHaveTextContent("Sun, Oct 11$0.00");
     expect(container.querySelectorAll("circle[data-date]")).toHaveLength(3);
-    expect(
-      container.querySelector('circle[data-date="2026-10-11"]'),
-    ).toHaveAttribute("data-cost-cents", "0");
+    expect(container.querySelector('circle[data-date="2026-10-11"]')).toHaveAttribute(
+      "data-cost-cents",
+      "0",
+    );
 
     await userEvent.selectOptions(screen.getByLabelText("Cost day"), "2026-10-10");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Sat, Oct 10 total: $400.00",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Sat, Oct 10 total: $400.00");
     const dayBookings = screen.getByRole("region", {
       name: "Bookings on Sat, Oct 10",
     });
@@ -136,8 +153,9 @@ describe("CostAnalysisTab", () => {
     );
 
     expect(container.querySelectorAll("circle[data-date]")).toHaveLength(3);
-    expect(
-      container.querySelector('circle[data-date="2026-07-04"]'),
-    ).toHaveAttribute("data-cost-cents", "10000");
+    expect(container.querySelector('circle[data-date="2026-07-04"]')).toHaveAttribute(
+      "data-cost-cents",
+      "10000",
+    );
   });
 });

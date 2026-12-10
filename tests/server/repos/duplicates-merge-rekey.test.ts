@@ -26,7 +26,9 @@ class FlakyKeys implements DataKeySource {
   failSeal = false;
   private readonly real = new HouseholdKeyStore(env.DB, "hh-a", ring);
   active(): Promise<DataKey> {
-    return this.failSeal ? Promise.reject(new Error("injected: active DEK unavailable")) : this.real.active();
+    return this.failSeal
+      ? Promise.reject(new Error("injected: active DEK unavailable"))
+      : this.real.active();
   }
   byVersion(version: number): Promise<DataKey> {
     return this.failOpen
@@ -66,19 +68,32 @@ async function snapshot() {
 }
 
 beforeEach(async () => {
-  for (const table of ["draft_booking", "booking_person", "booking", "trip", "household_key", "household"]) {
+  for (const table of [
+    "draft_booking",
+    "booking_person",
+    "booking",
+    "trip",
+    "household_key",
+    "household",
+  ]) {
     await env.DB.exec(`DELETE FROM ${table}`);
   }
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind("t1", "hh-a", "Tokyo", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)")
+    .bind("t1", "hh-a", "Tokyo", now)
+    .run();
   await seedMembers(env.DB, [ctx]);
 });
 
 async function seed() {
   const bookings = new BookingRepo(env.DB, ctx, ring);
   const keep = await bookings.create(flight({ title: "Delta 1423" }));
-  const dup = await bookings.create(flight({ title: "DL1423", confirmationNumber: "HX7T2Q", location: "SEA" }));
+  const dup = await bookings.create(
+    flight({ title: "DL1423", confirmationNumber: "HX7T2Q", location: "SEA" }),
+  );
   return { bookings, keep, dup };
 }
 
@@ -93,7 +108,9 @@ describe("DuplicateRepo.merge with an un-movable v2 confirmation", () => {
       const keys = new FlakyKeys();
       arm(keys);
 
-      await expect(new FlakyDuplicateRepo(keys).merge("t1", keep.id, [dup.id])).rejects.toThrow(ConflictError);
+      await expect(new FlakyDuplicateRepo(keys).merge("t1", keep.id, [dup.id])).rejects.toThrow(
+        ConflictError,
+      );
 
       // Nothing moved, nothing deleted, nothing re-pointed.
       expect(await snapshot()).toEqual(before);
@@ -113,13 +130,19 @@ describe("DuplicateRepo.merge with an un-movable v2 confirmation", () => {
 
   it("aborts with zero mutations when the source envelope is corrupt", async () => {
     const { keep, dup } = await seed();
-    await env.DB.prepare("UPDATE booking SET confirmation_number = 'v2.1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBB' WHERE id = ?")
+    await env.DB.prepare(
+      "UPDATE booking SET confirmation_number = 'v2.1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBB' WHERE id = ?",
+    )
       .bind(dup.id)
       .run();
     const before = await snapshot();
-    await expect(new DuplicateRepo(env.DB, ctx, ring).merge("t1", keep.id, [dup.id])).rejects.toThrow(ConflictError);
+    await expect(
+      new DuplicateRepo(env.DB, ctx, ring).merge("t1", keep.id, [dup.id]),
+    ).rejects.toThrow(ConflictError);
     expect(await snapshot()).toEqual(before);
-    expect(before.booking.map((b) => (b as { id: string }).id).sort()).toEqual([keep.id, dup.id].sort());
+    expect(before.booking.map((b) => (b as { id: string }).id).sort()).toEqual(
+      [keep.id, dup.id].sort(),
+    );
   });
 
   it("still carries a legacy v1 confirmation verbatim (no AAD to rebind)", async () => {

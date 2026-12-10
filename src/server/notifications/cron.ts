@@ -75,7 +75,11 @@ export async function runScheduledTasks(
   }
 
   try {
-    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, now, env.BLOBS);
+    result.purgedRawEmails = await InboundEmailRepo.purgeExpiredRawEverywhere(
+      env.DB,
+      now,
+      env.BLOBS,
+    );
     if (result.purgedRawEmails > 0) {
       logger.info("raw_email_purge", { rows: result.purgedRawEmails, source: "cron" });
     }

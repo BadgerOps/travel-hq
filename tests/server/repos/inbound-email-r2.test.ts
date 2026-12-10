@@ -10,7 +10,10 @@ import {
 } from "../../../src/server/storage/orphans.js";
 import { runScheduledTasks } from "../../../src/server/notifications/cron.js";
 import { createLogger } from "../../../src/server/logging.js";
-import { RAW_RETENTION_EXTRACTED_DAYS, RAW_RETENTION_UNRESOLVED_DAYS } from "../../../src/shared/email-retention.js";
+import {
+  RAW_RETENTION_EXTRACTED_DAYS,
+  RAW_RETENTION_UNRESOLVED_DAYS,
+} from "../../../src/shared/email-retention.js";
 
 // Issue #95: new raw mail lives DEK-sealed in the private BLOBS bucket, with
 // only the object key in D1; rows written before (plaintext, v1 envelope, v2
@@ -23,7 +26,13 @@ const ring = new Keyring("k1", { k1: crypto.getRandomValues(new Uint8Array(32)) 
 const MESSAGE = "From: badger@example.com\r\nSubject: Flight\r\n\r\nRecord locator ABC123";
 
 function input(overrides: Record<string, unknown> = {}) {
-  return { from: "badger@example.com", to: "trips@example.foo", subject: "Flight", raw: MESSAGE, ...overrides };
+  return {
+    from: "badger@example.com",
+    to: "trips@example.foo",
+    subject: "Flight",
+    raw: MESSAGE,
+    ...overrides,
+  };
 }
 
 function daysAgo(days: number): string {
@@ -31,13 +40,22 @@ function daysAgo(days: number): string {
 }
 
 async function arrivedDaysAgo(id: string, days: number): Promise<void> {
-  await env.DB.prepare("UPDATE inbound_email SET received_at = ? WHERE id = ?").bind(daysAgo(days), id).run();
+  await env.DB.prepare("UPDATE inbound_email SET received_at = ? WHERE id = ?")
+    .bind(daysAgo(days), id)
+    .run();
 }
 
 async function columns(id: string) {
-  return env.DB.prepare("SELECT raw, raw_encryption, raw_r2_key, raw_purged_at FROM inbound_email WHERE id = ?")
+  return env.DB.prepare(
+    "SELECT raw, raw_encryption, raw_r2_key, raw_purged_at FROM inbound_email WHERE id = ?",
+  )
     .bind(id)
-    .first<{ raw: string; raw_encryption: string; raw_r2_key: string | null; raw_purged_at: string | null }>();
+    .first<{
+      raw: string;
+      raw_encryption: string;
+      raw_r2_key: string | null;
+      raw_purged_at: string | null;
+    }>();
 }
 
 async function objectExists(key: string): Promise<boolean> {
@@ -50,7 +68,9 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
   for (const id of ["hh-a", "hh-b"]) {
-    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(id, id, now).run();
+    await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+      .bind(id, id, now)
+      .run();
   }
   for (const object of (await env.BLOBS.list()).objects) await env.BLOBS.delete(object.key);
 });
@@ -61,8 +81,14 @@ describe("raw mail in private R2", () => {
     const created = await repo.create(input());
 
     const row = await columns(created.id);
-    expect(row).toMatchObject({ raw: "", raw_encryption: "envelope", raw_r2_key: `tenants/hh-a/inbound-email/${created.id}` });
-    const stored = new TextDecoder().decode(await (await env.BLOBS.get(row!.raw_r2_key!))!.arrayBuffer());
+    expect(row).toMatchObject({
+      raw: "",
+      raw_encryption: "envelope",
+      raw_r2_key: `tenants/hh-a/inbound-email/${created.id}`,
+    });
+    const stored = new TextDecoder().decode(
+      await (await env.BLOBS.get(row!.raw_r2_key!))!.arrayBuffer(),
+    );
     expect(stored).not.toContain("ABC123");
 
     expect(created.raw).toBe(MESSAGE);
@@ -72,7 +98,9 @@ describe("raw mail in private R2", () => {
 
   it("keeps an empty message out of R2 entirely", async () => {
     const repo = new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS);
-    const rejected = await repo.create(input({ raw: "", status: "rejected", error: "not allowlisted" }));
+    const rejected = await repo.create(
+      input({ raw: "", status: "rejected", error: "not allowlisted" }),
+    );
     expect((await columns(rejected.id))?.raw_r2_key).toBeNull();
     expect(rejected.rawState).toBe("never-stored");
     expect((await env.BLOBS.list()).objects).toEqual([]);
@@ -96,7 +124,10 @@ describe("raw mail in private R2", () => {
 
   it("reports unreadable without a bucket or ring rather than throwing", async () => {
     const created = await new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS).create(input());
-    for (const reader of [new InboundEmailRepo(env.DB, ctxA, ring), new InboundEmailRepo(env.DB, ctxA, undefined, env.BLOBS)]) {
+    for (const reader of [
+      new InboundEmailRepo(env.DB, ctxA, ring),
+      new InboundEmailRepo(env.DB, ctxA, undefined, env.BLOBS),
+    ]) {
       expect((await reader.findById(created.id))?.rawState).toBe("unreadable");
     }
   });
@@ -210,7 +241,9 @@ describe("retention purge with R2", () => {
     await arrivedDaysAgo(b.id, RAW_RETENTION_UNRESOLVED_DAYS + 1);
 
     expect(await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, new Date(), env.BLOBS)).toBe(2);
-    expect((await env.BLOBS.list()).objects.map((o) => o.key)).toEqual([`tenants/hh-b/inbound-email/${keep.id}`]);
+    expect((await env.BLOBS.list()).objects.map((o) => o.key)).toEqual([
+      `tenants/hh-b/inbound-email/${keep.id}`,
+    ]);
     expect((await columns(a.id))?.raw_r2_key).toBeNull();
     expect((await columns(b.id))?.raw_r2_key).toBeNull();
   });
@@ -219,7 +252,9 @@ describe("retention purge with R2", () => {
     const a = await new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS).create(input());
     const b = await new InboundEmailRepo(env.DB, ctxB, ring, env.BLOBS).create(input());
     const bKey = (await columns(b.id))!.raw_r2_key!;
-    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?").bind(bKey, a.id).run();
+    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?")
+      .bind(bKey, a.id)
+      .run();
     await arrivedDaysAgo(a.id, RAW_RETENTION_UNRESOLVED_DAYS + 1);
 
     expect(await InboundEmailRepo.purgeExpiredRawEverywhere(env.DB, new Date(), env.BLOBS)).toBe(0);
@@ -238,7 +273,9 @@ describe("adversarial: sibling-object substitution against the retention sweeps 
     const freshKey = (await columns(fresh.id))!.raw_r2_key!;
     // Point the EXPIRED row at the FRESH sibling's object (same household, so
     // a household-ownership check alone would pass).
-    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?").bind(freshKey, expired.id).run();
+    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?")
+      .bind(freshKey, expired.id)
+      .run();
     return { expired, fresh, expiredKey, freshKey };
   }
 
@@ -289,7 +326,9 @@ function countingDb(db: D1Database): { db: D1Database; getQueryCount: () => numb
         };
       }
       const value = Reflect.get(target, prop, receiver) as unknown;
-      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
     },
   });
   return { db: proxy, getQueryCount: () => queries };
@@ -318,7 +357,9 @@ function instrumentedBucket(bucket: R2Bucket): {
         };
       }
       const value = Reflect.get(target, prop, receiver) as unknown;
-      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
     },
   });
   return { bucket: proxy, listCalls, deleteCalls };
@@ -330,7 +371,9 @@ function bucketWithFailingDelete(): R2Bucket {
     get(target, prop, receiver) {
       if (prop === "delete") return () => Promise.reject(new Error("injected: R2 delete failed"));
       const value = Reflect.get(target, prop, receiver) as unknown;
-      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
     },
   });
 }
@@ -344,7 +387,9 @@ describe("orphaned R2 objects (#95 finding 3)", () => {
     expect(objects).toHaveLength(1);
     const key = objects[0]!.key;
     // No row references it, so neither retention sweep can ever find it.
-    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>()).toEqual({ n: 0 });
+    expect(
+      await env.DB.prepare("SELECT COUNT(*) AS n FROM inbound_email").first<{ n: number }>(),
+    ).toEqual({ n: 0 });
     return key;
   }
 
@@ -362,7 +407,9 @@ describe("orphaned R2 objects (#95 finding 3)", () => {
     expect(await objectExists(orphan)).toBe(false);
     // A referenced object, however old, is never touched.
     expect(await objectExists(keptKey)).toBe(true);
-    expect((await new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS).findById(kept.id))?.raw).toBe(MESSAGE);
+    expect((await new InboundEmailRepo(env.DB, ctxA, ring, env.BLOBS).findById(kept.id))?.raw).toBe(
+      MESSAGE,
+    );
   });
 
   it("ignores objects outside the canonical inbound-email layout and skips D1/delete on empty candidate pages", async () => {
@@ -405,7 +452,9 @@ describe("orphaned R2 objects (#95 finding 3)", () => {
     const stolenKey = "tenants/hh-a/inbound-email/orphan-target";
     await env.BLOBS.put(stolenKey, "ciphertext");
     // Point rowA (different id) at stolenKey; referencedBlobKeys must still treat stolenKey as unreferenced.
-    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?").bind(stolenKey, rowA.id).run();
+    await env.DB.prepare("UPDATE inbound_email SET raw_r2_key = ? WHERE id = ?")
+      .bind(stolenKey, rowA.id)
+      .run();
 
     const hits = await InboundEmailRepo.referencedBlobKeys(env.DB, [
       { householdId: "hh-a", id: "orphan-target", key: stolenKey },
@@ -518,7 +567,9 @@ describe("orphaned R2 objects (#95 finding 3)", () => {
         }),
       }),
     );
-    expect(logs.some((entry) => entry.record.event === "orphaned_blob_purge_truncated")).toBe(false);
+    expect(logs.some((entry) => entry.record.event === "orphaned_blob_purge_truncated")).toBe(
+      false,
+    );
 
     // Simulate a truncated bucket response to verify warning logging on truncation.
     const truncatedLogs: Array<{ level: string; record: Record<string, unknown> }> = [];
