@@ -29,6 +29,7 @@ one this file records.
   shell displays the last sync time, mutating controls are disabled while
   offline, uncached offline requests show an offline-specific message, and
   signing out or receiving HTTP 401 wipes all IndexedDB stores.
+- **Revoked trip guests and household viewers no longer receive notifications for unshared trips.** Scheduled reminder and morning digest queries now restrict household-wide reachability to `owner` and `admin` roles (matching `TripAccessRepo.roleForTrip`), so household `viewer` accounts only receive notifications for trips where they hold an active `trip_member` row. Removing a guest via `DELETE /api/trips/:tripId/members/:userId` also atomically deletes their `notification_subscription` rows for that trip and its bookings.
 
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
