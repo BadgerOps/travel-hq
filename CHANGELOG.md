@@ -19,6 +19,16 @@ one this file records.
 
 ## Unreleased
 
+- **Voice-control and screen-reader accessibility (WCAG 2.2 SC 2.5.3 Label in
+  Name)**: Replaced mismatched `aria-label` overrides on ten interactive
+  controls across navigation, trip overview, day-by-day date pager, cost
+  analysis, file import, email extractions, import review queue, household
+  invites, and settings with native `<label>` associations, `aria-labelledby` /
+  `aria-describedby`, and a shared `<SrOnly>` helper. Every affected control's
+  accessible name now begins with its visible label text so speech commands
+  match directly, backed by runtime `computeAccessibleName` tests and a
+  TypeScript AST guardrail in CI.
+
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

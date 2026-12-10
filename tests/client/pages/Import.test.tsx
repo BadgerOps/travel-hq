@@ -43,7 +43,7 @@ describe("Import page", () => {
   it("explains quota exhaustion after a file upload", async () => {
     const { file } = setup();
     file.mockRejectedValueOnce(new ApiError("quota", 429));
-    await userEvent.upload(screen.getByLabelText("Itinerary file"),
+    await userEvent.upload(screen.getByLabelText("Drop a confirmation here, or browse"),
       new File(["%PDF"], "trip.pdf", { type: "application/pdf" }));
     await userEvent.click(screen.getByRole("button", { name: "Import file" }));
     const alert = await screen.findByRole("alert");
@@ -55,7 +55,7 @@ describe("Import page", () => {
   it("uploads a PDF and previews every extracted draft", async () => {
     const { file } = setup();
     const pdf = new File(["%PDF-1.4"], "delta-trip.pdf", { type: "application/pdf" });
-    await userEvent.upload(screen.getByLabelText("Itinerary file"), pdf);
+    await userEvent.upload(screen.getByLabelText("Drop a confirmation here, or browse"), pdf);
     await userEvent.click(screen.getByRole("button", { name: "Import file" }));
 
     expect(file).toHaveBeenCalledWith(pdf);
@@ -70,7 +70,7 @@ describe("Import page", () => {
     const eml = new File(["Subject: Trip\r\n\r\nConfirmation TRIP90"], "trip.eml", {
       type: "message/rfc822",
     });
-    const picker = screen.getByLabelText("Itinerary file");
+    const picker = screen.getByLabelText("Drop a confirmation here, or browse");
     expect(picker).toHaveAttribute(
       "accept",
       ".pdf,.eml,application/pdf,message/rfc822",
@@ -90,7 +90,7 @@ describe("Import page", () => {
 
     file.mockRejectedValueOnce(new ApiError("/api/imports/file failed", 422));
     await userEvent.upload(
-      screen.getByLabelText("Itinerary file"),
+      screen.getByLabelText("Drop a confirmation here, or browse"),
       new File(["%PDF"], "trip.pdf", { type: "application/pdf" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Import file" }));
@@ -100,7 +100,7 @@ describe("Import page", () => {
   it("does not offer file import to a viewer", async () => {
     setup("viewer");
     expect(await screen.findByText("Owners and admins only")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Itinerary file")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Drop a confirmation here, or browse")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import file" })).not.toBeInTheDocument();
   });
 

@@ -208,7 +208,7 @@ describe("ImportReviewQueue", () => {
     // Arm, then commit. Nothing is sent on the first click.
     await userEvent.click(screen.getByRole("button", { name: "Dismiss selected import" }));
     expect(dismiss).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Dismiss 1 import?" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm dismiss for 1 import" }));
 
     await waitFor(() => expect(dismiss).toHaveBeenCalledWith(["DL2586"]));
     expect(await screen.findByText("All caught up")).toBeInTheDocument();
@@ -238,7 +238,7 @@ describe("ImportReviewQueue", () => {
 
     // A per-row dismiss sends that draft alone, with nothing ticked.
     await userEvent.click(screen.getByRole("button", { name: "Dismiss Flight DL2586" }));
-    await userEvent.click(screen.getByRole("button", { name: "Dismiss Flight DL2586?" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm dismiss for Flight DL2586" }));
 
     await waitFor(() => expect(dismiss).toHaveBeenCalledWith(["DL2586"]));
     expect(screen.queryByText("Flight DL2586")).not.toBeInTheDocument();

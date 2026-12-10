@@ -488,7 +488,7 @@ describe("Settings", () => {
     renderSettings(api);
 
     await userEvent.click(await screen.findByRole("button", {
-      name: /view parsed data for fwd: your silverwood/i,
+      name: /^fwd: your silverwood.*, view parsed data$/i,
     }));
 
     const dialog = await screen.findByRole("dialog");

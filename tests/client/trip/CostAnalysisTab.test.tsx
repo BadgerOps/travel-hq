@@ -97,7 +97,7 @@ describe("CostAnalysisTab", () => {
       container.querySelector('circle[data-date="2026-10-11"]'),
     ).toHaveAttribute("data-cost-cents", "0");
 
-    await userEvent.selectOptions(screen.getByLabelText("Cost day"), "2026-10-10");
+    await userEvent.selectOptions(screen.getByLabelText("Filter booking breakdown"), "2026-10-10");
     expect(screen.getByRole("status")).toHaveTextContent(
       "Sat, Oct 10 total: $400.00",
     );

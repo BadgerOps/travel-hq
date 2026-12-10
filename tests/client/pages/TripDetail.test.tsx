@@ -161,7 +161,7 @@ describe("TripDetail", () => {
     renderDetail(makeItineraryApi());
     await userEvent.click(
       await screen.findByRole("button", {
-        name: "Open Sunday, October 11 in the day-by-day view",
+        name: /^Sun 11.*Sunday, October 11, open in day-by-day view$/,
       }),
     );
     expect(screen.getByRole("radio", { name: "Day by day" })).toBeChecked();
@@ -177,7 +177,7 @@ describe("TripDetail", () => {
     renderDetail(makeItineraryApi());
     await userEvent.click(
       await screen.findByRole("button", {
-        name: "Open Friday, October 9 in the day-by-day view",
+        name: /^Fri 9.*Friday, October 9, open in day-by-day view$/,
       }),
     );
     await screen.findByText("Welcome dinner");

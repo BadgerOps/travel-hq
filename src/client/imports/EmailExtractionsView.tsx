@@ -10,6 +10,7 @@ import {
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type { FileImportResult, InboundEmailMetadata } from "../api/types.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
+import { SrOnly } from "../components/SrOnly.js";
 import { errorMessage } from "../lib/errors.js";
 
 type StatusFilter = "all" | InboundEmailMetadata["status"];
@@ -256,11 +257,11 @@ export function EmailExtractionsView({
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    aria-label={`View parsed data for ${email.subject || "(no subject)"}`}
                     onClick={() => setViewing(email)}
                   >
                     <Eye size={14} aria-hidden="true" />
-                    View details
+                    View details{" "}
+                    <SrOnly>for {email.subject || "(no subject)"}</SrOnly>
                   </button>
                   {isRetryable && (
                     <button

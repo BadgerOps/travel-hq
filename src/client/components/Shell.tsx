@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { applyTheme, useTheme } from "../lib/theme.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { SrOnly } from "./SrOnly.js";
 
 /* `householdWide` marks the destinations that are about EVERYONE's data, and
    an invite-only viewer is filtered out of them below.
@@ -208,15 +209,15 @@ function AccountMenu({
         <button
           type="button"
           className="household-pill-btn"
-          aria-label={`Active household: ${active.name} (${active.role})`}
           title="Switch household"
           aria-expanded={open}
           aria-controls="nav-user-menu"
           onClick={() => setOpen((o) => !o)}
         >
           <HouseLine size={14} aria-hidden="true" />
-          <span className="household-pill-name">{active.name}</span>
+          <span className="household-pill-name">{active.name}</span>{" "}
           <span className="tag tag-neutral tag-sm household-pill-role">{active.role}</span>
+          <SrOnly>, active household</SrOnly>
         </button>
       )}
       <button

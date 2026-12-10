@@ -221,7 +221,7 @@ describe("ImportReviewQueue — correcting an import before accepting it", () =>
     expect(screen.queryByLabelText("Existing trip for selected imports"))
       .not.toBeInTheDocument();
     expect(screen.queryByLabelText("Select Flight DL2586")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Select all pending imports")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/select all pending imports/i)).not.toBeInTheDocument();
 
     // What a viewer DOES still get: the draft itself, and where it came from.
     expect(screen.getByText("from AI")).toBeInTheDocument();

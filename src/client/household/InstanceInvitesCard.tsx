@@ -107,7 +107,6 @@ export function InstanceInvitesCard({
           <input
             value={householdName}
             placeholder="e.g. The Smiths"
-            aria-label="New household name"
             onChange={(event) => setHouseholdName(event.target.value)}
           />
         </label>
