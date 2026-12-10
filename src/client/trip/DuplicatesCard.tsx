@@ -5,6 +5,7 @@ import type { DuplicateReason, Person, TripDuplicateGroup } from "../api/types.j
 import { useCanWrite } from "../api/identity.js";
 import { Dialog } from "../components/Dialog.js";
 import { PersonChips } from "../components/PersonChip.js";
+import { StatusMessage } from "../components/StatusMessage.js";
 import { formatBookingWhen } from "../lib/dates.js";
 import { formatMoney } from "../lib/money.js";
 import { errorMessage } from "../lib/errors.js";
@@ -112,7 +113,6 @@ export function DuplicatesCard({
     <>
       {count > 0 && (
         <div
-          role="status"
           className="card"
           style={{
             border: "1px solid color-mix(in srgb, var(--color-warn) 60%, transparent)",
@@ -120,12 +120,12 @@ export function DuplicatesCard({
           }}
         >
           <div className="dup-card-row">
-            <div className="card-meta warning">
-              <CopySimple size={13} />{" "}
+            <StatusMessage as="div" variant="status" className="card-meta warning">
+              <CopySimple size={13} aria-hidden="true" />{" "}
               {count === 1
                 ? "1 booking on this trip looks like a duplicate import"
                 : `${count} sets of bookings on this trip look like duplicate imports`}
-            </div>
+            </StatusMessage>
             {canWrite && (
               <button
                 type="button"

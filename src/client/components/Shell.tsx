@@ -16,6 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { applyTheme, useTheme } from "../lib/theme.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { LiveAnnouncerProvider } from "./LiveAnnouncer.js";
 
 /* `householdWide` marks the destinations that are about EVERYONE's data, and
    an invite-only viewer is filtered out of them below.
@@ -61,7 +62,7 @@ export function Shell({
   }
 
   return (
-    <>
+    <LiveAnnouncerProvider>
       <nav className="top-nav" aria-label="Primary">
         <Link
           href="/"
@@ -126,7 +127,7 @@ export function Shell({
 
       <main className="page">{children}</main>
       <BottomTabs sharedOnly={sharedOnly} />
-    </>
+    </LiveAnnouncerProvider>
   );
 }
 

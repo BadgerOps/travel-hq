@@ -3,6 +3,7 @@ import { Check, ClockCounterClockwise } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { AuditEntry } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "./audit.css";
 
 /** One page. Small enough that the first paint is quick, large enough that
@@ -108,7 +109,7 @@ export function Audit({ api = defaultApi }: { api?: typeof defaultApi }) {
         </p>
       )}
 
-      {!error && entries === null && <p className="text-muted">Loading…</p>}
+      {!error && entries === null && <LoadingState />}
 
       {!error && entries !== null && shown.length === 0 && (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>

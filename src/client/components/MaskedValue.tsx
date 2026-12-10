@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useCanReveal } from "../api/identity.js";
+import { StatusMessage } from "./StatusMessage.js";
 
 export function MaskedValue({
   masked,
@@ -33,7 +34,7 @@ export function MaskedValue({
   const busyRef = useRef(false);
   const revealButtonRef = useRef<HTMLButtonElement>(null);
   const hideButtonRef = useRef<HTMLButtonElement>(null);
-  const errorRef = useRef<HTMLSpanElement>(null);
+  const errorRef = useRef<HTMLElement>(null);
   const focusTargetRef = useRef<"hide" | "reveal" | "error" | null>(null);
 
   useEffect(() => {
@@ -124,30 +125,32 @@ export function MaskedValue({
       <span aria-live="polite">
         {revealed !== null ? (
           <span className="sr-only">{label ? `${label} revealed` : "Value revealed"}</span>
-        ) : failed ? (
-          // The two failures are not the same failure, so they do not say the same
-          // thing. On somebody else's row a refusal is the expected outcome and
-          // "not allowed" is the honest word. On your own row the server does not
-          // refuse — you are permitted at any role — so a failure here means the
-          // reveal did not happen for some other reason (the row changed under you,
-          // the request did not land), and claiming a permission problem would send
-          // you asking an owner to fix something that is not broken.
-          own ? (
-            <span ref={errorRef} tabIndex={-1} className="warning">
-              {masked} · could not be revealed
-            </span>
-          ) : (
-            <span
-              ref={errorRef}
-              tabIndex={-1}
-              className="warning"
-              title="The server refused this reveal"
-            >
-              {masked} · not allowed to see this
-            </span>
-          )
         ) : null}
       </span>
+      {failed ? (
+        // The two failures are not the same failure, so they do not say the same
+        // thing. On somebody else's row a refusal is the expected outcome and
+        // "not allowed" is the honest word. On your own row the server does not
+        // refuse — you are permitted at any role — so a failure here means the
+        // reveal did not happen for some other reason (the row changed under you,
+        // the request did not land), and claiming a permission problem would send
+        // you asking an owner to fix something that is not broken.
+        own ? (
+          <StatusMessage as="span" variant="alert" ref={errorRef} tabIndex={-1}>
+            {masked} · could not be revealed
+          </StatusMessage>
+        ) : (
+          <StatusMessage
+            as="span"
+            variant="alert"
+            ref={errorRef}
+            tabIndex={-1}
+            title="The server refused this reveal"
+          >
+            {masked} · not allowed to see this
+          </StatusMessage>
+        )
+      ) : null}
     </span>
   );
 }

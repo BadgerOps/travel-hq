@@ -39,6 +39,15 @@ one this file records.
   checklist rows and trip card day teasers, and wrapped both Travel Packet
   tables in keyboard-focusable (`.table-scroll`, `tabIndex={0}`) scroll regions
   that remain `overflow: visible` in `@media print` (WCAG 1.4.10).
+- **Screen-reader status announcements across loading states, errors, and
+  transient actions.** Added a persistent `LiveAnnouncerProvider` and
+  `useAnnounce` hook mounted in `Shell` alongside shared `StatusMessage` and
+  `LoadingState` primitives (`WCAG 2.2 SC 4.1.3`). Page and dialog loading
+  states now expose `role="status"`, inline load and unmask errors expose
+  `role="alert"`, `DuplicatesCard` scopes `role="status"` to its summary text
+  without wrapping the *Review duplicates* button, and copy, reminder,
+  decision-board, sharing, calendar-feed, and test-notification actions announce
+  concise polite confirmations without moving keyboard focus.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

@@ -3,6 +3,7 @@ import { api as defaultApi } from "../api/client.js";
 import type { CalendarFeed } from "../../server/repos/calendar-feed.js";
 import { CalendarBlank, Check, Copy, EyeSlash, Plus, Warning } from "@phosphor-icons/react";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
+import { useAnnounce } from "./LiveAnnouncer.js";
 export function CalendarFeeds({
   api = defaultApi,
   canWrite = true,
@@ -17,6 +18,7 @@ export function CalendarFeeds({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [copied, setCopied] = useState(false);
+  const announce = useAnnounce();
   useEffect(() => {
     if (api.calendarFeeds)
       void api.calendarFeeds
@@ -72,6 +74,7 @@ export function CalendarFeeds({
           className="calendar-feed-form"
           onSubmit={(e) => {
             e.preventDefault();
+            const createdLabel = label.trim();
             void act(async () => {
               const f = await api.calendarFeeds.create({
                 label,
@@ -80,6 +83,9 @@ export function CalendarFeeds({
               setUrl(`${window.location.origin}/api/calendar/${f.token}.ics`);
               setCopied(false);
               setLabel("");
+              announce(
+                createdLabel ? `Calendar feed ${createdLabel} created.` : "Calendar feed created.",
+              );
             });
           }}
         >
@@ -130,10 +136,14 @@ export function CalendarFeeds({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              aria-label="Copy URL"
               onClick={() => {
                 void navigator.clipboard
                   .writeText(url)
-                  .then(() => setCopied(true))
+                  .then(() => {
+                    setCopied(true);
+                    announce("Calendar feed URL copied.");
+                  })
                   .catch(() => setError("Copy failed. Select and copy the URL."));
               }}
             >

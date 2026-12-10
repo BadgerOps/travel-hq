@@ -11,6 +11,8 @@ import type { PushAvailability } from "../lib/push.js";
 import { errorMessage } from "../lib/errors.js";
 import { FormField } from "../components/FormField.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
+import { useAnnounce } from "../components/LiveAnnouncer.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "../pages/settings.css";
 
 /*
@@ -74,6 +76,7 @@ export const NotificationsCard = memo(function NotificationsCard({
   const group = api.notifications;
   const billing = useBilling(api);
   const pushLocked = isFeatureLocked(billing, "push_notifications");
+  const announce = useAnnounce();
 
   const adopt = useCallback((next: NotificationSettingsResponse) => {
     setState(next);
@@ -227,6 +230,17 @@ export const NotificationsCard = memo(function NotificationsCard({
       const result = await group!.test();
       if (result.error) setError(result.error);
       setTestResults(result.results);
+      if (result.results.length > 0) {
+        const total = result.results.length;
+        const delivered = result.results.filter((r) => r.outcome === "sent").length;
+        announce(
+          delivered === total
+            ? `Test notification delivered to ${delivered} ${delivered === 1 ? "device" : "devices"}.`
+            : `Test notification finished: ${delivered} of ${total} ${total === 1 ? "device" : "devices"} delivered.`,
+        );
+      } else if (!result.error) {
+        announce("No test notifications were sent.");
+      }
       // A pruned endpoint means the push service told us this device is gone;
       // the list on screen must stop claiming otherwise.
       if (result.results.some((r) => r.pruned)) await refreshDevices();
@@ -266,9 +280,7 @@ export const NotificationsCard = memo(function NotificationsCard({
          around them. Saying "Loading" here made a page that had already
          reported an error still look like it was mid-load. */}
       {availability === null && (
-        <p className="text-muted" style={{ margin: 0 }}>
-          Checking this device…
-        </p>
+        <LoadingState label="Checking this device…" style={{ margin: 0 }} />
       )}
 
       {availability === "needs-install" && (

@@ -102,8 +102,11 @@ describe("DuplicatesCard", () => {
 
   it("announces the duplicate and names the matching rule", async () => {
     renderCard();
-    expect(await screen.findByRole("status")).toHaveTextContent(/looks like a duplicate import/i);
-    await userEvent.click(screen.getByRole("button", { name: /review duplicates/i }));
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(/looks like a duplicate import/i);
+    const reviewBtn = screen.getByRole("button", { name: /review duplicates/i });
+    expect(status).not.toContainElement(reviewBtn);
+    await userEvent.click(reviewBtn);
     expect(screen.getByRole("dialog")).toHaveTextContent(/same confirmation number/i);
   });
 

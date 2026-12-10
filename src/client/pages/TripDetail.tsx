@@ -18,6 +18,7 @@ import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
 import "../trip/trip.css";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import { PersonChips } from "../components/PersonChip.js";
 import { TripForm } from "../components/TripForm.js";
 import { OverviewTab } from "../trip/OverviewTab.js";
@@ -399,7 +400,7 @@ export function TripDetail({
       </p>
     );
   }
-  if (trip === undefined) return <p className="text-muted">Loading…</p>;
+  if (trip === undefined) return <LoadingState />;
   if (trip === null) return <p className="text-muted">Trip not found.</p>;
 
   const state = resolveTripState(trip, today);

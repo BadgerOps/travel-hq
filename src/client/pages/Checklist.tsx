@@ -6,6 +6,7 @@ import { errorMessage } from "../lib/errors.js";
 import { useCanWrite } from "../api/identity.js";
 import { ChecklistItemRow } from "../components/ChecklistItemRow.js";
 import { Dialog } from "../components/Dialog.js";
+import { LoadingState } from "../components/StatusMessage.js";
 import "./checklist.css";
 
 /**
@@ -123,7 +124,7 @@ export function Checklist({
         </div>
       )}
 
-      {loading && <p className="text-muted">Loading…</p>}
+      {loading && <LoadingState />}
 
       {!loading && trips!.length === 0 && (
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
