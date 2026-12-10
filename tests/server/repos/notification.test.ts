@@ -996,7 +996,9 @@ describe("idx_booking_starts_at_active partial index", () => {
     );
     expect(reminderCapture.queries).toHaveLength(1);
     const reminderPlan = await explainPlan(reminderCapture.queries[0]!);
-    expect(reminderPlan.some((d) => d.includes("SEARCH b USING INDEX idx_booking_starts_at_active"))).toBe(true);
+    expect(
+      reminderPlan.some((d) => d.includes("SEARCH b USING INDEX idx_booking_starts_at_active")),
+    ).toBe(true);
     expect(reminderPlan.some((d) => /\bSCAN b\b/.test(d))).toBe(false);
 
     const digestCapture = capturePreparedQueries(env.DB);
@@ -1008,7 +1010,9 @@ describe("idx_booking_starts_at_active partial index", () => {
     );
     expect(digestCapture.queries).toHaveLength(1);
     const digestPlan = await explainPlan(digestCapture.queries[0]!);
-    expect(digestPlan.some((d) => d.includes("SEARCH b USING INDEX idx_booking_starts_at_active"))).toBe(true);
+    expect(
+      digestPlan.some((d) => d.includes("SEARCH b USING INDEX idx_booking_starts_at_active")),
+    ).toBe(true);
     expect(digestPlan.some((d) => /\bSCAN b\b/.test(d))).toBe(false);
     expect(digestPlan.some((d) => d.includes("USE TEMP B-TREE FOR ORDER BY"))).toBe(false);
   });
