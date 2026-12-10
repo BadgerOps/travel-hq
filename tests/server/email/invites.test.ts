@@ -78,8 +78,9 @@ describe("invite email rendering and delivery", () => {
   });
 
   it("resolves EMAIL_FROM with fallback to invites@INGEST_DOMAIN", () => {
-    expect(resolveFromEmail({ EMAIL_FROM: "custom@thetravelhq.app", INGEST_DOMAIN: "thetravelhq.app" }))
-      .toBe("custom@thetravelhq.app");
+    expect(
+      resolveFromEmail({ EMAIL_FROM: "custom@thetravelhq.app", INGEST_DOMAIN: "thetravelhq.app" }),
+    ).toBe("custom@thetravelhq.app");
     expect(resolveFromEmail({ INGEST_DOMAIN: "thetravelhq.app" })).toBe("invites@thetravelhq.app");
     expect(resolveFromEmail({})).toBeNull();
   });
@@ -115,7 +116,14 @@ describe("invite email rendering and delivery", () => {
       code: "E_RECIPIENT_PLAN_RESTRICTED",
     });
     const failed = await sendInviteEmail(
-      { EMAIL: { send: vi.fn(async () => { throw restricted; }) }, EMAIL_FROM: "invites@thetravelhq.app" },
+      {
+        EMAIL: {
+          send: vi.fn(async () => {
+            throw restricted;
+          }),
+        },
+        EMAIL_FROM: "invites@thetravelhq.app",
+      },
       payload,
     );
     expect(failed.status).toBe("failed");
@@ -129,12 +137,15 @@ describe("invite routes send transactional emails when EMAIL binding is present"
   async function seedHousehold() {
     const at = "2026-12-06T00:00:00.000Z";
     await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO household (id, name, created_at) VALUES (?, ?, ?)")
-        .bind("hh-mail", "The Rivera", at),
-      env.DB.prepare("INSERT OR IGNORE INTO user (id, email, display_name, created_at) VALUES (?, ?, ?, ?)")
-        .bind("u-owner", "owner@example.com", "Sid Rivera", at),
-      env.DB.prepare("INSERT OR IGNORE INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)")
-        .bind("hh-mail", "u-owner", "owner"),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO household (id, name, created_at) VALUES (?, ?, ?)",
+      ).bind("hh-mail", "The Rivera", at),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO user (id, email, display_name, created_at) VALUES (?, ?, ?, ?)",
+      ).bind("u-owner", "owner@example.com", "Sid Rivera", at),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO household_member (household_id, user_id, role) VALUES (?, ?, ?)",
+      ).bind("hh-mail", "u-owner", "owner"),
     ]);
   }
 
@@ -285,7 +296,10 @@ describe("invite routes send transactional emails when EMAIL binding is present"
         bindings,
       );
       expect(res.status).toBe(201);
-      const body = (await res.json()) as { url: string; emailDelivery: { status: string; reason: string } };
+      const body = (await res.json()) as {
+        url: string;
+        emailDelivery: { status: string; reason: string };
+      };
       expect(body.url).toMatch(/^https:\/\/app\.thetravelhq\.app\//);
       expect(body.emailDelivery).toEqual({ status: "failed", reason: "provider exploded" });
 

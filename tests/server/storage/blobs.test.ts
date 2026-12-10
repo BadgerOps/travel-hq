@@ -42,7 +42,9 @@ beforeEach(async () => {
 
 describe("tenant key layout", () => {
   it("builds tenants/{householdId}/{category}/{id}", () => {
-    expect(tenantBlobKey("hh-a", "inbound-email", "01J0ABC")).toBe("tenants/hh-a/inbound-email/01J0ABC");
+    expect(tenantBlobKey("hh-a", "inbound-email", "01J0ABC")).toBe(
+      "tenants/hh-a/inbound-email/01J0ABC",
+    );
     expect(storeFor("hh-a").key("inbound-email", "x1")).toBe("tenants/hh-a/inbound-email/x1");
   });
 
@@ -79,7 +81,9 @@ describe("tenant key layout", () => {
 
   it("rejects traversal attempts at put/get/delete before touching R2", async () => {
     const store = storeFor("hh-a");
-    await expect(store.put("inbound-email", "../../hh-b/inbound-email/x", MESSAGE)).rejects.toThrow(BlobKeyError);
+    await expect(store.put("inbound-email", "../../hh-b/inbound-email/x", MESSAGE)).rejects.toThrow(
+      BlobKeyError,
+    );
     await expect(store.get("inbound-email", "..")).rejects.toThrow(BlobKeyError);
     await expect(store.delete("inbound-email", "a/b")).rejects.toThrow(BlobKeyError);
     expect((await env.BLOBS.list()).objects).toEqual([]);

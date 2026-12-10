@@ -9,9 +9,7 @@ const PEOPLE = [
 ];
 
 function renderToggles(selected: string[] = [], onToggle = vi.fn()) {
-  render(
-    <TravelerToggles people={PEOPLE as never} selected={selected} onToggle={onToggle} />,
-  );
+  render(<TravelerToggles people={PEOPLE as never} selected={selected} onToggle={onToggle} />);
   return onToggle;
 }
 

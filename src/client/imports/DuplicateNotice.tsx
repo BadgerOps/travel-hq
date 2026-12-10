@@ -12,11 +12,7 @@ import type { PendingImportDuplicate } from "../api/types.js";
  * otherwise; a `medium` one is plain text and blocks nothing — see
  * ImportReviewRepo.assertNoDuplicates for why that line is drawn there.
  */
-export function DuplicateNotice({
-  duplicates,
-}: {
-  duplicates: PendingImportDuplicate[];
-}) {
+export function DuplicateNotice({ duplicates }: { duplicates: PendingImportDuplicate[] }) {
   if (duplicates.length === 0) return null;
   // Strongest first, so the sentence shown is the one that will actually stop
   // the import rather than whichever match happened to be found first.

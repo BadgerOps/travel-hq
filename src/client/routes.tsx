@@ -27,7 +27,8 @@ const TripInviteLanding = lazy(() =>
 
 function TripInviteRoute({ token }: { token: string | null }) {
   const { households, activeHouseholdId } = useHouseholds();
-  const active = households.find((h) => h.id === activeHouseholdId) ?? households.find((h) => h.active);
+  const active =
+    households.find((h) => h.id === activeHouseholdId) ?? households.find((h) => h.active);
   return <TripInviteLanding token={token} householdName={active?.name ?? null} />;
 }
 
@@ -46,7 +47,13 @@ export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string
   const [location] = useLocation();
   return (
     <ChunkErrorBoundary resetKey={location}>
-      <Suspense fallback={<p className="text-muted" role="status">Loading…</p>}>
+      <Suspense
+        fallback={
+          <p className="text-muted" role="status">
+            Loading…
+          </p>
+        }
+      >
         <Switch>
           {/* #96: a household trip invite. The token was read from the #fragment
               (and wiped from history) by main.tsx before anything rendered. */}

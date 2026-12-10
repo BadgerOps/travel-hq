@@ -203,7 +203,10 @@ export async function encryptPushPayload(
 
   const salt = options.salt ?? (crypto.getRandomValues(new Uint8Array(16)) as Bytes);
   if (salt.length !== 16) {
-    throw new PushError("invalid_subscription", `aes128gcm salt must be 16 bytes, got ${salt.length}`);
+    throw new PushError(
+      "invalid_subscription",
+      `aes128gcm salt must be 16 bytes, got ${salt.length}`,
+    );
   }
 
   const cek = await hkdfSha256(salt, ikm, CEK_INFO, 16);

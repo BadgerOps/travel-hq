@@ -65,7 +65,8 @@ export async function signInWithGoogle(opts: {
     if (!google.emailAuthoritative) return refuse("email_not_authoritative");
     const byEmail = await accounts.findByEmail(google.email);
     if (byEmail) {
-      if (byEmail.authSubject !== null && byEmail.authSubject !== google.sub) return refuse("subject_mismatch");
+      if (byEmail.authSubject !== null && byEmail.authSubject !== google.sub)
+        return refuse("subject_mismatch");
       if (byEmail.authSubject === null && !(await accounts.bindSubject(byEmail.id, google.sub))) {
         // Lost a race to pin it; whoever won must be this same subject.
         const reread = await accounts.findById(byEmail.id);
@@ -95,7 +96,9 @@ export async function signInWithGoogle(opts: {
     try {
       const redeemed = await invites.redeem(
         invite,
-        user ? { existing: user } : { newUser: { email: google.email, authSubject: google.sub, displayName } },
+        user
+          ? { existing: user }
+          : { newUser: { email: google.email, authSubject: google.sub, displayName } },
         google.email,
         ring,
         now,

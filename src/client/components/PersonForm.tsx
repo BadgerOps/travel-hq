@@ -67,10 +67,7 @@ export function PersonForm({
   }
 
   return (
-    <Dialog
-      title={editing ? `Edit ${person.displayName}` : "Add person"}
-      onClose={onClose}
-    >
+    <Dialog title={editing ? `Edit ${person.displayName}` : "Add person"} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (
           <p className="warning" role="alert" style={{ margin: 0 }}>

@@ -5,11 +5,7 @@ import { CardRepo } from "../../../src/server/repos/card.js";
 import { DraftBookingRepo } from "../../../src/server/repos/draft-booking.js";
 import { ImportReviewRepo } from "../../../src/server/repos/import-review.js";
 import { Keyring } from "../../../src/server/crypto/envelope.js";
-import {
-  ForbiddenError,
-  NotFoundError,
-  ValidationError,
-} from "../../../src/server/repos/base.js";
+import { ForbiddenError, NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 import { seedMembers } from "../helpers/members.js";
 
@@ -103,12 +99,10 @@ describe("BookingRepo — cancellation facts", () => {
   it("rejects a deadline without its zone, and a zone without its deadline", async () => {
     await expect(stay({ cancelBy: DEADLINE })).rejects.toThrow(ValidationError);
     await expect(stay({ cancelByTz: "America/Denver" })).rejects.toThrow(ValidationError);
-    await expect(stay({ cancelBy: DEADLINE, cancelByTz: "Mars/Olympus" })).rejects.toThrow(
-      /IANA/,
-    );
-    await expect(stay({ cancelBy: "2026-10-07 18:00", cancelByTz: "America/Denver" })).rejects.toThrow(
-      /instant/,
-    );
+    await expect(stay({ cancelBy: DEADLINE, cancelByTz: "Mars/Olympus" })).rejects.toThrow(/IANA/);
+    await expect(
+      stay({ cancelBy: "2026-10-07 18:00", cancelByTz: "America/Denver" }),
+    ).rejects.toThrow(/instant/);
   });
 
   it("enforces the pairing on the EFFECTIVE post-patch pair", async () => {
@@ -121,15 +115,18 @@ describe("BookingRepo — cancellation facts", () => {
     );
     // Moving only the instant keeps the stored zone — still paired.
     const moved = await bookings().update(created.id, { cancelBy: "2026-10-06T00:00:00.000Z" });
-    expect(moved).toMatchObject({ cancelBy: "2026-10-06T00:00:00.000Z", cancelByTz: "America/Denver" });
+    expect(moved).toMatchObject({
+      cancelBy: "2026-10-06T00:00:00.000Z",
+      cancelByTz: "America/Denver",
+    });
     const cleared = await bookings().update(created.id, { cancelBy: null, cancelByTz: null });
     expect(cleared).toMatchObject({ cancelBy: null, cancelByTz: null });
   });
 
   it("rejects an unknown refundability and over-long terms", async () => {
-    await expect(
-      stay({ refundability: "maybe" as unknown as "refundable" }),
-    ).rejects.toThrow(ValidationError);
+    await expect(stay({ refundability: "maybe" as unknown as "refundable" })).rejects.toThrow(
+      ValidationError,
+    );
     await expect(stay({ cancellationTerms: "x".repeat(2001) })).rejects.toThrow(ValidationError);
     const created = await stay();
     await expect(
@@ -264,7 +261,15 @@ describe("imports carry cancellation facts onto the booking", () => {
     await env.DB.prepare(
       "INSERT INTO inbound_email (id,household_id,from_address,to_address,subject,raw,received_at) VALUES (?,?,?,?,?,?,?)",
     )
-      .bind("mail-1", "hh-a", "hotel@example.com", "trips@example.com", "Your stay", "raw", new Date().toISOString())
+      .bind(
+        "mail-1",
+        "hh-a",
+        "hotel@example.com",
+        "trips@example.com",
+        "Your stay",
+        "raw",
+        new Date().toISOString(),
+      )
       .run();
   });
 
@@ -335,6 +340,10 @@ describe("imports carry cancellation facts onto the booking", () => {
       .run();
     await new ImportReviewRepo(env.DB, owner, ring).acceptIntoTrip(["d-legacy"], "t1");
     const [booking] = await bookings().listByTrip("t1");
-    expect(booking).toMatchObject({ cancelBy: null, cancelByTz: null, refundability: "non_refundable" });
+    expect(booking).toMatchObject({
+      cancelBy: null,
+      cancelByTz: null,
+      refundability: "non_refundable",
+    });
   });
 });

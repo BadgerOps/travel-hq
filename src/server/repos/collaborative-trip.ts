@@ -40,7 +40,10 @@ import { toTrip } from "./trip.js";
  * never by rewriting the caller's identity.
  */
 
-export const COLLABORATOR_ROLES = ["contributor", "viewer"] as const satisfies readonly CollaboratorRole[];
+export const COLLABORATOR_ROLES = [
+  "contributor",
+  "viewer",
+] as const satisfies readonly CollaboratorRole[];
 export const TRIP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** A redeemable token is 43 base64url chars; anything far off is not one. */
 const MAX_TOKEN_CHARS = 256;
@@ -147,7 +150,10 @@ function assertCollaboratorRole(role: unknown): CollaboratorRole {
  * in B, demoting B on the trip, removing the caller from B, or removing B
  * from the trip all take effect on the very next request.
  */
-export function effectiveCollaboratorWrite(householdRole: Role, collaboratorRole: CollaboratorRole): boolean {
+export function effectiveCollaboratorWrite(
+  householdRole: Role,
+  collaboratorRole: CollaboratorRole,
+): boolean {
   return householdRole !== "viewer" && collaboratorRole === "contributor";
 }
 
@@ -290,7 +296,10 @@ export class CollaborativeTripRepo extends TenantRepo {
     return this.toSharedTrip(row, await this.householdName(this.ctx.householdId));
   }
 
-  private toSharedTrip(row: TripRow & { collaborator_role: CollaboratorRole }, viewerName: string | null): Trip {
+  private toSharedTrip(
+    row: TripRow & { collaborator_role: CollaboratorRole },
+    viewerName: string | null,
+  ): Trip {
     const write = effectiveCollaboratorWrite(householdRoleOf(this.ctx), row.collaborator_role);
     return {
       ...toTrip({ ...row, access_role: write ? "editor" : "viewer" }),
@@ -321,9 +330,14 @@ export class CollaborativeTripRepo extends TenantRepo {
    */
   private async requireManager(tripId: string): Promise<void> {
     if (this.ctx.role !== "owner" && this.ctx.role !== "admin") {
-      throw new ForbiddenError("Only household owners and admins may share a trip with other households");
+      throw new ForbiddenError(
+        "Only household owners and admins may share a trip with other households",
+      );
     }
-    const trip = await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+    const trip = await this.get<{ id: string }>(
+      "SELECT id FROM trip WHERE {scope} AND id = ?2",
+      tripId,
+    );
     if (!trip) throw new NotFoundError("Trip not found in this household");
   }
 
@@ -371,7 +385,12 @@ export class CollaborativeTripRepo extends TenantRepo {
 
   async list(tripId: string, now = new Date()): Promise<TripCollaborators> {
     await this.requireManager(tripId);
-    const households = await this.unscoped<{ household_id: string; name: string; role: CollaboratorRole; created_at: string }>(
+    const households = await this.unscoped<{
+      household_id: string;
+      name: string;
+      role: CollaboratorRole;
+      created_at: string;
+    }>(
       "collaborator list for a trip confirmed in the caller's household above",
       `SELECT c.household_id, h.name, c.role, c.created_at
          FROM trip_collaborator_household c
@@ -439,7 +458,11 @@ export class CollaborativeTripRepo extends TenantRepo {
     return { invite: toInvite(row, now), token };
   }
 
-  async revokeInvite(tripId: string, inviteId: string, now = new Date()): Promise<TripCollaboratorInvite> {
+  async revokeInvite(
+    tripId: string,
+    inviteId: string,
+    now = new Date(),
+  ): Promise<TripCollaboratorInvite> {
     await this.requireManager(tripId);
     const row = await this.inviteRow(tripId, inviteId);
     if (!row) throw new NotFoundError("Invite not found");
@@ -470,7 +493,11 @@ export class CollaborativeTripRepo extends TenantRepo {
     return rows[0];
   }
 
-  async setRole(tripId: string, householdId: string, role: CollaboratorRole): Promise<TripCollaboratorHousehold> {
+  async setRole(
+    tripId: string,
+    householdId: string,
+    role: CollaboratorRole,
+  ): Promise<TripCollaboratorHousehold> {
     assertCollaboratorRole(role);
     await this.requireManager(tripId);
     const guard = this.liveManager(tripId);
@@ -512,7 +539,8 @@ export class CollaborativeTripRepo extends TenantRepo {
         tripId,
         householdId,
       );
-      if (present.length === 0) throw new NotFoundError("That household is not collaborating on this trip");
+      if (present.length === 0)
+        throw new NotFoundError("That household is not collaborating on this trip");
     }
 
     // Leaving needs the caller to still own the departing household;
@@ -609,11 +637,21 @@ export class CollaborativeTripRepo extends TenantRepo {
                            AND x.confirmation_number = json_extract(e.value, '$[1]')) = ?
                    AND (SELECT COUNT(DISTINCT json_extract(value, '$[0]')) FROM json_each(?)) = ?${authority.sql}`,
           params: [
-            claimId, householdId, tripId, new Date().toISOString(),
-            tripId, householdId,
-            tripId, householdId, replacements.length,
-            swaps, tripId, householdId, replacements.length,
-            swaps, replacements.length,
+            claimId,
+            householdId,
+            tripId,
+            new Date().toISOString(),
+            tripId,
+            householdId,
+            tripId,
+            householdId,
+            replacements.length,
+            swaps,
+            tripId,
+            householdId,
+            replacements.length,
+            swaps,
+            replacements.length,
             ...authority.params,
           ],
         },
@@ -658,14 +696,20 @@ export class CollaborativeTripRepo extends TenantRepo {
         tripId,
         householdId,
       );
-      if (still.length === 0) throw new NotFoundError("That household is not collaborating on this trip");
+      if (still.length === 0)
+        throw new NotFoundError("That household is not collaborating on this trip");
     }
-    throw new ConflictError("Shared confirmation numbers changed while removing this household; try again");
+    throw new ConflictError(
+      "Shared confirmation numbers changed while removing this household; try again",
+    );
   }
 
   // ---------------------------------------------------- redeeming household
 
-  private async pendingInvite(token: unknown, now: Date): Promise<InviteRow & { trip_household_id: string }> {
+  private async pendingInvite(
+    token: unknown,
+    now: Date,
+  ): Promise<InviteRow & { trip_household_id: string }> {
     if (typeof token !== "string" || token.length < 16 || token.length > MAX_TOKEN_CHARS) {
       throw new TripInviteInvalidError();
     }
@@ -718,7 +762,10 @@ export class CollaborativeTripRepo extends TenantRepo {
    * THAT claim won -- so two concurrent redemptions produce exactly one
    * collaborator and one consumed link, never two.
    */
-  async redeem(token: unknown, now = new Date()): Promise<{ tripId: string; role: CollaboratorRole }> {
+  async redeem(
+    token: unknown,
+    now = new Date(),
+  ): Promise<{ tripId: string; role: CollaboratorRole }> {
     if (this.ctx.role !== "owner") {
       throw new ForbiddenError("Only a household owner may join a shared trip for the household");
     }
@@ -759,7 +806,14 @@ export class CollaborativeTripRepo extends TenantRepo {
                    AND t.household_id <> ?
                    AND NOT EXISTS (SELECT 1 FROM trip_collaborator_household x
                                     WHERE x.trip_id = i.trip_id AND x.household_id = ?)`,
-          params: [this.ctx.householdId, at, invite.id, claimId, this.ctx.householdId, this.ctx.householdId],
+          params: [
+            this.ctx.householdId,
+            at,
+            invite.id,
+            claimId,
+            this.ctx.householdId,
+            this.ctx.householdId,
+          ],
         },
       ],
     );

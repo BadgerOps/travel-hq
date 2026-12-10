@@ -251,6 +251,7 @@ export function TripDetail({
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    void reloadKey;
     let cancelled = false;
     setRollup(null);
     setRollupFailed(false);
@@ -288,6 +289,7 @@ export function TripDetail({
   }, [api, id, reloadKey]);
 
   useEffect(() => {
+    void reloadKey;
     if (!CARDS_OPTIMIZER_ENABLED) {
       setCards(undefined);
       return;
@@ -311,21 +313,25 @@ export function TripDetail({
   }, [api, reloadKey]);
 
   useEffect(() => {
+    void reloadKey;
     // Overview's rail cost card shares this rollup; other tabs stay lazy.
     if ((tab !== "costs" && tab !== "overview") || rollup !== null) return;
     let cancelled = false;
     setRollupLoading(true);
     setRollupFailed(false);
-    api.trips.rollup(id).then(
-      (result) => {
-        if (!cancelled) setRollup(result);
-      },
-      () => {
-        if (!cancelled) setRollupFailed(true);
-      },
-    ).finally(() => {
-      if (!cancelled) setRollupLoading(false);
-    });
+    api.trips
+      .rollup(id)
+      .then(
+        (result) => {
+          if (!cancelled) setRollup(result);
+        },
+        () => {
+          if (!cancelled) setRollupFailed(true);
+        },
+      )
+      .finally(() => {
+        if (!cancelled) setRollupLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -339,7 +345,7 @@ export function TripDetail({
   }, []);
 
   function selectTab(next: TabId, date?: string) {
-    const target: HashView = { tab: next, date: next === "days" ? date ?? null : null };
+    const target: HashView = { tab: next, date: next === "days" ? (date ?? null) : null };
     setView(target);
     // Assigning to location.hash pushes a history entry, which is what makes
     // the back button walk tabs — and what makes Back out of a day opened
@@ -426,452 +432,474 @@ export function TripDetail({
   const collaboratorCount = trip.collaboratingHouseholdCount ?? 0;
   const canShare = accessRole === "owner" || sharedTrip;
   const householdName = trip.viewerHouseholdName ?? "your household";
-  const tabs = sharedTrip
-    ? TABS.filter((t) => t.id !== "travelers" && t.id !== "checklist")
-    : TABS;
+  const tabs = sharedTrip ? TABS.filter((t) => t.id !== "travelers" && t.id !== "checklist") : TABS;
 
   return (
     <TripRoleBoundary role={accessRole}>
       <>
-      {/*
+        {/*
         The current page's name isn't repeated as a breadcrumb crumb: the
         heading right below already carries it, and this component is tested
         with `findByText(trip.title)` — a query that requires a unique match,
         which a repeated crumb would break.
       */}
-      <div className="trip-breadcrumb">
-        <Link href="/trips">Trips</Link>
-      </div>
+        <div className="trip-breadcrumb">
+          <Link href="/trips">Trips</Link>
+        </div>
 
-      {/* Photo banner (spec: photo headers everywhere trips appear). The
+        {/* Photo banner (spec: photo headers everywhere trips appear). The
           cover art sits behind a bottom scrim so the title stays legible on
           any photo; without a photo the deterministic fallback art renders. */}
-      <header className="detail-banner">
-        {/* The art and its scrim are wrapped so the rounded corners clip them
+        <header className="detail-banner">
+          {/* The art and its scrim are wrapped so the rounded corners clip them
             and nothing else — see .banner-media. The banner itself must not
             clip, or it eats the ⋯ menu's popup. */}
-        <div className="banner-media" aria-hidden="true">
-          <TripCoverPhoto photoUrl={trip.photoUrl} tripId={trip.id} />
-          <div className="banner-scrim" />
-        </div>
-        <div className="banner-content">
-          <div className="banner-title-block">
-            <div className="banner-title-row">
-              <h2>{trip.title}</h2>
-              {sharedTrip ? (
-                <span className="tag tag-shared trip-shared-tag">
-                  <UsersThree size={12} aria-hidden="true" /> Shared by{" "}
-                  {trip.ownerHouseholdName ?? "another household"}
-                </span>
-              ) : (
-                collaboratorCount > 0 && (
-                  <span className="tag tag-shared trip-shared-tag">
-                    <UsersThree size={12} aria-hidden="true" /> Shared · {collaboratorCount + 1}{" "}
-                    households
-                  </span>
-                )
-              )}
-              <span className={state === "cancelled" ? "tag tag-neutral" : "tag tag-accent"}>
-                {tripStateBadge(trip, today)}
-              </span>
-            </div>
-            {(trip.startsOn || trip.destination) && (
-              <p className="banner-sub">
-                {trip.startsOn && (
-                  <>
-                    <CalendarBlank size={13} />
-                    <span>{formatDateRange(trip.startsOn, trip.endsOn, today)}</span>
-                  </>
-                )}
-                {trip.startsOn && trip.destination && (
-                  <span className="banner-sub-sep">·</span>
-                )}
-                {trip.destination && (
-                  <>
-                    <MapPin size={13} />
-                    <span>{trip.destination}</span>
-                  </>
-                )}
-              </p>
-            )}
-            <PersonChips people={travelers} />
+          <div className="banner-media" aria-hidden="true">
+            <TripCoverPhoto photoUrl={trip.photoUrl} tripId={trip.id} />
+            <div className="banner-scrim" />
           </div>
-          <div className="banner-actions">
-            {(canWrite || sharedTrip) && (
-              <TripMenu
-                tripTitle={trip.title}
-                canEdit={!sharedTrip}
-                onEdit={() => setEditing(true)}
-                onCheckDuplicates={() => setDuplicateCheck((value) => value + 1)}
-              />
-            )}
-            {/* Sharing is a first-class action, not an overflow item: the
+          <div className="banner-content">
+            <div className="banner-title-block">
+              <div className="banner-title-row">
+                <h2>{trip.title}</h2>
+                {sharedTrip ? (
+                  <span className="tag tag-shared trip-shared-tag">
+                    <UsersThree size={12} aria-hidden="true" /> Shared by{" "}
+                    {trip.ownerHouseholdName ?? "another household"}
+                  </span>
+                ) : (
+                  collaboratorCount > 0 && (
+                    <span className="tag tag-shared trip-shared-tag">
+                      <UsersThree size={12} aria-hidden="true" /> Shared · {collaboratorCount + 1}{" "}
+                      households
+                    </span>
+                  )
+                )}
+                <span className={state === "cancelled" ? "tag tag-neutral" : "tag tag-accent"}>
+                  {tripStateBadge(trip, today)}
+                </span>
+              </div>
+              {(trip.startsOn || trip.destination) && (
+                <p className="banner-sub">
+                  {trip.startsOn && (
+                    <>
+                      <CalendarBlank size={13} />
+                      <span>{formatDateRange(trip.startsOn, trip.endsOn, today)}</span>
+                    </>
+                  )}
+                  {trip.startsOn && trip.destination && <span className="banner-sub-sep">·</span>}
+                  {trip.destination && (
+                    <>
+                      <MapPin size={13} />
+                      <span>{trip.destination}</span>
+                    </>
+                  )}
+                </p>
+              )}
+              <PersonChips people={travelers} />
+            </div>
+            <div className="banner-actions">
+              {(canWrite || sharedTrip) && (
+                <TripMenu
+                  tripTitle={trip.title}
+                  canEdit={!sharedTrip}
+                  onEdit={() => setEditing(true)}
+                  onCheckDuplicates={() => setDuplicateCheck((value) => value + 1)}
+                />
+              )}
+              {/* Sharing is a first-class action, not an overflow item: the
                 owner invites households and guests here, and a collaborating
                 household sees who else is on the trip (and can leave it). */}
-            {canShare && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setSharing(true)}
-              >
-                <UsersThree size={14} aria-hidden="true" />{" "}
-                {sharedTrip ? "Collaborators" : "Share & Collaborators"}
-              </button>
-            )}
-            {canWrite && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setAddingBooking(true)}
-              >
-                <Plus size={14} /> Add booking
-              </button>
-            )}
+              {canShare && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setSharing(true)}
+                >
+                  <UsersThree size={14} aria-hidden="true" />{" "}
+                  {sharedTrip ? "Collaborators" : "Share & Collaborators"}
+                </button>
+              )}
+              {canWrite && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setAddingBooking(true)}
+                >
+                  <Plus size={14} /> Add booking
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {linterLocked ? (
-        <div style={{ marginBottom: 14 }}>
-          <UpgradePrompt
-            compact
-            title="Trip Check warnings"
-            description="Automatically spot uncovered hotel nights, double-booked travelers, and tight airport connections with Family Pro."
+        {linterLocked ? (
+          <div style={{ marginBottom: 14 }}>
+            <UpgradePrompt
+              compact
+              title="Trip Check warnings"
+              description="Automatically spot uncovered hotel nights, double-booked travelers, and tight airport connections with Family Pro."
+            />
+          </div>
+        ) : (
+          <TripWarnings
+            trip={trip}
+            travelers={travelers}
+            bookings={bookings}
+            people={people}
+            cards={cards}
+            today={today}
+            onFocusBooking={(bookingId) => {
+              const target = bookings.find((b) => b.id === bookingId);
+              if (target) setSelectedBooking(target);
+            }}
+            onOpenTab={(next) => selectTab(next)}
           />
-        </div>
-      ) : (
-        <TripWarnings
-          trip={trip}
-          travelers={travelers}
-          bookings={bookings}
-          people={people}
-          cards={cards}
-          today={today}
-          onFocusBooking={(bookingId) => {
-            const target = bookings.find((b) => b.id === bookingId);
-            if (target) setSelectedBooking(target);
-          }}
-          onOpenTab={(next) => selectTab(next)}
-        />
-      )}
+        )}
 
-      {/* Duplicate imports are trip-level news for the same reason an expiring
+        {/* Duplicate imports are trip-level news for the same reason an expiring
           passport is: a doubled flight is wrong in the day view, the cost
           rollup, and the checklist alike, so it cannot live inside one tab. */}
-      <DuplicatesCard
-        tripId={trip.id}
-        people={people}
-        api={api}
-        reloadKey={reloadKey}
-        checkRequest={duplicateCheck}
-        onResolved={() => setReloadKey((n) => n + 1)}
-      />
+        <DuplicatesCard
+          tripId={trip.id}
+          people={people}
+          api={api}
+          reloadKey={reloadKey}
+          checkRequest={duplicateCheck}
+          onResolved={() => setReloadKey((n) => n + 1)}
+        />
 
-      {/*
+        {/*
         A native radio group, not an ARIA tablist — see this task's Interfaces
         note. `name="trip-tab"` is what gives arrow-key navigation and group
         semantics; the token sheet styles the visually-hidden input's checked
         and focus-visible states through `.seg-opt:has(...)`, so the visible
         label is both the hit target and the focus ring's host.
       */}
-      <div
-        className="seg"
-        role="radiogroup"
-        aria-label="Trip sections"
-        style={{ marginBottom: 20 }}
-      >
-        {tabs.map(({ id: tabId, label }) => (
-          <label key={tabId} className="seg-opt">
-            <input
-              type="radio"
-              name="trip-tab"
-              value={tabId}
-              checked={tab === tabId}
-              onChange={() => selectTab(tabId)}
-            />
-            {label}
-          </label>
-        ))}
-      </div>
+        <div
+          className="seg"
+          role="radiogroup"
+          aria-label="Trip sections"
+          style={{ marginBottom: 20 }}
+        >
+          {tabs.map(({ id: tabId, label }) => (
+            <label key={tabId} className="seg-opt">
+              <input
+                type="radio"
+                name="trip-tab"
+                value={tabId}
+                checked={tab === tabId}
+                onChange={() => selectTab(tabId)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
 
-      {tab === "overview" && (
-        <OverviewTab
-          trip={trip}
-          bookings={bookings}
-          people={people}
-          api={api}
-          onStatusChanged={() => setReloadKey((n) => n + 1)}
-          onBookingClick={setSelectedBooking}
-          travelers={travelers}
-          collaborative={collaborative}
-          householdName={householdName}
-          rollup={rollup}
-          onOpenTab={selectTab}
-          today={today}
-          refreshVersion={bookingsVersion}
-        />
-      )}
-      <ChunkErrorBoundary resetKey={tab}>
-        <Suspense fallback={<p className="text-muted" role="status">Loading…</p>}>
-          {tab === "days" && (
-            <DayView
-              tripId={trip.id}
-              tripTitle={trip.title}
-              people={travelers}
-              api={api}
-              onBookingClick={setSelectedBooking}
-              collaborative={collaborative}
-              householdName={householdName}
-              onSharingChanged={() => setReloadKey((n) => n + 1)}
-              reloadKey={reloadKey}
-              requestedDate={view.date}
-              onDateChange={showDay}
-            />
-          )}
-          {tab === "costs" && rollup && (
-            <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />
-          )}
-          {tab === "costs" && rollupLoading && (
-            <p className="text-muted" role="status">Loading cost analysis…</p>
-          )}
-          {tab === "costs" && rollupFailed && (
-            <p className="warning" role="alert">Couldn't load this trip's cost analysis.</p>
-          )}
-          {tab === "travelers" && !sharedTrip && (
-            <TravelersTab
-              people={travelers}
-              arrivalOn={trip.startsOn}
-              today={today}
-              api={api}
-              tripId={trip.id}
-              allPeople={people}
-              onAdded={() => setReloadKey((n) => n + 1)}
-              onRemoved={() => setReloadKey((n) => n + 1)}
-            />
-          )}
-          {tab === "decisions" && (
-            <DecisionBoard
-              tripId={trip.id}
-              api={api}
-              canWrite={trip.accessRole !== "viewer"}
-              collaborative={collaborative}
-              householdName={householdName}
-              moderator={!sharedTrip}
-              onChanged={() => {
-                setRollup(null);
-                setReloadKey((key) => key + 1);
-              }}
-            />
-          )}
-          {tab === "checklist" && !sharedTrip && (
-            <ChecklistTab tripId={trip.id} people={people} api={api} />
-          )}
-          {tab === "packet" && (
-            <TravelPacketTab
-              trip={trip}
-              bookings={bookings}
-              travelers={travelers}
-              people={people}
-              cards={cards}
-              today={today}
-            />
-          )}
-        </Suspense>
-      </ChunkErrorBoundary>
+        {tab === "overview" && (
+          <OverviewTab
+            trip={trip}
+            bookings={bookings}
+            people={people}
+            api={api}
+            onStatusChanged={() => setReloadKey((n) => n + 1)}
+            onBookingClick={setSelectedBooking}
+            travelers={travelers}
+            collaborative={collaborative}
+            householdName={householdName}
+            rollup={rollup}
+            onOpenTab={selectTab}
+            today={today}
+            refreshVersion={bookingsVersion}
+          />
+        )}
+        <ChunkErrorBoundary resetKey={tab}>
+          <Suspense
+            fallback={
+              <p className="text-muted" role="status">
+                Loading…
+              </p>
+            }
+          >
+            {tab === "days" && (
+              <DayView
+                tripId={trip.id}
+                tripTitle={trip.title}
+                people={travelers}
+                api={api}
+                onBookingClick={setSelectedBooking}
+                collaborative={collaborative}
+                householdName={householdName}
+                onSharingChanged={() => setReloadKey((n) => n + 1)}
+                reloadKey={reloadKey}
+                requestedDate={view.date}
+                onDateChange={showDay}
+              />
+            )}
+            {tab === "costs" && rollup && (
+              <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />
+            )}
+            {tab === "costs" && rollupLoading && (
+              <p className="text-muted" role="status">
+                Loading cost analysis…
+              </p>
+            )}
+            {tab === "costs" && rollupFailed && (
+              <p className="warning" role="alert">
+                Couldn't load this trip's cost analysis.
+              </p>
+            )}
+            {tab === "travelers" && !sharedTrip && (
+              <TravelersTab
+                people={travelers}
+                arrivalOn={trip.startsOn}
+                today={today}
+                api={api}
+                tripId={trip.id}
+                allPeople={people}
+                onAdded={() => setReloadKey((n) => n + 1)}
+                onRemoved={() => setReloadKey((n) => n + 1)}
+              />
+            )}
+            {tab === "decisions" && (
+              <DecisionBoard
+                tripId={trip.id}
+                api={api}
+                canWrite={trip.accessRole !== "viewer"}
+                collaborative={collaborative}
+                householdName={householdName}
+                moderator={!sharedTrip}
+                onChanged={() => {
+                  setRollup(null);
+                  setReloadKey((key) => key + 1);
+                }}
+              />
+            )}
+            {tab === "checklist" && !sharedTrip && (
+              <ChecklistTab tripId={trip.id} people={people} api={api} />
+            )}
+            {tab === "packet" && (
+              <TravelPacketTab
+                trip={trip}
+                bookings={bookings}
+                travelers={travelers}
+                people={people}
+                cards={cards}
+                today={today}
+              />
+            )}
+          </Suspense>
+        </ChunkErrorBoundary>
 
-      {/*
+        {/*
         The manage footer renders for writers only: every control in it is a
         guaranteed 403 for a viewer, and a button that can only fail is the
         same false offer MaskedValue exists to avoid.
       */}
-      {canWrite && !sharedTrip && (
-        <footer style={{ marginTop: 28 }}>
-          <hr className="hr" />
-          {actionError && (
-            <p className="warning" role="alert">
-              {actionError}
-            </p>
-          )}
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            {state === "cancelled" ? (
-              <>
-                <span className="text-muted" style={{ fontSize: 12.5 }}>
-                  This trip is cancelled. It is hidden from the dashboard until restored.
-                </span>
+        {canWrite && !sharedTrip && (
+          <footer style={{ marginTop: 28 }}>
+            <hr className="hr" />
+            {actionError && (
+              <p className="warning" role="alert">
+                {actionError}
+              </p>
+            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {state === "cancelled" ? (
+                <>
+                  <span className="text-muted" style={{ fontSize: 12.5 }}>
+                    This trip is cancelled. It is hidden from the dashboard until restored.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={actionBusy}
+                    onClick={() => void setTripStatus("planning")}
+                  >
+                    Restore trip
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={actionBusy}
-                  onClick={() => void setTripStatus("planning")}
+                  onClick={() => setConfirmingCancel(true)}
                 >
-                  Restore trip
+                  Cancel trip
                 </button>
-              </>
-            ) : (
+              )}
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setConfirmingCancel(true)}
+                style={{ marginLeft: "auto" }}
+                onClick={() => {
+                  setDeleteArmed(false);
+                  setConfirmingDelete(true);
+                }}
               >
-                Cancel trip
+                Delete trip
               </button>
+            </div>
+          </footer>
+        )}
+
+        <ChunkErrorBoundary resetKey={`${editing}-${sharing}`}>
+          <Suspense
+            fallback={
+              <span className="sr-only" role="status">
+                Loading…
+              </span>
+            }
+          >
+            {editing && (
+              <TripForm
+                // Remount per trip, the same rule People applies to PersonForm:
+                // TripForm seeds its state from props once.
+                key={trip.id}
+                people={people}
+                trip={trip}
+                api={api}
+                onSaved={() => {
+                  setEditing(false);
+                  setReloadKey((n) => n + 1);
+                }}
+                onClose={() => setEditing(false)}
+              />
             )}
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ marginLeft: "auto" }}
-              onClick={() => {
-                setDeleteArmed(false);
-                setConfirmingDelete(true);
-              }}
-            >
-              Delete trip
-            </button>
-          </div>
-        </footer>
-      )}
 
-      <ChunkErrorBoundary resetKey={`${editing}-${sharing}`}>
-        <Suspense fallback={<span className="sr-only" role="status">Loading…</span>}>
-          {editing && (
-            <TripForm
-              // Remount per trip, the same rule People applies to PersonForm:
-              // TripForm seeds its state from props once.
-              key={trip.id}
-              people={people}
-              trip={trip}
-              api={api}
-              onSaved={() => {
-                setEditing(false);
-                setReloadKey((n) => n + 1);
-              }}
-              onClose={() => setEditing(false)}
-            />
-          )}
+            {sharing && (
+              <TripAccessDialog
+                trip={trip}
+                api={api}
+                onClose={() => setSharing(false)}
+                onLeft={() => navigate("/trips")}
+              />
+            )}
+          </Suspense>
+        </ChunkErrorBoundary>
 
-          {sharing && (
-            <TripAccessDialog
-              trip={trip}
-              api={api}
-              onClose={() => setSharing(false)}
-              onLeft={() => navigate("/trips")}
-            />
-          )}
-        </Suspense>
-      </ChunkErrorBoundary>
-
-      {confirmingCancel && (
-        <Dialog title="Cancel this trip?" onClose={() => setConfirmingCancel(false)}>
-          <p style={{ margin: 0, fontSize: 13.5 }}>
-            {trip.title} stays here and can be restored later. Nothing is deleted.
-          </p>
-          <div className="dialog-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setConfirmingCancel(false)}
-            >
-              Keep trip
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={actionBusy}
-              onClick={() => void setTripStatus("cancelled")}
-            >
-              Cancel trip
-            </button>
-          </div>
-        </Dialog>
-      )}
-
-      {confirmingDelete && (
-        <Dialog
-          title={`Delete ${trip.title}?`}
-          onClose={() => {
-            setConfirmingDelete(false);
-            setDeleteArmed(false);
-          }}
-        >
-          <p style={{ margin: 0, fontSize: 13.5 }}>
-            This permanently deletes the trip and also removes {bookings.length}{" "}
-            {bookings.length === 1 ? "booking" : "bookings"}, its checklist, and its
-            traveller list. It cannot be undone — cancelling instead keeps everything.
-          </p>
-          <div className="dialog-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                setConfirmingDelete(false);
-                setDeleteArmed(false);
-              }}
-            >
-              Keep trip
-            </button>
-            {deleteArmed ? (
+        {confirmingCancel && (
+          <Dialog title="Cancel this trip?" onClose={() => setConfirmingCancel(false)}>
+            <p style={{ margin: 0, fontSize: 13.5 }}>
+              {trip.title} stays here and can be restored later. Nothing is deleted.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setConfirmingCancel(false)}
+              >
+                Keep trip
+              </button>
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={actionBusy}
-                onClick={() => void deleteTrip()}
+                onClick={() => void setTripStatus("cancelled")}
               >
-                Yes, permanently delete
+                Cancel trip
               </button>
-            ) : (
-              // The second confirm: the first click only arms the button.
-              <button type="button" className="btn btn-primary" onClick={() => setDeleteArmed(true)}>
-                Delete trip
+            </div>
+          </Dialog>
+        )}
+
+        {confirmingDelete && (
+          <Dialog
+            title={`Delete ${trip.title}?`}
+            onClose={() => {
+              setConfirmingDelete(false);
+              setDeleteArmed(false);
+            }}
+          >
+            <p style={{ margin: 0, fontSize: 13.5 }}>
+              This permanently deletes the trip and also removes {bookings.length}{" "}
+              {bookings.length === 1 ? "booking" : "bookings"}, its checklist, and its traveller
+              list. It cannot be undone — cancelling instead keeps everything.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  setDeleteArmed(false);
+                }}
+              >
+                Keep trip
               </button>
+              {deleteArmed ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={actionBusy}
+                  onClick={() => void deleteTrip()}
+                >
+                  Yes, permanently delete
+                </button>
+              ) : (
+                // The second confirm: the first click only arms the button.
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setDeleteArmed(true)}
+                >
+                  Delete trip
+                </button>
+              )}
+            </div>
+          </Dialog>
+        )}
+
+        <ChunkErrorBoundary resetKey={`${addingBooking}-${selectedBooking?.id ?? ""}`}>
+          <Suspense
+            fallback={
+              <span className="sr-only" role="status">
+                Loading…
+              </span>
+            }
+          >
+            {addingBooking && (
+              <BookingDialog
+                trip={trip}
+                people={travelers}
+                cards={cards}
+                api={api}
+                collaborative={collaborative}
+                householdName={householdName}
+                onSaved={() => {
+                  setAddingBooking(false);
+                  setReloadKey((n) => n + 1);
+                }}
+                onClose={() => setAddingBooking(false)}
+              />
             )}
-          </div>
-        </Dialog>
-      )}
 
-      <ChunkErrorBoundary resetKey={`${addingBooking}-${selectedBooking?.id ?? ""}`}>
-        <Suspense fallback={<span className="sr-only" role="status">Loading…</span>}>
-          {addingBooking && (
-            <BookingDialog
-              trip={trip}
-              people={travelers}
-              cards={cards}
-              api={api}
-              collaborative={collaborative}
-              householdName={householdName}
-              onSaved={() => {
-                setAddingBooking(false);
-                setReloadKey((n) => n + 1);
-              }}
-              onClose={() => setAddingBooking(false)}
-            />
-          )}
-
-          {selectedBooking && (
-            <BookingDetailDialog
-              booking={selectedBooking}
-              people={people}
-              cards={cards}
-              api={api}
-              onPeopleChanged={() => setReloadKey((n) => n + 1)}
-              onSaved={() => {
-                // The dialog holds a snapshot of the booking as it was when the
-                // row was clicked. After an edit that snapshot is wrong, and
-                // re-rendering the detail view from it would show the operator
-                // their old values back. Close and reload instead.
-                setSelectedBooking(null);
-                setReloadKey((n) => n + 1);
-              }}
-              onDeleted={() => {
-                // Same shape as onSaved, for the same reason — except here the
-                // snapshot describes a row that no longer exists at all.
-                setSelectedBooking(null);
-                setReloadKey((n) => n + 1);
-              }}
-              onClose={() => setSelectedBooking(null)}
-            />
-          )}
-        </Suspense>
-      </ChunkErrorBoundary>
+            {selectedBooking && (
+              <BookingDetailDialog
+                booking={selectedBooking}
+                people={people}
+                cards={cards}
+                api={api}
+                onPeopleChanged={() => setReloadKey((n) => n + 1)}
+                onSaved={() => {
+                  // The dialog holds a snapshot of the booking as it was when the
+                  // row was clicked. After an edit that snapshot is wrong, and
+                  // re-rendering the detail view from it would show the operator
+                  // their old values back. Close and reload instead.
+                  setSelectedBooking(null);
+                  setReloadKey((n) => n + 1);
+                }}
+                onDeleted={() => {
+                  // Same shape as onSaved, for the same reason — except here the
+                  // snapshot describes a row that no longer exists at all.
+                  setSelectedBooking(null);
+                  setReloadKey((n) => n + 1);
+                }}
+                onClose={() => setSelectedBooking(null)}
+              />
+            )}
+          </Suspense>
+        </ChunkErrorBoundary>
       </>
     </TripRoleBoundary>
   );

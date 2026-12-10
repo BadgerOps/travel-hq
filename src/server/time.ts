@@ -106,16 +106,11 @@ export function zonedTimestampToUtc(localDateTime: string, timeZone: string): st
   if (!isValidTimezone(timeZone)) {
     throw new RangeError(`${timeZone} is not a recognised IANA timezone`);
   }
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(
-      localDateTime,
-    )
-  ) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(localDateTime)) {
     throw new RangeError(`${localDateTime} is not a local ISO date-time`);
   }
 
-  const completed =
-    localDateTime.length === 16 ? `${localDateTime}:00.000` : localDateTime;
+  const completed = localDateTime.length === 16 ? `${localDateTime}:00.000` : localDateTime;
   const naive = Date.parse(`${completed}Z`);
   if (Number.isNaN(naive)) {
     throw new RangeError(`${localDateTime} is not a parseable local date-time`);
@@ -151,14 +146,16 @@ function offsetAt(instant: number, timeZone: string): number {
   }).formatToParts(new Date(instant));
   const read = (type: string): number =>
     Number(parts.find((part) => part.type === type)?.value ?? "0");
-  return Date.UTC(
-    read("year"),
-    read("month") - 1,
-    read("day"),
-    read("hour") % 24,
-    read("minute"),
-    read("second"),
-  ) - instant;
+  return (
+    Date.UTC(
+      read("year"),
+      read("month") - 1,
+      read("day"),
+      read("hour") % 24,
+      read("minute"),
+      read("second"),
+    ) - instant
+  );
 }
 
 function localDateTimeParts(instant: string, timeZone: string): string {

@@ -21,23 +21,33 @@ const october = { startsOn: "2026-10-21", endsOn: "2026-10-23" };
 
 describe("tripDateFit", () => {
   it("recognises containment, including a trip that matches the range exactly", () => {
-    expect(tripDateFit(trip("Europe", "2026-10-20", "2026-10-30"), october))
-      .toEqual({ fit: "contains", gapDays: 0 });
-    expect(tripDateFit(trip("Exact", "2026-10-21", "2026-10-23"), october))
-      .toEqual({ fit: "contains", gapDays: 0 });
+    expect(tripDateFit(trip("Europe", "2026-10-20", "2026-10-30"), october)).toEqual({
+      fit: "contains",
+      gapDays: 0,
+    });
+    expect(tripDateFit(trip("Exact", "2026-10-21", "2026-10-23"), october)).toEqual({
+      fit: "contains",
+      gapDays: 0,
+    });
   });
 
   it("separates a partial overlap from containment", () => {
     // The trip ends mid-stay: it holds the check-in but not the check-out.
-    expect(tripDateFit(trip("Half", "2026-10-19", "2026-10-22"), october))
-      .toEqual({ fit: "overlaps", gapDays: 0 });
+    expect(tripDateFit(trip("Half", "2026-10-19", "2026-10-22"), october)).toEqual({
+      fit: "overlaps",
+      gapDays: 0,
+    });
   });
 
   it("measures the gap in whole days from the nearest edge, in both directions", () => {
-    expect(tripDateFit(trip("Before", "2026-10-01", "2026-10-19"), october))
-      .toEqual({ fit: "before", gapDays: 2 });
-    expect(tripDateFit(trip("After", "2026-10-30", "2026-11-02"), october))
-      .toEqual({ fit: "after", gapDays: 7 });
+    expect(tripDateFit(trip("Before", "2026-10-01", "2026-10-19"), october)).toEqual({
+      fit: "before",
+      gapDays: 2,
+    });
+    expect(tripDateFit(trip("After", "2026-10-30", "2026-11-02"), october)).toEqual({
+      fit: "after",
+      gapDays: 7,
+    });
   });
 
   it("treats a half-dated trip as undated: containment is a claim about an interval", () => {
@@ -46,10 +56,10 @@ describe("tripDateFit", () => {
   });
 
   it("declines to rank rather than inventing a day the calendar does not contain", () => {
-    expect(tripDateFit(trip("Impossible", "2026-02-30", "2026-03-04"), october).fit)
-      .toBe("undated");
-    expect(tripDateFit(trip("Europe", "2026-10-20", "2026-10-30"), null).fit)
-      .toBe("unknown");
+    expect(tripDateFit(trip("Impossible", "2026-02-30", "2026-03-04"), october).fit).toBe(
+      "undated",
+    );
+    expect(tripDateFit(trip("Europe", "2026-10-20", "2026-10-30"), null).fit).toBe("unknown");
   });
 });
 
@@ -70,12 +80,14 @@ describe("locationWords", () => {
 
 describe("combineRanges", () => {
   it("unions the dated entries and ignores the rest", () => {
-    expect(combineRanges([
-      { startsOn: "2026-10-22", endsOn: "2026-10-24" },
-      null,
-      { startsOn: "2026-10-21", endsOn: "2026-10-21" },
-      undefined,
-    ])).toEqual({ startsOn: "2026-10-21", endsOn: "2026-10-24" });
+    expect(
+      combineRanges([
+        { startsOn: "2026-10-22", endsOn: "2026-10-24" },
+        null,
+        { startsOn: "2026-10-21", endsOn: "2026-10-21" },
+        undefined,
+      ]),
+    ).toEqual({ startsOn: "2026-10-21", endsOn: "2026-10-24" });
     expect(combineRanges([null, undefined])).toBeNull();
   });
 });
@@ -83,40 +95,47 @@ describe("combineRanges", () => {
 describe("scoreTripMatch", () => {
   it("explains itself: every fit carries the reason it ranked where it did", () => {
     const selection = { range: october, locations: ["Amsterdam"] };
-    expect(scoreTripMatch(trip("Europe", "2026-10-20", "2026-10-30", "Amsterdam"), selection).label)
-      .toBe("covers these dates · same destination");
-    expect(scoreTripMatch(trip("Half", "2026-10-19", "2026-10-22"), selection).label)
-      .toBe("dates overlap");
-    expect(scoreTripMatch(trip("Earlier", "2026-10-01", "2026-10-20"), selection).label)
-      .toBe("ends 1 day before");
-    expect(scoreTripMatch(trip("Later", "2026-10-25", "2026-10-28"), selection).label)
-      .toBe("starts 2 days later");
-    expect(scoreTripMatch(trip("Someday", null, null), selection).label)
-      .toBe("no dates");
+    expect(
+      scoreTripMatch(trip("Europe", "2026-10-20", "2026-10-30", "Amsterdam"), selection).label,
+    ).toBe("covers these dates · same destination");
+    expect(scoreTripMatch(trip("Half", "2026-10-19", "2026-10-22"), selection).label).toBe(
+      "dates overlap",
+    );
+    expect(scoreTripMatch(trip("Earlier", "2026-10-01", "2026-10-20"), selection).label).toBe(
+      "ends 1 day before",
+    );
+    expect(scoreTripMatch(trip("Later", "2026-10-25", "2026-10-28"), selection).label).toBe(
+      "starts 2 days later",
+    );
+    expect(scoreTripMatch(trip("Someday", null, null), selection).label).toBe("no dates");
   });
 
   it("matches a destination written at a different zoom level, and only shares a word otherwise", () => {
     const selection = { range: null, locations: ["Stuttgart, Germany"] };
-    expect(scoreTripMatch(trip("A", null, null, "Germany"), selection).locationFit)
-      .toBe("destination");
-    expect(scoreTripMatch(trip("B", null, null, "Munich, Germany"), selection).locationFit)
-      .toBe("destination-word");
-    expect(scoreTripMatch(trip("C", null, null, "Lisbon"), selection).locationFit)
-      .toBe("none");
+    expect(scoreTripMatch(trip("A", null, null, "Germany"), selection).locationFit).toBe(
+      "destination",
+    );
+    expect(scoreTripMatch(trip("B", null, null, "Munich, Germany"), selection).locationFit).toBe(
+      "destination-word",
+    );
+    expect(scoreTripMatch(trip("C", null, null, "Lisbon"), selection).locationFit).toBe("none");
   });
 
   it("falls back to the trip's own name, which is where the place often is", () => {
     const selection = { range: null, locations: ["Silverwood RV Park"] };
     // Plenty of trips are named after the place and never get a destination.
-    expect(scoreTripMatch(trip("Silverwood weekend", null, null), selection).locationFit)
-      .toBe("title-word");
+    expect(scoreTripMatch(trip("Silverwood weekend", null, null), selection).locationFit).toBe(
+      "title-word",
+    );
     // A destination that says something else does not veto the title: it is
     // the weakest signal there is (a quarter of a destination match), so it
     // can only separate trips whose dates already tie.
-    expect(scoreTripMatch(trip("Silverwood weekend", null, null, "Boise"), selection).locationFit)
-      .toBe("title-word");
-    expect(scoreTripMatch(trip("Lisbon weekend", null, null, "Boise"), selection).locationFit)
-      .toBe("none");
+    expect(
+      scoreTripMatch(trip("Silverwood weekend", null, null, "Boise"), selection).locationFit,
+    ).toBe("title-word");
+    expect(scoreTripMatch(trip("Lisbon weekend", null, null, "Boise"), selection).locationFit).toBe(
+      "none",
+    );
   });
 });
 
@@ -169,10 +188,7 @@ describe("rankTrips", () => {
       ],
       selection,
     );
-    expect(ranked.map((entry) => entry.trip.title)).toEqual([
-      "A year away",
-      "Amsterdam someday",
-    ]);
+    expect(ranked.map((entry) => entry.trip.title)).toEqual(["A year away", "Amsterdam someday"]);
   });
 
   it("never orders trips against the day counts their own labels print", () => {

@@ -6,9 +6,13 @@ import { memoryLocation } from "wouter/memory-location";
 import { TripDetail } from "../../../src/client/pages/TripDetail.js";
 
 const TRIP = {
-  id: "t1", title: "Mary & Winter Wedding", destination: "Guerneville, CA",
-  startsOn: "2026-10-09", endsOn: "2026-10-11",
-  status: "planning" as const, notes: null,
+  id: "t1",
+  title: "Mary & Winter Wedding",
+  destination: "Guerneville, CA",
+  startsOn: "2026-10-09",
+  endsOn: "2026-10-11",
+  status: "planning" as const,
+  notes: null,
 };
 const PEOPLE = [{ id: "p1", displayName: "Badger" }];
 const ZERO = { bookedCents: 0, plannedCents: 0, totalCents: 0, draftCount: 0, points: [] };

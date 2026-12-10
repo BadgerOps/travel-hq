@@ -5,7 +5,11 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../../../src/ser
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 
 const owner: HouseholdContext = { householdId: "hh-a", userId: "u-owner", role: "owner" };
-const otherOwner: HouseholdContext = { householdId: "hh-b", userId: "u-other-owner", role: "owner" };
+const otherOwner: HouseholdContext = {
+  householdId: "hh-b",
+  userId: "u-other-owner",
+  role: "owner",
+};
 
 function repo(ctx: HouseholdContext): HouseholdMemberRepo {
   return new HouseholdMemberRepo(env.DB, ctx);
@@ -115,7 +119,12 @@ describe("HouseholdMemberRepo.invite", () => {
       "SELECT id, household_id, user_id, display_name, email FROM person WHERE id = ?",
     )
       .bind(member.personId)
-      .first<{ household_id: string; user_id: string | null; display_name: string; email: string }>();
+      .first<{
+        household_id: string;
+        user_id: string | null;
+        display_name: string;
+        email: string;
+      }>();
     expect(person).toMatchObject({
       household_id: "hh-a",
       // NULL until they sign in: the row is an invitation, not an onboarding.
@@ -145,7 +154,9 @@ describe("HouseholdMemberRepo.invite", () => {
     // rewrite an existing role.
     expect(second.role).toBe("admin");
 
-    expect(await count("SELECT COUNT(*) AS count FROM user WHERE lower(email) = ?", "ada@example.com")).toBe(1);
+    expect(
+      await count("SELECT COUNT(*) AS count FROM user WHERE lower(email) = ?", "ada@example.com"),
+    ).toBe(1);
     expect(
       await count(
         "SELECT COUNT(*) AS count FROM household_member WHERE household_id = ? AND user_id = ?",
@@ -154,7 +165,11 @@ describe("HouseholdMemberRepo.invite", () => {
       ),
     ).toBe(1);
     expect(
-      await count("SELECT COUNT(*) AS count FROM person WHERE household_id = ? AND lower(email) = ?", "hh-a", "ada@example.com"),
+      await count(
+        "SELECT COUNT(*) AS count FROM person WHERE household_id = ? AND lower(email) = ?",
+        "hh-a",
+        "ada@example.com",
+      ),
     ).toBe(1);
   });
 
@@ -164,9 +179,16 @@ describe("HouseholdMemberRepo.invite", () => {
     await addMembership("hh-a", "u-ada", "admin");
 
     const member = await repo(owner).invite({ email: "ADA@example.com", role: "viewer" });
-    expect(member).toMatchObject({ personId: "p-ada", claimed: true, status: "onboarded", role: "admin" });
+    expect(member).toMatchObject({
+      personId: "p-ada",
+      claimed: true,
+      status: "onboarded",
+      role: "admin",
+    });
     // Only the owner's own row and Ada's; no second Ada.
-    expect(await count("SELECT COUNT(*) AS count FROM person WHERE household_id = ?", "hh-a")).toBe(2);
+    expect(await count("SELECT COUNT(*) AS count FROM person WHERE household_id = ?", "hh-a")).toBe(
+      2,
+    );
   });
 
   it("normalizes case and surrounding whitespace in the email", async () => {
@@ -189,7 +211,9 @@ describe("HouseholdMemberRepo.invite", () => {
     await expect(
       repo(owner).invite({ email: "ada@example.com", role: "owner" as never }),
     ).rejects.toThrow(ValidationError);
-    expect(await count("SELECT COUNT(*) AS count FROM user WHERE lower(email) = ?", "ada@example.com")).toBe(0);
+    expect(
+      await count("SELECT COUNT(*) AS count FROM user WHERE lower(email) = ?", "ada@example.com"),
+    ).toBe(0);
   });
 
   it("rejects a malformed email with a message written for the person filling in the form", async () => {
@@ -200,7 +224,9 @@ describe("HouseholdMemberRepo.invite", () => {
       repo(owner).invite({ email: `${"a".repeat(320)}@example.com`, role: "admin" }),
     ).rejects.toThrow(ValidationError);
     // Nothing was written: only the owner's own pre-existing row remains.
-    expect(await count("SELECT COUNT(*) AS count FROM person WHERE household_id = ?", "hh-a")).toBe(1);
+    expect(await count("SELECT COUNT(*) AS count FROM person WHERE household_id = ?", "hh-a")).toBe(
+      1,
+    );
   });
 
   it("is owner-only", async () => {
@@ -212,7 +238,9 @@ describe("HouseholdMemberRepo.invite", () => {
         }),
       ).rejects.toThrow(ForbiddenError);
     }
-    expect(await count("SELECT COUNT(*) AS count FROM household_member WHERE household_id = ?", "hh-a")).toBe(1);
+    expect(
+      await count("SELECT COUNT(*) AS count FROM household_member WHERE household_id = ?", "hh-a"),
+    ).toBe(1);
   });
 
   it("leaves an existing account's membership of another household alone", async () => {

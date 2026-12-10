@@ -64,7 +64,8 @@ export function TripInviteLanding({
       <main className="auth-gate">
         <h2>Trip invite link incomplete</h2>
         <p className="text-muted">
-          This link is missing its code. Open it exactly as it was sent to you, or ask for a new one.
+          This link is missing its code. Open it exactly as it was sent to you, or ask for a new
+          one.
         </p>
       </main>
     );
@@ -110,8 +111,9 @@ export function TripInviteLanding({
     <main className="auth-gate">
       <h2>Join “{preview.tripTitle}”</h2>
       <p>
-        {preview.ownerHouseholdName} invited {householdName ? <strong>{householdName}</strong> : "your household"} to
-        plan this trip together{preview.destination ? ` in ${preview.destination}` : ""}.
+        {preview.ownerHouseholdName} invited{" "}
+        {householdName ? <strong>{householdName}</strong> : "your household"} to plan this trip
+        together{preview.destination ? ` in ${preview.destination}` : ""}.
       </p>
       <p className="text-muted">
         {preview.role === "contributor"
@@ -121,7 +123,12 @@ export function TripInviteLanding({
         people and other trips are never shared.
       </p>
       <p style={{ display: "flex", gap: 10 }}>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void accept()}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => void accept()}
+        >
           Accept for {householdName ?? "my household"}
         </button>
         <button

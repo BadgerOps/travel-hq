@@ -14,12 +14,8 @@ describe("Cards & Points Optimizer Coming Soon route", () => {
     );
 
     expect(await screen.findByText("Coming soon", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Cards & Points Optimizer" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /Back to Trips/ }),
-    ).toHaveAttribute("href", "/trips");
+    expect(screen.getByRole("heading", { name: "Cards & Points Optimizer" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Back to Trips/ })).toHaveAttribute("href", "/trips");
     expect(screen.getByText("Credit card perks & expiring credits")).toBeInTheDocument();
     expect(screen.getByText("Points, miles & cents-per-point math")).toBeInTheDocument();
   });

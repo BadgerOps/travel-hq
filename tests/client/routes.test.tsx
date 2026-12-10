@@ -16,6 +16,10 @@ beforeEach(() => {
   );
 });
 
+function Boom(): never {
+  throw new Error("Failed to fetch dynamically imported module");
+}
+
 function renderAt(path: string) {
   const { hook, history } = memoryLocation({ path, record: true });
   render(
@@ -81,9 +85,6 @@ describe("routes", () => {
   it("shows a reload prompt when a lazy chunk fails to load and resets on route change", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const onReload = vi.fn();
-    function Boom(): never {
-      throw new Error("Failed to fetch dynamically imported module");
-    }
 
     try {
       const { rerender } = render(
