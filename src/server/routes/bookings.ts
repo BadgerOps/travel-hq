@@ -11,7 +11,7 @@ import {
 import { MAX_CANCELLATION_TERMS_CHARS } from "../repos/validation.js";
 import type { UpdateBookingInput } from "../repos/booking.js";
 import { InboundEmailRepo } from "../repos/inbound-email.js";
-import { ForbiddenError, NotFoundError } from "../repos/base.js";
+import { ForbiddenError, NotFoundError, householdRoleOf } from "../repos/base.js";
 import { BOOKING_KINDS } from "../schemas/booking-kinds.js";
 import { isValidInstant, isValidTimezone } from "../time.js";
 import { parseMime } from "../ingest/mime.js";
@@ -150,8 +150,8 @@ export type BookingSourceArtifact = {
 
 bookings.get("/:bookingId/artifact", async (c) => {
   const identity = c.get("identity");
-  if (identity.role === "viewer") {
-    throw new ForbiddenError("Viewers may not access source email artifacts");
+  if (householdRoleOf(identity) === "viewer" || Boolean(identity.tripRole)) {
+    throw new ForbiddenError("Viewers and trip guests may not access source email artifacts");
   }
   const booking = await new BookingRepo(
     c.get("db"),

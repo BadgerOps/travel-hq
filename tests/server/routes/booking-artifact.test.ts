@@ -136,4 +136,79 @@ describe("booking source artifact route", () => {
       `/api/bookings/${foreignBooking.id}/artifact`,
     )).status).toBe(404);
   });
+
+  it("blocks an invited trip editor from reading booking artifacts and strips sourceInboundEmailId while allowing household owner and admin", async () => {
+    const trip = await new TripRepo(env.DB, owner).create({ title: "Glacier" });
+    const email = await InboundEmailRepo.forIngest(env.DB, "hh-a", ring).create({
+      from: "reservations@glacier.example",
+      to: "trips@example.com",
+      subject: "Glacier Lodge Confirmation",
+      raw: [
+        "From: Glacier Lodge <reservations@glacier.example>",
+        "To: trips@example.com",
+        "Subject: Glacier Lodge Confirmation",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        "Confirmation details: INERT_EMAIL_MARKER",
+      ].join("\r\n"),
+    });
+    const booking = await new BookingRepo(env.DB, owner, ring).create({
+      tripId: trip.id,
+      sourceInboundEmailId: email.id,
+      kind: "lodging",
+      title: "Glacier Lodge",
+      details: { propertyName: "Glacier Lodge" },
+    });
+
+    const admin: Identity = {
+      userId: "admin-a",
+      email: "admin@example.com",
+      householdId: "hh-a",
+      role: "admin",
+    };
+    const tripEditor: Identity = {
+      userId: "guest-editor",
+      email: "guest-editor@example.com",
+      householdId: "hh-a",
+      role: "viewer",
+    };
+    const now = new Date().toISOString();
+    await seedMembers(env.DB, [admin, tripEditor]);
+    await env.DB.prepare(
+      `INSERT INTO trip_member (trip_id, user_id, role, invited_by_user_id, created_at)
+       VALUES (?, ?, 'editor', ?, ?)`,
+    ).bind(trip.id, tripEditor.userId, owner.userId, now).run();
+
+    // Control check: trip editor cannot access household inbound emails directly.
+    const controlRes = await request(tripEditor, "/api/inbound-emails");
+    expect(controlRes.status).toBe(403);
+
+    // Regression check: trip editor must also be blocked from booking source artifacts.
+    const artifactRes = await request(tripEditor, `/api/bookings/${booking.id}/artifact`);
+    expect(artifactRes.status).toBe(403);
+    expect(await artifactRes.text()).not.toContain("INERT_EMAIL_MARKER");
+
+    // Trip editor must not learn sourceInboundEmailId from booking reads.
+    const listRes = await request(tripEditor, `/api/trips/${trip.id}/bookings`);
+    expect(listRes.status).toBe(200);
+    const guestBookings = (await listRes.json()) as Array<{ id: string; sourceInboundEmailId: string | null }>;
+    expect(guestBookings.find((b) => b.id === booking.id)?.sourceInboundEmailId).toBeNull();
+
+    // Household owner and admin keep full access to both sourceInboundEmailId and the artifact.
+    for (const writer of [owner, admin]) {
+      const writerListRes = await request(writer, `/api/trips/${trip.id}/bookings`);
+      expect(writerListRes.status).toBe(200);
+      const writerBookings = (await writerListRes.json()) as Array<{ id: string; sourceInboundEmailId: string | null }>;
+      expect(writerBookings.find((b) => b.id === booking.id)?.sourceInboundEmailId).toBe(email.id);
+
+      const writerArtifactRes = await request(writer, `/api/bookings/${booking.id}/artifact`);
+      expect(writerArtifactRes.status).toBe(200);
+      expect(await writerArtifactRes.json()).toMatchObject({
+        artifact: {
+          inboundEmailId: email.id,
+          textBody: "Confirmation details: INERT_EMAIL_MARKER",
+        },
+      });
+    }
+  });
 });

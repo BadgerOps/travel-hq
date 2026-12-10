@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+- **Restrict booking source email artifacts to household writers.**
+  `GET /api/bookings/:bookingId/artifact` now checks the caller's real
+  household role (`householdRoleOf`) and rejects household viewers and
+  invited trip guests (including trip editors) with `403`. `BookingRepo`
+  redacts `sourceInboundEmailId` for non-household-writers, `InboundEmailRepo.findById`
+  enforces the same household-writer gate in depth, and `BookingDetailDialog`
+  hides the source artifact section and skips fetching for household viewers
+  and manual bookings.
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**
