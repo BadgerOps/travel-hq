@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+- **Batch `GET /api/trip-summaries` endpoint for `Home` and `Trips`.** Loading
+  the dashboard and Trips list previously waited for `GET /api/trips` and then
+  fired one `GET /api/trips/:id/bookings` request per non-cancelled trip,
+  running three D1 queries and decrypting every confirmation number per trip.
+  Both pages now fetch `GET /api/trip-summaries` alongside `GET /api/people` in
+  one round trip, returning lightweight `BookingSummary` rows via chunked D1
+  queries with zero confirmation decryptions while preserving household
+  tenancy, `trip_member` viewer scoping, and cross-household sharing rules.
 - **The multi-household screens now look like the approved Nocturne mockup**
   (`docs/design/multi-tenant-features-mockup.html`). This is a UI-only
   change: no endpoint, payload or permission changed. The **Decision board**

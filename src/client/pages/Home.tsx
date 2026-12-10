@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api as defaultApi } from "../api/client.js";
 import { useCanWrite } from "../api/identity.js";
-import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
+import type { BookingSummary, ItineraryDay, Person, Trip } from "../api/types.js";
 import {
   compareTrips,
   daysUntil,
@@ -77,7 +77,7 @@ export function Home({
   const radarLocked = isFeatureLocked(billing, "cancellation_radar");
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
-  const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, Booking[]>>({});
+  const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, BookingSummary[]>>({});
   const [days, setDays] = useState<ItineraryDay[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,38 +95,27 @@ export function Home({
     let cancelled = false;
     (async () => {
       try {
-        const [t, p] = await Promise.all([api.trips.list(), api.people.list()]);
+        const [{ trips: t, bookingsByTrip: b }, p] = await Promise.all([
+          api.trips.summaries(),
+          api.people.list(),
+        ]);
         if (cancelled) return;
         setTrips(t);
         setPeople(p);
+        setBookingsByTrip(b);
 
         const dashboard = t.filter((trip) => resolveTripState(trip, today) !== "cancelled");
         const current = dashboard.find((trip) => resolveTripState(trip, today) === "active");
 
-        // Every visible trip's flat bookings list in parallel (small N):
-        // it feeds each card's day-by-day teaser and "n booked · m to go"
-        // count, and the idle hero's chips. A failed fetch degrades that one
-        // trip to a card without a teaser instead of erroring the page.
-        const perTrip = Promise.all(
-          dashboard.map(async (trip) => {
-            try {
-              return [trip.id, await api.trips.bookings(trip.id)] as const;
-            } catch {
-              return [trip.id, [] as Booking[]] as const;
-            }
-          }),
-        );
         // The itinerary is a separate call for a separate purpose: it is
         // day-grouped in each booking's own timezone and drives the active
-        // hero's "next up" — the flat list above must not be scoped to today.
-        const itinerary = current
-          ? api.trips.itinerary(current.id).catch(() => [] as ItineraryDay[])
-          : Promise.resolve([] as ItineraryDay[]);
-
-        const [pairs, d] = await Promise.all([perTrip, itinerary]);
-        if (cancelled) return;
-        setBookingsByTrip(Object.fromEntries(pairs));
-        setDays(d);
+        // hero's "next up" — fetched only when a trip is active today.
+        if (current) {
+          const d = await api.trips.itinerary(current.id).catch(() => [] as ItineraryDay[]);
+          if (!cancelled) setDays(d);
+        } else {
+          setDays([]);
+        }
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       }

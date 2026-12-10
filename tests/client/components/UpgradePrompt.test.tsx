@@ -74,7 +74,11 @@ describe("UpgradePrompt and inline Freemium gating", () => {
 
   it("shows the active trip cap prompt on Trips when Free Starter is at 1/1 trips", async () => {
     const api = {
-      trips: { list: vi.fn(async () => []), bookings: vi.fn(async () => []) },
+      trips: {
+        list: vi.fn(async () => []),
+        summaries: vi.fn(async () => ({ trips: [], bookingsByTrip: {} })),
+        bookings: vi.fn(async () => []),
+      },
       people: { list: vi.fn(async () => []) },
       imports: { pending: vi.fn(async () => []) },
       billing: { get: vi.fn(async () => freeSummary({ activeTripCount: 1, activeTripLimit: 1 })) },

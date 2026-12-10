@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Plus } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
-import type { Booking, Person, Trip } from "../api/types.js";
-import { compareTrips, resolveTripState } from "../lib/dates.js";
+import type { BookingSummary, Person, Trip } from "../api/types.js";
+import { compareTrips } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { TripCard } from "../home/TripCard.js";
 import { TripForm } from "../components/TripForm.js";
@@ -20,7 +20,7 @@ export function Trips({
 }) {
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
-  const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, Booking[]>>({});
+  const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, BookingSummary[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -36,27 +36,14 @@ export function Trips({
     let cancelled = false;
     (async () => {
       try {
-        const [t, p] = await Promise.all([api.trips.list(), api.people.list()]);
+        const [{ trips: t, bookingsByTrip: b }, p] = await Promise.all([
+          api.trips.summaries(),
+          api.people.list(),
+        ]);
         if (cancelled) return;
         setTrips(t);
         setPeople(p);
-
-        // Each visible trip's bookings feed its card's day-by-day teaser and
-        // booked count. Cancelled trips render badge-only cards, so they are
-        // not worth a request; a failed fetch degrades that one trip to a
-        // card without a teaser rather than erroring the page.
-        const pairs = await Promise.all(
-          t
-            .filter((trip) => resolveTripState(trip, today) !== "cancelled")
-            .map(async (trip) => {
-              try {
-                return [trip.id, await api.trips.bookings(trip.id)] as const;
-              } catch {
-                return [trip.id, [] as Booking[]] as const;
-              }
-            }),
-        );
-        if (!cancelled) setBookingsByTrip(Object.fromEntries(pairs));
+        setBookingsByTrip(b);
       } catch (err) {
         // Same rule as every other fetching component in this app: no silent
         // "Loading…" forever, and no unhandled rejection.
@@ -66,7 +53,7 @@ export function Trips({
     return () => {
       cancelled = true;
     };
-  }, [api, today]);
+  }, [api]);
 
   // The shared state-aware comparator (lib/dates.ts), same as the Home grid:
   // active, then upcoming soonest-first, then past/complete most-recent-first,

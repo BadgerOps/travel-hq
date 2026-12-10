@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import type { Booking, Person, Trip } from "../api/types.js";
+import type { BookingSummary, Person, Trip } from "../api/types.js";
 import { daysUntil, formatDateRange } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
 
@@ -27,7 +27,7 @@ export function IdleTripHero({
   trip: Trip;
   today: string;
   people?: Pick<Person, "id" | "displayName">[];
-  bookings?: Booking[];
+  bookings?: BookingSummary[];
 }) {
   const travelerIds = new Set(bookings.flatMap((b) => b.personIds));
   const travelers = people.filter((p) => travelerIds.has(p.id));

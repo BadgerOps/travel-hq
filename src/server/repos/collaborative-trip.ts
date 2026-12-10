@@ -17,6 +17,8 @@ import { householdCipher } from "./household-key.js";
 import { tripCipher } from "./trip-key.js";
 import type { Trip, TripRow } from "./trip.js";
 import { toTrip } from "./trip.js";
+import type { BookingSummary, BookingSummaryRow } from "./booking.js";
+import { toBookingSummary } from "./booking.js";
 
 /**
  * Cross-tenant trip collaboration (issue #96).
@@ -266,6 +268,64 @@ export class CollaborativeTripRepo extends TenantRepo {
     );
     const viewerName = await this.householdName(this.ctx.householdId);
     return rows.map((row) => this.toSharedTrip(row, viewerName));
+  }
+
+  /**
+   * Batch lightweight booking summaries for trips shared with the caller's
+   * household. Enforces REAL_MEMBER_SQL and cross-household visibility so a
+   * collaborator sees only its own bookings and explicitly shared bookings,
+   * never private rows or another household's personIds.
+   */
+  async sharedTripBookingSummaries(tripIds: string[]): Promise<Record<string, BookingSummary[]>> {
+    const uniqueTripIds = [...new Set(tripIds)];
+    const byTrip: Record<string, BookingSummary[]> = {};
+    for (const id of uniqueTripIds) byTrip[id] = [];
+    if (uniqueTripIds.length === 0) return byTrip;
+
+    const batchSize = 90;
+    for (let offset = 0; offset < uniqueTripIds.length; offset += batchSize) {
+      const batch = uniqueTripIds.slice(offset, offset + batchSize);
+      const placeholders = batch.map(() => "?").join(", ");
+      const rows = await this.unscoped<BookingSummaryRow>(
+        "cross-household booking summaries: pinned to trips joined by the caller's own household, and to rows it owns or that were explicitly shared",
+        `SELECT b.id,
+                b.trip_id,
+                b.title,
+                b.status,
+                b.starts_at,
+                b.starts_at_tz,
+                b.ends_at,
+                b.cancel_by,
+                b.cancel_by_tz,
+                b.refundability,
+                b.household_id,
+                b.owner_household_id,
+                json_extract(b.details, '$.checkInDate') AS check_in_date,
+                json_extract(b.details, '$.checkOutDate') AS check_out_date
+           FROM booking b
+           JOIN trip_collaborator_household c
+             ON c.trip_id = b.trip_id AND c.household_id = ?
+          WHERE b.household_id <> c.household_id
+            AND b.status != 'cancelled'
+            AND (b.owner_household_id = c.household_id OR b.visibility = 'shared')
+            AND ${REAL_MEMBER_SQL}
+            AND b.trip_id IN (${placeholders})
+          ORDER BY b.starts_at IS NULL, b.starts_at`,
+        this.ctx.householdId,
+        this.ctx.userId,
+        ...batch,
+      );
+
+      for (const row of rows) {
+        const owned = (row.owner_household_id ?? row.household_id) === this.ctx.householdId;
+        const summary = toBookingSummary(row, owned, []);
+        const list = byTrip[row.trip_id];
+        if (list) list.push(summary);
+        else byTrip[row.trip_id] = [summary];
+      }
+    }
+
+    return byTrip;
   }
 
   /** One shared trip, as GET /api/trips/:id answers it for a collaborator. */

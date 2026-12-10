@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { MapPin } from "@phosphor-icons/react";
-import type { Booking, Person, Trip } from "../api/types.js";
+import type { BookingSummary, Person, Trip } from "../api/types.js";
 import { formatDateRange, formatDayLabel, resolveTripState, tripStateBadge } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
 import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
@@ -11,18 +11,18 @@ import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
  * the flat bookings list to work from (fetching every trip's itinerary would
  * double the dashboard's request count), so it re-derives the local date here.
  */
-function localDateOf(b: Booking): string | null {
+function localDateOf(b: BookingSummary): string | null {
   if (!b.startsAt) return null;
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: b.startsAtTz ?? "UTC",
   }).format(new Date(b.startsAt));
 }
 
-type TeaserRow = { date: string; bookings: Booking[] };
+type TeaserRow = { date: string; bookings: BookingSummary[] };
 
 /** First three calendar days that have dated bookings, ascending. */
-function teaserRows(bookings: Booking[]): TeaserRow[] {
-  const byDate = new Map<string, Booking[]>();
+function teaserRows(bookings: BookingSummary[]): TeaserRow[] {
+  const byDate = new Map<string, BookingSummary[]>();
   for (const b of bookings) {
     if (b.status === "cancelled") continue;
     const date = localDateOf(b);
@@ -47,7 +47,7 @@ export function TripCard({
   today,
 }: {
   trip: Trip;
-  bookings: Booking[];
+  bookings: BookingSummary[];
   people: Pick<Person, "id" | "displayName">[];
   today: string;
 }) {

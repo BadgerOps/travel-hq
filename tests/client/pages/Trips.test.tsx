@@ -40,10 +40,11 @@ const BOOKING = {
   personIds: ["p1"],
 };
 
-function makeApi(trips = [TRIP]) {
+function makeApi(trips = [TRIP], bookingsByTrip: Record<string, unknown[]> = {}) {
   return {
     trips: {
       list: vi.fn(async () => trips),
+      summaries: vi.fn(async () => ({ trips, bookingsByTrip })),
       bookings: vi.fn(async () => [] as unknown[]),
       create: vi.fn(async () => ({ ...TRIP, id: "t2", title: "Kauai" })),
       addTraveler: vi.fn(async () => undefined),
@@ -70,7 +71,8 @@ describe("Trips", () => {
   it("lists trips", async () => {
     const api = renderTrips();
     expect(await screen.findByText("Mary & Winter Wedding")).toBeInTheDocument();
-    expect(api.trips.list).toHaveBeenCalledTimes(1);
+    expect(api.trips.summaries).toHaveBeenCalledTimes(1);
+    expect(api.trips.bookings).not.toHaveBeenCalled();
   });
 
   it("renders photo cards with the fallback cover art", async () => {
@@ -81,12 +83,12 @@ describe("Trips", () => {
     expect(card.querySelector("img")).toBeNull();
   });
 
-  it("fetches each trip's bookings and renders the day teaser with chips", async () => {
-    const api = makeApi();
-    api.trips.bookings = vi.fn(async () => [BOOKING]);
+  it("loads trip summaries in one request and renders the day teaser with chips", async () => {
+    const api = makeApi([TRIP], { t1: [BOOKING] });
     renderTrips(api);
     await screen.findByText("Mary & Winter Wedding");
-    expect(api.trips.bookings).toHaveBeenCalledWith("t1");
+    expect(api.trips.summaries).toHaveBeenCalledTimes(1);
+    expect(api.trips.bookings).not.toHaveBeenCalled();
     // 15:00Z is 9:00 AM Fri Oct 9 in Boise — the teaser's day gutter.
     expect(await screen.findByText("Fri 9")).toBeInTheDocument();
     expect(screen.getByText("DL 2214 BOI → STS")).toBeInTheDocument();
@@ -94,11 +96,8 @@ describe("Trips", () => {
     expect(screen.getByTitle("Badger")).toBeInTheDocument();
   });
 
-  it("still renders cards when a bookings fetch fails", async () => {
-    const api = makeApi();
-    api.trips.bookings = vi.fn(async () => {
-      throw new Error("500");
-    });
+  it("still renders cards when a trip has no bookings summary entry", async () => {
+    const api = makeApi([TRIP], {});
     renderTrips(api);
     expect(await screen.findByText("Mary & Winter Wedding")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -141,7 +140,7 @@ describe("Trips", () => {
 
   it("reports a failed load rather than spinning forever", async () => {
     const api = makeApi();
-    api.trips.list = vi.fn(async () => {
+    api.trips.summaries = vi.fn(async () => {
       throw new Error("500");
     });
     renderTrips(api);

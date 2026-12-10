@@ -17,7 +17,7 @@ import { isJsonAction } from "./routes/request.js";
 import type { GoogleDeps } from "./oidc/google.js";
 import { people } from "./routes/people.js";
 import { household } from "./routes/household.js";
-import { trips } from "./routes/trips.js";
+import { trips, tripSummaries } from "./routes/trips.js";
 import { itinerary } from "./routes/itinerary.js";
 import { bookings } from "./routes/bookings.js";
 import { checklist } from "./routes/checklist.js";
@@ -495,6 +495,7 @@ export function createApp(overrides: AppOverrides = {}) {
   // is owner-only inside HouseholdMemberRepo. See routes/household.ts.
   app.route("/api/household", household);
   app.route("/api/trips", trips);
+  app.route("/api/trip-summaries", tripSummaries);
   app.route("/api/trips", decisions);
   // Cross-household collaboration (#96): management under the trip (behind
   // authorizeTrip above), redemption at the household level.

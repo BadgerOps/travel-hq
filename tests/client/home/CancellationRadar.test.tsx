@@ -168,6 +168,7 @@ describe("Home — free-cancellation radar", () => {
     const api = {
       trips: {
         list: vi.fn(async () => [TRIP]),
+        summaries: vi.fn(async () => ({ trips: [TRIP], bookingsByTrip: { t1: [booking()] } })),
         bookings: vi.fn(async () => [booking()]),
         itinerary: vi.fn(async () => []),
         revealConfirmation: vi.fn(),
