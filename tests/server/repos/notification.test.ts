@@ -9,6 +9,7 @@ import {
   reminderSendAt,
   resolveSubscription,
 } from "../../../src/server/repos/notification.js";
+import { NotificationDigestRepo } from "../../../src/server/repos/notification-digest.js";
 import { NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 
@@ -35,6 +36,7 @@ beforeEach(async () => {
     "booking_person",
     "trip_person",
     "trip_member",
+    "trip_collaborator_household",
     "booking",
     "person",
     "trip",
@@ -935,5 +937,142 @@ describe("digestSendInstant", () => {
     expect(digestSendInstant("2026-03-08", "02:30", "America/Boise")).toBeNull();
     expect(digestSendInstant("2026-08-02", "8am", "America/Boise")).toBeNull();
     expect(digestSendInstant("2026-08-02", "08:00", "Mars/Olympus")).toBeNull();
+  });
+});
+
+describe("idx_booking_starts_at_active partial index", () => {
+  interface CapturedQuery {
+    sql: string;
+    params: unknown[];
+  }
+
+  /**
+   * Wraps env.DB to capture the exact SQL and bound parameters prepared by a
+   * repository method so EXPLAIN QUERY PLAN always tests the live query rather
+   * than a hand-copied duplicate that could drift.
+   */
+  function capturePreparedQueries(db: D1Database): {
+    spyDb: D1Database;
+    queries: CapturedQuery[];
+  } {
+    const queries: CapturedQuery[] = [];
+    const spyDb = {
+      prepare(sql: string) {
+        const stmt = db.prepare(sql);
+        const entry: CapturedQuery = { sql, params: [] };
+        queries.push(entry);
+        return {
+          bind(...values: unknown[]) {
+            entry.params = values;
+            return stmt.bind(...values);
+          },
+          all: stmt.all.bind(stmt),
+          first: stmt.first.bind(stmt),
+          raw: stmt.raw.bind(stmt),
+          run: stmt.run.bind(stmt),
+        };
+      },
+      batch: db.batch.bind(db),
+      exec: db.exec.bind(db),
+      dump: db.dump.bind(db),
+      withSession: db.withSession?.bind(db),
+    } as unknown as D1Database;
+    return { spyDb, queries };
+  }
+
+  async function explainPlan(query: CapturedQuery): Promise<string[]> {
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+      .bind(...query.params)
+      .all<{ detail: string }>();
+    return results.map((row) => row.detail);
+  }
+
+  it("plans both NotificationRepo.findDueReminders and NotificationDigestRepo.findEntries with idx_booking_starts_at_active", async () => {
+    const reminderCapture = capturePreparedQueries(env.DB);
+    await NotificationRepo.findDueReminders(
+      reminderCapture.spyDb,
+      new Date("2026-08-02T14:00:00Z"),
+      new Date("2026-08-02T14:05:00Z"),
+    );
+    expect(reminderCapture.queries).toHaveLength(1);
+    const reminderPlan = await explainPlan(reminderCapture.queries[0]!);
+    expect(
+      reminderPlan.some((d) => d.includes("SEARCH b USING INDEX idx_booking_starts_at_active")),
+    ).toBe(true);
+    expect(reminderPlan.some((d) => /\bSCAN b\b/.test(d))).toBe(false);
+
+    const digestCapture = capturePreparedQueries(env.DB);
+    await NotificationDigestRepo.findEntries(
+      digestCapture.spyDb,
+      "u-ava",
+      new Date("2026-08-02T00:00:00Z"),
+      new Date("2026-08-03T00:00:00Z"),
+    );
+    expect(digestCapture.queries).toHaveLength(1);
+    const digestPlan = await explainPlan(digestCapture.queries[0]!);
+    expect(
+      digestPlan.some((d) => d.includes("SEARCH b USING INDEX idx_booking_starts_at_active")),
+    ).toBe(true);
+    expect(digestPlan.some((d) => /\bSCAN b\b/.test(d))).toBe(false);
+    expect(digestPlan.some((d) => d.includes("USE TEMP B-TREE FOR ORDER BY"))).toBe(false);
+  });
+
+  it("excludes cancelled, undated, and collaborator-owned bookings while ordering active bookings by (starts_at, id)", async () => {
+    const now = "2026-07-01T00:00:00.000Z";
+    // Remove default fixture booking b1 so the test controls the exact result set.
+    await env.DB.prepare("DELETE FROM booking WHERE id = ?").bind("b1").run();
+
+    // Subscribe Ava to trip t1 so every eligible booking on t1 is included.
+    await new NotificationRepo(env.DB, ctxAva).subscribeToTrip("t1");
+
+    // Allow hh-b to collaborate on t1 so we can insert a collaborator-owned booking.
+    await env.DB.prepare(
+      `INSERT INTO trip_collaborator_household (trip_id, household_id, role, invited_by_user_id, created_at)
+       VALUES (?, ?, 'contributor', ?, ?)`,
+    )
+      .bind("t1", "hh-b", "u-ava", now)
+      .run();
+
+    // Active bookings inserted out of (starts_at, id) order to verify deterministic ordering.
+    await insertBooking("b-tie-b", "hh-a", "t1", "Tie B", "2026-08-02T15:02:00Z", "Asia/Tokyo");
+    await insertBooking("b-tie-a", "hh-a", "t1", "Tie A", "2026-08-02T15:02:00Z", "Asia/Tokyo");
+    await insertBooking("b-early", "hh-a", "t1", "Early", "2026-08-02T15:01:00Z", "Asia/Tokyo");
+    await insertBooking("b-late", "hh-a", "t1", "Late", "2026-08-02T15:03:00Z", "Asia/Tokyo");
+
+    // Excluded: cancelled booking inside the window.
+    await env.DB.prepare(
+      `INSERT INTO booking (id,household_id,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
+       VALUES ('b-cancelled','hh-a','t1','flight','Cancelled','Narita','2026-08-02T15:02:00Z','Asia/Tokyo','cancelled',?)`,
+    )
+      .bind(now)
+      .run();
+
+    // Excluded: undated booking (starts_at IS NULL).
+    await insertBooking("b-undated", "hh-a", "t1", "Undated", null, null);
+
+    // Excluded: collaborator-owned booking (owner_household_id != household_id), even when shared.
+    await env.DB.prepare(
+      `INSERT INTO booking (id,household_id,owner_household_id,visibility,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
+       VALUES ('b-collab','hh-a','hh-b','shared','t1','flight','Collab','Narita','2026-08-02T15:02:00Z','Asia/Tokyo','booked',?)`,
+    )
+      .bind(now)
+      .run();
+
+    const expectedOrder = ["b-early", "b-tie-a", "b-tie-b", "b-late"];
+
+    const reminders = await NotificationRepo.findDueReminders(
+      env.DB,
+      new Date("2026-08-02T14:00:00Z"),
+      new Date("2026-08-02T14:05:00Z"),
+    );
+    expect(reminders.map((r) => r.bookingId)).toEqual(expectedOrder);
+
+    const digestEntries = await NotificationDigestRepo.findEntries(
+      env.DB,
+      "u-ava",
+      new Date("2026-08-02T15:00:00Z"),
+      new Date("2026-08-02T16:00:00Z"),
+    );
+    expect(digestEntries.map((e) => e.bookingId)).toEqual(expectedOrder);
   });
 });
