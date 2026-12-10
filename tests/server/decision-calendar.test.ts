@@ -3,10 +3,7 @@ import { log } from "../../src/server/logging.js";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { DecisionRepo } from "../../src/server/repos/decision.js";
-import {
-  CalendarFeedRepo,
-  hashFeedToken,
-} from "../../src/server/repos/calendar-feed.js";
+import { CalendarFeedRepo, hashFeedToken } from "../../src/server/repos/calendar-feed.js";
 import { BookingRepo } from "../../src/server/repos/booking.js";
 import { RollupRepo } from "../../src/server/repos/rollup.js";
 import { CardRepo } from "../../src/server/repos/card.js";
@@ -41,9 +38,7 @@ beforeEach(async () => {
       .bind(id, email, "2026-01-01")
       .run();
   for (const h of ["d-h", "other"])
-    await env.DB.prepare(
-      "INSERT INTO household(id,name,created_at) VALUES(?,?,?)",
-    )
+    await env.DB.prepare("INSERT INTO household(id,name,created_at) VALUES(?,?,?)")
       .bind(h, h, "2026-01-01")
       .run();
   await env.DB.prepare(
@@ -66,12 +61,8 @@ async function options() {
 describe("decision isolation and promotion", () => {
   it("excludes options from rollup and bookings; chooses and reopens atomically", async () => {
     const { r, g, a } = await options();
-    expect((await new RollupRepo(env.DB, ctx).forTrip("d-t")).totalCents).toBe(
-      0,
-    );
-    expect(
-      await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t"),
-    ).toHaveLength(0);
+    expect((await new RollupRepo(env.DB, ctx).forTrip("d-t")).totalCents).toBe(0);
+    expect(await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t")).toHaveLength(0);
     await r.chooseOption("d-t", g.id, a.id);
     expect(
       (await r.list("d-t"))
@@ -79,14 +70,10 @@ describe("decision isolation and promotion", () => {
         .options.map((o) => o.status)
         .sort(),
     ).toEqual(["archived", "chosen"]);
-    expect((await new RollupRepo(env.DB, ctx).forTrip("d-t")).totalCents).toBe(
-      25000,
-    );
+    expect((await new RollupRepo(env.DB, ctx).forTrip("d-t")).totalCents).toBe(25000);
     await expect(r.chooseOption("d-t", g.id, a.id)).rejects.toThrow();
     await r.reopenGroup("d-t", g.id);
-    expect((await new RollupRepo(env.DB, ctx).forTrip("d-t")).totalCents).toBe(
-      0,
-    );
+    expect((await new RollupRepo(env.DB, ctx).forTrip("d-t")).totalCents).toBe(0);
     expect(
       (await r.list("d-t"))
         .find((group) => group.id === g.id)!
@@ -100,9 +87,7 @@ describe("decision isolation and promotion", () => {
       r.chooseOption("d-t", g.id, b.id),
     ]);
     expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
-    expect(
-      await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t"),
-    ).toHaveLength(1);
+    expect(await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t")).toHaveLength(1);
   });
   it("rolls back an entire promotion if a later statement fails", async () => {
     const { r, g, a } = await options();
@@ -110,12 +95,8 @@ describe("decision isolation and promotion", () => {
       "CREATE TRIGGER fail_decision BEFORE UPDATE ON decision_group BEGIN SELECT RAISE(ABORT, 'injected'); END",
     );
     await expect(r.chooseOption("d-t", g.id, a.id)).rejects.toThrow();
-    expect(
-      await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t"),
-    ).toHaveLength(0);
-    expect(
-      (await r.list("d-t")).find((group) => group.id === g.id)!.status,
-    ).toBe("open");
+    expect(await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t")).toHaveLength(0);
+    expect((await r.list("d-t")).find((group) => group.id === g.id)!.status).toBe("open");
   });
   it("blocks cross-tenant options, votes, and wrong-parent writes", async () => {
     const { r, g, a } = await options();
@@ -187,12 +168,7 @@ describe("decision validation and editing", () => {
   it("updates and deletes options and groups without touching bookings", async () => {
     const { r, g, a, b } = await options();
     await r.updateGroup("d-t", g.id, "Hotels");
-    await r.saveOption(
-      "d-t",
-      g.id,
-      { title: "Revised", cost_cents: 123 },
-      a.id,
-    );
+    await r.saveOption("d-t", g.id, { title: "Revised", cost_cents: 123 }, a.id);
     await r.deleteOption("d-t", g.id, b.id);
     const group = (await r.list("d-t")).find((row) => row.id === g.id)!;
     expect(group.title).toBe("Hotels");
@@ -225,12 +201,219 @@ describe("decision validation and editing", () => {
       "CREATE TRIGGER fail_decision BEFORE DELETE ON booking BEGIN SELECT RAISE(ABORT, 'injected'); END",
     );
     await expect(r.reopenGroup("d-t", g.id)).rejects.toThrow();
-    expect((await r.list("d-t")).find((row) => row.id === g.id)!.status).toBe(
-      "decided",
-    );
-    expect(
-      await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t"),
-    ).toHaveLength(1);
+    expect((await r.list("d-t")).find((row) => row.id === g.id)!.status).toBe("decided");
+    expect(await new BookingRepo(env.DB, ctx, ring).listByTrip("d-t")).toHaveLength(1);
+  });
+});
+
+describe("decision list batching and visibility", () => {
+  it("runs a constant number of D1 queries across roles as groups and options scale", async () => {
+    await env.DB.prepare(
+      "INSERT INTO trip_member(trip_id,user_id,role,invited_by_user_id,created_at) VALUES('d-t','d-v','viewer','d-u','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO trip_collaborator_household(trip_id,household_id,role,invited_by_user_id,created_at) VALUES('d-t','other','viewer','d-u','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO user(id,email,created_at) VALUES('d-c','collab@example.com','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO household_member(household_id,user_id,role) VALUES('other','d-c','viewer')",
+    ).run();
+
+    const writer = new DecisionRepo(env.DB, ctx);
+    const householdViewer = new DecisionRepo(env.DB, {
+      ...ctx,
+      userId: "d-v",
+      role: "viewer",
+    });
+    const tripGuestEditor = new DecisionRepo(env.DB, {
+      ...ctx,
+      userId: "d-v",
+      role: "admin",
+      tripRole: "editor",
+      householdRole: "viewer",
+    });
+    const collabViewer = new DecisionRepo(env.DB, {
+      householdId: "d-h",
+      userId: "d-c",
+      role: "viewer",
+      householdRole: "viewer",
+      collaboration: {
+        tripId: "d-t",
+        callerHouseholdId: "other",
+        callerHouseholdRole: "viewer",
+        collaboratorRole: "viewer",
+      },
+    });
+
+    const countQueries = async (repo: DecisionRepo) => {
+      const spy = vi.spyOn(env.DB, "prepare");
+      try {
+        const result = await repo.list("d-t");
+        return { count: spy.mock.calls.length, result };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    try {
+      // Empty trip: returns [] immediately without fetching cards, options, or votes.
+      const emptyTrip = await countQueries(writer);
+      expect(emptyTrip.result).toEqual([]);
+      expect(emptyTrip.count).toBe(2);
+
+      // Seed initial groups (1 with shared options + votes, 1 empty).
+      const g1 = await writer.createGroup("d-t", "Flights");
+      const g2 = await writer.createGroup("d-t", "Empty group");
+      const o1 = await writer.saveOption("d-t", g1.id, {
+        title: "Morning flight",
+        cost_cents: 25000,
+        visibility: "shared",
+      });
+      const o2 = await writer.saveOption("d-t", g1.id, {
+        title: "Evening flight",
+        cost_cents: 30000,
+        visibility: "shared",
+      });
+      await writer.vote("d-t", g1.id, o1.id, "up", "great time");
+      await householdViewer.vote("d-t", g1.id, o1.id, "favorite", "works for me");
+
+      expect((await countQueries(writer)).count).toBe(6);
+      expect((await countQueries(householdViewer)).count).toBe(5);
+      expect((await countQueries(tripGuestEditor)).count).toBe(4);
+      expect((await countQueries(collabViewer)).count).toBe(4);
+
+      // Scale up G and O substantially and verify query counts stay constant.
+      for (let i = 0; i < 4; i++) {
+        const g = await writer.createGroup("d-t", `Scaled group ${i}`);
+        for (let j = 0; j < 2; j++) {
+          const opt = await writer.saveOption("d-t", g.id, {
+            title: `Scaled option ${i}-${j}`,
+            cost_cents: 10000 + i * 100 + j,
+            visibility: "shared",
+          });
+          await writer.vote("d-t", g.id, opt.id, "up", `note ${i}-${j}`);
+        }
+      }
+
+      const scaledWriter = await countQueries(writer);
+      expect(scaledWriter.count).toBe(6);
+      expect(scaledWriter.result).toHaveLength(6);
+      expect(scaledWriter.result.find((g) => g.id === g2.id)?.options).toEqual([]);
+      expect(
+        scaledWriter.result.find((g) => g.id === g1.id)!.options.find((o) => o.id === o2.id)!.votes,
+      ).toEqual([]);
+      expect((await countQueries(householdViewer)).count).toBe(5);
+      expect((await countQueries(tripGuestEditor)).count).toBe(4);
+      expect((await countQueries(collabViewer)).count).toBe(4);
+    } finally {
+      await env.DB.exec("DELETE FROM user WHERE id = 'd-c'");
+    }
+  });
+
+  it("preserves ordering, empty groups, unvoted options, and cross-household private option hiding", async () => {
+    await env.DB.prepare(
+      "INSERT INTO trip_collaborator_household(trip_id,household_id,role,invited_by_user_id,created_at) VALUES('d-t','other','contributor','d-u','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO user(id,email,created_at) VALUES('d-c','collab@example.com','2026-01-01')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO household_member(household_id,user_id,role) VALUES('other','d-c','owner')",
+    ).run();
+
+    const owner = new DecisionRepo(env.DB, ctx);
+    const collab = new DecisionRepo(env.DB, {
+      householdId: "d-h",
+      userId: "d-c",
+      role: "owner",
+      householdRole: "owner",
+      collaboration: {
+        tripId: "d-t",
+        callerHouseholdId: "other",
+        callerHouseholdRole: "owner",
+        collaboratorRole: "contributor",
+      },
+    });
+
+    try {
+      // Deterministic timestamps for ordering assertions.
+      await env.DB.prepare(
+        "INSERT INTO decision_group(id,household_id,trip_id,title,status,created_at) VALUES('g-b','d-h','d-t','Group B','open','2026-01-01T00:00:00Z'),('g-a','d-h','d-t','Group A','open','2026-01-01T00:00:00Z'),('g-empty','d-h','d-t','Group Empty','open','2026-01-02T00:00:00Z')",
+      ).run();
+
+      // Group A: owner private (with vote), owner shared (with 2 votes), collab private (with vote), owner unvoted shared.
+      await env.DB.prepare(
+        `INSERT INTO decision_option(id,household_id,group_id,title,kind,details,cost_cents,status,created_at,owner_household_id,visibility,share_cost)
+         VALUES
+           ('o-2','d-h','g-a','Owner shared','other','{}',20000,'open','2026-01-01T00:00:00Z','d-h','shared',1),
+           ('o-1','d-h','g-a','Owner private','other','{}',10000,'open','2026-01-01T00:00:00Z','d-h','private',0),
+           ('o-3','d-h','g-a','Collab private','other','{}',30000,'open','2026-01-01T00:00:01Z','other','private',0),
+           ('o-4','d-h','g-a','Owner shared unvoted','other','{}',40000,'open','2026-01-01T00:00:02Z','d-h','shared',0)`,
+      ).run();
+
+      // Group B: only owner private option so collaborator sees an empty options list for Group B.
+      await env.DB.prepare(
+        `INSERT INTO decision_option(id,household_id,group_id,title,kind,details,cost_cents,status,created_at,owner_household_id,visibility,share_cost)
+         VALUES('o-b1','d-h','g-b','Hidden from collab','other','{}',5000,'open','2026-01-01T00:00:00Z','d-h','private',0)`,
+      ).run();
+
+      await owner.vote("d-t", "g-a", "o-1", "up", "owner secret vote");
+      await owner.vote("d-t", "g-a", "o-2", "up", "owner vote");
+      await collab.vote("d-t", "g-a", "o-2", "favorite", "collab vote");
+      await collab.vote("d-t", "g-a", "o-3", "up", "collab secret vote");
+      await owner.vote("d-t", "g-b", "o-b1", "down", "hidden vote");
+
+      const ownerGroups = await owner.list("d-t");
+      expect(ownerGroups.map((g) => g.id)).toEqual(["g-a", "g-b", "g-empty"]);
+      expect(ownerGroups[0]!.options.map((o) => o.id)).toEqual(["o-1", "o-2", "o-4"]);
+      expect(ownerGroups[0]!.options[0]!.votes).toEqual([
+        { user_id: "d-u", vote: "up", note: "owner secret vote" },
+      ]);
+      // Votes ordered by user_id ('d-c' < 'd-u') and do not include option_id.
+      expect(ownerGroups[0]!.options[1]!.votes).toEqual([
+        { user_id: "d-c", vote: "favorite", note: "collab vote" },
+        { user_id: "d-u", vote: "up", note: "owner vote" },
+      ]);
+      expect("option_id" in ownerGroups[0]!.options[1]!.votes[0]!).toBe(false);
+      expect(ownerGroups[0]!.options[2]!.votes).toEqual([]);
+      expect(ownerGroups[1]!.options.map((o) => o.id)).toEqual(["o-b1"]);
+      expect(ownerGroups[2]!.options).toEqual([]);
+
+      const collabGroups = await collab.list("d-t");
+      expect(collabGroups.map((g) => g.id)).toEqual(["g-a", "g-b", "g-empty"]);
+      // Collaborator sees shared options + its own private option, never owner's private options.
+      expect(collabGroups[0]!.options.map((o) => o.id)).toEqual(["o-2", "o-3", "o-4"]);
+      expect(collabGroups[0]!.options[0]!.votes).toEqual([
+        { user_id: "d-c", vote: "favorite", note: "collab vote" },
+        { user_id: "d-u", vote: "up", note: "owner vote" },
+      ]);
+      expect(collabGroups[0]!.options[1]!.votes).toEqual([
+        { user_id: "d-c", vote: "up", note: "collab secret vote" },
+      ]);
+      expect(collabGroups[0]!.options[2]!.votes).toEqual([]);
+      expect(collabGroups[1]!.options).toEqual([]);
+      expect(collabGroups[2]!.options).toEqual([]);
+
+      // When a trip has groups but zero visible options for the caller, the vote query is skipped.
+      await env.DB.prepare("DELETE FROM decision_option WHERE id IN ('o-2','o-3','o-4')").run();
+      const spy = vi.spyOn(env.DB, "prepare");
+      try {
+        const noVisible = await collab.list("d-t");
+        expect(noVisible.map((g) => ({ id: g.id, options: g.options }))).toEqual([
+          { id: "g-a", options: [] },
+          { id: "g-b", options: [] },
+          { id: "g-empty", options: [] },
+        ]);
+        // 1 access + 1 groups + 2 cards/perks (collab owner) + 1 options + 0 votes = 5
+        expect(spy.mock.calls.length).toBe(5);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await env.DB.exec("DELETE FROM user WHERE id = 'd-c'");
+    }
   });
 });
 
@@ -254,20 +437,14 @@ describe("private calendar feeds", () => {
     );
     expect(created.status).toBe(201);
     const f = (await created.json()) as { id: string; token: string };
-    const row = await env.DB.prepare(
-      "SELECT * FROM calendar_feed_token WHERE id=?",
-    )
+    const row = await env.DB.prepare("SELECT * FROM calendar_feed_token WHERE id=?")
       .bind(f.id)
       .first();
     expect(row?.token_hash).toBe(await hashFeedToken(f.token));
     expect(JSON.stringify(row)).not.toContain(f.token);
     const list = await a.request("/api/calendar-feeds", {}, bindings);
     expect(await list.text()).not.toContain("token");
-    const response = await a.request(
-      `/api/calendar/${f.token}.ics`,
-      {},
-      bindings,
-    );
+    const response = await a.request(`/api/calendar/${f.token}.ics`, {}, bindings);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const text = await response.text();
@@ -275,21 +452,12 @@ describe("private calendar feeds", () => {
     for (const secret of ["SECRET123", "123456", "PRIVATE", "passport"])
       expect(text).not.toContain(secret);
     expect(
-      (
-        await a.request(
-          `/api/calendar-feeds/${f.id}`,
-          { method: "DELETE" },
-          bindings,
-        )
-      ).status,
+      (await a.request(`/api/calendar-feeds/${f.id}`, { method: "DELETE" }, bindings)).status,
     ).toBe(415);
-    expect(
-      (await a.request(`/api/calendar-feeds/${f.id}`, json("DELETE"), bindings))
-        .status,
-    ).toBe(204);
-    expect(
-      (await a.request(`/api/calendar/${f.token}.ics`, {}, bindings)).status,
-    ).toBe(404);
+    expect((await a.request(`/api/calendar-feeds/${f.id}`, json("DELETE"), bindings)).status).toBe(
+      204,
+    );
+    expect((await a.request(`/api/calendar/${f.token}.ics`, {}, bindings)).status).toBe(404);
   });
   it("serves capability without authentication and decrypts opt-in confirmations", async () => {
     await new BookingRepo(env.DB, ctx, ring).create({
@@ -311,55 +479,27 @@ describe("private calendar feeds", () => {
         throw new Error("must not authenticate");
       },
     });
-    const res = await unauth.request(
-      `/api/calendar/${f.token}.ics`,
-      {},
-      bindings,
-    );
+    const res = await unauth.request(`/api/calendar/${f.token}.ics`, {}, bindings);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("Confirmation: ABC123");
-    expect(
-      (
-        await unauth.request(
-          `/api/calendar/${"a".repeat(64)}.ics`,
-          {},
-          bindings,
-        )
-      ).status,
-    ).toBe(404);
+    expect((await unauth.request(`/api/calendar/${"a".repeat(64)}.ics`, {}, bindings)).status).toBe(
+      404,
+    );
   });
   it("scopes viewers to their own person and current shared trips; denies demoted household tokens", async () => {
-    const repo = new CalendarFeedRepo(
-      env.DB,
-      { ...ctx, role: "viewer", userId: "d-v" },
-      ring,
-    );
-    await expect(
-      repo.create({ label: "Bad", personId: "someone" }),
-    ).rejects.toThrow();
-    await expect(
-      repo.create({ label: "Bad", includeConfirmations: true }),
-    ).rejects.toThrow();
+    const repo = new CalendarFeedRepo(env.DB, { ...ctx, role: "viewer", userId: "d-v" }, ring);
+    await expect(repo.create({ label: "Bad", personId: "someone" })).rejects.toThrow();
+    await expect(repo.create({ label: "Bad", includeConfirmations: true })).rejects.toThrow();
     const f = await repo.create({ label: "Mine" });
     expect((await repo.list())[0]!.person_id).toBe("d-p");
-    await expect(
-      new CalendarFeedRepo(env.DB, ctx, ring).revoke(f.id),
-    ).rejects.toThrow();
+    await expect(new CalendarFeedRepo(env.DB, ctx, ring).revoke(f.id)).rejects.toThrow();
     const household = await new CalendarFeedRepo(env.DB, ctx, ring).create({
       label: "Household",
     });
-    await env.DB.prepare(
-      "UPDATE household_member SET role='viewer' WHERE user_id='d-u'",
-    ).run();
-    expect(
-      (
-        await app().request(
-          `/api/calendar/${household.token}.ics`,
-          {},
-          bindings,
-        )
-      ).status,
-    ).toBe(404);
+    await env.DB.prepare("UPDATE household_member SET role='viewer' WHERE user_id='d-u'").run();
+    expect((await app().request(`/api/calendar/${household.token}.ics`, {}, bindings)).status).toBe(
+      404,
+    );
   });
   it("escapes CRLF injection and folds UTF-8 lines to 75 octets", () => {
     const text = calendar([
@@ -373,9 +513,7 @@ describe("private calendar feeds", () => {
       },
     ]);
     expect(text.match(/\r\nBEGIN:VEVENT\r\n/g)).toHaveLength(1);
-    expect(text.replace(/\r\n /g, "")).toContain(
-      "\\nEND:VEVENT\\nBEGIN:VEVENT\\;\\,\\\\",
-    );
+    expect(text.replace(/\r\n /g, "")).toContain("\\nEND:VEVENT\\nBEGIN:VEVENT\\;\\,\\\\");
     expect(text).toContain("LOCATION:a\\nb");
     for (const line of text.split("\r\n"))
       expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
@@ -384,23 +522,13 @@ describe("private calendar feeds", () => {
   it("requires JSON for create and decision mutations", async () => {
     const a = app();
     expect(
-      (
-        await a.request(
-          "/api/calendar-feeds",
-          { method: "POST", body: "label=x" },
-          bindings,
-        )
-      ).status,
+      (await a.request("/api/calendar-feeds", { method: "POST", body: "label=x" }, bindings))
+        .status,
     ).toBe(415);
     const { g } = await options();
     expect(
-      (
-        await a.request(
-          `/api/trips/d-t/decisions/${g.id}/reopen`,
-          { method: "POST" },
-          bindings,
-        )
-      ).status,
+      (await a.request(`/api/trips/d-t/decisions/${g.id}/reopen`, { method: "POST" }, bindings))
+        .status,
     ).toBe(415);
   });
 });
@@ -417,37 +545,24 @@ describe("calendar access changes", () => {
       details: {},
     });
     await env.DB.prepare("INSERT INTO trip_person VALUES('d-t','d-p')").run();
-    const viewer = new CalendarFeedRepo(
-      env.DB,
-      { ...ctx, userId: "d-v", role: "viewer" },
-      ring,
-    );
+    const viewer = new CalendarFeedRepo(env.DB, { ...ctx, userId: "d-v", role: "viewer" }, ring);
     const f = await viewer.create({ label: "Personal" });
-    const fetchFeed = () =>
-      app().request(`/api/calendar/${f.token}.ics`, {}, bindings);
+    const fetchFeed = () => app().request(`/api/calendar/${f.token}.ics`, {}, bindings);
     expect(await (await fetchFeed()).text()).not.toContain("Visible only");
     await env.DB.prepare(
       "INSERT INTO trip_member(trip_id,user_id,role,invited_by_user_id,created_at) VALUES('d-t','d-v','viewer','d-u','2026-01-01')",
     ).run();
-    expect(await (await fetchFeed()).text()).toContain(
-      "Visible only while shared",
-    );
+    expect(await (await fetchFeed()).text()).toContain("Visible only while shared");
     await env.DB.prepare("DELETE FROM trip_member WHERE user_id='d-v'").run();
     expect(await (await fetchFeed()).text()).not.toContain("Visible only");
-    await env.DB.prepare(
-      "DELETE FROM household_member WHERE user_id='d-v'",
-    ).run();
+    await env.DB.prepare("DELETE FROM household_member WHERE user_id='d-v'").run();
     expect((await fetchFeed()).status).toBe(404);
   });
   it("rejects cross-household token management and malformed JSON", async () => {
     const f = await new CalendarFeedRepo(env.DB, ctx, ring).create({
       label: "Mine",
     });
-    const other = new CalendarFeedRepo(
-      env.DB,
-      { ...ctx, householdId: "other" },
-      ring,
-    );
+    const other = new CalendarFeedRepo(env.DB, { ...ctx, householdId: "other" }, ring);
     expect(await other.list()).toEqual([]);
     await expect(other.revoke(f.id)).rejects.toThrow();
     expect(
@@ -478,26 +593,20 @@ describe("adversarial calendar and decision regressions", () => {
       confirmationNumber,
     });
   }
-  async function feed(
-    personId: string | null = null,
-    includeConfirmations = true,
-  ) {
+  async function feed(personId: string | null = null, includeConfirmations = true) {
     return new CalendarFeedRepo(env.DB, ctx, ring).create({
       label: "Export",
       personId,
       includeConfirmations,
     });
   }
-  const fetchFeed = (token: string) =>
-    app().request(`/api/calendar/${token}.ics`, {}, bindings);
+  const fetchFeed = (token: string) => app().request(`/api/calendar/${token}.ics`, {}, bindings);
 
   it("personal feeds exclude another traveler's assigned booking and confirmation", async () => {
     await env.DB.prepare(
       "INSERT INTO person(id,household_id,display_name,created_at) VALUES('alice','d-h','Alice','2026-01-01')",
     ).run();
-    await env.DB.prepare(
-      "INSERT INTO trip_person VALUES('d-t','alice'),('d-t','d-p')",
-    ).run();
+    await env.DB.prepare("INSERT INTO trip_person VALUES('d-t','alice'),('d-t','d-p')").run();
     const alice = await booking("Alice only", "ALICE-SECRET");
     const bob = await booking("Bob only", "BOB-SECRET");
     await booking("Unassigned shared stay", "SHARED-SECRET");
@@ -514,9 +623,7 @@ describe("adversarial calendar and decision regressions", () => {
     expect(text).not.toContain("Alice only");
     expect(text).not.toContain("ALICE-SECRET");
     expect(
-      (await new AuditRepo(env.DB, ctx).listReveals()).some(
-        (e) => e.subjectId === alice.id,
-      ),
+      (await new AuditRepo(env.DB, ctx).listReveals()).some((e) => e.subjectId === alice.id),
     ).toBe(false);
     // The same personal filter applies to actual household viewers.
     await env.DB.prepare(
@@ -549,9 +656,7 @@ describe("adversarial calendar and decision regressions", () => {
       cost_cents: 15000,
       credit_perk_id: perk.id,
     };
-    await env.DB.prepare(
-      "UPDATE household_member SET role='admin' WHERE user_id='d-u'",
-    ).run();
+    await env.DB.prepare("UPDATE household_member SET role='admin' WHERE user_id='d-u'").run();
     const admin = createApp({
       ring,
       verify: async () => ({
@@ -561,16 +666,12 @@ describe("adversarial calendar and decision regressions", () => {
       }),
     });
     const path = `/api/trips/d-t/decisions/${g.id}/options`;
-    expect(
-      (await admin.request(path, json("POST", input), bindings)).status,
-    ).toBe(201);
+    expect((await admin.request(path, json("POST", input), bindings)).status).toBe(201);
     const adminGroups = (await (
       await admin.request("/api/trips/d-t/decisions", {}, bindings)
     ).json()) as Awaited<ReturnType<typeof r.list>>;
     expect(
-      adminGroups
-        .flatMap((g) => g.options)
-        .find((o) => o.title === "Credit option")?.netCents,
+      adminGroups.flatMap((g) => g.options).find((o) => o.title === "Credit option")?.netCents,
     ).toBe(5000);
     await env.DB.prepare(
       "INSERT INTO trip_member(trip_id,user_id,role,invited_by_user_id,created_at) VALUES('d-t','d-v','editor','d-u','2026-01-01')",
@@ -584,32 +685,19 @@ describe("adversarial calendar and decision regressions", () => {
         email: "viewer@example.com",
       }),
     });
+    expect((await guest.request(path, json("POST", input), bindings)).status).toBe(403);
     expect(
-      (await guest.request(path, json("POST", input), bindings)).status,
-    ).toBe(403);
-    expect(
-      (
-        await guest.request(
-          path,
-          json("POST", { title: "No credit", cost_cents: 15000 }),
-          bindings,
-        )
-      ).status,
+      (await guest.request(path, json("POST", { title: "No credit", cost_cents: 15000 }), bindings))
+        .status,
     ).toBe(201);
     const guestGroups = (await (
       await guest.request("/api/trips/d-t/decisions", {}, bindings)
     ).json()) as Awaited<ReturnType<typeof r.list>>;
     expect(
-      guestGroups
-        .flatMap((g) => g.options)
-        .find((o) => o.title === "Credit option")?.netCents,
+      guestGroups.flatMap((g) => g.options).find((o) => o.title === "Credit option")?.netCents,
     ).toBe(15000);
-    await env.DB.prepare(
-      "UPDATE trip_member SET role='viewer' WHERE user_id='d-v'",
-    ).run();
-    expect(
-      (await guest.request(path, json("POST", input), bindings)).status,
-    ).toBe(403);
+    await env.DB.prepare("UPDATE trip_member SET role='viewer' WHERE user_id='d-v'").run();
+    expect((await guest.request(path, json("POST", input), bindings)).status).toBe(403);
   });
 
   it("omits wrong-AAD confirmations without losing healthy events or logging secrets", async () => {
@@ -639,11 +727,9 @@ describe("adversarial calendar and decision regressions", () => {
       const logs = JSON.stringify(warning.mock.calls);
       for (const secret of [f.token, "HEALTHY-SECRET", "CORRUPT-SECRET"])
         expect(logs).not.toContain(secret);
-      expect(
-        (await new AuditRepo(env.DB, ctx).listReveals()).map(
-          (e) => e.subjectId,
-        ),
-      ).toEqual([healthy.id]);
+      expect((await new AuditRepo(env.DB, ctx).listReveals()).map((e) => e.subjectId)).toEqual([
+        healthy.id,
+      ]);
     } finally {
       warning.mockRestore();
     }
@@ -674,13 +760,9 @@ describe("adversarial calendar and decision regressions", () => {
     await booking("Restorable");
     const f = await feed(null, false);
     expect(await (await fetchFeed(f.token)).text()).toContain("Restorable");
-    await env.DB.prepare(
-      "UPDATE trip SET status='cancelled' WHERE id='d-t'",
-    ).run();
+    await env.DB.prepare("UPDATE trip SET status='cancelled' WHERE id='d-t'").run();
     expect(await (await fetchFeed(f.token)).text()).not.toContain("Restorable");
-    await env.DB.prepare(
-      "UPDATE trip SET status='planning' WHERE id='d-t'",
-    ).run();
+    await env.DB.prepare("UPDATE trip SET status='planning' WHERE id='d-t'").run();
     expect(await (await fetchFeed(f.token)).text()).toContain("Restorable");
   });
 
@@ -856,9 +938,7 @@ describe("bounded calendar window and batched audit writes", () => {
     const bookings = new BookingRepo(env.DB, ctx, ring);
     const now = new Date();
     const recentDate = now.toISOString().slice(0, 10);
-    const oldDate = new Date(now.getTime() - 400 * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
+    const oldDate = new Date(now.getTime() - 400 * 86_400_000).toISOString().slice(0, 10);
 
     // 40 historical bookings outside the 365-day window + 10 in-window bookings = 50 total.
     for (let i = 0; i < 40; i++) {
@@ -894,11 +974,7 @@ describe("bounded calendar window and batched audit writes", () => {
     const prepareSpy = vi.spyOn(env.DB, "prepare");
     const batchSpy = vi.spyOn(env.DB, "batch");
     try {
-      const res = await app().request(
-        `/api/calendar/${f.token}.ics`,
-        {},
-        bindings,
-      );
+      const res = await app().request(`/api/calendar/${f.token}.ics`, {}, bindings);
       expect(res.status).toBe(200);
       const text = await res.text();
       for (let i = 0; i < 10; i++) {
@@ -929,10 +1005,7 @@ describe("bounded calendar window and batched audit writes", () => {
       prepareSpy.mockClear();
       batchSpy.mockClear();
 
-      const events = await new CalendarFeedRepo(env.DB, ctx, ring).events(
-        resolved,
-        now,
-      );
+      const events = await new CalendarFeedRepo(env.DB, ctx, ring).events(resolved, now);
       expect(events).toHaveLength(25);
       expect(batchSpy).toHaveBeenCalledTimes(1);
       expect(batchSpy.mock.calls[0]![0]).toHaveLength(3);

@@ -1,5 +1,4 @@
-import { TenantRepo, ForbiddenError, ValidationError } from "./base.js";
-import type { HouseholdContext } from "./base.js";
+import { TenantRepo, ValidationError } from "./base.js";
 import { newId } from "../ids.js";
 
 /**
@@ -173,7 +172,6 @@ const MAX_ACTIVITY_PAGE = 200;
 const CALENDAR_FEED_REVEAL_CHUNK_SIZE = 10;
 
 export class AuditRepo extends TenantRepo {
-
   /**
    * Writes the record of an action that ALREADY SUCCEEDED. Call it after the
    * action, never before: a row written ahead of the repo call would claim a
@@ -220,10 +218,12 @@ export class AuditRepo extends TenantRepo {
     }
     if (input.calendarFeedId !== undefined) {
       if (
-        input.event !== "confirmation_reveal" || input.subjectType !== "booking" ||
+        input.event !== "confirmation_reveal" ||
+        input.subjectType !== "booking" ||
         !(await this.get(
           "SELECT id FROM calendar_feed_token WHERE {scope} AND id=?2 AND user_id=?3",
-          input.calendarFeedId, this.ctx.userId,
+          input.calendarFeedId,
+          this.ctx.userId,
         ))
       ) {
         throw new ValidationError("Invalid calendar feed audit context");
@@ -321,11 +321,27 @@ export class AuditRepo extends TenantRepo {
       [
         {
           sql: insert,
-          params: [entry.id, this.ctx.householdId, this.ctx.userId, entry.actorEmail, input.subjectId, input.tripId, at],
+          params: [
+            entry.id,
+            this.ctx.householdId,
+            this.ctx.userId,
+            entry.actorEmail,
+            input.subjectId,
+            input.tripId,
+            at,
+          ],
         },
         {
           sql: insert,
-          params: [newId(), ownerHouseholdId, this.ctx.userId, entry.actorEmail, input.subjectId, input.tripId, at],
+          params: [
+            newId(),
+            ownerHouseholdId,
+            this.ctx.userId,
+            entry.actorEmail,
+            input.subjectId,
+            input.tripId,
+            at,
+          ],
         },
       ],
     );
@@ -514,7 +530,6 @@ export class AuditRepo extends TenantRepo {
     );
     return rows.map(toAuditEntry);
   }
-
 
   /**
    * The insert for the one case base.ts's insert() refuses: a viewer recording

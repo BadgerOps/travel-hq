@@ -15,13 +15,7 @@ import { useState } from "react";
  * middle of the banner — the trip page's largest element, reading as "the
  * page is broken" rather than "this trip has no picture".
  */
-export function TripCoverPhoto({
-  photoUrl,
-  tripId,
-}: {
-  photoUrl: string | null;
-  tripId: string;
-}) {
+export function TripCoverPhoto({ photoUrl, tripId }: { photoUrl: string | null; tripId: string }) {
   // Keyed by URL rather than a bare boolean, so a re-upload (which changes the
   // `?v=` cache-buster) gets a fresh attempt instead of inheriting the old
   // URL's failure — no effect needed to reset it.

@@ -70,9 +70,7 @@ function renderMembers(api = makeApi(), role = "owner") {
 }
 
 function rowFor(status: string) {
-  return screen
-    .getAllByRole("listitem")
-    .find((li) => li.dataset.status === status)!;
+  return screen.getAllByRole("listitem").find((li) => li.dataset.status === status)!;
 }
 
 describe("HouseholdMembers", () => {
@@ -126,7 +124,9 @@ describe("HouseholdMembers", () => {
       role: "viewer",
       displayName: "New Person",
     });
-    expect(await screen.findByRole("status")).toHaveTextContent(/new@example\.com is in the household/);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /new@example\.com is in the household/,
+    );
     expect(screen.getByText("New Person")).toBeInTheDocument();
   });
 

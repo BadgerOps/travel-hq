@@ -36,7 +36,10 @@ export const MAX_AI_TEXT_CHARS = 24_000;
  * Extract one stored message without ever propagating an extraction failure
  * into Email Routing. Draft writes are atomic; status completion is retryable.
  */
-export async function extractInboundEmail(ctx: ExtractionContext, email: InboundEmail): Promise<void> {
+export async function extractInboundEmail(
+  ctx: ExtractionContext,
+  email: InboundEmail,
+): Promise<void> {
   const emails = InboundEmailRepo.forIngest(ctx.db, ctx.householdId);
   const drafts = DraftBookingRepo.forIngest(ctx.db, ctx.householdId);
 
@@ -93,14 +96,11 @@ export async function extractInboundEmail(ctx: ExtractionContext, email: Inbound
       endsAtTz: booking.endsAtTz ?? null,
       confirmationNumber: booking.confirmationNumber ?? null,
       cancelBy: booking.cancelBy ?? null,
-      cancelByTz: booking.cancelBy ? booking.cancelByTz ?? null : null,
+      cancelByTz: booking.cancelBy ? (booking.cancelByTz ?? null) : null,
       refundability: booking.refundability ?? null,
       cancellationTerms: booking.cancellationTerms ?? null,
       source,
-      extracted:
-        source === "ai"
-          ? { ...booking, extractionProvider: providerName(ctx) }
-          : booking,
+      extracted: source === "ai" ? { ...booking, extractionProvider: providerName(ctx) } : booking,
     }));
     await drafts.createMany(inputs);
   } catch (err) {
@@ -113,7 +113,10 @@ export async function extractInboundEmail(ctx: ExtractionContext, email: Inbound
         return;
       }
     } catch (inspectErr) {
-      console.error(`[extract] could not inspect drafts after failure for inbound email ${email.id}`, inspectErr);
+      console.error(
+        `[extract] could not inspect drafts after failure for inbound email ${email.id}`,
+        inspectErr,
+      );
     }
     console.error(`[extract] extraction failed for inbound email ${email.id}`, err);
     try {
@@ -134,7 +137,10 @@ async function markExtractedBestEffort(emails: InboundEmailRepo, id: string): Pr
   try {
     await emails.markExtracted(id);
   } catch (err) {
-    console.error(`[extract] drafts committed but inbound email ${id} could not be marked extracted`, err);
+    console.error(
+      `[extract] drafts committed but inbound email ${id} could not be marked extracted`,
+      err,
+    );
   }
 }
 
@@ -180,10 +186,7 @@ export async function extractBookings(
 ): Promise<ExtractedBooking[]> {
   const bookings = await provider.extract(buildExtractionPrompt(email, extractionInstructions));
   return withCancellationFacts(
-    withDeterministicFacts(
-      withExcursionLogistics(bookings, email.textBody),
-      email.textBody,
-    ),
+    withDeterministicFacts(withExcursionLogistics(bookings, email.textBody), email.textBody),
     email.textBody,
   );
 }
@@ -209,13 +212,15 @@ function withCancellationFacts(
     zone: only.startsAtTz ?? null,
   });
   const fillDeadline = !only.cancelBy && facts.cancelBy !== null;
-  return [{
-    ...only,
-    cancelBy: fillDeadline ? facts.cancelBy : only.cancelBy ?? null,
-    cancelByTz: fillDeadline ? facts.cancelByTz : only.cancelByTz ?? null,
-    refundability: only.refundability ?? facts.refundability,
-    cancellationTerms: only.cancellationTerms ?? facts.cancellationTerms,
-  }];
+  return [
+    {
+      ...only,
+      cancelBy: fillDeadline ? facts.cancelBy : (only.cancelBy ?? null),
+      cancelByTz: fillDeadline ? facts.cancelByTz : (only.cancelByTz ?? null),
+      refundability: only.refundability ?? facts.refundability,
+      cancellationTerms: only.cancellationTerms ?? facts.cancellationTerms,
+    },
+  ];
 }
 
 /**
@@ -246,11 +251,7 @@ function withDeterministicFacts(
       !booking.endsAt &&
       typeof details.returnTime === "string"
     ) {
-      const endsAt = instantAtLocalTime(
-        booking.startsAt,
-        booking.startsAtTz,
-        details.returnTime,
-      );
+      const endsAt = instantAtLocalTime(booking.startsAt, booking.startsAtTz, details.returnTime);
       if (endsAt) {
         return {
           ...booking,
@@ -264,9 +265,7 @@ function withDeterministicFacts(
   });
 }
 
-function explicitLodgingDates(
-  text: string,
-): { checkInDate: string; checkOutDate: string } | null {
+function explicitLodgingDates(text: string): { checkInDate: string; checkOutDate: string } | null {
   const labeledIn = text.match(
     /\bcheck[\s-]*in(?:\s+(?:date|on))?\s*:?\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?[,]?\s*([A-Z][a-z]{2,8}\s+\d{1,2}(?:st|nd|rd|th)?[,]?\s+\d{4})/i,
   );
@@ -282,9 +281,7 @@ function explicitLodgingDates(
     start ??= range?.[1] ? calendarDate(range[1]) : null;
     end ??= range?.[2] ? calendarDate(range[2]) : null;
   }
-  return start && end && start <= end
-    ? { checkInDate: start, checkOutDate: end }
-    : null;
+  return start && end && start <= end ? { checkInDate: start, checkOutDate: end } : null;
 }
 
 function calendarDate(value: string): string | null {
@@ -294,20 +291,18 @@ function calendarDate(value: string): string | null {
 }
 
 function daysBetween(start: string, end: string): number {
-  return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000);
+  return Math.round(
+    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000,
+  );
 }
 
 function asDetails(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? { ...value as Record<string, unknown> }
+    ? { ...(value as Record<string, unknown>) }
     : {};
 }
 
-function instantAtLocalTime(
-  startsAt: string,
-  zone: string,
-  wallTime: string,
-): string | null {
+function instantAtLocalTime(startsAt: string, zone: string, wallTime: string): string | null {
   const match = wallTime.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap]m)?$/i);
   if (!match) return null;
   let hour = Number(match[1]);
@@ -362,8 +357,7 @@ function withExcursionLogistics(
   const only = excursions[0]!;
   const details = enrichActivityDetails(only.details, textBody);
   const location =
-    only.location ??
-    (typeof details.pickupLocation === "string" ? details.pickupLocation : null);
+    only.location ?? (typeof details.pickupLocation === "string" ? details.pickupLocation : null);
   return bookings.map((booking) =>
     booking === only ? { ...booking, location, details } : booking,
   );
@@ -381,7 +375,7 @@ export function buildExtractionPrompt(
     "Infer the IANA timezone from the booking's own location — its airport, city, or address (BOI is America/Boise; OAK and Oakland are America/Los_Angeles). Set a timestamp and its zone to null only when the email states no date or time for it.",
     "Classify hotels, motels, lodges, vacation rentals, campgrounds, campsites, KOAs, and RV parks as lodging.",
     "Copy confirmation numbers exactly and never invent values.",
-    "For each booking, read the cancellation policy: cancelBy is the last local date-time it can be cancelled for a refund or credit (with cancelByTz), refundability is refundable, credit_only, or non_refundable, and cancellationTerms copies the policy sentence. A relative rule such as \"48 hours before check-in\" means cancelBy is 48 hours before the booking's start. Use null for anything the email does not state.",
+    'For each booking, read the cancellation policy: cancelBy is the last local date-time it can be cancelled for a refund or credit (with cancelByTz), refundability is refundable, credit_only, or non_refundable, and cancellationTerms copies the policy sentence. A relative rule such as "48 hours before check-in" means cancelBy is 48 hours before the booking\'s start. Use null for anything the email does not state.',
     "costCents is the total cost in cents. Charge every stated amount to exactly one booking: a round-trip fare stated once goes on the outbound flight only, with the return leg's costCents null, unless the email prices each leg separately.",
     "Extract every reservation in the email as its own booking. A payment summary or trip total line is not an extra reservation: do not add a booking for it or copy its amount onto any booking.",
     "Never omit an explicit reservation date. For lodging, extract check-in and check-out date-times when times are stated; if only dates are stated, copy YYYY-MM-DD values into details.checkInDate and details.checkOutDate.",

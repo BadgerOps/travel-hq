@@ -71,9 +71,7 @@ async function networkFirst(request, event) {
 
 function cacheSuccessful(request, response, event) {
   if (!response.ok || response.type === "opaque") return;
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.put(request, response.clone())),
-  );
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.put(request, response.clone())));
 }
 
 // ---------------------------------------------------------------- push (#61)
@@ -94,7 +92,12 @@ const DEFAULT_NOTIFICATION_PATH = "/";
  * against the app and eventually revokes the subscription.
  */
 function readPushPayload(event) {
-  const fallback = { title: "Travel HQ", body: "", tag: undefined, path: DEFAULT_NOTIFICATION_PATH };
+  const fallback = {
+    title: "Travel HQ",
+    body: "",
+    tag: undefined,
+    path: DEFAULT_NOTIFICATION_PATH,
+  };
   if (!event.data) return fallback;
   let parsed;
   try {
@@ -113,7 +116,9 @@ function readPushPayload(event) {
     // absolute or protocol-relative URL must not be able to navigate off-origin
     // — the server refuses to build one, and this refuses to trust it anyway.
     path:
-      typeof parsed.path === "string" && parsed.path.startsWith("/") && !parsed.path.startsWith("//")
+      typeof parsed.path === "string" &&
+      parsed.path.startsWith("/") &&
+      !parsed.path.startsWith("//")
         ? parsed.path
         : DEFAULT_NOTIFICATION_PATH,
   };

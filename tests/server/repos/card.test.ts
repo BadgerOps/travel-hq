@@ -6,11 +6,7 @@ import {
   isUsedThisPeriod,
   isValidMonthDay,
 } from "../../../src/server/repos/card.js";
-import {
-  ForbiddenError,
-  NotFoundError,
-  ValidationError,
-} from "../../../src/server/repos/base.js";
+import { ForbiddenError, NotFoundError, ValidationError } from "../../../src/server/repos/base.js";
 import type { HouseholdContext } from "../../../src/server/repos/base.js";
 
 const ctxA: HouseholdContext = { householdId: "hh-a", userId: "u1", role: "owner" };
@@ -22,8 +18,12 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM card");
   await env.DB.exec("DELETE FROM household");
   const now = new Date().toISOString();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-a", "A", now).run();
-  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind("hh-b", "B", now).run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-a", "A", now)
+    .run();
+  await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+    .bind("hh-b", "B", now)
+    .run();
 });
 
 describe("period logic (pure)", () => {
@@ -62,9 +62,13 @@ describe("period logic (pure)", () => {
 
   it("an annual credit resets on its reset day, not the calendar year", () => {
     // Used in July; reset day Aug 15. Still used until the reset...
-    expect(isUsedThisPeriod("2026-07-01T00:00:00.000Z", "annual", "08-15", "2026-08-14")).toBe(true);
+    expect(isUsedThisPeriod("2026-07-01T00:00:00.000Z", "annual", "08-15", "2026-08-14")).toBe(
+      true,
+    );
     // ...and unspent again from the reset day on.
-    expect(isUsedThisPeriod("2026-07-01T00:00:00.000Z", "annual", "08-15", "2026-08-15")).toBe(false);
+    expect(isUsedThisPeriod("2026-07-01T00:00:00.000Z", "annual", "08-15", "2026-08-15")).toBe(
+      false,
+    );
   });
 
   it("a one_time credit stays used forever", () => {
@@ -90,7 +94,11 @@ describe("CardRepo cards", () => {
     expect(bare.pointsBalance).toBe(null);
     expect(bare.balanceUpdatedAt).toBe(null);
 
-    const funded = await repo.createCard({ name: "Amex Platinum", pointsProgram: "MR", pointsBalance: 120_000 });
+    const funded = await repo.createCard({
+      name: "Amex Platinum",
+      pointsProgram: "MR",
+      pointsBalance: 120_000,
+    });
     expect(funded.pointsBalance).toBe(120_000);
     expect(funded.balanceUpdatedAt).not.toBe(null);
 
@@ -101,7 +109,12 @@ describe("CardRepo cards", () => {
 
   it("updates tri-state: absent leaves, null clears — and clearing the balance clears its timestamp", async () => {
     const repo = new CardRepo(env.DB, ctxA);
-    const card = await repo.createCard({ name: "CSR", issuer: "Chase", pointsProgram: "UR", pointsBalance: 85_000 });
+    const card = await repo.createCard({
+      name: "CSR",
+      issuer: "Chase",
+      pointsProgram: "UR",
+      pointsBalance: 85_000,
+    });
 
     const renamed = await repo.updateCard(card.id, { name: "Sapphire Reserve" });
     expect(renamed.issuer).toBe("Chase");
@@ -117,7 +130,9 @@ describe("CardRepo cards", () => {
   it("rejects an empty name and a negative balance as ValidationError", async () => {
     const repo = new CardRepo(env.DB, ctxA);
     await expect(repo.createCard({ name: " " })).rejects.toThrow(ValidationError);
-    await expect(repo.createCard({ name: "X", pointsBalance: -1 })).rejects.toThrow(ValidationError);
+    await expect(repo.createCard({ name: "X", pointsBalance: -1 })).rejects.toThrow(
+      ValidationError,
+    );
     const card = await repo.createCard({ name: "X" });
     await expect(repo.updateCard(card.id, { name: "" })).rejects.toThrow(ValidationError);
     await expect(repo.updateCard(card.id, { pointsBalance: 1.5 })).rejects.toThrow(ValidationError);
@@ -149,9 +164,16 @@ describe("CardRepo cards", () => {
   it("deleting a card cascades to its perks", async () => {
     const repo = new CardRepo(env.DB, ctxA);
     const card = await repo.createCard({ name: "CSR" });
-    await repo.createPerk(card.id, { name: "Travel credit", kind: "statement_credit", valueCents: 30_000, cadence: "annual" });
+    await repo.createPerk(card.id, {
+      name: "Travel credit",
+      kind: "statement_credit",
+      valueCents: 30_000,
+      cadence: "annual",
+    });
     await repo.deleteCard(card.id);
-    const orphan = await env.DB.prepare("SELECT id FROM card_perk WHERE card_id = ?").bind(card.id).first();
+    const orphan = await env.DB.prepare("SELECT id FROM card_perk WHERE card_id = ?")
+      .bind(card.id)
+      .first();
     expect(orphan).toBeNull();
   });
 });
@@ -173,7 +195,10 @@ describe("CardRepo perks", () => {
     });
     expect(perk.usedThisPeriod).toBe(false);
 
-    const renamed = await repo.updatePerk(card.id, perk.id, { name: "Annual travel credit", valueCents: 25_000 });
+    const renamed = await repo.updatePerk(card.id, perk.id, {
+      name: "Annual travel credit",
+      valueCents: 25_000,
+    });
     expect(renamed.name).toBe("Annual travel credit");
     expect(renamed.valueCents).toBe(25_000);
 
@@ -191,21 +216,51 @@ describe("CardRepo perks", () => {
     ).rejects.toThrow(ValidationError);
     // A multiplier needs multiplier + category, and has no dollar value.
     await expect(
-      repo.createPerk(card.id, { name: "3x", kind: "multiplier", cadence: "one_time", multiplier: 3 }),
+      repo.createPerk(card.id, {
+        name: "3x",
+        kind: "multiplier",
+        cadence: "one_time",
+        multiplier: 3,
+      }),
     ).rejects.toThrow(ValidationError);
     await expect(
-      repo.createPerk(card.id, { name: "3x", kind: "multiplier", cadence: "one_time", multiplier: 3, category: "travel", valueCents: 100 }),
+      repo.createPerk(card.id, {
+        name: "3x",
+        kind: "multiplier",
+        cadence: "one_time",
+        multiplier: 3,
+        category: "travel",
+        valueCents: 100,
+      }),
     ).rejects.toThrow(ValidationError);
     // multiplier/category are multiplier-only.
     await expect(
-      repo.createPerk(card.id, { name: "Credit", kind: "statement_credit", valueCents: 100, cadence: "annual", multiplier: 2 }),
+      repo.createPerk(card.id, {
+        name: "Credit",
+        kind: "statement_credit",
+        valueCents: 100,
+        cadence: "annual",
+        multiplier: 2,
+      }),
     ).rejects.toThrow(ValidationError);
     // Reset day is annual-only and must be a real MM-DD.
     await expect(
-      repo.createPerk(card.id, { name: "Credit", kind: "statement_credit", valueCents: 100, cadence: "monthly", resetMonthDay: "01-01" }),
+      repo.createPerk(card.id, {
+        name: "Credit",
+        kind: "statement_credit",
+        valueCents: 100,
+        cadence: "monthly",
+        resetMonthDay: "01-01",
+      }),
     ).rejects.toThrow(ValidationError);
     await expect(
-      repo.createPerk(card.id, { name: "Credit", kind: "statement_credit", valueCents: 100, cadence: "annual", resetMonthDay: "02-30" }),
+      repo.createPerk(card.id, {
+        name: "Credit",
+        kind: "statement_credit",
+        valueCents: 100,
+        cadence: "annual",
+        resetMonthDay: "02-30",
+      }),
     ).rejects.toThrow(ValidationError);
   });
 
@@ -238,8 +293,19 @@ describe("CardRepo perks", () => {
   it("marks a credit used and unused, and 400s for a multiplier", async () => {
     const repo = new CardRepo(env.DB, ctxA);
     const card = await makeCard(repo);
-    const credit = await repo.createPerk(card.id, { name: "Credit", kind: "statement_credit", valueCents: 30_000, cadence: "annual" });
-    const mult = await repo.createPerk(card.id, { name: "3x travel", kind: "multiplier", multiplier: 3, category: "travel", cadence: "one_time" });
+    const credit = await repo.createPerk(card.id, {
+      name: "Credit",
+      kind: "statement_credit",
+      valueCents: 30_000,
+      cadence: "annual",
+    });
+    const mult = await repo.createPerk(card.id, {
+      name: "3x travel",
+      kind: "multiplier",
+      multiplier: 3,
+      category: "travel",
+      cadence: "one_time",
+    });
 
     await repo.setPerkUsed(card.id, credit.id, true);
     let [withPerks] = await repo.listWithPerks();
@@ -257,8 +323,18 @@ describe("CardRepo perks", () => {
   it("a used credit reads as unspent again once its period rolls over — no write needed", async () => {
     const repo = new CardRepo(env.DB, ctxA);
     const card = await makeCard(repo);
-    const monthly = await repo.createPerk(card.id, { name: "Dining credit", kind: "statement_credit", valueCents: 1_000, cadence: "monthly" });
-    const oneTime = await repo.createPerk(card.id, { name: "Global Entry", kind: "statement_credit", valueCents: 10_000, cadence: "one_time" });
+    const monthly = await repo.createPerk(card.id, {
+      name: "Dining credit",
+      kind: "statement_credit",
+      valueCents: 1_000,
+      cadence: "monthly",
+    });
+    const oneTime = await repo.createPerk(card.id, {
+      name: "Global Entry",
+      kind: "statement_credit",
+      valueCents: 10_000,
+      cadence: "one_time",
+    });
     await repo.setPerkUsed(card.id, monthly.id, true);
     await repo.setPerkUsed(card.id, oneTime.id, true);
 
@@ -282,10 +358,26 @@ describe("CardRepo perks", () => {
   it("computes unspentCents from unused, valued, non-multiplier perks only", async () => {
     const repo = new CardRepo(env.DB, ctxA);
     const card = await makeCard(repo);
-    await repo.createPerk(card.id, { name: "Travel credit", kind: "statement_credit", valueCents: 30_000, cadence: "annual" });
-    const used = await repo.createPerk(card.id, { name: "Fee offset", kind: "fee_offset", valueCents: 10_000, cadence: "annual" });
+    await repo.createPerk(card.id, {
+      name: "Travel credit",
+      kind: "statement_credit",
+      valueCents: 30_000,
+      cadence: "annual",
+    });
+    const used = await repo.createPerk(card.id, {
+      name: "Fee offset",
+      kind: "fee_offset",
+      valueCents: 10_000,
+      cadence: "annual",
+    });
     await repo.createPerk(card.id, { name: "Lounge", kind: "lounge", cadence: "annual" }); // unvalued
-    await repo.createPerk(card.id, { name: "3x travel", kind: "multiplier", multiplier: 3, category: "travel", cadence: "one_time" });
+    await repo.createPerk(card.id, {
+      name: "3x travel",
+      kind: "multiplier",
+      multiplier: 3,
+      category: "travel",
+      cadence: "one_time",
+    });
     await repo.setPerkUsed(card.id, used.id, true);
 
     const [row] = await repo.listWithPerks();
@@ -296,7 +388,12 @@ describe("CardRepo perks", () => {
     const a = new CardRepo(env.DB, ctxA);
     const card = await makeCard(a);
     const other = await a.createCard({ name: "Amex Gold" });
-    const perk = await a.createPerk(card.id, { name: "Credit", kind: "statement_credit", valueCents: 100, cadence: "annual" });
+    const perk = await a.createPerk(card.id, {
+      name: "Credit",
+      kind: "statement_credit",
+      valueCents: 100,
+      cadence: "annual",
+    });
 
     // The right perk under the WRONG card is not found.
     await expect(a.updatePerk(other.id, perk.id, { name: "X" })).rejects.toThrow(NotFoundError);
@@ -306,17 +403,28 @@ describe("CardRepo perks", () => {
     // Another household sees nothing at all.
     const b = new CardRepo(env.DB, ctxB);
     await expect(b.setPerkUsed(card.id, perk.id, true)).rejects.toThrow(NotFoundError);
-    await expect(b.createPerk(card.id, { name: "X", kind: "lounge", cadence: "annual" })).rejects.toThrow(NotFoundError);
+    await expect(
+      b.createPerk(card.id, { name: "X", kind: "lounge", cadence: "annual" }),
+    ).rejects.toThrow(NotFoundError);
   });
 
   it("denies viewer perk writes with ForbiddenError", async () => {
     const owner = new CardRepo(env.DB, ctxA);
     const card = await makeCard(owner);
-    const perk = await owner.createPerk(card.id, { name: "Credit", kind: "statement_credit", valueCents: 100, cadence: "annual" });
+    const perk = await owner.createPerk(card.id, {
+      name: "Credit",
+      kind: "statement_credit",
+      valueCents: 100,
+      cadence: "annual",
+    });
 
     const viewer = new CardRepo(env.DB, viewerA);
-    await expect(viewer.createPerk(card.id, { name: "X", kind: "lounge", cadence: "annual" })).rejects.toThrow(ForbiddenError);
-    await expect(viewer.updatePerk(card.id, perk.id, { name: "X" })).rejects.toThrow(ForbiddenError);
+    await expect(
+      viewer.createPerk(card.id, { name: "X", kind: "lounge", cadence: "annual" }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(viewer.updatePerk(card.id, perk.id, { name: "X" })).rejects.toThrow(
+      ForbiddenError,
+    );
     await expect(viewer.deletePerk(card.id, perk.id)).rejects.toThrow(ForbiddenError);
     await expect(viewer.setPerkUsed(card.id, perk.id, true)).rejects.toThrow(ForbiddenError);
     // A viewer may still read.

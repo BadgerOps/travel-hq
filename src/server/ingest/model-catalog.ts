@@ -30,11 +30,7 @@ const TEXT_GENERATION = "Text Generation";
  * stub a plain object and the catalog never depends on the ambient global.
  */
 export type ModelLister = {
-  models(params?: {
-    task?: string;
-    per_page?: number;
-    page?: number;
-  }): Promise<SearchedModel[]>;
+  models(params?: { task?: string; per_page?: number; page?: number }): Promise<SearchedModel[]>;
 };
 
 type SearchedModel = {
