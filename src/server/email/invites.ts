@@ -115,7 +115,7 @@ export function renderInviteEmail(payload: InviteEmailPayload): RenderedEmail {
         ],
         ctaLabel: "Accept invitation",
         ctaUrl: payload.inviteUrl,
-        footnote: `Sign in with Google using ${payload.to} to accept this invitation. This link works once and expires on ${expires}.`,
+        footnote: `Sign in with Google, or create a Travel HQ account, using ${payload.to} to accept this invitation. This link works once and expires on ${expires}.`,
       });
     }
 
@@ -135,7 +135,7 @@ export function renderInviteEmail(payload: InviteEmailPayload): RenderedEmail {
         ],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,
-        footnote: `Sign in with Google using ${payload.to} whenever you're ready.`,
+        footnote: `Sign in with Google, or with your email and a password, using ${payload.to} whenever you're ready.`,
       });
     }
 
@@ -163,7 +163,7 @@ export function renderInviteEmail(payload: InviteEmailPayload): RenderedEmail {
         ],
         ctaLabel: "Accept invitation",
         ctaUrl: payload.inviteUrl,
-        footnote: `Sign in with Google using ${payload.to} to create your household. This link works once and expires on ${expires}.`,
+        footnote: `Sign in with Google, or create a Travel HQ account, using ${payload.to} to create your household. This link works once and expires on ${expires}.`,
       });
     }
 
@@ -190,7 +190,7 @@ export function renderInviteEmail(payload: InviteEmailPayload): RenderedEmail {
         ],
         ctaLabel: "View trip",
         ctaUrl: payload.tripUrl,
-        footnote: `Sign in with Google using ${payload.to} to open this trip.`,
+        footnote: `Sign in with Google, or with your email and a password, using ${payload.to} to open this trip.`,
       });
     }
   }
@@ -269,7 +269,7 @@ function formatExpiryDate(iso: string): string {
   }).format(date);
 }
 
-function friendlyDeliveryError(err: unknown): string {
+export function friendlyDeliveryError(err: unknown): string {
   const code =
     err &&
     typeof err === "object" &&
@@ -299,7 +299,7 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function buildEmail(spec: {
+export function buildEmail(spec: {
   subject: string;
   preheader: string;
   eyebrow: string;
@@ -309,6 +309,8 @@ function buildEmail(spec: {
   ctaLabel: string;
   ctaUrl: string;
   footnote: string;
+  /** Small print under the card; defaults to the invitation wording. */
+  footer?: string;
 }): RenderedEmail {
   const factLines = spec.facts.map((f) => `${f.label}: ${f.value}`).join("\n");
   const text = [
@@ -410,7 +412,7 @@ function buildEmail(spec: {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;margin-top:14px;">
             <tr>
               <td align="center" style="font-size:12px;color:#7A8A93;padding:0 16px;">
-                Sent by Travel HQ &middot; If you weren&rsquo;t expecting this invitation, you can safely ignore this email.
+                ${spec.footer ? `Sent by Travel HQ &middot; ${escapeHtml(spec.footer)}` : "Sent by Travel HQ &middot; If you weren&rsquo;t expecting this invitation, you can safely ignore this email."}
               </td>
             </tr>
           </table>

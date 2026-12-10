@@ -15,6 +15,44 @@ import { isThemeId, type ThemeId } from "../../shared/themes.js";
  */
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+export type SessionMethod = "google" | "password";
+
+export type SessionSummary = {
+  id: string;
+  method: SessionMethod | null;
+  /** "Firefox on Linux"; null when the browser sent nothing recognisable. */
+  device: string | null;
+  createdAt: string;
+};
+
+const BROWSERS: Array<[RegExp, string]> = [
+  [/Edg\//, "Edge"],
+  [/OPR\/|Opera/, "Opera"],
+  [/Firefox\//, "Firefox"],
+  [/Chrome\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+const PLATFORMS: Array<[RegExp, string]> = [
+  [/iPhone|iPad|iPod/, "iOS"],
+  [/Android/, "Android"],
+  [/Mac OS X|Macintosh/, "macOS"],
+  [/Windows/, "Windows"],
+  [/CrOS/, "ChromeOS"],
+  [/Linux/, "Linux"],
+];
+
+/**
+ * "Firefox on Linux" from a User-Agent. Only this coarse label is stored --
+ * the full header is a fingerprint, and Settings needs no more than this.
+ */
+export function deviceLabel(userAgent: string | null): string | null {
+  if (!userAgent) return null;
+  const browser = BROWSERS.find(([re]) => re.test(userAgent))?.[1];
+  const platform = PLATFORMS.find(([re]) => re.test(userAgent))?.[1];
+  if (browser && platform) return `${browser} on ${platform}`;
+  return browser ?? platform ?? null;
+}
+
 export type SessionPrincipal = {
   sessionId: string;
   userId: string;
@@ -41,24 +79,66 @@ export class SessionStore {
     userId: string,
     activeHouseholdId: string | null,
     now: Date = new Date(),
-  ): Promise<{ token: string; expiresAt: Date }> {
+    meta: { method?: SessionMethod; userAgent?: string | null } = {},
+  ): Promise<{ token: string; expiresAt: Date; sessionId: string }> {
     const token = randomToken();
+    const sessionId = newId();
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
     await this.db
       .prepare(
-        `INSERT INTO session (id, user_id, active_household_id, token_hash, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO session (id, user_id, active_household_id, token_hash, expires_at, created_at, method, user_agent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        newId(),
+        sessionId,
         userId,
         activeHouseholdId,
         await sha256Hex(token),
         expiresAt.toISOString(),
         now.toISOString(),
+        meta.method ?? null,
+        deviceLabel(meta.userAgent ?? null),
       )
       .run();
-    return { token, expiresAt };
+    return { token, expiresAt, sessionId };
+  }
+
+  /** The user's live sessions, newest first -- Settings' "Signed-in devices". */
+  async listForUser(userId: string, now: Date = new Date()): Promise<SessionSummary[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, method, user_agent, created_at FROM session
+          WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+          ORDER BY created_at DESC, id`,
+      )
+      .bind(userId, now.toISOString())
+      .all<{ id: string; method: string | null; user_agent: string | null; created_at: string }>();
+    return results.map((r) => ({
+      id: r.id,
+      method: r.method === "google" || r.method === "password" ? r.method : null,
+      device: r.user_agent,
+      createdAt: r.created_at,
+    }));
+  }
+
+  /** Revokes one of the USER's own sessions; false if it is not theirs or already gone. */
+  async revokeById(userId: string, sessionId: string, now: Date = new Date()): Promise<boolean> {
+    const { meta } = await this.db
+      .prepare("UPDATE session SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+      .bind(now.toISOString(), sessionId, userId)
+      .run();
+    return (meta.changes ?? 0) === 1;
+  }
+
+  /** Signs the user out everywhere, optionally keeping the session making the request. */
+  async revokeAllForUser(userId: string, exceptSessionId: string | null = null, now: Date = new Date()): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE session SET revoked_at = ?
+          WHERE user_id = ? AND revoked_at IS NULL AND (? IS NULL OR id <> ?)`,
+      )
+      .bind(now.toISOString(), userId, exceptSessionId, exceptSessionId)
+      .run();
   }
 
   /** The live session for a token, or undefined if unknown, revoked or expired. */

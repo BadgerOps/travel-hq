@@ -95,10 +95,40 @@ export class ApiError extends Error {
     readonly code?: string,
     /** On 402 upgrade_required: which Pro feature gated the request. */
     readonly feature?: string,
+    /** On a 401 only: which of Travel HQ's own sign-in methods this deployment offers. */
+    readonly signInMethods?: SignInMethods,
   ) {
     super(message);
   }
 }
+
+/** Which of Travel HQ's own sign-in methods a deployment offers. */
+export type SignInMethods = { google: boolean; password: boolean };
+
+export function parseSignInMethods(value: unknown): SignInMethods | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as { google?: unknown; password?: unknown };
+  if (typeof v.google !== "boolean" || typeof v.password !== "boolean") return undefined;
+  return { google: v.google, password: v.password };
+}
+
+/** Settings › Sign-in methods. */
+export type SignInMethodsInfo = {
+  email: string;
+  google: { available: boolean; linked: boolean };
+  password: { available: boolean; set: boolean; updatedAt: string | null };
+  sessions: Array<{
+    id: string;
+    current: boolean;
+    method: "google" | "password" | null;
+    device: string | null;
+    createdAt: string;
+  }>;
+};
+
+/** What a local sign-in step answers on success. */
+export type SignedIn = { ok: true; next: string };
+export type CheckEmail = { ok: true; email: string };
 
 /**
  * The header that selects which of the caller's households a request acts as
@@ -255,6 +285,7 @@ export function createApi(config: ApiConfig = {}) {
       let signIn: "google" | "access" | undefined;
       let code: string | undefined;
       let feature: string | undefined;
+      let methods: SignInMethods | undefined;
       try {
         const body = (await res.json()) as {
           error?: string;
@@ -262,6 +293,7 @@ export function createApi(config: ApiConfig = {}) {
           signIn?: unknown;
           code?: unknown;
           feature?: unknown;
+          signInMethods?: unknown;
         };
         if (body.error) {
           detail = body.error;
@@ -271,6 +303,7 @@ export function createApi(config: ApiConfig = {}) {
         if (body.signIn === "google" || body.signIn === "access") signIn = body.signIn;
         if (typeof body.code === "string") code = body.code;
         if (typeof body.feature === "string") feature = body.feature;
+        methods = parseSignInMethods(body.signInMethods);
       } catch {
         // Non-JSON error body; the status line is all we have.
       }
@@ -282,6 +315,7 @@ export function createApi(config: ApiConfig = {}) {
         signIn,
         code,
         feature,
+        methods,
       );
     }
     if (res.status === 204) return undefined as T;
@@ -391,6 +425,12 @@ export function createApi(config: ApiConfig = {}) {
         request<HouseholdEntry>("/api/households", jsonBody("POST", { name })),
     },
     account: {
+      signInMethods: () => request<SignInMethodsInfo>("/api/account/sign-in-methods"),
+      setPassword: (input: { currentPassword?: string; newPassword: string }) =>
+        request<void>("/api/account/password", jsonBody("PUT", input)),
+      removePassword: () => request<void>("/api/account/password", { method: "DELETE" }),
+      revokeSession: (id: string) => request<void>(`/api/account/sessions/${seg(id)}`, { method: "DELETE" }),
+      signOutOtherSessions: () => request<void>("/api/account/sessions/sign-out-others", jsonBody("POST", {})),
       update: (input: { displayName?: string | null; theme?: Identity["theme"] }) =>
         request<{
           userId: string;
@@ -400,8 +440,20 @@ export function createApi(config: ApiConfig = {}) {
         }>("/api/account", jsonBody("PATCH", input)),
     },
     auth: {
-      /** Revokes the server session (Google sign-in only). */
+      /** Revokes the server session (Travel HQ's own sign-in only). */
       logout: () => request<void>("/auth/logout", { method: "POST" }),
+      /** Which sign-in methods this deployment offers; answered while signed out. */
+      methods: () => request<SignInMethods>("/auth/methods"),
+      login: (input: { email: string; password: string; invite?: string; next?: string }) =>
+        request<SignedIn>("/auth/password/login", jsonBody("POST", input)),
+      signup: (input: { name?: string; email: string; password: string; invite?: string }) =>
+        request<CheckEmail>("/auth/password/signup", jsonBody("POST", input)),
+      resendSignup: (email: string) => request<CheckEmail>("/auth/password/signup/resend", jsonBody("POST", { email })),
+      verifySignup: (input: { email: string; code: string; next?: string }) =>
+        request<SignedIn>("/auth/password/signup/verify", jsonBody("POST", input)),
+      forgotPassword: (email: string) => request<CheckEmail>("/auth/password/forgot", jsonBody("POST", { email })),
+      resetPassword: (input: { email: string; code: string; password: string; next?: string }) =>
+        request<SignedIn>("/auth/password/reset", jsonBody("POST", input)),
       /**
        * Starts Google sign-in carrying an invite. The token goes in the JSON
        * body -- never a URL -- and the server answers with Google's URL.

@@ -357,14 +357,16 @@ export class InviteStore {
       statements.push(
         this.db
           .prepare(
-            `INSERT INTO user (id, email, auth_subject, display_name, created_at)
-             SELECT ?, ?, ?, ?, ? WHERE ${claim.sql}`,
+            `INSERT INTO user (id, email, auth_subject, display_name, password_hash, password_updated_at, created_at)
+             SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${claim.sql}`,
           )
           .bind(
             userId,
             email,
             redeemer.newUser.authSubject,
             redeemer.newUser.displayName,
+            redeemer.newUser.passwordHash ?? null,
+            redeemer.newUser.passwordHash ? at : null,
             at,
             ...claim.params,
           ),

@@ -9,7 +9,7 @@ import {
   readCookie,
   setCookie,
 } from "../oidc/cookies.js";
-import { appOrigin, googleEnabled } from "../oidc/config.js";
+import { appOrigin, appSessionsEnabled, googleEnabled } from "../oidc/config.js";
 import { passesCsrfCheck } from "../oidc/csrf.js";
 import { isJsonAction } from "./request.js";
 import {
@@ -247,6 +247,11 @@ authRoutes.get("/auth/google/callback", async (c) => {
   const session = await new SessionStore(c.get("db")).create(
     result.userId,
     result.activeHouseholdId,
+    new Date(),
+    {
+      method: "google",
+      userAgent: c.req.header("user-agent") ?? null,
+    },
   );
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
   c.header("Set-Cookie", setCookie(SESSION_COOKIE, session.token, SESSION_TTL_MS / 1000), {
@@ -260,7 +265,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
  * cross-site form) lets any page sign the user out at will.
  */
 authRoutes.post("/auth/logout", async (c) => {
-  if (!googleEnabled(c.env)) return c.notFound();
+  if (!appSessionsEnabled(c.env)) return c.notFound();
   if (!passesCsrfCheck(c.req.raw, appOrigin(c.env, c.req.raw))) {
     return c.json({ error: "Cross-site request refused" }, 403);
   }

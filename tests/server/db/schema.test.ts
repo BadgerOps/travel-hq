@@ -30,6 +30,7 @@ describe("migrated schema", () => {
       "decision_option",
       "decision_vote",
       "draft_booking",
+      "email_challenge",
       "forward_address_rotation",
       "household",
       "household_key",

@@ -106,6 +106,13 @@ crons = ["*/5 * * * *"]
 #
 # The Google OAuth client's authorized redirect URI is
 # <origin>/auth/google/callback.
+#
+# Email + password sign-in (Option A) rides the same sessions and is ON
+# wherever Google sign-in is. It needs the EMAIL binding (+ EMAIL_FROM or
+# INGEST_DOMAIN) to send verification and reset codes:
+#
+#     PASSWORD_SIGN_IN       = "off"  # Google only; "on" = enable even without Google
+#     PASSWORD_BREACH_CHECK  = "off"  # skip the Have I Been Pwned range check (fails open anyway)
 [vars]
 VAPID_PUBLIC_KEY = "BL2E3xYeNI4iAwA2ztRd63OiEMflBQ7iA1foWVMPgeejc-oFEbrmTGVyZQHNnZBES5KakFbPOCXFxNz25jh5k10"
 VAPID_SUBJECT = "mailto:hello@thetravelhq.app"

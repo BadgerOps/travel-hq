@@ -306,6 +306,9 @@ describe("architecture", () => {
       join("oidc", "csrf.ts"),
       join("routes", "auth.ts"),
       join("routes", "households.ts"),
+      join("routes", "local-auth.ts"),
+      join("routes", "account-security.ts"),
+      join("local-auth", "password.ts"),
     ]) {
       expect(isAllowed(rel), rel).toBe(false);
       const stripped = stripComments(readFileSync(join(SERVER_ROOT, rel), "utf8"));
@@ -333,6 +336,22 @@ describe("architecture", () => {
       expect(source, rel).toContain("sha256Hex(");
       expect(source, rel).not.toMatch(/INSERT INTO (session|invite)[^`]*\btoken\b(?!_hash)/);
     }
+  });
+
+  /**
+   * Local sign-in: an emailed code is a short-lived bearer secret and a
+   * password is a long-lived one. Neither may ever be stored as typed.
+   */
+  it("stores email codes and passwords only as hashes", () => {
+    const migration = readFileSync(join(REPO_ROOT, "migrations", "0030_local_password_auth.sql"), "utf8");
+    expect(migration).toMatch(/code_hash\s+TEXT NOT NULL/);
+    expect(migration).not.toMatch(/^\s*(code|password)\s+TEXT/m);
+    const challenges = stripComments(readFileSync(join(SERVER_ROOT, "repos", "email-challenge.ts"), "utf8"));
+    expect(challenges).toContain("sha256Hex(");
+    const routes = stripComments(readFileSync(join(SERVER_ROOT, "routes", "local-auth.ts"), "utf8"));
+    // Every password the routes persist goes through the KDF first.
+    expect(routes).toContain("hashPassword(");
+    expect(routes).not.toMatch(/passwordHash:\s*input\.data\.password\b/);
   });
 
   /**

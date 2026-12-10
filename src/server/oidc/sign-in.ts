@@ -1,6 +1,6 @@
 import type { Keyring } from "../crypto/envelope.js";
 import { AccountStore, defaultHouseholdName, normalizeDisplayName } from "../repos/account.js";
-import type { UserRecord } from "../repos/account.js";
+import type { NewUser, UserRecord } from "../repos/account.js";
 import { InviteRedemptionError, InviteStore } from "../repos/invite.js";
 import type { Invite } from "../repos/invite.js";
 import { isInstanceAdmin, signupMode } from "./config.js";
@@ -49,7 +49,6 @@ export async function signInWithGoogle(opts: {
   const { db, ring, env, google } = opts;
   const now = opts.now ?? new Date();
   const accounts = new AccountStore(db);
-  const invites = new InviteStore(db);
   const displayName = normalizeDisplayName(google.name);
   const refuse = (reason: SignInRefusal): SignInResult => ({ ok: false, reason });
 
@@ -76,6 +75,49 @@ export async function signInWithGoogle(opts: {
     }
   }
 
+  return admitVerifiedEmail({
+    db,
+    ring,
+    env,
+    email: google.email,
+    emailAuthoritative: google.emailAuthoritative,
+    user,
+    newUser: { email: google.email, authSubject: google.sub, displayName },
+    ...(opts.inviteTokenHash ? { inviteTokenHash: opts.inviteTokenHash } : {}),
+    now,
+  });
+}
+
+/**
+ * Steps 2-4 of every sign-in, shared by Google and by local (email + code
+ * verified) sign-up so the two can never disagree about who gets in:
+ *
+ *  2. an invite -- an explicit link checked strictly, or for a brand-new
+ *     account the newest pending invite for its address;
+ *  3. an existing account signs in as itself;
+ *  4. a stranger: open signup, Instance Admin bootstrap, or refused.
+ *
+ * The CALLER has already proven `email`: Google's authoritative claim, or a
+ * code mailed to it. `newUser` is what a new account is created with.
+ */
+export async function admitVerifiedEmail(opts: {
+  db: D1Database;
+  ring: Keyring;
+  env: AuthConfigEnv;
+  email: string;
+  /** False only for a Google account whose email claim proves nothing (see GoogleIdentity). */
+  emailAuthoritative: boolean;
+  user: UserRecord | undefined;
+  newUser: NewUser;
+  inviteTokenHash?: string;
+  now?: Date;
+}): Promise<SignInResult> {
+  const { db, ring, env, email, user, newUser } = opts;
+  const now = opts.now ?? new Date();
+  const accounts = new AccountStore(db);
+  const invites = new InviteStore(db);
+  const refuse = (reason: SignInRefusal): SignInResult => ({ ok: false, reason });
+
   // 2. The invite to redeem, if any. An explicit link is checked strictly;
   //    with no link, a brand-new account may still redeem the newest pending
   //    invite for its verified address -- the email match IS the authority,
@@ -84,27 +126,25 @@ export async function signInWithGoogle(opts: {
   if (opts.inviteTokenHash) {
     invite = await invites.findByTokenHash(opts.inviteTokenHash);
     if (!invite || invite.status !== "pending") return refuse("invite_invalid");
-    if (invite.email !== google.email) return refuse("email_mismatch");
+    if (invite.email !== email) return refuse("email_mismatch");
   } else if (!user) {
-    invite = await invites.latestPendingForEmail(google.email, now);
+    invite = await invites.latestPendingForEmail(email, now);
   }
 
   if (invite) {
     // Redemption is authorized by the email match alone -- so a PINNED
     // account redeeming a link needs an authoritative email too.
-    if (!google.emailAuthoritative) return refuse("email_not_authoritative");
+    if (!opts.emailAuthoritative) return refuse("email_not_authoritative");
     try {
       const redeemed = await invites.redeem(
         invite,
-        user
-          ? { existing: user }
-          : { newUser: { email: google.email, authSubject: google.sub, displayName } },
-        google.email,
+        user ? { existing: user } : { newUser },
+        email,
         ring,
         now,
         env.INGEST_DOMAIN,
       );
-      if (user) await accounts.fillDisplayName(user.id, displayName);
+      if (user) await accounts.fillDisplayName(user.id, newUser.displayName);
       return { ok: true, userId: redeemed.userId, activeHouseholdId: redeemed.householdId };
     } catch (err) {
       if (err instanceof InviteRedemptionError) {
@@ -116,7 +156,7 @@ export async function signInWithGoogle(opts: {
 
   // 3. An existing account signs in as itself.
   if (user) {
-    await accounts.fillDisplayName(user.id, displayName);
+    await accounts.fillDisplayName(user.id, newUser.displayName);
     const memberships = await accounts.memberships(user.id);
     // A default for the switcher, not an authorization: every request
     // re-checks membership, and the client may select another.
@@ -126,22 +166,42 @@ export async function signInWithGoogle(opts: {
   // 4. A stranger.
   if (signupMode(env) === "open") {
     const created = await accounts.createHousehold(
-      { newUser: { email: google.email, authSubject: google.sub, displayName } },
-      defaultHouseholdName(displayName, google.email),
+      { newUser },
+      defaultHouseholdName(newUser.displayName, email),
       ring,
       now,
       env.INGEST_DOMAIN,
     );
     return { ok: true, userId: created.userId, activeHouseholdId: created.householdId };
   }
-  if (isInstanceAdmin(env, google.email)) {
+  if (isInstanceAdmin(env, email)) {
     // An operator needs an account to issue create_household invites from,
     // but gets no household until they found or join one.
-    const created = await accounts.createUser(
-      { email: google.email, authSubject: google.sub, displayName },
-      now,
-    );
+    const created = await accounts.createUser(newUser, now);
     return { ok: true, userId: created.id, activeHouseholdId: null };
   }
   return refuse("invite_only");
+}
+
+/**
+ * Whether a NEW account for `email` would be let in -- the same rules as
+ * admitVerifiedEmail's steps 2 and 4, without writing anything. Local
+ * sign-up uses it to choose which email to send, so a refusal is told to the
+ * mailbox owner and never to whoever typed the address.
+ */
+export async function wouldAdmitNewAccount(opts: {
+  db: D1Database;
+  env: AuthConfigEnv;
+  email: string;
+  inviteTokenHash?: string;
+  now?: Date;
+}): Promise<boolean> {
+  const now = opts.now ?? new Date();
+  const invites = new InviteStore(opts.db);
+  if (opts.inviteTokenHash) {
+    const invite = await invites.findByTokenHash(opts.inviteTokenHash);
+    return invite?.status === "pending" && invite.email === opts.email;
+  }
+  if (await invites.latestPendingForEmail(opts.email, now)) return true;
+  return signupMode(opts.env) === "open" || isInstanceAdmin(opts.env, opts.email);
 }

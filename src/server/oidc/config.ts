@@ -15,6 +15,12 @@ export type AuthConfigEnv = {
   APP_ORIGIN?: string;
   /** Managed email ingest domain (e.g. thetravelhq.app) for auto-provisioning new households. */
   INGEST_DOMAIN?: string;
+  /**
+   * Local email + password sign-in. "on" or unset: available wherever
+   * app-native sign-in is (GOOGLE_CLIENT_ID set); "on" also enables it on a
+   * deployment with no Google at all. "off": Google only.
+   */
+  PASSWORD_SIGN_IN?: string;
 };
 
 /**
@@ -43,6 +49,28 @@ export function isInstanceAdmin(env: AuthConfigEnv, email: string): boolean {
 /** True when the app runs its own Google sign-in rather than sitting behind Access. */
 export function googleEnabled(env: AuthConfigEnv): boolean {
   return typeof env.GOOGLE_CLIENT_ID === "string" && env.GOOGLE_CLIENT_ID.trim() !== "";
+}
+
+/**
+ * Whether email + password sign-in is offered. Unset follows Google: a
+ * deployment that already runs its own sessions gets it; one still behind
+ * Cloudflare Access does not, unless the operator says "on".
+ */
+export function passwordSignInEnabled(env: AuthConfigEnv): boolean {
+  const flag = env.PASSWORD_SIGN_IN?.trim().toLowerCase();
+  if (flag === "off") return false;
+  return flag === "on" || googleEnabled(env);
+}
+
+/** True when the app authenticates with its own D1 sessions (Google and/or password). */
+export function appSessionsEnabled(env: AuthConfigEnv): boolean {
+  return googleEnabled(env) || passwordSignInEnabled(env);
+}
+
+export type SignInMethods = { google: boolean; password: boolean };
+
+export function signInMethods(env: AuthConfigEnv): SignInMethods {
+  return { google: googleEnabled(env), password: passwordSignInEnabled(env) };
 }
 
 /**

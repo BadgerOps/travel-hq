@@ -3,12 +3,14 @@ import { api as defaultApi } from "../api/client.js";
 import { useHouseholds } from "../api/identity.js";
 import { errorMessage } from "../lib/errors.js";
 import { usePageTitle } from "../lib/usePageTitle.js";
+import type { SignInMethods } from "../api/client.js";
+import { SignInScreen, initialAuthView, returnPath } from "./auth/SignInScreen.js";
 
 /**
  * The two states that are not an ordinary page (#85, #90):
  *
- *  - signed out (no or an expired session): a sign-in link that comes back to
- *    the page you were on;
+ *  - signed out (no or an expired session): the sign-in screens (Google and/or
+ *    email + password), coming back to the page you were on;
  *  - signed in, but in no household: create one (when the deployment allows
  *    it -- the server decides, and its 403 is shown verbatim) or wait for an
  *    invite.
@@ -22,41 +24,38 @@ export function AuthGate({
   children: ReactNode;
   api?: Pick<typeof defaultApi, "households">;
 }) {
-  const { status, signIn } = useHouseholds();
-  if (status === "signedOut") return <SignedOut signIn={signIn} />;
+  const { status, signInMethods } = useHouseholds();
+  if (status === "signedOut") return <SignedOut methods={signInMethods} />;
   if (status === "noHousehold") return <NoHousehold api={api} />;
   return <>{children}</>;
 }
 
-export function signInHref(path = currentPath()): string {
-  return `/auth/google/start?next=${encodeURIComponent(path)}`;
-}
-
-function currentPath(): string {
-  if (typeof window === "undefined") return "/";
-  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
-}
-
 /**
- * Only offers Google when the server said this deployment uses it. Behind
- * Cloudflare Access (or when the server did not say), /auth/google/start is a
- * 404; the way back in is a reload, which sends Access through its own login.
+ * Travel HQ's own sign-in screens when the server named its methods (Google
+ * and/or email + password). Behind Cloudflare Access -- or when the server
+ * did not say -- /auth/* is a 404 and the way back in is a reload, which
+ * sends Access through its own login.
  */
-function SignedOut({ signIn }: { signIn: "google" | "access" | null }) {
+function SignedOut({ methods }: { methods: SignInMethods | null }) {
   usePageTitle("Sign in");
+  if (methods && (methods.google || methods.password)) {
+    return (
+      <SignInScreen
+        methods={methods}
+        next={returnPath()}
+        initialView={
+          typeof window === "undefined" ? "signin" : initialAuthView(window.location.pathname)
+        }
+      />
+    );
+  }
   return (
     <main className="auth-gate">
       <h1 className="heading-banner">Travel HQ</h1>
       <p className="text-muted">You are signed out.</p>
-      {signIn === "google" ? (
-        <a className="btn btn-primary" href={signInHref()}>
-          Sign in with Google
-        </a>
-      ) : (
-        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
-          Reload to sign in
-        </button>
-      )}
+      <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+        Reload to sign in
+      </button>
     </main>
   );
 }

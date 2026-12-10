@@ -161,6 +161,7 @@ export async function countRows(table: string): Promise<number> {
 
 export async function resetAccounts(): Promise<void> {
   for (const table of [
+    "email_challenge",
     "session",
     "invite",
     "household_key",

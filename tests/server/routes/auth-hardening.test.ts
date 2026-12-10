@@ -743,7 +743,12 @@ describe("[re-review 2] invite tokens never travel in a URL", () => {
 describe("401 bodies name the sign-in mechanism (for [8])", () => {
   it("says google when the app runs its own sign-in, access otherwise", async () => {
     const google = await oidcApp(fake).request("/api/me", {}, oidcEnv());
-    expect(await google.json()).toEqual({ error: "Unauthorized", signIn: "google" });
+    expect(await google.json()).toEqual({
+      error: "Unauthorized",
+      signIn: "google",
+      // Email + password follows Google unless PASSWORD_SIGN_IN=off.
+      signInMethods: { google: true, password: true },
+    });
     const access = await createApp({
       verify: async () => {
         const { AuthError } = await import("../../../src/server/auth.js");
@@ -751,6 +756,10 @@ describe("401 bodies name the sign-in mechanism (for [8])", () => {
       },
       ring,
     }).request("/api/me", {}, { DB: env.DB } as unknown as AppBindings);
-    expect(await access.json()).toEqual({ error: "Unauthorized", signIn: "access" });
+    expect(await access.json()).toEqual({
+      error: "Unauthorized",
+      signIn: "access",
+      signInMethods: { google: false, password: false },
+    });
   });
 });

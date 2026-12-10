@@ -4,7 +4,7 @@ import { isThemeId, type ThemeId } from "../shared/themes.js";
 import type { Role } from "./repos/base.js";
 import { SessionStore } from "./repos/session.js";
 import { SESSION_COOKIE, readCookie } from "./oidc/cookies.js";
-import { googleEnabled } from "./oidc/config.js";
+import { appSessionsEnabled, googleEnabled } from "./oidc/config.js";
 
 export class AuthError extends Error {}
 
@@ -351,8 +351,9 @@ export function createSessionAuthenticator(db: D1Database): (req: Request) => Pr
  * household membership -- it just skips the JWT because a laptop has no
  * Cloudflare Access in front of it.
  *
- * Precedence: dev bypass, then app-native Google sign-in when
- * GOOGLE_CLIENT_ID is set, then Cloudflare Access. Google mode requires its
+ * Precedence: dev bypass, then app-native sessions (Google sign-in when
+ * GOOGLE_CLIENT_ID is set, and/or email + password -- see
+ * passwordSignInEnabled), then Cloudflare Access. Google mode requires its
  * secret too; a half-configured deployment fails closed rather than falling
  * back to Access (or to nothing).
  */
@@ -364,6 +365,7 @@ export type WorkerAuthEnv = {
   CF_ACCESS_AUD?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  PASSWORD_SIGN_IN?: string;
 };
 
 export type Authenticator = {
@@ -392,10 +394,12 @@ export function resolveAuthenticator(env: WorkerAuthEnv): Authenticator {
     };
   }
 
-  if (googleEnabled(env)) {
-    if (!env.GOOGLE_CLIENT_SECRET) {
+  if (appSessionsEnabled(env)) {
+    if (googleEnabled(env) && !env.GOOGLE_CLIENT_SECRET) {
       throw new Error("GOOGLE_CLIENT_SECRET must be set when GOOGLE_CLIENT_ID is");
     }
+    // "google" names the APP-SESSION mode (the client keys sign-out on it),
+    // whichever of Google or email + password created the session.
     return { mode: "google", authenticate: createSessionAuthenticator(env.DB) };
   }
 
