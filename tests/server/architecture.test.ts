@@ -343,7 +343,10 @@ describe("architecture", () => {
    * password is a long-lived one. Neither may ever be stored as typed.
    */
   it("stores email codes and passwords only as hashes", () => {
-    const migration = readFileSync(join(REPO_ROOT, "migrations", "0030_local_password_auth.sql"), "utf8");
+    const migration = readFileSync(
+      join(REPO_ROOT, "migrations", "0032_local_password_auth.sql"),
+      "utf8",
+    );
     expect(migration).toMatch(/code_hash\s+TEXT NOT NULL/);
     expect(migration).not.toMatch(/^\s*(code|password)\s+TEXT/m);
     const challenges = stripComments(readFileSync(join(SERVER_ROOT, "repos", "email-challenge.ts"), "utf8"));
