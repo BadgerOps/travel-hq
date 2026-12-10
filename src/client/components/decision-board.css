@@ -106,9 +106,9 @@
   color: var(--color-neutral-300); font: inherit; font-size: 12px; cursor: pointer;
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
-.vote-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-.vote-btn:active:not(:disabled) { transform: translateY(1px); }
-.vote-btn:disabled { opacity: .5; cursor: not-allowed; }
+.vote-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.vote-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(1px); }
+.vote-btn:disabled, .vote-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .vote-btn.active {
   border-color: var(--color-accent); color: var(--color-accent-100);
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
@@ -128,7 +128,7 @@
 .option-actions { display: grid; gap: 4px; }
 .option-choose { width: 100%; background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 .option-delete { justify-self: center; color: var(--color-danger); }
-.option-delete:hover:not(:disabled) { background: var(--color-danger-bg); }
+.option-delete:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--color-danger-bg); }
 
 /* "Add an option": framed under the grid so the cards stay the focus. */
 .decision-option-form {
