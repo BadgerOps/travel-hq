@@ -132,17 +132,21 @@ npm run dev                 # wrangler dev — http://localhost:8787 (API + SPA)
 `nix develop` is optional — any Node 22+ toolchain works — but it pins the same
 Node the Worker runtime targets and supplies `wrangler`.
 
-## Test and typecheck
+## Test, lint, and typecheck
 
 ```bash
+npm run lint            # Biome linter (recommended + React 19 hook rules)
+npm run format:check    # Biome formatting check (exits non-zero on drift)
+npm run format          # Auto-format with Biome
+npm run check           # Combined Biome lint + format check
+npm run typecheck       # client (tsc -b) + tsconfig.server.json + tsconfig.test.json
 npm test                # server suite: @cloudflare/vitest-plugin (real
                         # workerd + local D1, migrations applied), tests/server/**
 npx vitest run -c vitest.arch.config.ts
                         # architecture test: raw SQL confined to src/server/repos/
                         # and src/server/auth.ts
 npm run test:client     # client suite (Vitest, jsdom), tests/client/**
-npm run test:all        # all three, in that order
-npm run typecheck       # client (tsc -b) + tsconfig.server.json + tsconfig.test.json
+npm run test:all        # all three test suites, in that order
 ```
 
 The architecture test reads source files from disk and needs a plain Node
@@ -150,8 +154,9 @@ environment, so it is excluded from `vitest.config.ts` and run through
 `vitest.arch.config.ts`. `npm test` loads `wrangler.test.toml` — a test-only
 Worker config containing only the locally emulated D1 — so the suite never opens
 an authenticated Workers AI proxy or calls a billable model.
-`.github/workflows/ci.yml` runs the same four suites individually (not through
-`test:all`), plus `npm run build`.
+`.github/workflows/ci.yml` runs `npm run lint`, `npm run format:check`,
+`npm run typecheck`, the three test suites individually (not through `test:all`),
+and `npm run build`.
 
 ## Build and deploy
 

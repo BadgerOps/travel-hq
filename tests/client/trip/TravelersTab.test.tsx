@@ -5,10 +5,15 @@ import { TravelersTab } from "../../../src/client/trip/TravelersTab.js";
 
 function person(over: Record<string, unknown> = {}) {
   return {
-    id: "p1", displayName: "Badger", dob: null, notes: null,
-    passportExpiry: "2027-01-15", passportCountry: "US",
+    id: "p1",
+    displayName: "Badger",
+    dob: null,
+    notes: null,
+    passportExpiry: "2027-01-15",
+    passportCountry: "US",
     passportNumberMasked: "••••1234",
-    knownTravelerNumberMasked: null, redressNumberMasked: null,
+    knownTravelerNumberMasked: null,
+    redressNumberMasked: null,
     ...over,
   };
 }

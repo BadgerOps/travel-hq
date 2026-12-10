@@ -29,12 +29,7 @@ function makeApi() {
 
 function renderForm(person?: unknown, api = makeApi(), onSaved = vi.fn()) {
   render(
-    <PersonForm
-      person={person as never}
-      api={api as never}
-      onSaved={onSaved}
-      onClose={vi.fn()}
-    />,
+    <PersonForm person={person as never} api={api as never} onSaved={onSaved} onClose={vi.fn()} />,
   );
   return { api, onSaved };
 }
@@ -56,11 +51,13 @@ describe("PersonForm — create", () => {
     await userEvent.type(screen.getByLabelText("Email"), "finn@example.com");
     await userEvent.type(screen.getByLabelText("Phone"), "+1 208 555 0199");
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
-    expect(api.people.create).toHaveBeenCalledWith(expect.objectContaining({
-      displayName: "Finn",
-      email: "finn@example.com",
-      phone: "+1 208 555 0199",
-    }));
+    expect(api.people.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: "Finn",
+        email: "finn@example.com",
+        phone: "+1 208 555 0199",
+      }),
+    );
   });
 
   it("omits document fields the operator left blank", async () => {

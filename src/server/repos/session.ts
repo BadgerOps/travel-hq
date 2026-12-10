@@ -49,7 +49,14 @@ export class SessionStore {
         `INSERT INTO session (id, user_id, active_household_id, token_hash, expires_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .bind(newId(), userId, activeHouseholdId, await sha256Hex(token), expiresAt.toISOString(), now.toISOString())
+      .bind(
+        newId(),
+        userId,
+        activeHouseholdId,
+        await sha256Hex(token),
+        expiresAt.toISOString(),
+        now.toISOString(),
+      )
       .run();
     return { token, expiresAt };
   }

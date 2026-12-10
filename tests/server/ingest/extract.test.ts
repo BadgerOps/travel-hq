@@ -114,15 +114,17 @@ describe("extractInboundEmail", () => {
 
   it("fails an unusable calendar without falling through to AI", async () => {
     const ai = fakeAi({ response: { bookings: [MODEL_BOOKING] } });
-    const email = await store([
-      "Content-Type: text/calendar",
-      "",
-      "BEGIN:VCALENDAR",
-      "BEGIN:VEVENT",
-      "SUMMARY:Missing start",
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n"));
+    const email = await store(
+      [
+        "Content-Type: text/calendar",
+        "",
+        "BEGIN:VCALENDAR",
+        "BEGIN:VEVENT",
+        "SUMMARY:Missing start",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    );
     await run(email, ai);
 
     expect(ai.run).not.toHaveBeenCalled();
@@ -175,87 +177,99 @@ describe("extractInboundEmail", () => {
   it("classifies an RV park as lodging and converts its local check-in deterministically", async () => {
     const ai = fakeAi({
       response: {
-        bookings: [{
-          kind: "other",
-          title: "Silverwood RV Park Reservation",
-          location: "Silverwood RV Park",
-          startsAt: "2026-07-29T13:00:00",
-          startsAtTz: "America/Boise",
-          endsAt: "2026-07-30T10:00:00",
-          endsAtTz: "America/Boise",
-          confirmationNumber: "218088",
-          costCents: 16_416,
-          details: { site: "1", type: "RV", waterParkOpen: true },
-        }],
+        bookings: [
+          {
+            kind: "other",
+            title: "Silverwood RV Park Reservation",
+            location: "Silverwood RV Park",
+            startsAt: "2026-07-29T13:00:00",
+            startsAtTz: "America/Boise",
+            endsAt: "2026-07-30T10:00:00",
+            endsAtTz: "America/Boise",
+            confirmationNumber: "218088",
+            costCents: 16_416,
+            details: { site: "1", type: "RV", waterParkOpen: true },
+          },
+        ],
       },
     });
     const email = await store("Subject: RV park\r\n\r\nSite 1, check in 1 PM");
     await run(email, ai);
 
-    expect(await drafts(email.id)).toMatchObject([{
-      kind: "lodging",
-      startsAt: "2026-07-29T19:00:00.000Z",
-      endsAt: "2026-07-30T16:00:00.000Z",
-      extracted: {
-        details: {
-          propertyName: "Silverwood RV Park Reservation",
-          site: "1",
-          type: "RV",
-          waterParkOpen: true,
+    expect(await drafts(email.id)).toMatchObject([
+      {
+        kind: "lodging",
+        startsAt: "2026-07-29T19:00:00.000Z",
+        endsAt: "2026-07-30T16:00:00.000Z",
+        extracted: {
+          details: {
+            propertyName: "Silverwood RV Park Reservation",
+            site: "1",
+            type: "RV",
+            waterParkOpen: true,
+          },
         },
       },
-    }]);
+    ]);
   });
 
   it("recovers explicit KOA stay dates when the model omits them", async () => {
     const ai = fakeAi({
       response: {
-        bookings: [{
-          kind: "lodging",
-          title: "St. Mary / East Glacier KOA Holiday",
-          location: "St. Mary, MT",
-          startsAt: null,
-          startsAtTz: null,
-          endsAt: null,
-          endsAtTz: null,
-          confirmationNumber: "90000017",
-          costCents: 42_500,
-          details: { propertyName: "St. Mary / East Glacier KOA Holiday", address: null },
-        }],
+        bookings: [
+          {
+            kind: "lodging",
+            title: "St. Mary / East Glacier KOA Holiday",
+            location: "St. Mary, MT",
+            startsAt: null,
+            startsAtTz: null,
+            endsAt: null,
+            endsAtTz: null,
+            confirmationNumber: "90000017",
+            costCents: 42_500,
+            details: { propertyName: "St. Mary / East Glacier KOA Holiday", address: null },
+          },
+        ],
       },
     });
-    const email = await store([
-      "Subject: Reservation confirmation",
-      "",
-      "Check In Wednesday Aug 05 2026",
-      "Check Out Sunday Aug 09 2026",
-    ].join("\r\n"));
+    const email = await store(
+      [
+        "Subject: Reservation confirmation",
+        "",
+        "Check In Wednesday Aug 05 2026",
+        "Check Out Sunday Aug 09 2026",
+      ].join("\r\n"),
+    );
     await run(email, ai);
 
-    expect(await drafts(email.id)).toMatchObject([{
-      kind: "lodging",
-      startsAt: null,
-      endsAt: null,
-      extracted: {
-        details: {
-          propertyName: "St. Mary / East Glacier KOA Holiday",
-          checkInDate: "2026-08-05",
-          checkOutDate: "2026-08-09",
-          nights: 4,
+    expect(await drafts(email.id)).toMatchObject([
+      {
+        kind: "lodging",
+        startsAt: null,
+        endsAt: null,
+        extracted: {
+          details: {
+            propertyName: "St. Mary / East Glacier KOA Holiday",
+            checkInDate: "2026-08-05",
+            checkOutDate: "2026-08-09",
+            nights: 4,
+          },
         },
       },
-    }]);
+    ]);
   });
 
   it("sends HTML-only forwarded booking details to AI as readable text", async () => {
     const ai = fakeAi({ response: { bookings: [MODEL_BOOKING] } });
-    const email = await store([
-      "Subject: Fwd: Your hotel is confirmed",
-      "Content-Type: text/html",
-      "",
-      "<h1>Pine Hollow</h1><p>Confirmation <b>QX7K22</b></p>",
-      "<p>Check-in October 9 &amp; checkout October 11</p>",
-    ].join("\r\n"));
+    const email = await store(
+      [
+        "Subject: Fwd: Your hotel is confirmed",
+        "Content-Type: text/html",
+        "",
+        "<h1>Pine Hollow</h1><p>Confirmation <b>QX7K22</b></p>",
+        "<p>Check-in October 9 &amp; checkout October 11</p>",
+      ].join("\r\n"),
+    );
 
     await run(email, ai);
 
@@ -268,16 +282,18 @@ describe("extractInboundEmail", () => {
 
   it("sends an attached forwarded airline message to AI", async () => {
     const ai = fakeAi({ response: { bookings: [MODEL_BOOKING] } });
-    const email = await store([
-      "Subject: Please import",
-      "Content-Type: message/rfc822",
-      "",
-      "From: receipts@airline.example",
-      "Subject: Flight confirmation Q7FLY9",
-      "Content-Type: text/html",
-      "",
-      "<p>Flight 2214 from BOI to STS</p><p>October 9 at 9:40 AM</p>",
-    ].join("\r\n"));
+    const email = await store(
+      [
+        "Subject: Please import",
+        "Content-Type: message/rfc822",
+        "",
+        "From: receipts@airline.example",
+        "Subject: Flight confirmation Q7FLY9",
+        "Content-Type: text/html",
+        "",
+        "<p>Flight 2214 from BOI to STS</p><p>October 9 at 9:40 AM</p>",
+      ].join("\r\n"),
+    );
 
     await run(email, ai);
 
@@ -291,7 +307,10 @@ describe("extractInboundEmail", () => {
   it.each([
     ["empty", { response: { bookings: [] } }],
     ["malformed", { response: "not json" }],
-    ["partially invalid", { response: { bookings: [MODEL_BOOKING, { kind: "spaceship", title: "Bad" }] } }],
+    [
+      "partially invalid",
+      { response: { bookings: [MODEL_BOOKING, { kind: "spaceship", title: "Bad" }] } },
+    ],
   ])("marks a %s model response failed and writes no partial drafts", async (_name, response) => {
     const email = await store("Subject: Plain\r\n\r\nbody");
     await run(email, fakeAi(response));
@@ -313,7 +332,10 @@ describe("extractInboundEmail", () => {
       .bind(email.id)
       .run();
 
-    await run({ ...email, status: "received" }, fakeAi({ response: { bookings: [MODEL_BOOKING] } }));
+    await run(
+      { ...email, status: "received" },
+      fakeAi({ response: { bookings: [MODEL_BOOKING] } }),
+    );
 
     expect((await status(email.id))?.status).toBe("extracted");
     expect(await drafts(email.id)).toHaveLength(1);
@@ -322,16 +344,17 @@ describe("extractInboundEmail", () => {
 
 describe("buildExtractionPrompt", () => {
   it("appends household notes after fixed rules in a delimited section", () => {
-    const prompt = buildExtractionPrompt({
-      from: "sender@example.com",
-      subject: "Confirmation",
-      textBody: "Body",
-      calendars: [],
-    }, "Prefer Boise departures.");
-    expect(prompt.system).toContain("Copy confirmation numbers exactly");
-    expect(prompt.system).toContain(
-      "Do not include a forwarding sender or recipient",
+    const prompt = buildExtractionPrompt(
+      {
+        from: "sender@example.com",
+        subject: "Confirmation",
+        textBody: "Body",
+        calendars: [],
+      },
+      "Prefer Boise departures.",
     );
+    expect(prompt.system).toContain("Copy confirmation numbers exactly");
+    expect(prompt.system).toContain("Do not include a forwarding sender or recipient");
     expect(prompt.system).toContain("local wall-clock");
     expect(prompt.system).toContain("RV parks as lodging");
     expect(prompt.system).toContain("Household notes");
@@ -407,7 +430,9 @@ describe("excursion logistics", () => {
 
     const [draft] = await drafts(email.id);
     expect(draft?.location).toBe("Quarter Circle/West Side Parking Lot");
-    expect((draft?.extracted as { details: Record<string, unknown> }).details).toMatchObject({
+    expect(
+      (draft?.extracted as { details: Record<string, unknown> } | undefined)?.details,
+    ).toMatchObject({
       venue: "Glacier Red Bus Tours",
       pickupTime: "1:30 PM",
       pickupLocation: "Quarter Circle/West Side Parking Lot",
@@ -438,22 +463,26 @@ describe("excursion logistics", () => {
   });
 
   it("reads a calendar attachment's DESCRIPTION for the same facts", async () => {
-    const email = await store([
-      "Content-Type: text/calendar",
-      "",
-      "BEGIN:VCALENDAR",
-      "BEGIN:VEVENT",
-      "SUMMARY:Red Bus tour",
-      "DESCRIPTION:Pickup: 1:30pm at Quarter Circle/West Side Parking Lot.",
-      "DTSTART;TZID=America/Denver:20261009T133000",
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n"));
+    const email = await store(
+      [
+        "Content-Type: text/calendar",
+        "",
+        "BEGIN:VCALENDAR",
+        "BEGIN:VEVENT",
+        "SUMMARY:Red Bus tour",
+        "DESCRIPTION:Pickup: 1:30pm at Quarter Circle/West Side Parking Lot.",
+        "DTSTART;TZID=America/Denver:20261009T133000",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    );
     await run(email);
 
     const [draft] = await drafts(email.id);
     expect(draft?.location).toBe("Quarter Circle/West Side Parking Lot");
-    expect((draft?.extracted as { details: Record<string, unknown> }).details).toMatchObject({
+    expect(
+      (draft?.extracted as { details: Record<string, unknown> } | undefined)?.details,
+    ).toMatchObject({
       pickupTime: "1:30 PM",
       pickupLocation: "Quarter Circle/West Side Parking Lot",
     });

@@ -10,8 +10,12 @@ const PEOPLE = [{ id: "p1", displayName: "Badger" }];
 
 function item(over: Record<string, unknown> = {}) {
   return {
-    id: "c1", tripId: "t1", personId: null, label: "Pack passports",
-    dueOn: null, doneAt: null,
+    id: "c1",
+    tripId: "t1",
+    personId: null,
+    label: "Pack passports",
+    dueOn: null,
+    doneAt: null,
     ...over,
   };
 }
@@ -27,10 +31,7 @@ function asRole(role: Identity["role"], ui: ReactNode) {
 }
 
 function renderTab(api: Record<string, unknown>, role: Identity["role"] = "owner") {
-  return asRole(
-    role,
-    <ChecklistTab tripId="t1" people={PEOPLE as never} api={api as never} />,
-  );
+  return asRole(role, <ChecklistTab tripId="t1" people={PEOPLE as never} api={api as never} />);
 }
 
 describe("ChecklistTab", () => {

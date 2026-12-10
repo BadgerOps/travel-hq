@@ -56,7 +56,9 @@ export function SharingSlider({
       role="switch"
       aria-checked={shared}
       aria-label={`Visibility: ${label}`}
-      title={shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`}
+      title={
+        shared ? "Shared with every household on this trip" : `Only ${householdName} can see this`
+      }
       className={`sharing-switch vis-slider${shared ? " is-shared" : " is-private"}`}
       disabled={disabled}
       onClick={() => set({ visibility: shared ? "private" : "shared" })}
@@ -168,6 +170,8 @@ export function BookingSharingControl({
   const [local, setLocal] = useState<{ base: string; value: Sharing } | null>(null);
   const revision = useRef(0);
   useEffect(() => {
+    void booking.id;
+    void serverKey;
     revision.current += 1;
     setLocal(null);
   }, [booking.id, serverKey]);
@@ -212,6 +216,8 @@ export function BookingSharingControl({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: stops click bubbling to parent booking card without adding a separate interaction
+    // biome-ignore lint/a11y/useKeyWithClickEvents: inner controls handle keyboard interaction directly
     <span className="booking-sharing" onClick={(event) => event.stopPropagation()}>
       <SharingSlider
         layout="card"
@@ -229,7 +235,9 @@ export function BookingSharingControl({
   );
 }
 
-function sharingOf(booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">): Sharing {
+function sharingOf(
+  booking: Pick<Booking, "visibility" | "shareCost" | "shareConfirmation">,
+): Sharing {
   const visibility = booking.visibility ?? "private";
   return {
     visibility,

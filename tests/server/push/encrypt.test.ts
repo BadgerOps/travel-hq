@@ -62,9 +62,11 @@ function cat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
 /** RFC 8291 Appendix A. */
 const RFC = {
   plaintext: "When I grow up, I want to be a watermelon",
-  uaPublic: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+  uaPublic:
+    "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
   uaPrivate: "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
-  asPublic: "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+  asPublic:
+    "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
   asPrivate: "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
   salt: "DGv6ra1nlYgDCS1FRnbzlw",
   authSecret: "BTBZMqHH6r4Tts7J_aSIgg",
@@ -167,8 +169,18 @@ async function decryptAes128Gcm(
     senderPublic,
   );
   const ikm = await hkdf(authSecret, ecdhSecret, keyInfo, 32);
-  const cek = await hkdf(salt, ikm, cat(te.encode("Content-Encoding: aes128gcm"), new Uint8Array([0])), 16);
-  const nonce = await hkdf(salt, ikm, cat(te.encode("Content-Encoding: nonce"), new Uint8Array([0])), 12);
+  const cek = await hkdf(
+    salt,
+    ikm,
+    cat(te.encode("Content-Encoding: aes128gcm"), new Uint8Array([0])),
+    16,
+  );
+  const nonce = await hkdf(
+    salt,
+    ikm,
+    cat(te.encode("Content-Encoding: nonce"), new Uint8Array([0])),
+    12,
+  );
 
   const aesKey = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["decrypt"]);
   const padded = new Uint8Array(
@@ -294,8 +306,18 @@ describe("encryptPushPayload — receiver round trip", () => {
     const a = await encryptPushPayload("same text", receiver.keys);
     const b = await encryptPushPayload("same text", receiver.keys);
 
-    const first = await decryptAes128Gcm(a, receiver.privateKey, receiver.publicPoint, receiver.authSecret);
-    const second = await decryptAes128Gcm(b, receiver.privateKey, receiver.publicPoint, receiver.authSecret);
+    const first = await decryptAes128Gcm(
+      a,
+      receiver.privateKey,
+      receiver.publicPoint,
+      receiver.authSecret,
+    );
+    const second = await decryptAes128Gcm(
+      b,
+      receiver.privateKey,
+      receiver.publicPoint,
+      receiver.authSecret,
+    );
 
     expect(toB64url(first.salt)).not.toBe(toB64url(second.salt));
     expect(toB64url(first.senderPublic)).not.toBe(toB64url(second.senderPublic));
@@ -377,9 +399,9 @@ describe("encryptPushPayload — rejected input", () => {
     await expect(
       encryptPushPayload("hi", { p256dh: receiver.keys.p256dh, auth }),
     ).rejects.toMatchObject({ code: "invalid_subscription" });
-    await expect(
-      encryptPushPayload("hi", { p256dh: receiver.keys.p256dh, auth }),
-    ).rejects.toThrow(/16 bytes, got 12/);
+    await expect(encryptPushPayload("hi", { p256dh: receiver.keys.p256dh, auth })).rejects.toThrow(
+      /16 bytes, got 12/,
+    );
   });
 
   it("accepts a padded base64 subscription key, since some clients store one", async () => {

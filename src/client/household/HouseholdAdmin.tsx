@@ -87,7 +87,12 @@ export function HouseholdAdmin({
       )}
       <div className="field">
         <label htmlFor="hh-name">Household name</label>
-        <input id="hh-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
+        <input
+          id="hh-name"
+          className="input"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </div>
       <div>
         <button

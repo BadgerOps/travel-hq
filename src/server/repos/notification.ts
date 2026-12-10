@@ -711,7 +711,10 @@ export class NotificationRepo extends TenantRepo {
     if (typeof reason !== "string" || reason.trim() === "") {
       throw new TenantScopeError("unscoped access requires a non-empty, human-readable reason");
     }
-    await this.selfDb.prepare(sql).bind(...(params as never[])).run();
+    await this.selfDb
+      .prepare(sql)
+      .bind(...(params as never[]))
+      .run();
   }
 
   private async setBookingSubscription(
@@ -1050,7 +1053,11 @@ export class NotificationRepo extends TenantRepo {
    * loop cannot turn one failure into an endless series of pushes, while
    * `outcome` preserves why for whoever looks.
    */
-  static async markFailed(db: D1Database, claim: NotificationClaim, outcome: string): Promise<void> {
+  static async markFailed(
+    db: D1Database,
+    claim: NotificationClaim,
+    outcome: string,
+  ): Promise<void> {
     const reason = typeof outcome === "string" && outcome.trim() !== "" ? outcome.trim() : "failed";
     await NotificationRepo.closeClaim(db, claim, null, reason);
   }
@@ -1099,9 +1106,7 @@ export class NotificationRepo extends TenantRepo {
    */
   static async recordPushFailure(db: D1Database, endpoint: string): Promise<void> {
     await db
-      .prepare(
-        "UPDATE push_subscription SET failure_count = failure_count + 1 WHERE endpoint = ?",
-      )
+      .prepare("UPDATE push_subscription SET failure_count = failure_count + 1 WHERE endpoint = ?")
       .bind(endpoint)
       .run();
   }
@@ -1142,8 +1147,7 @@ function toUserTimezone(r: TimezoneRow): UserTimezone {
   // An unrecognised stored zone reads as no zone at all. Handing a bad IANA
   // name to Intl throws, and one hand-edited row must not be able to take
   // down the digest sweep for everybody.
-  const timezone =
-    r.timezone !== null && isValidTimezone(r.timezone) ? r.timezone : null;
+  const timezone = r.timezone !== null && isValidTimezone(r.timezone) ? r.timezone : null;
   return {
     timezone,
     source:
@@ -1248,7 +1252,11 @@ function assertClaim(claim: NotificationClaim): NotificationClaim {
 const CLAIM_UNIQUE_RE = /UNIQUE constraint failed:\s*notification_log\./i;
 
 function isClaimConflict(err: unknown): boolean {
-  for (let cursor: unknown = err, depth = 0; cursor !== null && cursor !== undefined && depth < 5; depth++) {
+  for (
+    let cursor: unknown = err, depth = 0;
+    cursor !== null && cursor !== undefined && depth < 5;
+    depth++
+  ) {
     if (cursor instanceof Error) {
       if (CLAIM_UNIQUE_RE.test(cursor.message)) return true;
       cursor = cursor.cause;
