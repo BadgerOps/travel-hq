@@ -57,6 +57,14 @@ one this file records.
   accessible name now begins with its visible label text so speech commands
   match directly, backed by runtime `computeAccessibleName` tests and a
   TypeScript AST guardrail in CI.
+- **Batch `GET /api/trip-summaries` endpoint for `Home` and `Trips`.** Loading
+  the dashboard and Trips list previously waited for `GET /api/trips` and then
+  fired one `GET /api/trips/:id/bookings` request per non-cancelled trip,
+  running three D1 queries and decrypting every confirmation number per trip.
+  Both pages now fetch `GET /api/trip-summaries` alongside `GET /api/people` in
+  one round trip, returning lightweight `BookingSummary` rows via chunked D1
+  queries with zero confirmation decryptions while preserving household
+  tenancy, `trip_member` viewer scoping, and cross-household sharing rules.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

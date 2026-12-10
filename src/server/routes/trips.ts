@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { TripRepo, TRIP_STATUSES } from "../repos/trip.js";
-import type { UpdateTripInput } from "../repos/trip.js";
+import type { Trip, UpdateTripInput } from "../repos/trip.js";
 import { BookingRepo, REFUNDABILITY_VALUES } from "../repos/booking.js";
+import type { BookingSummary } from "../repos/booking.js";
 import { MAX_CANCELLATION_TERMS_CHARS } from "../repos/validation.js";
 import { DuplicateRepo } from "../repos/duplicates.js";
 import { PersonRepo } from "../repos/person.js";
@@ -228,6 +229,38 @@ const inviteTripMemberSchema = z
   .strict();
 
 export const trips = new Hono<AppEnv>();
+export const tripSummaries = new Hono<AppEnv>();
+
+export type TripSummariesResponse = {
+  trips: Trip[];
+  bookingsByTrip: Record<string, BookingSummary[]>;
+};
+
+tripSummaries.get("/", async (c) => {
+  const db = c.get("db");
+  const identity = c.get("identity");
+  const own = await new TripRepo(db, identity).list();
+  const collab = identity.tripRole ? null : new CollaborativeTripRepo(db, identity);
+  const shared = collab ? await collab.sharedTrips() : [];
+  const allTrips = [...own, ...shared];
+
+  const ownActiveIds = own.filter((t) => t.status !== "cancelled").map((t) => t.id);
+  const sharedActiveIds = shared.filter((t) => t.status !== "cancelled").map((t) => t.id);
+
+  const [ownBookings, sharedBookings] = await Promise.all([
+    ownActiveIds.length > 0
+      ? new BookingRepo(db, identity, c.get("ring")).listSummariesByTrips(ownActiveIds)
+      : Promise.resolve({} as Record<string, BookingSummary[]>),
+    collab && sharedActiveIds.length > 0
+      ? collab.sharedTripBookingSummaries(sharedActiveIds)
+      : Promise.resolve({} as Record<string, BookingSummary[]>),
+  ]);
+
+  return c.json<TripSummariesResponse>({
+    trips: allTrips,
+    bookingsByTrip: { ...ownBookings, ...sharedBookings },
+  });
+});
 
 const MAX_TRIP_PHOTO_BYTES = 10 * 1024 * 1024;
 const TRIP_PHOTO_TYPES = new Set([

@@ -1,4 +1,4 @@
-import type { Booking, Refundability, Trip } from "../api/types.js";
+import type { BookingSummary, Refundability, Trip } from "../api/types.js";
 import { resolveTripState, utcToZonedLocal } from "./dates.js";
 
 /**
@@ -24,8 +24,13 @@ export const REMINDER_LEAD_HOURS = 48;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+/** Minimal booking fields read by the free-cancellation radar (satisfied by both BookingSummary and Booking). */
+export type RadarBooking = Omit<BookingSummary, "details"> & {
+  details?: unknown;
+};
+
 export type RadarEntry = {
-  booking: Booking;
+  booking: RadarBooking;
   trip: Trip;
   /** Milliseconds until the deadline, always >= 0 for a radar entry. */
   msLeft: number;
@@ -49,7 +54,7 @@ export function cancelReminderKey(bookingId: string, cancelBy: string): string {
  * compared with `today`. A deadline attached to something that already
  * happened is not a decision anyone still has to make.
  */
-export function bookingElapsed(booking: Booking, now: Date, today: string): boolean {
+export function bookingElapsed(booking: RadarBooking, now: Date, today: string): boolean {
   const instant = booking.endsAt ?? booking.startsAt;
   if (instant) {
     const at = Date.parse(instant);
@@ -80,7 +85,7 @@ export function bookingElapsed(booking: Booking, now: Date, today: string): bool
  */
 export function radarEntries(
   trips: Trip[],
-  bookingsByTrip: Record<string, Booking[]>,
+  bookingsByTrip: Record<string, readonly RadarBooking[]>,
   now: Date,
   today: string,
   days: number = RADAR_DAYS,
@@ -154,7 +159,9 @@ export function reminderDueOn(cancelBy: string, cancelByTz: string, today: strin
 }
 
 /** The checklist label — names the booking and the deadline it is about. */
-export function reminderLabel(booking: Booking): string {
+export function reminderLabel(
+  booking: Pick<RadarBooking, "title" | "cancelBy" | "cancelByTz">,
+): string {
   const when =
     booking.cancelBy && booking.cancelByTz
       ? formatDeadline(booking.cancelBy, booking.cancelByTz)
