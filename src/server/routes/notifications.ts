@@ -84,9 +84,7 @@ const registerSubscriptionSchema = z
   .object({
     endpoint: z.string().min(1),
     expirationTime: z.unknown().optional(),
-    keys: z
-      .object({ p256dh: z.string().min(1), auth: z.string().min(1) })
-      .strict(),
+    keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }).strict(),
   })
   .strict();
 
@@ -306,7 +304,10 @@ notifications.post("/test", async (c) => {
   const repo = new NotificationRepo(c.get("db"), c.get("identity"));
   const devices = await repo.listPushSubscriptions();
   if (devices.length === 0) {
-    return c.json({ results: [] as TestNotificationResult[], error: "No devices are registered for this account" });
+    return c.json({
+      results: [] as TestNotificationResult[],
+      error: "No devices are registered for this account",
+    });
   }
   const vapid = vapidConfig(c.env);
   if (!vapid) {
@@ -350,7 +351,9 @@ notifications.post("/test", async (c) => {
       outcome: result.outcome,
       status: "status" in result ? result.status : null,
       reason:
-        result.outcome === "retryable" || result.outcome === "failed" || result.outcome === "invalid"
+        result.outcome === "retryable" ||
+        result.outcome === "failed" ||
+        result.outcome === "invalid"
           ? result.reason
           : null,
       pruned,
@@ -390,7 +393,8 @@ notificationSubjects.put("/bookings/:bookingId/notification", async (c) => {
   // Each of the three branches ends with the reachability-checked state, so
   // the caller sees WHY they are subscribed (on it / trip-wide / explicit) and
   // not merely that they are.
-  if (parsed.data.subscribed === null) return c.json(await repo.clearBookingSubscription(bookingId));
+  if (parsed.data.subscribed === null)
+    return c.json(await repo.clearBookingSubscription(bookingId));
   return c.json(
     parsed.data.subscribed
       ? await repo.subscribeToBooking(bookingId)

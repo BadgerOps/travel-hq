@@ -26,13 +26,8 @@ export const feedSchema = z
   })
   .strict();
 export async function hashFeedToken(token: string) {
-  const bytes = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(token),
-  );
-  return Array.from(new Uint8Array(bytes), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 export class CalendarFeedRepo extends TenantRepo {
   constructor(
@@ -57,15 +52,10 @@ export class CalendarFeedRepo extends TenantRepo {
         this.ctx.userId,
       );
       if (!own || (person && person !== own.id) || v.includeConfirmations)
-        throw new ForbiddenError(
-          "Viewers may create only personal feeds without confirmations",
-        );
+        throw new ForbiddenError("Viewers may create only personal feeds without confirmations");
       person = own.id;
     }
-    if (
-      person &&
-      !(await this.get("SELECT id FROM person WHERE {scope} AND id=?2", person))
-    )
+    if (person && !(await this.get("SELECT id FROM person WHERE {scope} AND id=?2", person)))
       throw new NotFoundError("Person not found");
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
       b.toString(16).padStart(2, "0"),
@@ -117,8 +107,7 @@ export class CalendarFeedRepo extends TenantRepo {
   async events(feed: TokenRow): Promise<CalendarEvent[]> {
     // Re-evaluate membership and person ownership on every fetch. A demoted owner cannot keep a household capability.
     if (this.ctx.role === "viewer") {
-      if (!feed.person_id || feed.include_confirmations)
-        throw new NotFoundError("Feed not found");
+      if (!feed.person_id || feed.include_confirmations) throw new NotFoundError("Feed not found");
       if (
         !(await this.get(
           "SELECT id FROM person WHERE {scope} AND id=?2 AND user_id=?3",
@@ -166,8 +155,7 @@ export class CalendarFeedRepo extends TenantRepo {
           this.ctx.userId,
         )
       : undefined;
-    if (feed.include_confirmations && !issuer)
-      throw new NotFoundError("Feed not found");
+    if (feed.include_confirmations && !issuer) throw new NotFoundError("Feed not found");
     const auditContext = { ...this.ctx, email: issuer?.email };
     const audit = new AuditRepo(this.database, auditContext);
     const events = await Promise.all(
@@ -193,14 +181,17 @@ export class CalendarFeedRepo extends TenantRepo {
                   confirmationRef(r.id),
                   r.confirmation_number,
                 )
-              : await openConfirmation(this.householdCipher(this.ring), r.id, r.confirmation_number);
+              : await openConfirmation(
+                  this.householdCipher(this.ring),
+                  r.id,
+                  r.confirmation_number,
+                );
           } catch (error) {
             log.warn("calendar_confirmation_unreadable", {
               householdId: this.ctx.householdId,
               bookingId: r.id,
               feedId: feed.id,
-              errorClass:
-                error instanceof Error ? error.constructor.name : "unknown",
+              errorClass: error instanceof Error ? error.constructor.name : "unknown",
             });
           }
         }

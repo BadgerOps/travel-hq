@@ -31,7 +31,8 @@ export function mrzCheckDigit(value: string): string {
 }
 
 function mrzDate(value: string, kind: "dob" | "expiry", today = new Date()): string {
-  if (!/^\d{6}$/.test(value)) throw new Error("The machine-readable zone contains an invalid date.");
+  if (!/^\d{6}$/.test(value))
+    throw new Error("The machine-readable zone contains an invalid date.");
   const yy = Number(value.slice(0, 2));
   const month = Number(value.slice(2, 4));
   const day = Number(value.slice(4, 6));
@@ -78,11 +79,7 @@ export function parsePassportMrz(text: string, today = new Date()): PassportRead
     [second.slice(0, 9), second[9]!, "document number"],
     [second.slice(13, 19), second[19]!, "date of birth"],
     [second.slice(21, 27), second[27]!, "expiry date"],
-    [
-      second.slice(0, 10) + second.slice(13, 20) + second.slice(21, 43),
-      second[43]!,
-      "composite",
-    ],
+    [second.slice(0, 10) + second.slice(13, 20) + second.slice(21, 43), second[43]!, "composite"],
   ];
   const failed = checks.find(([value, digit]) => mrzCheckDigit(value) !== digit);
   if (failed) {
@@ -100,6 +97,7 @@ export function parsePassportMrz(text: string, today = new Date()): PassportRead
 }
 
 function aamvaField(raw: string, code: string): string | undefined {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: AAMVA PDF417 barcodes use ASCII GS (0x1d) and RS (0x1e) record separators
   const normalized = raw.replace(/\r/g, "\n").replace(/[\x1d\x1e]/g, "\n");
   const match = normalized.match(new RegExp(`(?:^|\\n)(?:DL|ID)?${code}([^\\n]+)`));
   return match?.[1]?.trim();

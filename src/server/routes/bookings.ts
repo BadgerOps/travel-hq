@@ -153,19 +153,21 @@ bookings.get("/:bookingId/artifact", async (c) => {
   if (identity.role === "viewer") {
     throw new ForbiddenError("Viewers may not access source email artifacts");
   }
-  const booking = await new BookingRepo(
-    c.get("db"),
-    tripScopeOf(c),
-    c.get("ring"),
-  ).findById(c.req.param("bookingId"));
+  const booking = await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).findById(
+    c.req.param("bookingId"),
+  );
   if (!booking) throw new NotFoundError("Booking not found in this household");
   if (!booking.sourceInboundEmailId) {
     return c.json({ artifact: null });
   }
   // With the ring: since migration 0015 a stored message is sealed with the
   // envelope crypto, and without the key this artifact would render blank.
-  const email = await new InboundEmailRepo(c.get("db"), identity, c.get("ring"), c.env.BLOBS)
-    .findById(booking.sourceInboundEmailId);
+  const email = await new InboundEmailRepo(
+    c.get("db"),
+    identity,
+    c.get("ring"),
+    c.env.BLOBS,
+  ).findById(booking.sourceInboundEmailId);
   if (!email) throw new NotFoundError("Source email not found in this household");
   const parsed = parseMime(email.raw);
   const artifact: BookingSourceArtifact = {

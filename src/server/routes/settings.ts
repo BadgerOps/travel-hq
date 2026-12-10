@@ -57,7 +57,11 @@ export const settings = new Hono<AppEnv>();
 // repos/household-settings.ts), and app.onError maps it to 403.
 settings.get("/", async (c) =>
   c.json(
-    await new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring")).provisionForwardAddress(c.env.INGEST_DOMAIN),
+    await new HouseholdSettingsRepo(
+      c.get("db"),
+      c.get("identity"),
+      c.get("ring"),
+    ).provisionForwardAddress(c.env.INGEST_DOMAIN),
   ),
 );
 
@@ -72,8 +76,13 @@ settings.post("/forward-address/regenerate", async (c) => {
     return c.json({ error: "Address regeneration requires application/json" }, 415);
   }
   await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "email_import");
-  return c.json(await new HouseholdSettingsRepo(c.get("db"), c.get("identity"), c.get("ring"))
-    .provisionForwardAddress(c.env.INGEST_DOMAIN, true));
+  return c.json(
+    await new HouseholdSettingsRepo(
+      c.get("db"),
+      c.get("identity"),
+      c.get("ring"),
+    ).provisionForwardAddress(c.env.INGEST_DOMAIN, true),
+  );
 });
 
 settings.put("/", async (c) => {
@@ -95,7 +104,10 @@ settings.put("/", async (c) => {
   if (parsed.data.forwardAddress !== undefined) {
     const current = await repo.getSettings();
     if (parsed.data.forwardAddress !== current.forwardAddress) {
-      return c.json({ error: "Use forward address regeneration to change the ingest address" }, 400);
+      return c.json(
+        { error: "Use forward address regeneration to change the ingest address" },
+        400,
+      );
     }
   }
   // An old client may echo its own address, but this route never writes it:

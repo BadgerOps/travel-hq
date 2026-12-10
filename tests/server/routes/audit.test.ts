@@ -233,8 +233,9 @@ describe("GET /api/audit/activity", () => {
 
   it("records a creation and an edit, naming the FIELDS but never their values", async () => {
     const id = await person("Ava");
-    expect((await put(owner, id, { phone: "+1 208 555 0123", passportNumber: "C03X72119" })).status)
-      .toBe(200);
+    expect(
+      (await put(owner, id, { phone: "+1 208 555 0123", passportNumber: "C03X72119" })).status,
+    ).toBe(200);
 
     const { entries } = await activity(owner);
     expect(entries.map((e) => e.event)).toEqual(["person_updated", "person_created"]);
@@ -256,7 +257,12 @@ describe("GET /api/audit/activity", () => {
 
   it("marks an edit of your own record as self-service, at any role", async () => {
     const id = await person("Teen");
-    const teen: Identity = { ...owner, userId: "u-teen", email: "teen@example.com", role: "viewer" };
+    const teen: Identity = {
+      ...owner,
+      userId: "u-teen",
+      email: "teen@example.com",
+      role: "viewer",
+    };
     await link(id, teen);
 
     expect((await put(teen, id, { phone: "+1 208 555 0124" })).status).toBe(200);
@@ -284,7 +290,12 @@ describe("GET /api/audit/activity", () => {
   it("shows a non-owner only what they did, and what was done to them", async () => {
     const theirs = await person("Ava");
     const mine = await person("Teen");
-    const teen: Identity = { ...owner, userId: "u-teen", email: "teen@example.com", role: "viewer" };
+    const teen: Identity = {
+      ...owner,
+      userId: "u-teen",
+      email: "teen@example.com",
+      role: "viewer",
+    };
     await link(mine, teen);
 
     // An owner edits both rows. The teenager may see the one about their own

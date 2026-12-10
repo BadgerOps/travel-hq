@@ -39,10 +39,7 @@ import type { Refundability } from "../schemas/cancellation.js";
  * Clearing a value is the tri-state's `null`, which is not the same thing as
  * supplying a broken one.
  */
-export function assertCalendarDate(
-  field: string,
-  value: string | null | undefined,
-): void {
+export function assertCalendarDate(field: string, value: string | null | undefined): void {
   if (value === null || value === undefined) return;
   if (typeof value !== "string" || !isValidCalendarDate(value)) {
     throw new ValidationError(`${field} must be a well-formed YYYY-MM-DD date`);
@@ -94,15 +91,10 @@ export function assertTripDateRange(
  * explicit offset. See `isValidInstant` in `time.ts` for what that rejects and
  * why a wall clock without an offset is not a moment in time.
  */
-export function assertInstant(
-  field: string,
-  value: string | null | undefined,
-): void {
+export function assertInstant(field: string, value: string | null | undefined): void {
   if (value === null || value === undefined) return;
   if (typeof value !== "string" || !isValidInstant(value)) {
-    throw new ValidationError(
-      `${field} must be an ISO-8601 instant with an explicit offset or Z`,
-    );
+    throw new ValidationError(`${field} must be an ISO-8601 instant with an explicit offset or Z`);
   }
 }
 
@@ -220,10 +212,7 @@ export function assertBookingTiming(input: BookingTiming): void {
  * smuggled into a booking. Until that exists, the honest answer to a negative
  * amount is a 400.
  */
-export function assertNonNegativeAmount(
-  field: string,
-  value: number | null | undefined,
-): void {
+export function assertNonNegativeAmount(field: string, value: number | null | undefined): void {
   if (value === null || value === undefined) return;
   if (!Number.isInteger(value)) {
     throw new ValidationError(`${field} must be a whole number`);

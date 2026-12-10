@@ -92,10 +92,25 @@ describe("findDuplicates", () => {
 
   it("still catches the same leg of that itinerary forwarded twice", () => {
     const groups = findDuplicates([
-      candidate({ id: "leg1", title: "DL 2586: Boise to Minneapolis", startsAt: "2026-10-21T20:33:00.000Z", confirmation: "TRIP90" }),
-      candidate({ id: "leg2", title: "DL 162: Minneapolis to Amsterdam", startsAt: "2026-10-22T00:55:00.000Z", confirmation: "TRIP90" }),
+      candidate({
+        id: "leg1",
+        title: "DL 2586: Boise to Minneapolis",
+        startsAt: "2026-10-21T20:33:00.000Z",
+        confirmation: "TRIP90",
+      }),
+      candidate({
+        id: "leg2",
+        title: "DL 162: Minneapolis to Amsterdam",
+        startsAt: "2026-10-22T00:55:00.000Z",
+        confirmation: "TRIP90",
+      }),
       // The second forward, extracted with a different title for leg 1.
-      candidate({ id: "leg1-again", title: "DL2586 BOI-MSP", startsAt: "2026-10-21T20:33:00.000Z", confirmation: "TRIP90" }),
+      candidate({
+        id: "leg1-again",
+        title: "DL2586 BOI-MSP",
+        startsAt: "2026-10-21T20:33:00.000Z",
+        confirmation: "TRIP90",
+      }),
     ]);
     expect(groups).toHaveLength(1);
     expect(groups[0]?.bookingIds.sort()).toEqual(["leg1", "leg1-again"]);
@@ -103,8 +118,20 @@ describe("findDuplicates", () => {
 
   it("never pairs two different confirmation numbers, however identical the rest", () => {
     const groups = findDuplicates([
-      candidate({ id: "a", kind: "lodging", title: "Hotel Kabuki", location: "Japantown", confirmation: "8891204" }),
-      candidate({ id: "b", kind: "lodging", title: "Hotel Kabuki", location: "Japantown", confirmation: "8891205" }),
+      candidate({
+        id: "a",
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "Japantown",
+        confirmation: "8891204",
+      }),
+      candidate({
+        id: "b",
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "Japantown",
+        confirmation: "8891205",
+      }),
     ]);
     expect(groups).toEqual([]);
   });
@@ -162,8 +189,20 @@ describe("findDuplicates", () => {
 
   it("ignores a confirmation number too short to be a record locator", () => {
     const groups = findDuplicates([
-      candidate({ id: "a", kind: "activity", title: "Dinner", location: "Zuni", confirmation: "1" }),
-      candidate({ id: "b", kind: "activity", title: "Dinner", location: "Zuni", confirmation: "2" }),
+      candidate({
+        id: "a",
+        kind: "activity",
+        title: "Dinner",
+        location: "Zuni",
+        confirmation: "1",
+      }),
+      candidate({
+        id: "b",
+        kind: "activity",
+        title: "Dinner",
+        location: "Zuni",
+        confirmation: "2",
+      }),
     ]);
     // Neither "1" nor "2" is treated as a locator, so the pair falls through
     // to the title rule instead of being ruled out as two different codes.
@@ -184,8 +223,20 @@ describe("findDuplicates", () => {
 
   it("ranks confirmation groups above the ones a human may well reject", () => {
     const groups = findDuplicates([
-      candidate({ id: "a", kind: "lodging", title: "Kabuki", location: "1625 Post", startsAt: "2026-09-04T23:00:00.000Z" }),
-      candidate({ id: "b", kind: "lodging", title: "Kabuki room 2", location: "1625 Post", startsAt: "2026-09-04T23:00:00.000Z" }),
+      candidate({
+        id: "a",
+        kind: "lodging",
+        title: "Kabuki",
+        location: "1625 Post",
+        startsAt: "2026-09-04T23:00:00.000Z",
+      }),
+      candidate({
+        id: "b",
+        kind: "lodging",
+        title: "Kabuki room 2",
+        location: "1625 Post",
+        startsAt: "2026-09-04T23:00:00.000Z",
+      }),
       candidate({ id: "c", confirmation: "HX7T2Q" }),
       candidate({ id: "d", confirmation: "HX7T2Q" }),
     ]);
@@ -193,7 +244,10 @@ describe("findDuplicates", () => {
   });
 
   it("stops reporting a dismissed pair", () => {
-    const pair = [candidate({ id: "a", confirmation: "HX7T2Q" }), candidate({ id: "b", confirmation: "HX7T2Q" })];
+    const pair = [
+      candidate({ id: "a", confirmation: "HX7T2Q" }),
+      candidate({ id: "b", confirmation: "HX7T2Q" }),
+    ];
     expect(findDuplicates(pair)).toHaveLength(1);
     expect(findDuplicates(pair, new Set([pairKey("b", "a")]))).toEqual([]);
   });
@@ -215,7 +269,12 @@ describe("findDuplicates", () => {
     expect(
       findDuplicates([
         candidate({ id: "a", confirmation: "HX7T2Q" }),
-        candidate({ id: "b", kind: "lodging", title: "Hotel Kabuki", startsAt: "2026-09-05T23:00:00.000Z" }),
+        candidate({
+          id: "b",
+          kind: "lodging",
+          title: "Hotel Kabuki",
+          startsAt: "2026-09-05T23:00:00.000Z",
+        }),
       ]),
     ).toEqual([]);
   });
@@ -226,9 +285,7 @@ describe("findDuplicates", () => {
       candidate({ id: "b", kind: "car", title: "---", startsAt: null }),
       candidate({ id: "c", kind: "car", title: "", startsAt: "2026-09-04T14:30:00.000Z" }),
     ]);
-    expect(groups).toEqual([
-      { reason: "identical", confidence: "high", bookingIds: ["a", "b"] },
-    ]);
+    expect(groups).toEqual([{ reason: "identical", confidence: "high", bookingIds: ["a", "b"] }]);
   });
 
   it("never produces same-slot when normalized locations are empty", () => {
@@ -278,7 +335,13 @@ describe("findDuplicates", () => {
     // that also has same-slot / identical edges to "confirmation".
     const upgradedToConfirmation = findDuplicates([
       candidate({ id: "b", kind: "lodging", title: "Kabuki Room 2", location: "1625 Post St" }),
-      candidate({ id: "a", kind: "lodging", title: "Hotel Kabuki", location: "1625 Post St", confirmation: "8891204" }),
+      candidate({
+        id: "a",
+        kind: "lodging",
+        title: "Hotel Kabuki",
+        location: "1625 Post St",
+        confirmation: "8891204",
+      }),
       candidate({
         id: "c",
         kind: "lodging",
@@ -307,15 +370,37 @@ describe("findDuplicates", () => {
   it("preserves input order for bookingIds and stable group ordering within equal ranks", () => {
     const groups = findDuplicates([
       // First identical group (earliest index 0)
-      candidate({ id: "z-ident-1", kind: "activity", title: "Museum Tour", startsAt: "2026-09-04T10:00:00.000Z" }),
+      candidate({
+        id: "z-ident-1",
+        kind: "activity",
+        title: "Museum Tour",
+        startsAt: "2026-09-04T10:00:00.000Z",
+      }),
       // First same-slot group (earliest index 1)
-      candidate({ id: "m-slot-1", kind: "lodging", title: "Hotel A", location: "100 Main St", startsAt: "2026-09-04T15:00:00.000Z" }),
+      candidate({
+        id: "m-slot-1",
+        kind: "lodging",
+        title: "Hotel A",
+        location: "100 Main St",
+        startsAt: "2026-09-04T15:00:00.000Z",
+      }),
       // Second identical group (earliest index 2)
       candidate({ id: "a-ident-2", kind: "car", title: "Hertz SFO", startsAt: null }),
       // Confirmation group (earliest index 3)
       candidate({ id: "y-conf-1", confirmation: "HX7T2Q" }),
-      candidate({ id: "a-ident-1", kind: "activity", title: "Museum Tour", startsAt: "2026-09-04T10:00:30.000Z" }),
-      candidate({ id: "b-slot-1", kind: "lodging", title: "Hotel B", location: "100 Main St", startsAt: "2026-09-04T15:00:15.000Z" }),
+      candidate({
+        id: "a-ident-1",
+        kind: "activity",
+        title: "Museum Tour",
+        startsAt: "2026-09-04T10:00:30.000Z",
+      }),
+      candidate({
+        id: "b-slot-1",
+        kind: "lodging",
+        title: "Hotel B",
+        location: "100 Main St",
+        startsAt: "2026-09-04T15:00:15.000Z",
+      }),
       candidate({ id: "z-ident-2", kind: "car", title: "Hertz - SFO", startsAt: null }),
       candidate({ id: "b-conf-1", confirmation: "HX7T2Q" }),
     ]);

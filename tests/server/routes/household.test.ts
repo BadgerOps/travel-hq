@@ -97,11 +97,13 @@ async function members(app: ReturnType<typeof createApp>): Promise<HouseholdMemb
 describe("GET /api/household/members", () => {
   it("shows the owner who is here and who has only been invited", async () => {
     expect(
-      (await json(ownerApp, "/api/household/members", "POST", {
-        email: "kit@example.com",
-        role: "admin",
-        displayName: "Kit",
-      })).status,
+      (
+        await json(ownerApp, "/api/household/members", "POST", {
+          email: "kit@example.com",
+          role: "admin",
+          displayName: "Kit",
+        })
+      ).status,
     ).toBe(201);
 
     expect((await members(ownerApp)).map((m) => [m.displayName, m.status])).toEqual([
@@ -221,9 +223,11 @@ describe("PUT /api/household/members/:userId/role", () => {
     await addMembership(admin.userId, "admin");
     for (const identity of [admin, teen]) {
       expect(
-        (await json(appAs(identity), `/api/household/members/${teen.userId}/role`, "PUT", {
-          role: "admin",
-        })).status,
+        (
+          await json(appAs(identity), `/api/household/members/${teen.userId}/role`, "PUT", {
+            role: "admin",
+          })
+        ).status,
       ).toBe(403);
     }
   });

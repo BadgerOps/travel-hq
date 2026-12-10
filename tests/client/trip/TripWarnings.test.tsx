@@ -11,7 +11,9 @@ import {
 } from "../../../src/client/trip/lint-dismissals.js";
 
 /* An in-memory Storage, so each test owns its persistence and can inspect it. */
-function memoryStorage(seed: Record<string, string> = {}): DismissalStorage & { data: Map<string, string> } {
+function memoryStorage(
+  seed: Record<string, string> = {},
+): DismissalStorage & { data: Map<string, string> } {
   const data = new Map(Object.entries(seed));
   return {
     data,
@@ -27,9 +29,19 @@ function person(id: string, name: string, expiry: string | null = null) {
 
 function booking(overrides: Record<string, unknown>) {
   return {
-    tripId: "t1", location: null, startsAt: null, startsAtTz: null, endsAt: null,
-    endsAtTz: null, confirmationNumberMasked: null, costCents: null, pointsUsed: null,
-    pointsProgram: null, status: "booked", details: {}, personIds: [],
+    tripId: "t1",
+    location: null,
+    startsAt: null,
+    startsAtTz: null,
+    endsAt: null,
+    endsAtTz: null,
+    confirmationNumberMasked: null,
+    costCents: null,
+    pointsUsed: null,
+    pointsProgram: null,
+    status: "booked",
+    details: {},
+    personIds: [],
     ...overrides,
   };
 }
@@ -44,22 +56,44 @@ const DATED = { id: "t1", startsOn: "2026-10-09", endsOn: "2026-10-11" };
 // Two overlapping stays (error) + a free night with a planned stay (tip) +
 // an unbooked traveller (gap): one of each severity.
 const HOTEL_A = booking({
-  id: "hA", kind: "lodging", title: "Inn A", status: "planned", personIds: ["p1"],
+  id: "hA",
+  kind: "lodging",
+  title: "Inn A",
+  status: "planned",
+  personIds: ["p1"],
   details: { propertyName: "Inn A", checkInDate: "2026-10-09", checkOutDate: "2026-10-11" },
 });
 const HOTEL_B = booking({
-  id: "hB", kind: "lodging", title: "Inn B", personIds: ["p1"],
+  id: "hB",
+  kind: "lodging",
+  title: "Inn B",
+  personIds: ["p1"],
   details: { propertyName: "Inn B", checkInDate: "2026-10-10", checkOutDate: "2026-10-11" },
 });
 const CARDS = [
   {
-    id: "c1", name: "Venture", issuer: null, pointsProgram: null, pointsBalance: null,
-    balanceUpdatedAt: null, unspentCents: 25000,
-    perks: [{
-      id: "k1", cardId: "c1", name: "Hotel credit", kind: "statement_credit", valueCents: 25000,
-      multiplier: null, category: "hotel", cadence: "annual", resetMonthDay: null,
-      usedAt: null, usedThisPeriod: false,
-    }],
+    id: "c1",
+    name: "Venture",
+    issuer: null,
+    pointsProgram: null,
+    pointsBalance: null,
+    balanceUpdatedAt: null,
+    unspentCents: 25000,
+    perks: [
+      {
+        id: "k1",
+        cardId: "c1",
+        name: "Hotel credit",
+        kind: "statement_credit",
+        valueCents: 25000,
+        multiplier: null,
+        category: "hotel",
+        cadence: "annual",
+        resetMonthDay: null,
+        usedAt: null,
+        usedThisPeriod: false,
+      },
+    ],
   },
 ];
 
@@ -68,19 +102,16 @@ type Props = Parameters<typeof TripWarnings>[0];
 // Ids carry a fingerprint of the condition, so take them from the engine
 // rather than hard-coding them.
 const OVERLAP_ID = lintTrip({
-  trip: DATED, bookings: [HOTEL_A, HOTEL_B] as never, travelers: [], today: "2026-07-21",
+  trip: DATED,
+  bookings: [HOTEL_A, HOTEL_B] as never,
+  travelers: [],
+  today: "2026-07-21",
 }).find((f) => f.code === "lodging_overlap")!.id;
 
 function renderWarnings(props: Partial<Props> = {}) {
   const storage = props.storage === undefined ? memoryStorage() : props.storage;
   const utils = render(
-    <TripWarnings
-      trip={UNDATED}
-      travelers={[]}
-      today="2026-07-21"
-      {...props}
-      storage={storage}
-    />,
+    <TripWarnings trip={UNDATED} travelers={[]} today="2026-07-21" {...props} storage={storage} />,
   );
   return { ...utils, storage };
 }
@@ -152,10 +183,15 @@ describe("TripWarnings — grouping and badges", () => {
   it("groups rows under Conflicts, Gaps and Tips in severity order", () => {
     fullTrip();
     const groups = screen.getAllByRole("group");
-    expect(groups.map((g) => within(g).getByRole("heading").textContent))
-      .toEqual(["Conflicts", "Gaps", "Tips"]);
+    expect(groups.map((g) => within(g).getByRole("heading").textContent)).toEqual([
+      "Conflicts",
+      "Gaps",
+      "Tips",
+    ]);
     expect(within(groups[0]!).getByText(/Inn A and Inn B overlap/)).toBeInTheDocument();
-    expect(within(groups[1]!).getByText(/Maya is on the trip but not on any booking/)).toBeInTheDocument();
+    expect(
+      within(groups[1]!).getByText(/Maya is on the trip but not on any booking/),
+    ).toBeInTheDocument();
     expect(within(groups[1]!).getByText(/No lodging booked yet for Maya/)).toBeInTheDocument();
     expect(within(groups[2]!).getByText(/\$250\.00 Hotel credit on Venture/)).toBeInTheDocument();
   });
@@ -176,12 +212,15 @@ describe("TripWarnings — grouping and badges", () => {
 describe("TripWarnings — dismiss and restore", () => {
   it("dismisses a finding and persists it per trip", async () => {
     const { storage } = fullTrip();
-    await userEvent.click(screen.getByRole("button", { name: /^Dismiss: Inn A and Inn B overlap/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Dismiss: Inn A and Inn B overlap/ }),
+    );
 
     expect(screen.queryByText(/Inn A and Inn B overlap/)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent(/conflict/);
-    expect(JSON.parse((storage as ReturnType<typeof memoryStorage>).data.get(dismissalKey("t1"))!))
-      .toEqual([OVERLAP_ID]);
+    expect(
+      JSON.parse((storage as ReturnType<typeof memoryStorage>).data.get(dismissalKey("t1"))!),
+    ).toEqual([OVERLAP_ID]);
   });
 
   it("moves focus to the panel heading after a dismissal", async () => {
@@ -210,7 +249,10 @@ describe("TripWarnings — dismiss and restore", () => {
     const toggle = screen.getByRole("button", { name: "Show dismissed (1)" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Hide dismissed (1)" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Hide dismissed (1)" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
 
     const dismissedGroup = screen.getByRole("group", { name: "Dismissed checks" });
     expect(within(dismissedGroup).getByText(/Inn A and Inn B overlap/)).toBeInTheDocument();
@@ -234,7 +276,12 @@ describe("TripWarnings — dismiss and restore", () => {
 
   it("says all clear when every finding is dismissed, rather than vanishing", async () => {
     fullTrip();
-    for (const name of [/^Dismiss: Inn A/, /^Dismiss: Maya/, /^Dismiss: No lodging/, /^Dismiss: \$250/]) {
+    for (const name of [
+      /^Dismiss: Inn A/,
+      /^Dismiss: Maya/,
+      /^Dismiss: No lodging/,
+      /^Dismiss: \$250/,
+    ]) {
       await userEvent.click(screen.getByRole("button", { name }));
     }
     expect(screen.getByRole("status")).toHaveTextContent("All clear — 4 dismissed");
@@ -256,9 +303,15 @@ describe("TripWarnings — dismiss and restore", () => {
 
   it("survives storage that throws", async () => {
     const broken: DismissalStorage = {
-      getItem: () => { throw new Error("denied"); },
-      setItem: () => { throw new Error("quota"); },
-      removeItem: () => { throw new Error("denied"); },
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("quota");
+      },
+      removeItem: () => {
+        throw new Error("denied");
+      },
     };
     fullTrip({ storage: broken });
     await userEvent.click(screen.getByRole("button", { name: /^Dismiss: Inn A/ }));
@@ -304,7 +357,9 @@ describe("lint-dismissals", () => {
   it("ignores malformed stored values", () => {
     expect(loadDismissed("t1", memoryStorage({ [dismissalKey("t1")]: "{not json" }))).toEqual([]);
     expect(loadDismissed("t1", memoryStorage({ [dismissalKey("t1")]: '{"a":1}' }))).toEqual([]);
-    expect(loadDismissed("t1", memoryStorage({ [dismissalKey("t1")]: '["ok",3,null]' }))).toEqual(["ok"]);
+    expect(loadDismissed("t1", memoryStorage({ [dismissalKey("t1")]: '["ok",3,null]' }))).toEqual([
+      "ok",
+    ]);
   });
 
   it("removes the key when nothing is dismissed", () => {
@@ -324,7 +379,9 @@ describe("TripWarnings — review regressions", () => {
     render(
       <TripWarnings
         trip={{ id: "t1", startsOn: "2026-10-09", endsOn: null }}
-        travelers={[person("p1", "Finn", "2027-01-15"), person("p2", "Maya", "2026-01-01")] as never}
+        travelers={
+          [person("p1", "Finn", "2027-01-15"), person("p2", "Maya", "2026-01-01")] as never
+        }
         bookings={WHOLE_PARTY}
         today="2026-07-21"
       />,
@@ -347,7 +404,9 @@ describe("TripWarnings — review regressions", () => {
 
   it("renders rather than crashing on an overflowing stay (review #1)", () => {
     const hostile = booking({
-      id: "h", kind: "lodging", title: "Hotel",
+      id: "h",
+      kind: "lodging",
+      title: "Hotel",
       details: { propertyName: "Hotel", checkInDate: "2027-07-12", nights: 1_000_000_000 },
     });
     expect(() =>
