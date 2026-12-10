@@ -188,14 +188,16 @@ and nothing else.
 
 ## 4. How CI/CD behaves
 
-Defined in `.github/workflows/` (added by the CI/CD plan):
+Defined in `.github/workflows/ci.yml` (a single consolidated workflow for tests and deploys):
 
 - **Every PR** runs the full suite — server tests on `@cloudflare/vitest-plugin`
   (local D1), client tests on jsdom, typecheck, and the client build. This is
   the gate; nothing deploys if it is red.
 - **A PR from a branch in this repo opened and updated by `BadgerOps`** whose
   tests passed deploys automatically to the **testing** Worker. Dependabot PRs
-  and PRs from any other actor never deploy to testing.
+  and PRs from any other actor never deploy to testing. Pushing a new commit to
+  the same PR cancels any superseded in-progress run (`deploy-testing-<ref>`)
+  so the latest commit builds and deploys promptly.
 - **A PR from a fork** runs tests only, and only after the owner approves the
   workflow run (Actions setting: approval required for all external
   contributors). The deploy job is skipped and the Cloudflare token is never
@@ -203,7 +205,11 @@ Defined in `.github/workflows/` (added by the CI/CD plan):
   fork's preview by hand after reviewing it.
 - **Merge to `master` by `BadgerOps`** re-runs the full suite, then deploys
   automatically to **production** (the `production` environment only accepts
-  deployments from `master`). A red suite blocks it.
+  deployments from `master`). A red suite blocks it. Overlapping merges to
+  `master` share a dedicated `deploy-production` concurrency group with
+  mid-flight cancellation disabled, so an active production rollout (including
+  remote D1 migrations and the Worker deploy) always finishes cleanly while the
+  next run queues behind it.
 
 `master` is protected by the **Protect master** ruleset (modelled on
 `BadgerOps/terraform-provider-unifi`): no direct pushes, force-pushes or
