@@ -33,7 +33,7 @@
    this is what the ones left behind look like. */
 .activity-item--self {
   border-left-color: var(--color-divider);
-  opacity: 0.72;
+  color: var(--color-text-secondary);
 }
 
 .activity-what {
@@ -48,7 +48,7 @@
 .activity-ref {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  opacity: 0.6;
+  color: var(--color-text-muted);
 }
 
 .activity-meta {

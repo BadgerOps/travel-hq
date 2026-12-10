@@ -65,6 +65,18 @@ one this file records.
   one round trip, returning lightweight `BookingSummary` rows via chunked D1
   queries with zero confirmation decryptions while preserving household
   tenancy, `trip_member` viewer scoping, and cross-household sharing rules.
+- **Contrast-verified semantic text tokens and zero opacity stacking (WCAG 2.2 AA).**
+  `buildThemeVars` in `src/client/lib/theme.ts` now derives opaque
+  `--color-text-secondary` and `--color-text-muted` custom properties using a
+  WCAG 2.2 relative luminance contrast solver so every secondary/muted text
+  token and text-bearing neutral step (`--color-neutral-100` through
+  `--color-neutral-600`) meets at least 4.5:1 contrast against `--color-bg`,
+  `--color-surface`, and `--color-surface-2` in both Light and Dark themes.
+  Recalibrated Dark accent ramp steps (`--color-accent-700` / `--color-accent-100`)
+  so all 4 `PersonChip` avatar combinations pass >= 4.5:1, and replaced
+  `color-mix(..., transparent)` muted text utilities and text-dimming `opacity`
+  rules across `styles.css`, `trip.css`, `audit.css`, `settings.css`, and
+  component styles with semantic text tokens.
 - **Accessible shared widget primitives and focus-safe async controls**:
   Extracted `ChecklistItemRow` (`aria-pressed` on writer toggles and visually
   hidden completion status text for read-only viewers across Checklist and

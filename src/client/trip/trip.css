@@ -253,7 +253,7 @@ button.trip-day-row:hover {
   color: var(--color-neutral-500);
 }
 .rail-check-row--done {
-  opacity: 0.45;
+  color: var(--color-text-muted);
   text-decoration: line-through;
 }
 .rail-check-row--done svg {
@@ -601,7 +601,7 @@ button.checklist-row:hover {
   border-left-color: var(--lint-tip);
 }
 .linter-row.is-dismissed {
-  opacity: 0.6;
+  color: var(--color-text-muted);
   border-left-color: var(--color-divider);
 }
 .linter-message {

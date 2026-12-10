@@ -36,6 +36,53 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+/** WCAG 2.2 relative luminance for an sRGB 6-digit hex color. */
+export function relativeLuminance(hex: string): number {
+  const [r, g, b] = parseHex(hex).map((channel) => {
+    const s = channel / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2.2 contrast ratio between two sRGB hex colors (1 to 21). */
+export function contrastRatio(fgHex: string, bgHex: string): number {
+  const l1 = relativeLuminance(fgHex);
+  const l2 = relativeLuminance(bgHex);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * Finds the smallest blend weight in [initialWeight, 1] mixing `fgHex` toward
+ * `bgHex` whose rounded hex achieves at least `minRatio` against every surface.
+ */
+export function solveContrastMix(
+  fgHex: string,
+  bgHex: string,
+  surfaces: readonly string[],
+  minRatio: number,
+  initialWeight: number,
+): string {
+  const passes = (hex: string) =>
+    surfaces.every((surface) => contrastRatio(hex, surface) >= minRatio);
+
+  const initial = mix(fgHex, bgHex, initialWeight);
+  if (passes(initial)) return initial;
+  if (!passes(fgHex)) return fgHex;
+
+  let lo = initialWeight;
+  let hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (passes(mix(fgHex, bgHex, mid))) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return mix(fgHex, bgHex, hi);
+}
+
 /**
  * Generates the complete set of Nocturne-compatible CSS custom properties for
  * any theme definition. Both dark and light themes preserve the semantic ramp
@@ -44,6 +91,8 @@ function rgba(hex: string, alpha: number): string {
  */
 export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
   const isLight = theme.mode === "light";
+  const surfaces = [theme.bg, theme.surface, theme.surface2] as const;
+
   const accentRamp = (color: string) =>
     isLight
       ? {
@@ -58,13 +107,13 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
           900: mix(color, theme.bg, 0.1),
         }
       : {
-          100: mix(color, "#ffffff", 0.24),
+          100: mix(color, "#ffffff", 0.16),
           200: mix(color, "#ffffff", 0.52),
           300: mix(color, "#ffffff", 0.74),
           400: mix(color, "#ffffff", 0.88),
           500: color,
           600: mix(color, theme.bg, 0.78),
-          700: mix(color, theme.bg, 0.56),
+          700: mix(color, theme.bg, 0.44),
           800: mix(color, theme.bg, 0.34),
           900: mix(color, theme.bg, 0.18),
         };
@@ -72,13 +121,16 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
   const a1 = accentRamp(theme.accent);
   const a2 = accentRamp(theme.accent2);
 
+  const textSecondary = solveContrastMix(theme.text, theme.bg, surfaces, 7.0, 0.78);
+  const textMuted = solveContrastMix(theme.text, theme.bg, surfaces, 4.6, 0.62);
+
   const neutral = {
     100: mix(theme.text, theme.bg, 0.96),
     200: mix(theme.text, theme.bg, 0.88),
     300: mix(theme.text, theme.bg, 0.76),
-    400: mix(theme.text, theme.bg, 0.64),
-    500: mix(theme.text, theme.bg, 0.52),
-    600: mix(theme.text, theme.bg, 0.4),
+    400: solveContrastMix(theme.text, theme.bg, surfaces, 5.4, 0.64),
+    500: solveContrastMix(theme.text, theme.bg, surfaces, 4.9, 0.56),
+    600: solveContrastMix(theme.text, theme.bg, surfaces, 4.55, 0.48),
     700: mix(theme.text, theme.bg, 0.28),
     800: mix(theme.text, theme.bg, 0.16),
     900: mix(theme.text, theme.bg, 0.08),
@@ -123,6 +175,8 @@ export function buildThemeVars(theme: ThemeDefinition): Record<string, string> {
     "--color-surface": theme.surface,
     "--color-surface-2": theme.surface2,
     "--color-text": theme.text,
+    "--color-text-secondary": textSecondary,
+    "--color-text-muted": textMuted,
     "--color-accent": theme.accent,
     "--color-accent-2": theme.accent2,
     "--color-divider": rgba(theme.text, isLight ? 0.15 : 0.16),

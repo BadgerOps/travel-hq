@@ -40,9 +40,7 @@ function EntryList({ entries, depth }: { entries: Entry[]; depth: number }) {
     >
       {entries.map(([key, value]) => (
         <Fragment key={key}>
-          <dt style={{ color: "color-mix(in srgb, var(--color-text) 55%, transparent)" }}>
-            {humanizeKey(key)}
-          </dt>
+          <dt style={{ color: "var(--color-text-muted)" }}>{humanizeKey(key)}</dt>
           <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{renderValue(key, value, depth)}</dd>
         </Fragment>
       ))}

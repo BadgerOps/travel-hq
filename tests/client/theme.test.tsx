@@ -8,24 +8,20 @@ import {
   THEME_STORAGE_KEY,
   applyTheme,
   buildThemeVars,
+  contrastRatio,
   getActiveThemeId,
 } from "../../src/client/lib/theme.js";
+import { PERSON_CHIP_PALETTE } from "../../src/client/components/PersonChip.js";
 import { DEFAULT_THEME_ID, THEMES } from "../../src/shared/themes.js";
 
-function relativeLuminance(hex: string): number {
-  const clean = hex.replace("#", "");
-  const n = parseInt(clean, 16);
-  const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-}
-
-function contrastRatio(hexA: string, hexB: string): number {
-  const l1 = relativeLuminance(hexA);
-  const l2 = relativeLuminance(hexB);
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+function resolveCssVar(value: string, vars: Record<string, string>): string {
+  const match = /^var\((--[^)]+)\)$/.exec(value.trim());
+  if (!match) return value;
+  const resolved = vars[match[1]!];
+  if (!resolved) {
+    throw new Error(`Missing CSS custom property ${match[1]} in buildThemeVars output`);
+  }
+  return resolved;
 }
 
 describe("theme engine & AppearanceCard", () => {
@@ -124,4 +120,67 @@ describe("theme engine & AppearanceCard", () => {
       );
     }
   });
+
+  it.each(THEMES)(
+    "meets WCAG 2.2 AA (>= 4.5:1) contrast for semantic text tokens, text-bearing neutral steps, tags, and PersonChip pairs in $id theme",
+    (theme) => {
+      const vars = buildThemeVars(theme);
+      const surfaces = ["--color-bg", "--color-surface", "--color-surface-2"] as const;
+      const hexPattern = /^#[0-9a-f]{6}$/i;
+
+      // Semantic text tokens must be opaque 6-digit hex colors (no alpha compositing).
+      expect(vars["--color-text-secondary"]).toMatch(hexPattern);
+      expect(vars["--color-text-muted"]).toMatch(hexPattern);
+
+      const textTokens = [
+        "--color-text",
+        "--color-text-secondary",
+        "--color-text-muted",
+        "--color-neutral-100",
+        "--color-neutral-200",
+        "--color-neutral-300",
+        "--color-neutral-400",
+        "--color-neutral-500",
+        "--color-neutral-600",
+      ] as const;
+
+      for (const token of textTokens) {
+        const fg = vars[token]!;
+        expect(fg).toMatch(hexPattern);
+        for (const surfaceToken of surfaces) {
+          const bg = vars[surfaceToken]!;
+          const ratio = contrastRatio(fg, bg);
+          expect(
+            ratio,
+            `${theme.id}: ${token} (${fg}) on ${surfaceToken} (${bg}) was ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+
+      // Every PersonChip avatar pair must achieve >= 4.5:1 for 10px initials.
+      for (const [index, entry] of PERSON_CHIP_PALETTE.entries()) {
+        const bg = resolveCssVar(entry.bg, vars);
+        const fg = resolveCssVar(entry.fg, vars);
+        const ratio = contrastRatio(fg, bg);
+        expect(
+          ratio,
+          `${theme.id}: PERSON_CHIP_PALETTE[${index}] (${fg} on ${bg}) was ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      // Core tag token pairs must also achieve >= 4.5:1.
+      const tagPairs = [
+        ["--color-accent-100", "--color-accent-800"],
+        ["--color-accent-2-100", "--color-accent-2-800"],
+        ["--color-neutral-100", "--color-neutral-800"],
+      ] as const;
+      for (const [fgToken, bgToken] of tagPairs) {
+        const ratio = contrastRatio(vars[fgToken]!, vars[bgToken]!);
+        expect(
+          ratio,
+          `${theme.id}: ${fgToken} on ${bgToken} was ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 });

@@ -436,7 +436,7 @@ button.import-chip--muted:hover {
 .extractions-filter-count {
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
+  color: var(--color-text-muted);
 }
 .extractions-toolbar-actions {
   display: flex;

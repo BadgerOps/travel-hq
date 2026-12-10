@@ -40,6 +40,8 @@
   --color-bg: #161826;
   --color-surface: #232532;
   --color-text: #e9e9ed;
+  --color-text-secondary: #c4c7d6;
+  --color-text-muted: #9fa3b5;
   --color-accent: #9184d9; /* review round 7 (Barron): the accent moves to
      the product's blurple — OKLCH hue 289.2, the hue of the app's own Pro
      accent (#9a8fe0, --om-accent-pro) — at the same lightness the steel
@@ -229,10 +231,10 @@ figure {
 figcaption {
   font-size: var(--text-2xs);
   margin-top: var(--space-1);
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 .text-muted {
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 /* Read by screen readers, invisible on screen. */
 .sr-only {
@@ -387,7 +389,7 @@ label.field > span {
   display: block;
   font-size: var(--text-xs);
   font-weight: 500;
-  color: color-mix(in srgb, var(--color-text) 72%, transparent);
+  color: var(--color-text-secondary);
 }
 .field > label,
 .field > .field-label {
@@ -632,8 +634,11 @@ select.member-role option {
 .card-body {
   margin: 0;
   font-size: var(--text-sm);
-  opacity: 0.8;
+  color: var(--color-text-secondary);
   flex: 1;
+}
+.card-body.text-muted {
+  color: var(--color-text-muted);
 }
 .card-meta {
   display: flex;
@@ -641,7 +646,7 @@ select.member-role option {
   flex-wrap: wrap;
   gap: 6px;
   font-size: var(--text-2xs);
-  color: color-mix(in srgb, var(--color-text) 50%, transparent);
+  color: var(--color-text-muted);
 }
 .elev-sm {
   box-shadow: var(--shadow-sm);
@@ -788,7 +793,7 @@ select.member-role option {
   font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.01em;
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  color: var(--color-text-muted);
   padding: var(--space-2);
   border-bottom: 1px solid transparent; /* keeps layout; the row paints the fading rule */
 }
@@ -899,7 +904,10 @@ select.member-role option {
 }
 .dialog-body {
   font-size: var(--text-md);
-  opacity: 0.85;
+  color: var(--color-text-secondary);
+}
+.dialog-body.text-muted {
+  color: var(--color-text-muted);
 }
 .dialog-actions {
   display: flex;
@@ -933,7 +941,7 @@ select.member-role option {
 .booking-logistics-row--note {
   padding-left: 21px;
   font-size: var(--text-xs);
-  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+  color: var(--color-text-muted);
 }
 
 /* ── App-specific, built on the Nocturne tokens ─────────────────────────── */
@@ -1029,7 +1037,7 @@ select.member-role option {
   text-align: right;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
 }
 
 .warning {
@@ -1241,7 +1249,7 @@ select.member-role option {
 .nav-user-email {
   padding: 2px 12px 4px;
   font-size: var(--text-xs);
-  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
