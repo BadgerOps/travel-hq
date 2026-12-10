@@ -19,17 +19,17 @@
     "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.15.0",
+    "@anthropic-ai/sdk": "^1.17.0",
     "@phosphor-icons/react": "^2.1.10",
     "@tesseract.js-data/eng": "^1.0.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "hono": "^4.13.23",
     "jose": "^6.2.19",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tesseract.js": "^7.0.0",
     "uuid": "^14.0.3",
-    "vite": "^8.4.0",
+    "vite": "^8.4.1",
     "wouter": "^3.13.0",
     "zod": "^4.6.7"
   },
@@ -37,18 +37,18 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.1",
-    "@cloudflare/workers-types": "^5.20261129.1",
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261202.1",
     "@fontsource/inter": "^5.3.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.13",
+    "@testing-library/user-event": "^14.6.14",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.169.1"
+    "wrangler": "^4.171.0"
   }
 }
