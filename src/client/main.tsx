@@ -15,7 +15,7 @@ import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
 import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
 import { AppRoutes } from "./routes.js";
-import { TRIP_INVITE_PATH, takeTripInviteToken } from "./components/TripInviteLanding.js";
+import { TRIP_INVITE_PATH, takeTripInviteToken } from "./lib/trip-invite-token.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
 import { api } from "./api/client.js";
 import { createTimezoneReporter, ensureServiceWorker } from "./lib/push.js";

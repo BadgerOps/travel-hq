@@ -1,5 +1,4 @@
-import { DecisionBoard } from "../components/DecisionBoard.js";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
   CalendarBlank,
@@ -18,22 +17,43 @@ import { TripCoverPhoto } from "../components/TripCoverPhoto.js";
 import "../trip/trip.css";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
+import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary.js";
 import { PersonChips } from "../components/PersonChip.js";
-import { TripForm } from "../components/TripForm.js";
 import { OverviewTab } from "../trip/OverviewTab.js";
-import { TravelersTab } from "../trip/TravelersTab.js";
 import { TripWarnings } from "../trip/TripWarnings.js";
 import { DuplicatesCard } from "../trip/DuplicatesCard.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
-import { ChecklistTab } from "../trip/ChecklistTab.js";
-import { DayView } from "../dayview/DayView.js";
-import { BookingDialog } from "../trip/BookingDialog.js";
-import { BookingDetailDialog } from "../components/BookingDetailDialog.js";
-import { CostAnalysisTab } from "../trip/CostAnalysisTab.js";
-import { TripAccessDialog } from "../trip/TripAccessDialog.js";
-import { TravelPacketTab } from "../trip/TravelPacketTab.js";
 import { isCollaborativeTrip } from "../components/SharingSlider.js";
+
+const DayView = lazy(() => import("../dayview/DayView.js").then((m) => ({ default: m.DayView })));
+const CostAnalysisTab = lazy(() =>
+  import("../trip/CostAnalysisTab.js").then((m) => ({ default: m.CostAnalysisTab })),
+);
+const TravelersTab = lazy(() =>
+  import("../trip/TravelersTab.js").then((m) => ({ default: m.TravelersTab })),
+);
+const ChecklistTab = lazy(() =>
+  import("../trip/ChecklistTab.js").then((m) => ({ default: m.ChecklistTab })),
+);
+const DecisionBoard = lazy(() =>
+  import("../components/DecisionBoard.js").then((m) => ({ default: m.DecisionBoard })),
+);
+const TravelPacketTab = lazy(() =>
+  import("../trip/TravelPacketTab.js").then((m) => ({ default: m.TravelPacketTab })),
+);
+const TripForm = lazy(() =>
+  import("../components/TripForm.js").then((m) => ({ default: m.TripForm })),
+);
+const BookingDialog = lazy(() =>
+  import("../trip/BookingDialog.js").then((m) => ({ default: m.BookingDialog })),
+);
+const BookingDetailDialog = lazy(() =>
+  import("../components/BookingDetailDialog.js").then((m) => ({ default: m.BookingDetailDialog })),
+);
+const TripAccessDialog = lazy(() =>
+  import("../trip/TripAccessDialog.js").then((m) => ({ default: m.TripAccessDialog })),
+);
 
 type Api = typeof defaultApi;
 
@@ -591,67 +611,73 @@ export function TripDetail({
           refreshVersion={bookingsVersion}
         />
       )}
-      {tab === "days" && (
-        <DayView
-          tripId={trip.id}
-          tripTitle={trip.title}
-          people={travelers}
-          api={api}
-          onBookingClick={setSelectedBooking}
-          collaborative={collaborative}
-          householdName={householdName}
-          onSharingChanged={() => setReloadKey((n) => n + 1)}
-          reloadKey={reloadKey}
-          requestedDate={view.date}
-          onDateChange={showDay}
-        />
-      )}
-      {tab === "costs" && rollup && (
-        <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />
-      )}
-      {tab === "costs" && rollupLoading && (
-        <p className="text-muted" role="status">Loading cost analysis…</p>
-      )}
-      {tab === "costs" && rollupFailed && (
-        <p className="warning" role="alert">Couldn't load this trip's cost analysis.</p>
-      )}
-      {tab === "travelers" && !sharedTrip && (
-        <TravelersTab
-          people={travelers}
-          arrivalOn={trip.startsOn}
-          today={today}
-          api={api}
-          tripId={trip.id}
-          allPeople={people}
-          onAdded={() => setReloadKey((n) => n + 1)}
-          onRemoved={() => setReloadKey((n) => n + 1)}
-        />
-      )}
-      {tab === "decisions" && (
-        <DecisionBoard
-          tripId={trip.id}
-          api={api}
-          canWrite={trip.accessRole !== "viewer"}
-          collaborative={collaborative}
-          householdName={householdName}
-          moderator={!sharedTrip}
-          onChanged={() => {
-            setRollup(null);
-            setReloadKey((key) => key + 1);
-          }}
-        />
-      )}
-      {tab === "checklist" && !sharedTrip && <ChecklistTab tripId={trip.id} people={people} api={api} />}
-      {tab === "packet" && (
-        <TravelPacketTab
-          trip={trip}
-          bookings={bookings}
-          travelers={travelers}
-          people={people}
-          cards={cards}
-          today={today}
-        />
-      )}
+      <ChunkErrorBoundary resetKey={tab}>
+        <Suspense fallback={<p className="text-muted" role="status">Loading…</p>}>
+          {tab === "days" && (
+            <DayView
+              tripId={trip.id}
+              tripTitle={trip.title}
+              people={travelers}
+              api={api}
+              onBookingClick={setSelectedBooking}
+              collaborative={collaborative}
+              householdName={householdName}
+              onSharingChanged={() => setReloadKey((n) => n + 1)}
+              reloadKey={reloadKey}
+              requestedDate={view.date}
+              onDateChange={showDay}
+            />
+          )}
+          {tab === "costs" && rollup && (
+            <CostAnalysisTab trip={trip} bookings={bookings} rollup={rollup} />
+          )}
+          {tab === "costs" && rollupLoading && (
+            <p className="text-muted" role="status">Loading cost analysis…</p>
+          )}
+          {tab === "costs" && rollupFailed && (
+            <p className="warning" role="alert">Couldn't load this trip's cost analysis.</p>
+          )}
+          {tab === "travelers" && !sharedTrip && (
+            <TravelersTab
+              people={travelers}
+              arrivalOn={trip.startsOn}
+              today={today}
+              api={api}
+              tripId={trip.id}
+              allPeople={people}
+              onAdded={() => setReloadKey((n) => n + 1)}
+              onRemoved={() => setReloadKey((n) => n + 1)}
+            />
+          )}
+          {tab === "decisions" && (
+            <DecisionBoard
+              tripId={trip.id}
+              api={api}
+              canWrite={trip.accessRole !== "viewer"}
+              collaborative={collaborative}
+              householdName={householdName}
+              moderator={!sharedTrip}
+              onChanged={() => {
+                setRollup(null);
+                setReloadKey((key) => key + 1);
+              }}
+            />
+          )}
+          {tab === "checklist" && !sharedTrip && (
+            <ChecklistTab tripId={trip.id} people={people} api={api} />
+          )}
+          {tab === "packet" && (
+            <TravelPacketTab
+              trip={trip}
+              bookings={bookings}
+              travelers={travelers}
+              people={people}
+              cards={cards}
+              today={today}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
 
       {/*
         The manage footer renders for writers only: every control in it is a
@@ -705,30 +731,34 @@ export function TripDetail({
         </footer>
       )}
 
-      {editing && (
-        <TripForm
-          // Remount per trip, the same rule People applies to PersonForm:
-          // TripForm seeds its state from props once.
-          key={trip.id}
-          people={people}
-          trip={trip}
-          api={api}
-          onSaved={() => {
-            setEditing(false);
-            setReloadKey((n) => n + 1);
-          }}
-          onClose={() => setEditing(false)}
-        />
-      )}
+      <ChunkErrorBoundary resetKey={`${editing}-${sharing}`}>
+        <Suspense fallback={<span className="sr-only" role="status">Loading…</span>}>
+          {editing && (
+            <TripForm
+              // Remount per trip, the same rule People applies to PersonForm:
+              // TripForm seeds its state from props once.
+              key={trip.id}
+              people={people}
+              trip={trip}
+              api={api}
+              onSaved={() => {
+                setEditing(false);
+                setReloadKey((n) => n + 1);
+              }}
+              onClose={() => setEditing(false)}
+            />
+          )}
 
-      {sharing && (
-        <TripAccessDialog
-          trip={trip}
-          api={api}
-          onClose={() => setSharing(false)}
-          onLeft={() => navigate("/trips")}
-        />
-      )}
+          {sharing && (
+            <TripAccessDialog
+              trip={trip}
+              api={api}
+              onClose={() => setSharing(false)}
+              onLeft={() => navigate("/trips")}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
 
       {confirmingCancel && (
         <Dialog title="Cancel this trip?" onClose={() => setConfirmingCancel(false)}>
@@ -798,46 +828,50 @@ export function TripDetail({
         </Dialog>
       )}
 
-      {addingBooking && (
-        <BookingDialog
-          trip={trip}
-          people={travelers}
-          cards={cards}
-          api={api}
-          collaborative={collaborative}
-          householdName={householdName}
-          onSaved={() => {
-            setAddingBooking(false);
-            setReloadKey((n) => n + 1);
-          }}
-          onClose={() => setAddingBooking(false)}
-        />
-      )}
+      <ChunkErrorBoundary resetKey={`${addingBooking}-${selectedBooking?.id ?? ""}`}>
+        <Suspense fallback={<span className="sr-only" role="status">Loading…</span>}>
+          {addingBooking && (
+            <BookingDialog
+              trip={trip}
+              people={travelers}
+              cards={cards}
+              api={api}
+              collaborative={collaborative}
+              householdName={householdName}
+              onSaved={() => {
+                setAddingBooking(false);
+                setReloadKey((n) => n + 1);
+              }}
+              onClose={() => setAddingBooking(false)}
+            />
+          )}
 
-      {selectedBooking && (
-        <BookingDetailDialog
-          booking={selectedBooking}
-          people={people}
-          cards={cards}
-          api={api}
-          onPeopleChanged={() => setReloadKey((n) => n + 1)}
-          onSaved={() => {
-            // The dialog holds a snapshot of the booking as it was when the
-            // row was clicked. After an edit that snapshot is wrong, and
-            // re-rendering the detail view from it would show the operator
-            // their old values back. Close and reload instead.
-            setSelectedBooking(null);
-            setReloadKey((n) => n + 1);
-          }}
-          onDeleted={() => {
-            // Same shape as onSaved, for the same reason — except here the
-            // snapshot describes a row that no longer exists at all.
-            setSelectedBooking(null);
-            setReloadKey((n) => n + 1);
-          }}
-          onClose={() => setSelectedBooking(null)}
-        />
-      )}
+          {selectedBooking && (
+            <BookingDetailDialog
+              booking={selectedBooking}
+              people={people}
+              cards={cards}
+              api={api}
+              onPeopleChanged={() => setReloadKey((n) => n + 1)}
+              onSaved={() => {
+                // The dialog holds a snapshot of the booking as it was when the
+                // row was clicked. After an edit that snapshot is wrong, and
+                // re-rendering the detail view from it would show the operator
+                // their old values back. Close and reload instead.
+                setSelectedBooking(null);
+                setReloadKey((n) => n + 1);
+              }}
+              onDeleted={() => {
+                // Same shape as onSaved, for the same reason — except here the
+                // snapshot describes a row that no longer exists at all.
+                setSelectedBooking(null);
+                setReloadKey((n) => n + 1);
+              }}
+              onClose={() => setSelectedBooking(null)}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
       </>
     </TripRoleBoundary>
   );

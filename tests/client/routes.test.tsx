@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { AppRoutes } from "../../src/client/routes.js";
+import { ChunkErrorBoundary } from "../../src/client/components/ChunkErrorBoundary.js";
 
 // Every page under AppRoutes fetches on mount. Nothing here asserts on what
 // they render — only on which one is chosen — so the network is stubbed once,
@@ -42,7 +44,7 @@ describe("routes", () => {
     // would be asserting the test double's behaviour, not the app's.
   });
 
-  it("routes /me and /audit rather than falling through to Not found", () => {
+  it("routes /me and /audit rather than falling through to Not found", async () => {
     const { unmount } = render(
       <Router hook={memoryLocation({ path: "/me" }).hook}>
         <AppRoutes />
@@ -56,7 +58,9 @@ describe("routes", () => {
         <AppRoutes />
       </Router>,
     );
-    expect(screen.getByRole("heading", { name: "Activity" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Activity" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("still answers an unknown path with Not found", () => {
@@ -64,13 +68,42 @@ describe("routes", () => {
     expect(screen.getByText("Not found")).toBeInTheDocument();
   });
 
-  it("routes /trip-invite to the household trip invite landing (#96)", () => {
+  it("routes /trip-invite to the household trip invite landing (#96)", async () => {
     render(
       <Router hook={memoryLocation({ path: "/trip-invite" }).hook}>
         <AppRoutes tripInviteToken={null} />
       </Router>,
     );
-    expect(screen.getByText("Trip invite link incomplete")).toBeInTheDocument();
+    expect(await screen.findByText("Trip invite link incomplete")).toBeInTheDocument();
     expect(screen.queryByText("Not found")).toBeNull();
+  });
+
+  it("shows a reload prompt when a lazy chunk fails to load and resets on route change", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onReload = vi.fn();
+    function Boom(): never {
+      throw new Error("Failed to fetch dynamically imported module");
+    }
+
+    try {
+      const { rerender } = render(
+        <ChunkErrorBoundary resetKey="/broken" onReload={onReload}>
+          <Boom />
+        </ChunkErrorBoundary>,
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load/i);
+      await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+      expect(onReload).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <ChunkErrorBoundary resetKey="/recovered" onReload={onReload}>
+          <p>Recovered view</p>
+        </ChunkErrorBoundary>,
+      );
+      expect(screen.getByText("Recovered view")).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

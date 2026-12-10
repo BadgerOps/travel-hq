@@ -1,17 +1,29 @@
-import { Redirect, Route, Switch } from "wouter";
-import { Home } from "./pages/Home.js";
-import { Trips } from "./pages/Trips.js";
-import { TripDetail } from "./pages/TripDetail.js";
-import { Checklist } from "./pages/Checklist.js";
-import { Me } from "./pages/Me.js";
-import { Audit } from "./pages/Audit.js";
-import { Cards } from "./pages/Cards.js";
-import { CardsComingSoon } from "./pages/CardsComingSoon.js";
-import { Import } from "./pages/Import.js";
-import { Settings } from "./pages/Settings.js";
+import { Suspense, lazy } from "react";
+import { Redirect, Route, Switch, useLocation } from "wouter";
 import { CARDS_OPTIMIZER_ENABLED } from "./lib/features.js";
-import { TRIP_INVITE_PATH, TripInviteLanding } from "./components/TripInviteLanding.js";
+import { TRIP_INVITE_PATH } from "./lib/trip-invite-token.js";
 import { useHouseholds } from "./api/identity.js";
+import { ChunkErrorBoundary } from "./components/ChunkErrorBoundary.js";
+
+const Home = lazy(() => import("./pages/Home.js").then((m) => ({ default: m.Home })));
+const Trips = lazy(() => import("./pages/Trips.js").then((m) => ({ default: m.Trips })));
+const TripDetail = lazy(() =>
+  import("./pages/TripDetail.js").then((m) => ({ default: m.TripDetail })),
+);
+const Checklist = lazy(() =>
+  import("./pages/Checklist.js").then((m) => ({ default: m.Checklist })),
+);
+const Me = lazy(() => import("./pages/Me.js").then((m) => ({ default: m.Me })));
+const Audit = lazy(() => import("./pages/Audit.js").then((m) => ({ default: m.Audit })));
+const Cards = lazy(() => import("./pages/Cards.js").then((m) => ({ default: m.Cards })));
+const CardsComingSoon = lazy(() =>
+  import("./pages/CardsComingSoon.js").then((m) => ({ default: m.CardsComingSoon })),
+);
+const Import = lazy(() => import("./pages/Import.js").then((m) => ({ default: m.Import })));
+const Settings = lazy(() => import("./pages/Settings.js").then((m) => ({ default: m.Settings })));
+const TripInviteLanding = lazy(() =>
+  import("./components/TripInviteLanding.js").then((m) => ({ default: m.TripInviteLanding })),
+);
 
 function TripInviteRoute({ token }: { token: string | null }) {
   const { households, activeHouseholdId } = useHouseholds();
@@ -31,43 +43,48 @@ function TripInviteRoute({ token }: { token: string | null }) {
  * that could not be asserted. It is here so it can be.
  */
 export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string | null } = {}) {
+  const [location] = useLocation();
   return (
-    <Switch>
-      {/* #96: a household trip invite. The token was read from the #fragment
-          (and wiped from history) by main.tsx before anything rendered. */}
-      <Route path={TRIP_INVITE_PATH}>{() => <TripInviteRoute token={tripInviteToken} />}</Route>
-      {/* Home, Trips, Me, Audit and the rest all take optional props
-          (api/today/…) for testing; the real mount uses the defaults — the
-          module singleton and the actual clock — so each is wired via a thunk
-          rather than `component={Home}`, which would hand it wouter's
-          RouteComponentProps instead. */}
-      <Route path="/" component={() => <Home />} />
-      <Route path="/trips" component={() => <Trips />} />
-      <Route path="/trips/:id">{(params) => <TripDetail id={params.id!} />}</Route>
-      <Route path="/checklist" component={() => <Checklist />} />
-      <Route path="/me" component={() => <Me />} />
-      <Route path="/audit" component={() => <Audit />} />
-      {/* /people is gone: the roster it used to be is now a section of
-          Settings, and everything personal about it lives on /me. The route
-          stays as a redirect rather than falling through to "Not found"
-          because it is bookmarkable, is what an older home-screen shortcut
-          points at, and is still what a couple of empty states tell people to
-          go and do. `replace` so the back button returns to wherever they came
-          from instead of bouncing off the redirect again. The hash lands them
-          on the members section rather than the top of a long page. */}
-      <Route path="/people">
-        <Redirect to="/settings#members" replace />
-      </Route>
-      <Route
-        path="/cards"
-        component={() => (CARDS_OPTIMIZER_ENABLED ? <Cards /> : <CardsComingSoon />)}
-      />
-      <Route path="/import" component={() => <Import />} />
-      <Route path="/extractions" component={() => <Import initialTab="extractions" />} />
-      <Route path="/settings" component={() => <Settings />} />
-      <Route>
-        <h3>Not found</h3>
-      </Route>
-    </Switch>
+    <ChunkErrorBoundary resetKey={location}>
+      <Suspense fallback={<p className="text-muted" role="status">Loading…</p>}>
+        <Switch>
+          {/* #96: a household trip invite. The token was read from the #fragment
+              (and wiped from history) by main.tsx before anything rendered. */}
+          <Route path={TRIP_INVITE_PATH}>{() => <TripInviteRoute token={tripInviteToken} />}</Route>
+          {/* Home, Trips, Me, Audit and the rest all take optional props
+              (api/today/…) for testing; the real mount uses the defaults — the
+              module singleton and the actual clock — so each is wired via a thunk
+              rather than `component={Home}`, which would hand it wouter's
+              RouteComponentProps instead. */}
+          <Route path="/" component={() => <Home />} />
+          <Route path="/trips" component={() => <Trips />} />
+          <Route path="/trips/:id">{(params) => <TripDetail id={params.id!} />}</Route>
+          <Route path="/checklist" component={() => <Checklist />} />
+          <Route path="/me" component={() => <Me />} />
+          <Route path="/audit" component={() => <Audit />} />
+          {/* /people is gone: the roster it used to be is now a section of
+              Settings, and everything personal about it lives on /me. The route
+              stays as a redirect rather than falling through to "Not found"
+              because it is bookmarkable, is what an older home-screen shortcut
+              points at, and is still what a couple of empty states tell people to
+              go and do. `replace` so the back button returns to wherever they came
+              from instead of bouncing off the redirect again. The hash lands them
+              on the members section rather than the top of a long page. */}
+          <Route path="/people">
+            <Redirect to="/settings#members" replace />
+          </Route>
+          <Route
+            path="/cards"
+            component={() => (CARDS_OPTIMIZER_ENABLED ? <Cards /> : <CardsComingSoon />)}
+          />
+          <Route path="/import" component={() => <Import />} />
+          <Route path="/extractions" component={() => <Import initialTab="extractions" />} />
+          <Route path="/settings" component={() => <Settings />} />
+          <Route>
+            <h3>Not found</h3>
+          </Route>
+        </Switch>
+      </Suspense>
+    </ChunkErrorBoundary>
   );
 }
