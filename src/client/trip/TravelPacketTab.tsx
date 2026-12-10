@@ -148,6 +148,7 @@ export function TravelPacketTab({
             // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable (WCAG 2.1.1)
             <section className="table-scroll" tabIndex={0} aria-label="Booking card coverage table">
               <table className="packet-table">
+                <caption className="sr-only">What is covered?</caption>
                 <thead>
                   <tr>
                     <th scope="col">Booking</th>
@@ -232,6 +233,7 @@ export function TravelPacketTab({
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region must be keyboard-focusable (WCAG 2.1.1) */}
         <section className="table-scroll" tabIndex={0} aria-label="Travel documents table">
           <table className="packet-table">
+            <caption className="sr-only">Travel documents</caption>
             <thead>
               <tr>
                 <th scope="col">Traveler</th>
