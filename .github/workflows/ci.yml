@@ -22,11 +22,12 @@ on:
   push:
     branches: [master]
 
-# Cancel superseded PR runs automatically to save runner time, while queuing
-# pushes to master so production deployments never cancel mid-migration.
+# Queue production deploys on master so remote D1 migrations and Worker deploys
+# finish cleanly without mid-flight cancellation; cancel superseded runs for
+# the same pull request so the latest commit builds and deploys promptly.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.ref == 'refs/heads/master' && 'deploy-production' || format('deploy-testing-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
