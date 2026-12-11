@@ -391,3 +391,70 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* You › Sign-in methods */
+.method-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+}
+.method-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+}
+.method-row + .method-row {
+  border-top: 1px solid var(--color-divider);
+}
+.method-row > svg {
+  color: color-mix(in srgb, var(--color-text) 72%, transparent);
+  flex: none;
+}
+.method-text {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-md);
+}
+.method-text .text-muted {
+  font-size: var(--text-sm);
+}
+.method-name {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.method-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.method-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.method-form {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+}
+.method-rename-form {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.method-rename-form input {
+  flex: 1 1 160px;
+}
+.method-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

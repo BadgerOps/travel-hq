@@ -151,7 +151,7 @@ describe("IdentityProvider household resolution", () => {
 });
 
 describe("AuthGate", () => {
-  it("shows a Google sign-in link that returns to the current page when signed out", async () => {
+  it("shows a Continue with Google link that returns to the current page when signed out", async () => {
     window.history.pushState({}, "", "/trips/t1?tab=days");
     render(
       <IdentityProvider
@@ -162,7 +162,7 @@ describe("AuthGate", () => {
         </AuthGate>
       </IdentityProvider>,
     );
-    const link = await screen.findByRole("link", { name: "Sign in with Google" });
+    const link = await screen.findByRole("link", { name: "Continue with Google" });
     expect(link).toHaveAttribute(
       "href",
       `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=days")}`,

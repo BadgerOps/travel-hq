@@ -15,6 +15,11 @@ import { IconContext } from "@phosphor-icons/react";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
 import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
+import {
+  MAGIC_SIGNIN_PATH,
+  MagicSignInLanding,
+  takeMagicSignInToken,
+} from "./components/auth/MagicSignInLanding.js";
 import { AppRoutes } from "./routes.js";
 import { TRIP_INVITE_PATH, takeTripInviteToken } from "./lib/trip-invite-token.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
@@ -44,6 +49,9 @@ function App() {
 // here, before anything renders or any request is made.
 const onInvitePage = window.location.pathname === INVITE_PATH;
 const inviteToken = onInvitePage ? takeInviteToken() : null;
+// A one-time magic sign-in link is /magic-signin#<token>: same rule.
+const onMagicSignInPage = window.location.pathname === MAGIC_SIGNIN_PATH;
+const magicSignIn = onMagicSignInPage ? takeMagicSignInToken() : { token: null, next: "/" };
 // A household trip invite (#96) is /trip-invite#<token>: same rule. Unlike an
 // account invite it renders INSIDE the signed-in app -- it is accepted for
 // the active household, by one of its owners.
@@ -53,7 +61,13 @@ const tripInviteToken =
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <IconContext.Provider value={{ "aria-hidden": true, focusable: "false" }}>
-      {onInvitePage ? <InviteLanding token={inviteToken} /> : <App />}
+      {onInvitePage ? (
+        <InviteLanding token={inviteToken} />
+      ) : onMagicSignInPage ? (
+        <MagicSignInLanding token={magicSignIn.token} next={magicSignIn.next} />
+      ) : (
+        <App />
+      )}
     </IconContext.Provider>
   </React.StrictMode>,
 );
@@ -84,7 +98,7 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
  * every layover. The reporter itself only posts when the zone actually
  * differs; see createTimezoneReporter.
  */
-if (!onInvitePage) {
+if (!onInvitePage && !onMagicSignInPage) {
   const reportTimezone = createTimezoneReporter(api);
   void reportTimezone();
   document.addEventListener("visibilitychange", () => {

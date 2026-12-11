@@ -203,7 +203,7 @@ function MemberRow({
     member.status === "invited" && googleSignIn
       ? {
           ...base,
-          note: "Invited, but they have not signed in yet. They can sign in with Google using this address.",
+          note: "Invited, but they have not signed in yet. They can sign in with Google, or create an account, using this address.",
         }
       : base;
   const name = member.displayName ?? member.email ?? "Unnamed";
@@ -368,10 +368,12 @@ function InviteForm({
         setInvitedMessage(`${addr} is in the household — an invite email has been sent.`);
       } else if (member.emailDelivery?.status === "failed") {
         setInvitedMessage(
-          `${addr} is in the household (email could not be sent: ${member.emailDelivery.reason}). They can sign in with Google.`,
+          `${addr} is in the household (email could not be sent: ${member.emailDelivery.reason}). They can sign in with Google, or create an account with that email.`,
         );
       } else {
-        setInvitedMessage(`${addr} is in the household. They can sign in with Google.`);
+        setInvitedMessage(
+          `${addr} is in the household. They can sign in with Google, or create an account with that email.`,
+        );
       }
       setEmail("");
       setDisplayName("");

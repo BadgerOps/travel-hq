@@ -70,7 +70,56 @@ export function defaultHouseholdName(displayName: string | null, email: string):
   return `${who}'s household`.slice(0, MAX_HOUSEHOLD_NAME_CHARS);
 }
 
-export type NewUser = { email: string; authSubject: string | null; displayName: string | null };
+export type NewUser = {
+  email: string;
+  authSubject: string | null;
+  displayName: string | null;
+  /** Local sign-in: an already-hashed password (local-auth/password.ts). */
+  passwordHash?: string | null;
+};
+
+/** Failed passwords allowed before the account's password sign-in is locked. */
+export const MAX_FAILED_LOGINS = 10;
+export const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+/**
+ * What password sign-in needs to know about an account. Kept apart from
+ * UserRecord so a password hash is only ever read by the code that checks it.
+ */
+export type Credentials = {
+  id: string;
+  email: string;
+  authSubject: string | null;
+  displayName: string | null;
+  passwordHash: string | null;
+  passwordUpdatedAt: string | null;
+  loginLockedUntil: string | null;
+};
+
+type CredentialsRow = {
+  id: string;
+  email: string;
+  auth_subject: string | null;
+  display_name: string | null;
+  password_hash: string | null;
+  password_updated_at: string | null;
+  login_locked_until: string | null;
+};
+
+const CREDENTIAL_COLUMNS =
+  "id, email, auth_subject, display_name, password_hash, password_updated_at, login_locked_until";
+
+function toCredentials(row: CredentialsRow): Credentials {
+  return {
+    id: row.id,
+    email: row.email,
+    authSubject: row.auth_subject,
+    displayName: row.display_name,
+    passwordHash: row.password_hash,
+    passwordUpdatedAt: row.password_updated_at,
+    loginLockedUntil: row.login_locked_until,
+  };
+}
 
 export class AccountStore {
   constructor(private readonly db: D1Database) {}
@@ -130,6 +179,69 @@ export class AccountStore {
     await this.db
       .prepare("UPDATE user SET display_name = ? WHERE id = ?")
       .bind(displayName, userId)
+      .run();
+  }
+
+  async credentialsByEmail(email: string): Promise<Credentials | undefined> {
+    const row = await this.db
+      .prepare(`SELECT ${CREDENTIAL_COLUMNS} FROM user WHERE lower(email) = ?`)
+      .bind(normalizeEmail(email))
+      .first<CredentialsRow>();
+    return row ? toCredentials(row) : undefined;
+  }
+
+  async credentialsById(id: string): Promise<Credentials | undefined> {
+    const row = await this.db
+      .prepare(`SELECT ${CREDENTIAL_COLUMNS} FROM user WHERE id = ?`)
+      .bind(id)
+      .first<CredentialsRow>();
+    return row ? toCredentials(row) : undefined;
+  }
+
+  /** Sets (or replaces) the password and clears any brute-force lock. */
+  async setPasswordHash(
+    userId: string,
+    passwordHash: string,
+    now: Date = new Date(),
+  ): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE user SET password_hash = ?, password_updated_at = ?, failed_login_count = 0, login_locked_until = NULL
+          WHERE id = ?`,
+      )
+      .bind(passwordHash, now.toISOString(), userId)
+      .run();
+  }
+
+  async clearPassword(userId: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE user SET password_hash = NULL, password_updated_at = NULL WHERE id = ?")
+      .bind(userId)
+      .run();
+  }
+
+  /**
+   * Counts a wrong password. The MAX_FAILED_LOGINS-th locks password sign-in
+   * for LOGIN_LOCK_MS and starts the count again. One statement, so parallel
+   * guesses cannot slip past the threshold.
+   */
+  async recordFailedLogin(userId: string, now: Date = new Date()): Promise<void> {
+    const lockedUntil = new Date(now.getTime() + LOGIN_LOCK_MS).toISOString();
+    await this.db
+      .prepare(
+        `UPDATE user
+            SET login_locked_until = CASE WHEN failed_login_count + 1 >= ? THEN ? ELSE login_locked_until END,
+                failed_login_count = CASE WHEN failed_login_count + 1 >= ? THEN 0 ELSE failed_login_count + 1 END
+          WHERE id = ?`,
+      )
+      .bind(MAX_FAILED_LOGINS, lockedUntil, MAX_FAILED_LOGINS, userId)
+      .run();
+  }
+
+  async clearFailedLogins(userId: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE user SET failed_login_count = 0, login_locked_until = NULL WHERE id = ?")
+      .bind(userId)
       .run();
   }
 
@@ -222,8 +334,17 @@ export class AccountStore {
   insertUserStatement(id: string, user: NewUser, at: string): D1PreparedStatement {
     return this.db
       .prepare(
-        "INSERT INTO user (id, email, auth_subject, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
+        `INSERT INTO user (id, email, auth_subject, display_name, password_hash, password_updated_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, normalizeEmail(user.email), user.authSubject, user.displayName, at);
+      .bind(
+        id,
+        normalizeEmail(user.email),
+        user.authSubject,
+        user.displayName,
+        user.passwordHash ?? null,
+        user.passwordHash ? at : null,
+        at,
+      );
   }
 }

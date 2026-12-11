@@ -26,7 +26,9 @@
  * cost anybody their reminders.
  */
 
+import { EmailChallengeStore } from "../repos/email-challenge.js";
 import { InboundEmailRepo } from "../repos/inbound-email.js";
+import { PasskeyStore } from "../repos/passkey.js";
 import { sweepOrphanedInboundEmailBlobs } from "../storage/orphans.js";
 import { log } from "../logging.js";
 import type { Logger } from "../logging.js";
@@ -54,6 +56,8 @@ export type CronResult = {
    * it threw, did not run this tick, or there is no bucket bound.
    */
   orphanedBlobsDeleted: number | null;
+  /** Expired email + WebAuthn auth challenges pruned on the hourly tick. */
+  purgedAuthChallenges: number | null;
 };
 
 export async function runScheduledTasks(
@@ -62,7 +66,12 @@ export async function runScheduledTasks(
 ): Promise<CronResult> {
   const logger = options.logger ?? log;
   const now = options.now ?? new Date();
-  const result: CronResult = { sweep: null, purgedRawEmails: null, orphanedBlobsDeleted: null };
+  const result: CronResult = {
+    sweep: null,
+    purgedRawEmails: null,
+    orphanedBlobsDeleted: null,
+    purgedAuthChallenges: null,
+  };
 
   try {
     result.sweep = await runNotificationSweep(env, {
@@ -118,6 +127,26 @@ export async function runScheduledTasks(
       }
     } catch (err) {
       logger.error("orphaned_blob_purge_failed", { reason: describe(err) });
+    }
+  }
+
+  // Hourly sweep of expired local-auth challenges (email codes/magic links
+  // older than 24h and WebAuthn challenges older than 1h).
+  if (now.getUTCMinutes() < 5) {
+    try {
+      const [emailRows, passkeyRows] = await Promise.all([
+        EmailChallengeStore.purgeExpired(env.DB, now),
+        PasskeyStore.purgeExpiredChallenges(env.DB, now),
+      ]);
+      result.purgedAuthChallenges = emailRows + passkeyRows;
+      if (result.purgedAuthChallenges > 0) {
+        logger.info("auth_challenge_purge", {
+          emailChallenges: emailRows,
+          webauthnChallenges: passkeyRows,
+        });
+      }
+    } catch (err) {
+      logger.error("auth_challenge_purge_failed", { reason: describe(err) });
     }
   }
 

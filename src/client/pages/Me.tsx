@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FloppyDisk, UserCircle } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
+import { useIdentity } from "../api/identity.js";
 import type { Person } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { focusFirstInvalid } from "../components/FormField.js";
@@ -10,6 +11,7 @@ import {
   usePersonFields,
 } from "../components/PersonFields.js";
 import { NotificationsCard } from "../settings/NotificationsCard.js";
+import { SignInMethodsCard } from "../settings/SignInMethodsCard.js";
 import { AppearanceCard } from "../components/AppearanceCard.js";
 import { LoadingState } from "../components/StatusMessage.js";
 import "./settings.css";
@@ -48,6 +50,7 @@ type Load =
  *    read back is a trap: you cannot tell a typo from a correct entry.
  */
 export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
+  const identity = useIdentity();
   const [load, setLoad] = useState<Load>({ status: "loading" });
 
   useEffect(() => {
@@ -107,6 +110,9 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
           notifications feature was built for.
         */}
         <NotificationsCard api={api} />
+        {/* Travel HQ's own sign-in only: behind Cloudflare Access the identity
+            provider owns credentials, and the endpoints refuse. */}
+        {identity?.authMode === "google" && <SignInMethodsCard api={api} />}
         <AppearanceCard api={api} />
       </div>
     </>

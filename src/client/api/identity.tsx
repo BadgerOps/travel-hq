@@ -15,7 +15,7 @@ import {
   setActiveHousehold,
   setOfflineUserRole,
 } from "./client.js";
-import type { HouseholdEntry } from "./client.js";
+import type { HouseholdEntry, SignInMethods } from "./client.js";
 import type { Identity } from "./types.js";
 import { applyTheme } from "../lib/theme.js";
 import { DEFAULT_THEME_ID, isThemeId } from "../../shared/themes.js";
@@ -36,6 +36,12 @@ export type HouseholdState = {
   status: AuthStatus;
   /** From a 401: how to sign back in. Null until a 401 says otherwise. */
   signIn: "google" | "access" | null;
+  /**
+   * From a 401: which of Travel HQ's own sign-in methods to offer. Null
+   * behind Cloudflare Access (or when the server did not say) -- the
+   * recovery there is a reload.
+   */
+  signInMethods: SignInMethods | null;
   households: HouseholdEntry[];
   activeHouseholdId: string | null;
   /**
@@ -50,6 +56,7 @@ export type HouseholdState = {
 const HouseholdContext = createContext<HouseholdState>({
   status: "loading",
   signIn: null,
+  signInMethods: null,
   households: [],
   activeHouseholdId: null,
   switchHousehold: async () => {},
@@ -139,12 +146,17 @@ export function IdentityProvider({
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [signIn, setSignIn] = useState<"google" | "access" | null>(null);
+  const [signInMethods, setSignInMethods] = useState<SignInMethods | null>(null);
   const signedOut = useCallback((err: ApiError) => {
     setOfflineUserRole(null);
     setLastSyncedAt(null);
     resetPrefetchState();
     void clearOfflineCache();
     setSignIn(err.signIn ?? null);
+    // An older server says only "google": Google sign-in, nothing else.
+    setSignInMethods(
+      err.signInMethods ?? (err.signIn === "google" ? { google: true, password: false } : null),
+    );
     setStatus("signedOut");
   }, []);
   const [households, setHouseholds] = useState<HouseholdEntry[]>([]);
@@ -253,8 +265,8 @@ export function IdentityProvider({
   );
 
   const householdState = useMemo<HouseholdState>(
-    () => ({ status, signIn, households, activeHouseholdId, switchHousehold }),
-    [status, signIn, households, activeHouseholdId, switchHousehold],
+    () => ({ status, signIn, signInMethods, households, activeHouseholdId, switchHousehold }),
+    [status, signIn, signInMethods, households, activeHouseholdId, switchHousehold],
   );
 
   return (

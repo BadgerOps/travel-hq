@@ -73,7 +73,12 @@ export function TripCard({
       style={{ color: "inherit", textDecoration: "none" }}
     >
       <div className="cover">
-        <TripCoverPhoto photoUrl={trip.photoUrl} tripId={trip.id} />
+        <TripCoverPhoto
+          photoUrl={trip.photoUrl}
+          tripId={trip.id}
+          destination={trip.destination}
+          title={trip.title}
+        />
         <span
           className={`cover-tag tag ${
             badge === "Today" || badge === "Active" ? "tag-accent" : "tag-neutral"

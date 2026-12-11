@@ -481,7 +481,12 @@ export function TripDetail({
             and nothing else — see .banner-media. The banner itself must not
             clip, or it eats the ⋯ menu's popup. */}
           <div className="banner-media" aria-hidden="true">
-            <TripCoverPhoto photoUrl={trip.photoUrl} tripId={trip.id} />
+            <TripCoverPhoto
+              photoUrl={trip.photoUrl}
+              tripId={trip.id}
+              destination={trip.destination}
+              title={trip.title}
+            />
             <div className="banner-scrim" />
           </div>
           <div className="banner-content">

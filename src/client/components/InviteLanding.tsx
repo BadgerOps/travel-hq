@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { ApiError, api as defaultApi } from "../api/client.js";
-import { errorMessage } from "../lib/errors.js";
+import { useEffect, useState } from "react";
+import { api as defaultApi } from "../api/client.js";
+import type { SignInMethods } from "../api/client.js";
 import { usePageTitle } from "../lib/usePageTitle.js";
+import { SignInScreen } from "./auth/SignInScreen.js";
 
 export const INVITE_PATH = "/invite";
 
@@ -28,8 +29,10 @@ export function takeInviteToken(
 
 /**
  * The /invite page (#85). Rendered outside the signed-in app: whoever opens an
- * invite is usually not signed in yet. One click posts the token and follows
- * the server to Google; nothing is sent until the person chooses to continue.
+ * invite is usually not signed in yet. It offers every sign-in method the
+ * deployment has -- Google, or creating / signing in to an email + password
+ * account -- each carrying the invite. Nothing is sent until the person
+ * chooses to continue.
  */
 export function InviteLanding({
   token,
@@ -40,8 +43,22 @@ export function InviteLanding({
   api?: Pick<typeof defaultApi, "auth">;
   navigate?: (url: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [methods, setMethods] = useState<SignInMethods | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    // An older server has no /auth/methods: fall back to what it always
+    // offered, Google.
+    const fallback: SignInMethods = { google: true, password: false };
+    (api.auth.methods ? api.auth.methods() : Promise.resolve(fallback)).then(
+      (m) => !cancelled && setMethods(m.google || m.password ? m : fallback),
+      () => !cancelled && setMethods(fallback),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, token]);
 
   usePageTitle(token ? "Accept invite" : "Invite link incomplete");
 
@@ -56,42 +73,26 @@ export function InviteLanding({
       </main>
     );
   }
-
-  async function accept() {
-    setBusy(true);
-    setError(null);
-    try {
-      const { url } = await api.auth.startInvite(token!);
-      navigate(url);
-    } catch (err) {
-      // The app's generic wording ("You do not have permission to see this")
-      // means nothing on a page with nothing to see; say what to do instead.
-      setError(
-        err instanceof ApiError && err.status !== 0
-          ? "Couldn't start sign-in for this invite. Open the invite link again in this browser, or ask for a new one."
-          : errorMessage(err),
-      );
-      setBusy(false);
-    }
-  }
+  if (!methods) return null;
 
   return (
-    <main className="auth-gate">
-      <h1 className="heading-banner">You've been invited to Travel HQ</h1>
-      <p className="text-muted">Sign in with the Google account this invite was sent to.</p>
-      <button
-        type="button"
-        className="btn btn-primary"
-        disabled={busy}
-        onClick={() => void accept()}
-      >
-        Continue with Google
-      </button>
-      {error && (
-        <p className="warning" role="alert">
-          {error}
-        </p>
-      )}
-    </main>
+    <SignInScreen
+      methods={methods}
+      next="/"
+      initialView={methods.password ? "signup" : "signin"}
+      invite={token}
+      api={api}
+      navigate={navigate}
+      intro={
+        <div className="auth-intro">
+          <h1 className="auth-card-title">You've been invited to Travel HQ</h1>
+          <p className="text-muted">
+            {methods.password
+              ? "Create an account, or sign in, with the email address this invite was sent to."
+              : "Sign in with the Google account this invite was sent to."}
+          </p>
+        </div>
+      }
+    />
   );
 }

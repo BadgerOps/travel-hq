@@ -11,10 +11,22 @@ import { ApiError, setActiveHousehold } from "../../../src/client/api/client.js"
  */
 afterEach(() => setActiveHousehold(null));
 
-function renderSignedOut(signIn: "google" | "access" | undefined) {
+function renderSignedOut(
+  signIn: "google" | "access" | undefined,
+  methods?: { google: boolean; password: boolean },
+) {
   const unauthorized = () =>
     Promise.reject(
-      new ApiError("/api/households failed: Unauthorized", 401, "Unauthorized", undefined, signIn),
+      new ApiError(
+        "/api/households failed: Unauthorized",
+        401,
+        "Unauthorized",
+        undefined,
+        signIn,
+        undefined,
+        undefined,
+        methods,
+      ),
     );
   const api = {
     me: unauthorized,
@@ -43,9 +55,32 @@ describe("AuthGate signed-out recovery (#85)", () => {
     expect(screen.queryByText("Sign in with Google")).not.toBeInTheDocument();
   });
 
-  it("under Google sign-in, links to /auth/google/start with a return path", async () => {
+  it('an older server that only says "google" gets Google and no password form', async () => {
     renderSignedOut("google");
-    const link = await screen.findByRole("link", { name: "Sign in with Google" });
+    const link = await screen.findByRole("link", { name: "Continue with Google" });
     expect(link.getAttribute("href")).toMatch(/^\/auth\/google\/start\?next=/);
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign up" })).not.toBeInTheDocument();
+  });
+
+  it("offers Google and email + password, with a Sign up button, when the server names both", async () => {
+    window.history.pushState(null, "", "/trips/t1?tab=day");
+    renderSignedOut("google", { google: true, password: true });
+    const link = await screen.findByRole("link", { name: "Continue with Google" });
+    expect(link.getAttribute("href")).toBe(
+      `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=day")}`,
+    );
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeInTheDocument();
+    window.history.pushState(null, "", "/");
+  });
+
+  it("opens straight on the sign-up form at /signup", async () => {
+    window.history.pushState(null, "", "/signup");
+    renderSignedOut("google", { google: false, password: true });
+    expect(await screen.findByRole("heading", { name: "Create your account" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Google/ })).not.toBeInTheDocument();
+    window.history.pushState(null, "", "/");
   });
 });

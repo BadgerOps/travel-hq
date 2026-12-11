@@ -10,8 +10,10 @@ import type { Keyring } from "./crypto/envelope.js";
 import { resolveAuthenticator, resolveIdentity } from "./auth.js";
 import type { Authenticator, AuthMode, Identity, Principal, WorkerAuthEnv } from "./auth.js";
 import { authRoutes } from "./routes/auth.js";
+import { localAuthRoutes } from "./routes/local-auth.js";
+import { accountSecurity } from "./routes/account-security.js";
 import { account, admin, households } from "./routes/households.js";
-import { appOrigin, googleEnabled, isInstanceAdmin } from "./oidc/config.js";
+import { appOrigin, appSessionsEnabled, isInstanceAdmin, signInMethods } from "./oidc/config.js";
 import { passesCsrfCheck } from "./oidc/csrf.js";
 import { isJsonAction } from "./routes/request.js";
 import type { GoogleDeps } from "./oidc/google.js";
@@ -69,6 +71,10 @@ export type AppBindings = {
   GOOGLE_CLIENT_SECRET?: string;
   /** "invite_only" (default, and the fallback for any unrecognised value) | "open". */
   SIGNUP_MODE?: string;
+  /** Email + password sign-in: unset follows Google, "on" forces it on, "off" turns it off. */
+  PASSWORD_SIGN_IN?: string;
+  /** "off" skips the Have I Been Pwned check on new passwords (it fails open anyway). */
+  PASSWORD_BREACH_CHECK?: string;
   /** Comma-separated emails allowed to issue create_household invites. */
   INSTANCE_ADMIN_EMAILS?: string;
   /** Canonical public origin; optional, defaults to the request's own. */
@@ -116,6 +122,8 @@ export type AppEnv = {
     principal: Principal;
     authMode: AuthMode;
     googleDeps: GoogleDeps;
+    /** Undefined in production: the breach check uses global fetch. */
+    breachFetch?: typeof globalThis.fetch;
     anthropicClientFactory: AnthropicClientFactory;
     modelCatalog: WorkersAiModelCatalog;
     stripe?: StripeClient;
@@ -142,6 +150,8 @@ export type AppOverrides = {
   authenticate?: (req: Request, env: AppBindings) => Promise<Principal>;
   /** Google token endpoint / JWKS fakes for the OIDC callback. */
   google?: GoogleDeps;
+  /** Fake for the password breach-list lookup (local-auth/password.ts). */
+  breachFetch?: typeof globalThis.fetch;
   ring?: Keyring;
   anthropicClientFactory?: AnthropicClientFactory;
   modelCatalog?: WorkersAiModelCatalog;
@@ -221,7 +231,8 @@ export function loggablePath(pathname: string): string {
   if (pathname.startsWith("/api/calendar/")) return "/api/calendar/[redacted].ics";
   return pathname
     .replace(/^\/invite\/[^/]*/, "/invite/:token")
-    .replace(/^\/trip-invite\/[^/]*/, "/trip-invite/:token");
+    .replace(/^\/trip-invite\/[^/]*/, "/trip-invite/:token")
+    .replace(/^\/magic-signin\/[^/]*/, "/magic-signin/:token");
 }
 
 /**
@@ -317,6 +328,7 @@ export function createApp(overrides: AppOverrides = {}) {
     c.set("db", c.env.DB);
     c.set("ring", overrides.ring ?? loadKeyring(c.env.ENCRYPTION_KEY));
     c.set("googleDeps", overrides.google ?? {});
+    if (overrides.breachFetch) c.set("breachFetch", overrides.breachFetch);
     await next();
   });
 
@@ -354,11 +366,20 @@ export function createApp(overrides: AppOverrides = {}) {
         errorClass: errorClassOf(err),
       });
     }
-    // A 401 tells the client HOW to recover -- start Google sign-in, or (behind
+    // A 401 tells the client HOW to recover -- Travel HQ's own sign-in screen
+    // (and which of Google / email + password it offers), or (behind
     // Cloudflare Access) reload so Access re-authenticates. Deployment-level
-    // and non-sensitive: it names a mechanism, never an account.
+    // and non-sensitive: it names mechanisms, never an account. `signIn` is
+    // kept for clients that predate `signInMethods`.
     if (mapped.status === 401) {
-      return c.json({ ...mapped.body, signIn: googleEnabled(c.env) ? "google" : "access" }, 401);
+      return c.json(
+        {
+          ...mapped.body,
+          signIn: appSessionsEnabled(c.env) ? "google" : "access",
+          signInMethods: signInMethods(c.env),
+        },
+        401,
+      );
     }
     return c.json(mapped.body, mapped.status);
   });
@@ -390,6 +411,7 @@ export function createApp(overrides: AppOverrides = {}) {
     c.set("ring", overrides.ring ?? loadKeyring(env.ENCRYPTION_KEY));
     c.set("anthropicClientFactory", overrides.anthropicClientFactory ?? createAnthropicClient);
     c.set("modelCatalog", overrides.modelCatalog ?? defaultModelCatalog);
+    if (overrides.breachFetch) c.set("breachFetch", overrides.breachFetch);
     if (overrides.stripe) c.set("stripe", overrides.stripe);
     const req = c.req.raw;
     const accountScoped = isAccountPath(new URL(req.url).pathname);
@@ -492,6 +514,7 @@ export function createApp(overrides: AppOverrides = {}) {
   // Account-level (not household-scoped): see ACCOUNT_PREFIXES above.
   app.route("/api/households", households);
   app.route("/api/account", account);
+  app.route("/api/account", accountSecurity);
   app.route("/api/admin", admin);
 
   app.route("/api/people", people);
@@ -529,6 +552,7 @@ export function createApp(overrides: AppOverrides = {}) {
   // App-native Google sign-in and invite links (#85). Not under /api: these
   // are top-level navigations, not JSON calls.
   app.route("/", authRoutes);
+  app.route("/", localAuthRoutes);
 
   app.get("/healthz", (c) => c.text("ok"));
 

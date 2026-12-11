@@ -55,7 +55,10 @@ export function Shell({
    */
   identity?: { email: string; role: string; displayName?: string | null; authMode?: string } | null;
   /** Test seam for sign-out and theme sync. */
-  api?: Pick<typeof defaultApi, "auth"> & Partial<Pick<typeof defaultApi, "account">>;
+  api?: {
+    auth: Pick<(typeof defaultApi)["auth"], "logout"> & Partial<(typeof defaultApi)["auth"]>;
+    account?: Partial<(typeof defaultApi)["account"]>;
+  };
 }) {
   const [location] = useLocation();
   const sharedOnly = identity?.role === "viewer";
@@ -67,7 +70,7 @@ export function Shell({
 
   function toggleTheme() {
     applyTheme(nextTheme);
-    void api.account?.update({ theme: nextTheme }).catch(() => undefined);
+    void api.account?.update?.({ theme: nextTheme }).catch(() => undefined);
   }
 
   return (
@@ -181,7 +184,7 @@ function AccountMenu({
   displayName: string | null;
   canSignOut: boolean;
   sharedOnly: boolean;
-  api: Pick<typeof defaultApi, "auth">;
+  api: { auth: Pick<(typeof defaultApi)["auth"], "logout"> };
 }) {
   const [open, setOpen] = useState(false);
   const [, setLocation] = useLocation();

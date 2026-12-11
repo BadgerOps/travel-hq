@@ -19,8 +19,53 @@ import { useAnnounce } from "./LiveAnnouncer.js";
 import { useIdentity } from "../api/identity.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { zonedToUtc } from "../lib/dates.js";
 import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
+
+const OPTION_ZONES = [
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Boise",
+  "America/Chicago",
+  "America/New_York",
+  "Pacific/Honolulu",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Lisbon",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "UTC",
+] as const;
+
+const KIND_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "other", label: "Other" },
+  { value: "flight", label: "Flight" },
+  { value: "lodging", label: "Lodging" },
+  { value: "car", label: "Car" },
+  { value: "activity", label: "Activity" },
+];
+
+function defaultOptionTimezone(): string {
+  try {
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (z) return z;
+  } catch {
+    // Fall back to UTC if Intl cannot determine a local zone.
+  }
+  return "UTC";
+}
+
+function optionZones(defaultTz: string): string[] {
+  return [...new Set<string>([defaultTz, ...OPTION_ZONES])];
+}
+
+function toOptionIso(raw: string, tz: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/(?:Z|[+-]\d{2}:\d{2})$/i.test(trimmed)) return trimmed;
+  return zonedToUtc(trimmed, tz);
+}
 const money = (c: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
 export function DecisionBoard({
@@ -592,6 +637,8 @@ function OptionForm({
 }) {
   const [kind, setKind] = useState("other");
   const id = useId();
+  const defaultTz = defaultOptionTimezone();
+  const zones = optionZones(defaultTz);
   const [sharing, setSharing] = useState<Sharing>({
     visibility: "private",
     shareCost: false,
@@ -605,6 +652,9 @@ function OptionForm({
         e.preventDefault();
         if (busy) return;
         const f = new FormData(e.currentTarget);
+        const tz = String(f.get("timezone")) || defaultTz;
+        const startIso = toOptionIso(String(f.get("start") ?? ""), tz);
+        const endIso = toOptionIso(String(f.get("end") ?? ""), tz);
         void save({
           title: String(f.get("title")),
           details:
@@ -621,10 +671,10 @@ function OptionForm({
                   ? { vendor: String(f.get("vendor")) }
                   : {},
           location: String(f.get("location")) || null,
-          starts_at: String(f.get("start")) || null,
-          starts_at_tz: f.get("start") ? String(f.get("timezone")) : null,
-          ends_at: String(f.get("end")) || null,
-          ends_at_tz: f.get("end") ? String(f.get("timezone")) : null,
+          starts_at: startIso,
+          starts_at_tz: startIso ? tz : null,
+          ends_at: endIso,
+          ends_at_tz: endIso ? tz : null,
           kind: String(f.get("kind")),
           cost_cents: Math.round(Number(f.get("cash")) * 100),
           points_used: cardsEnabled ? Number(f.get("points")) : 0,
@@ -660,8 +710,10 @@ function OptionForm({
             value={kind}
             onChange={(e) => setKind(e.target.value)}
           >
-            {["other", "flight", "lodging", "car", "activity"].map((k) => (
-              <option key={k}>{k}</option>
+            {KIND_OPTIONS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
             ))}
           </select>
         </F>
@@ -703,25 +755,26 @@ function OptionForm({
         <F id={id} name="location" label="Location">
           <input id={`${id}-location`} className="input" name="location" />
         </F>
-        <F id={id} name="start" label="Start (ISO time with Z or offset)">
-          <input
-            id={`${id}-start`}
-            className="input"
-            name="start"
-            placeholder="2026-12-15T10:00:00-07:00"
-          />
+        <F id={id} name="start" label="Start">
+          <input id={`${id}-start`} className="input" type="datetime-local" name="start" />
         </F>
-        <F id={id} name="end" label="End (ISO time with Z or offset)">
-          <input id={`${id}-end`} className="input" name="end" />
+        <F id={id} name="end" label="End">
+          <input id={`${id}-end`} className="input" type="datetime-local" name="end" />
         </F>
-        <F id={id} name="timezone" label="IANA timezone">
-          <input
+        <F id={id} name="timezone" label="Timezone">
+          <select
             id={`${id}-timezone`}
             className="input"
             name="timezone"
-            defaultValue="UTC"
+            defaultValue={defaultTz}
             required
-          />
+          >
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
         </F>
         <F id={id} name="cash" label="Cash ($)">
           <input

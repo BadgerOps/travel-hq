@@ -1,0 +1,269 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ApiError } from "../../../src/client/api/client.js";
+import {
+  SignInScreen,
+  initialAuthView,
+  returnPath,
+} from "../../../src/client/components/auth/SignInScreen.js";
+
+const both = { google: true, password: true };
+const PASSPHRASE = "a long enough passphrase";
+
+function submitButton(name: string): HTMLElement {
+  return screen.getAllByRole("button", { name }).find((b) => b.getAttribute("type") === "submit")!;
+}
+
+describe("routing helpers", () => {
+  it("picks the first screen from the address and never returns to an auth screen", () => {
+    expect(initialAuthView("/signup")).toBe("signup");
+    expect(initialAuthView("/forgot-password")).toBe("forgot");
+    expect(initialAuthView("/trips")).toBe("signin");
+    expect(returnPath({ pathname: "/signup", search: "", hash: "" })).toBe("/");
+    expect(returnPath({ pathname: "/trips/t1", search: "?a=1", hash: "#x" })).toBe(
+      "/trips/t1?a=1#x",
+    );
+  });
+});
+
+describe("SignInScreen", () => {
+  it("signs in with email and password, then follows the server's next", async () => {
+    const login = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
+    const navigate = vi.fn();
+    render(
+      <SignInScreen
+        methods={both}
+        next="/trips"
+        api={{ auth: { login } } as never}
+        navigate={navigate}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
+    await userEvent.click(submitButton("Sign in"));
+    expect(login).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      password: PASSPHRASE,
+      next: "/trips",
+    });
+    expect(navigate).toHaveBeenCalledWith("/trips");
+  });
+
+  it("shows the server's message when sign-in is refused, and lets the person try again", async () => {
+    const login = vi.fn(async () => {
+      throw new ApiError("x", 401, "Email or password is incorrect.");
+    });
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        api={{ auth: { login } } as never}
+        navigate={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "wrong");
+    await userEvent.click(submitButton("Sign in"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Email or password is incorrect.");
+    expect(submitButton("Sign in")).toBeEnabled();
+  });
+
+  it("signs up, then verifies the emailed code, and can resend it", async () => {
+    const signup = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const resendSignup = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const verifySignup = vi.fn(async () => ({ ok: true as const, next: "/" }));
+    const navigate = vi.fn();
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        initialView="signup"
+        api={{ auth: { signup, resendSignup, verifySignup } } as never}
+        navigate={navigate}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Your name"), "Jordan Example");
+    await userEvent.type(screen.getByLabelText("Email"), "Jordan@Example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "too short");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    // Checked before anything is sent.
+    expect(await screen.findByRole("alert")).toHaveTextContent("Use at least 12 characters.");
+    expect(signup).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText("Password"));
+    await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(signup).toHaveBeenCalledWith({
+      name: "Jordan Example",
+      email: "Jordan@Example.com",
+      password: PASSPHRASE,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeInTheDocument();
+    expect(screen.getByText("jordan@example.com")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resend code" }));
+    expect(resendSignup).toHaveBeenCalledWith("jordan@example.com");
+    expect(await screen.findByRole("status")).toHaveTextContent("We sent a new code");
+
+    await userEvent.type(screen.getByLabelText("Verification code"), "418 207");
+    await userEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
+    expect(verifySignup).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418 207",
+      next: "/",
+    });
+    expect(navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("marks the length rule met as the password grows", async () => {
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        initialView="signup"
+        api={{ auth: {} } as never}
+        navigate={vi.fn()}
+      />,
+    );
+    const rule = () => screen.getByText(/At least 12 characters/).closest("li")!;
+    expect(rule()).not.toHaveClass("is-met");
+    await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
+    expect(rule()).toHaveClass("is-met");
+  });
+
+  it("resets a forgotten password with the emailed code", async () => {
+    const forgotPassword = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const resetPassword = vi.fn(async () => ({ ok: true as const, next: "/" }));
+    const navigate = vi.fn();
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        api={{ auth: { forgotPassword, resetPassword } } as never}
+        navigate={navigate}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a code" }));
+    expect(forgotPassword).toHaveBeenCalledWith("jordan@example.com");
+    await userEvent.type(await screen.findByLabelText("Reset code"), "418207");
+    await userEvent.type(screen.getByLabelText("New password"), PASSPHRASE);
+    await userEvent.click(screen.getByRole("button", { name: "Save password and sign in" }));
+    expect(resetPassword).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418207",
+      password: PASSPHRASE,
+      next: "/",
+    });
+    expect(navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("with only Google, shows no password form and no sign-up", () => {
+    render(
+      <SignInScreen
+        methods={{ google: true, password: false }}
+        next="/"
+        initialView="signup"
+        api={{ auth: {} } as never}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign up" })).not.toBeInTheDocument();
+  });
+
+  it("signs in via one-time email link & 6-digit code", async () => {
+    const startEmailCode = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const verifyEmailCode = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
+    const navigate = vi.fn();
+
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true }}
+        next="/trips"
+        api={{ auth: { startEmailCode, verifyEmailCode } } as never}
+        navigate={navigate}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    expect(startEmailCode).toHaveBeenCalledWith({ email: "jordan@example.com", next: "/trips" });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Check your inbox" }),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Sign-in code"), "418 207");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
+    expect(verifyEmailCode).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418 207",
+      next: "/trips",
+    });
+    expect(navigate).toHaveBeenCalledWith("/trips");
+  });
+
+  it("signs in with a passkey when the browser supports WebAuthn", async () => {
+    const origPkc = window.PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    const getMock = vi.fn(async () => ({
+      id: "cred-1",
+      rawId: new Uint8Array([1, 2, 3]).buffer,
+      type: "public-key",
+      response: {
+        clientDataJSON: new Uint8Array([4, 5]).buffer,
+        authenticatorData: new Uint8Array([6, 7]).buffer,
+        signature: new Uint8Array([8, 9]).buffer,
+        userHandle: null,
+      },
+    }));
+    Object.defineProperty(window, "PublicKeyCredential", {
+      configurable: true,
+      value: { isConditionalMediationAvailable: async () => false },
+    });
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: vi.fn(), get: getMock },
+    });
+
+    try {
+      const passkeyOptions = vi.fn(async () => ({
+        challengeId: "ch-1",
+        options: { challenge: "QUFB", rpId: "trips.example.com", allowCredentials: [] },
+      }));
+      const verifyPasskey = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
+      const navigate = vi.fn();
+
+      render(
+        <SignInScreen
+          methods={{ google: true, password: true, passkey: true }}
+          next="/trips"
+          api={{ auth: { passkeyOptions, verifyPasskey } } as never}
+          navigate={navigate}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+      expect(passkeyOptions).toHaveBeenCalledWith({});
+      expect(getMock).toHaveBeenCalledTimes(1);
+      expect(verifyPasskey).toHaveBeenCalledWith({
+        challengeId: "ch-1",
+        credential: expect.objectContaining({ id: "cred-1", type: "public-key" }),
+        next: "/trips",
+      });
+      expect(navigate).toHaveBeenCalledWith("/trips");
+    } finally {
+      Object.defineProperty(window, "PublicKeyCredential", {
+        configurable: true,
+        value: origPkc,
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: origCreds,
+      });
+    }
+  });
+});

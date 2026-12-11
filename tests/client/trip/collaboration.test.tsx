@@ -718,7 +718,7 @@ describe("review finding 9: a trip invite survives signing in", () => {
         </AuthGate>
       </IdentityProvider>,
     );
-    const link = await screen.findByRole("link", { name: "Sign in with Google" });
+    const link = await screen.findByRole("link", { name: "Continue with Google" });
     expect(link.getAttribute("href")).toBe(
       `/auth/google/start?next=${encodeURIComponent("/trip-invite")}`,
     );

@@ -131,9 +131,6 @@ export function TripWarnings({
     <section className="card trip-linter" aria-labelledby={headingId} data-testid="trip-linter">
       <div className="linter-head">
         <div className="linter-title-group">
-          <span className="card-kicker linter-kicker" aria-hidden="true">
-            Trip linter
-          </span>
           <h2 id={headingId} ref={headingRef} tabIndex={-1} className="linter-title">
             Trip check
           </h2>
