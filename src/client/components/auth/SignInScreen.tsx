@@ -15,7 +15,9 @@ import {
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import type { SignInMethods } from "../../api/client.js";
 import { applyTheme, useTheme } from "../../lib/theme.js";
+import { subscribeSignedIn } from "../../lib/auth-sync.js";
 import { errorMessage } from "../../lib/errors.js";
+import { TRIP_INVITE_PATH } from "../../lib/trip-invite-token.js";
 import {
   passkeyErrorMessage,
   startPasskeyAuthentication,
@@ -69,6 +71,7 @@ export function SignInScreen({
   intro,
   api = defaultApi,
   navigate = (url: string) => window.location.assign(url),
+  reload = () => window.location.reload(),
 }: {
   methods: SignInMethods;
   next: string;
@@ -79,6 +82,7 @@ export function SignInScreen({
   intro?: ReactNode;
   api?: AuthApi;
   navigate?: (url: string) => void;
+  reload?: () => void;
 }) {
   const passwordOn = methods.password;
   const emailCodeOn = methods.emailCode ?? methods.password;
@@ -95,6 +99,19 @@ export function SignInScreen({
     setPasskeyError(null);
     setView(nextView);
   }
+
+  // When a signed-out visitor on /trip-invite finishes a one-click magic link
+  // in another tab, reload this original tab so it immediately picks up its
+  // tab-scoped sessionStorage trip invite token.
+  useEffect(() => {
+    const onTripInvite =
+      next === TRIP_INVITE_PATH ||
+      (typeof window !== "undefined" && window.location.pathname === TRIP_INVITE_PATH);
+    if (!onTripInvite) return;
+    return subscribeSignedIn(() => {
+      reload();
+    });
+  }, [next, reload]);
 
   // Silent Conditional UI passkey autofill when on the sign-in screen:
   // browsers that support it surface the user's saved passkey right in the
@@ -266,7 +283,11 @@ export function SignInScreen({
           resentMessage="We sent a fresh link and code. Use the newest email."
           backLabel="Back to sign in"
           backView="signin"
-          footnote="You can either click the button in your email or type the 6-digit code here — both work once."
+          footnote={
+            next === TRIP_INVITE_PATH
+              ? "Entering the 6-digit code in this tab accepts your trip invite right away. You can also click the link in your email."
+              : "You can either click the button in your email or type the 6-digit code here — both work once."
+          }
           onVerify={(code) => api.auth.verifyEmailCode({ email, code, next })}
           onResend={() => api.auth.startEmailCode({ email, next, ...(invite ? { invite } : {}) })}
           navigate={navigate}
@@ -280,6 +301,7 @@ export function SignInScreen({
           headingIsH1={cardHeadingIsH1}
           email={email}
           setEmail={setEmail}
+          invite={invite}
           api={api}
           go={go}
         />
@@ -290,6 +312,7 @@ export function SignInScreen({
         <ResetCard
           headingIsH1={cardHeadingIsH1}
           email={email}
+          invite={invite}
           next={next}
           notice={notice}
           api={api}
@@ -1054,12 +1077,14 @@ function ForgotCard({
   headingIsH1,
   email,
   setEmail,
+  invite,
   api,
   go,
 }: {
   headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
+  invite?: string;
   api: AuthApi;
   go: Go;
 }) {
@@ -1091,6 +1116,11 @@ function ForgotCard({
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
+        {invite && (
+          <p className="auth-invite-note">
+            Your invite will be applied after you save your new password.
+          </p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
           {busy ? "Sending…" : "Email me a code"}
@@ -1108,6 +1138,7 @@ function ForgotCard({
 function ResetCard({
   headingIsH1,
   email,
+  invite,
   next,
   notice,
   api,
@@ -1116,6 +1147,7 @@ function ResetCard({
 }: {
   headingIsH1: boolean;
   email: string;
+  invite?: string;
   next: string;
   notice: string | null;
   api: AuthApi;
@@ -1132,7 +1164,13 @@ function ResetCard({
       return;
     }
     void run(async () => {
-      const result = await api.auth.resetPassword({ email, code, password, next });
+      const result = await api.auth.resetPassword({
+        email,
+        code,
+        password,
+        next,
+        ...(invite ? { invite } : {}),
+      });
       navigate(result.next);
     });
   }
@@ -1160,6 +1198,11 @@ function ResetCard({
           />
         </div>
         <PasswordRules password={password} />
+        {invite && (
+          <p className="auth-invite-note">
+            Your invite will be applied after you save your new password.
+          </p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
           {busy ? "Saving…" : "Save password and sign in"}
