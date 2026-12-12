@@ -6,6 +6,7 @@ import {
   EyeSlash,
   Fingerprint,
   GoogleLogo,
+  Info,
   LockSimple,
   Moon,
   PaperPlaneTilt,
@@ -109,23 +110,34 @@ export function SignInScreen({
 
     void (async () => {
       if (!(await supportsConditionalPasskeys()) || cancelled) return;
+      let challengeId: string;
+      let credential: Awaited<ReturnType<typeof startPasskeyAuthentication>>;
       try {
-        const { challengeId, options } = await api.auth.passkeyOptions({
+        const issued = await api.auth.passkeyOptions({
           ...(invite ? { invite } : {}),
         });
         if (cancelled) return;
-        const credential = await startPasskeyAuthentication(options, {
+        challengeId = issued.challengeId;
+        credential = await startPasskeyAuthentication(issued.options, {
           conditional: true,
           signal: controller.signal,
         });
-        if (cancelled) return;
-        setPasskeyBusy(true);
+      } catch {
+        // Conditional prompts are purely opportunistic; ignore AbortError,
+        // NotAllowedError, and options failures before the user chooses a passkey.
+        return;
+      }
+      if (cancelled) return;
+      setPasskeyBusy(true);
+      setPasskeyError(null);
+      try {
         const result = await api.auth.verifyPasskey({ challengeId, credential, next });
         if (!cancelled) navigate(result.next);
-      } catch {
-        // Conditional prompts are purely opportunistic; ignore aborts/dismissals.
-      } finally {
-        if (!cancelled) setPasskeyBusy(false);
+      } catch (err) {
+        if (!cancelled) {
+          setPasskeyError(failure(err));
+          setPasskeyBusy(false);
+        }
       }
     })();
 
@@ -283,7 +295,9 @@ export function SignInScreen({
     <div className="auth-page">
       <AuthHeader passwordOn={passwordOn} view={view} go={go} />
       <main className={showHero ? "auth-main auth-main--hero" : "auth-main"}>
-        {showHero && <AuthHero passwordOn={passwordOn} passkeyOn={passkeyOn} />}
+        {showHero && (
+          <AuthHero passwordOn={passwordOn} emailCodeOn={emailCodeOn} passkeyOn={passkeyOn} />
+        )}
         <div className="auth-column">
           {intro}
           {card}
@@ -356,7 +370,24 @@ function AuthHeader({
   );
 }
 
-function AuthHero({ passwordOn, passkeyOn }: { passwordOn: boolean; passkeyOn: boolean }) {
+function AuthHero({
+  passwordOn,
+  emailCodeOn,
+  passkeyOn,
+}: {
+  passwordOn: boolean;
+  emailCodeOn: boolean;
+  passkeyOn: boolean;
+}) {
+  const signInPoint = passwordOn
+    ? emailCodeOn
+      ? passkeyOn
+        ? "Sign in with a passkey, one-time email link, Google, or a password"
+        : "Sign in with Google, a one-time email link, or your password"
+      : passkeyOn
+        ? "Sign in with a passkey, Google, or your password"
+        : "Sign in with Google or your password"
+    : "Sign in with Google";
   return (
     <section className="auth-hero" aria-label="About Travel HQ">
       <span className="card-kicker">For households that travel together</span>
@@ -368,11 +399,7 @@ function AuthHero({ passwordOn, passkeyOn }: { passwordOn: boolean; passkeyOn: b
       <ul className="auth-points">
         <li>
           <Check size={16} weight="bold" aria-hidden="true" />
-          {passwordOn
-            ? passkeyOn
-              ? "Sign in with a passkey, one-time email link, Google, or a password"
-              : "Sign in with Google, a one-time email link, or your password"
-            : "Sign in with Google"}
+          {signInPoint}
         </li>
         <li>
           <Check size={16} weight="bold" aria-hidden="true" />
@@ -498,12 +525,21 @@ function Divider({ children }: { children: ReactNode }) {
   );
 }
 
-function Alert({ message }: { message: string | null }) {
-  return message ? (
+function Alert({ message, tone = "danger" }: { message: string | null; tone?: "danger" | "warn" }) {
+  if (!message) return null;
+  if (tone === "warn") {
+    return (
+      <div className="auth-alert auth-alert--warn" role="alert">
+        <Info size={16} aria-hidden="true" />
+        <span>{message}</span>
+      </div>
+    );
+  }
+  return (
     <p className="auth-alert" role="alert">
       {message}
     </p>
-  ) : null;
+  );
 }
 
 function Notice({ message }: { message: string | null }) {
@@ -613,7 +649,7 @@ function SignInCard({
           {passkeyButton}
         </div>
       )}
-      <Alert message={passkeyError} />
+      <Alert message={passkeyError} tone="warn" />
       {passwordOn && (
         <>
           {hasQuickMethods && <Divider>or use your email</Divider>}
@@ -800,7 +836,9 @@ function SignUpCard({
         </CardHeading>
         <p className="text-muted auth-sub">
           {google
-            ? "Use Google, a one-time email link, or your email and a password."
+            ? emailCodeOn
+              ? "Use Google, a one-time email link, or your email and a password."
+              : "Use Google or your email and a password."
             : "Create an account with your email."}
         </p>
       </div>
@@ -919,10 +957,17 @@ function CodeField({
         inputMode="numeric"
         autoComplete="one-time-code"
         pattern="[0-9 -]*"
-        maxLength={7}
+        maxLength={20}
         required
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onPaste={(e) => {
+          const text = e.clipboardData?.getData("text");
+          if (typeof text === "string") {
+            e.preventDefault();
+            onChange(text.trim().slice(0, 20));
+          }
+        }}
         placeholder="000 000"
       />
     </label>
@@ -961,6 +1006,7 @@ function EmailCodeVerifyCard({
 }) {
   const [code, setCode] = useState("");
   const [resent, setResent] = useState<string | null>(notice);
+  const [resending, setResending] = useState(false);
   const { busy, error, run, setError } = useSubmit();
 
   function submit(e: FormEvent) {
@@ -972,12 +1018,16 @@ function EmailCodeVerifyCard({
   }
 
   async function resend() {
+    if (resending) return;
+    setResending(true);
     setError(null);
     try {
       await api.auth.startEmailCode({ email, next, ...(invite ? { invite } : {}) });
       setResent("We sent a fresh link and code. Use the newest email.");
     } catch (err) {
       setError(failure(err));
+    } finally {
+      setResending(false);
     }
   }
 
@@ -1000,8 +1050,13 @@ function EmailCodeVerifyCard({
       <div className="auth-row">
         <span className="text-muted">
           No email?{" "}
-          <button type="button" className="auth-link" onClick={() => void resend()}>
-            Resend link &amp; code
+          <button
+            type="button"
+            className="auth-link"
+            disabled={resending}
+            onClick={() => void resend()}
+          >
+            {resending ? "Sending…" : "Resend link & code"}
           </button>
         </span>
         <button type="button" className="auth-link" onClick={() => go("signin")}>
@@ -1035,6 +1090,7 @@ function VerifyCard({
 }) {
   const [code, setCode] = useState("");
   const [resent, setResent] = useState<string | null>(notice);
+  const [resending, setResending] = useState(false);
   const { busy, error, run, setError } = useSubmit();
 
   function submit(e: FormEvent) {
@@ -1046,12 +1102,16 @@ function VerifyCard({
   }
 
   async function resend() {
+    if (resending) return;
+    setResending(true);
     setError(null);
     try {
       await api.auth.resendSignup(email);
       setResent("We sent a new code. Use the newest email.");
     } catch (err) {
       setError(failure(err));
+    } finally {
+      setResending(false);
     }
   }
 
@@ -1072,8 +1132,13 @@ function VerifyCard({
       <div className="auth-row">
         <span className="text-muted">
           No email?{" "}
-          <button type="button" className="auth-link" onClick={() => void resend()}>
-            Resend code
+          <button
+            type="button"
+            className="auth-link"
+            disabled={resending}
+            onClick={() => void resend()}
+          >
+            {resending ? "Sending…" : "Resend code"}
           </button>
         </span>
         <button type="button" className="auth-link" onClick={() => go("signup")}>

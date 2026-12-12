@@ -221,6 +221,10 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+.auth-link:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 
 .auth-divider {
   display: flex;
@@ -306,6 +310,18 @@
   color: var(--color-danger);
   background: var(--color-danger-bg);
   border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
+}
+.auth-alert--warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-warn);
+  background: var(--color-warn-bg);
+  border-color: color-mix(in srgb, var(--color-warn) 32%, transparent);
+}
+.auth-alert--warn svg {
+  flex: none;
+  margin-top: 2px;
 }
 .auth-notice {
   margin: 0;
