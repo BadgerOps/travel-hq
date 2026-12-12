@@ -4,7 +4,7 @@ How to configure the hosting and CI/CD for Travel HQ. The app runs entirely on
 Cloudflare: one Worker serves the API and the static client, backed by D1, with
 the encryption key in a Workers secret. Deploys are driven by GitHub Actions.
 
-The repository lives at **https://github.com/BadgerOps/travel-hq** (public).
+The repository lives at **https://github.com/TravelHQ/travel-hq** (public).
 
 > Some files referenced here (`wrangler.toml`, `.github/workflows/*`) are added
 > by the implementation plans. This doc is the configuration runbook — the
@@ -222,10 +222,13 @@ PR — never by pushing.
 
 Actions are restricted to GitHub-owned actions and must be pinned to a full
 commit SHA (repo setting, enforced), workflows run with `contents: read`,
-checkouts do not persist credentials, and the deploy jobs never restore a
-dependency cache (a PR run can write it, and the deploy jobs hold the
-Cloudflare token). `.github/dependabot.yml` groups weekly npm and
-GitHub Actions updates, so the pinned SHAs stay current.
+checkouts do not persist credentials, `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` are scoped to step-level `env` on only the Wrangler
+migration and deploy steps (not job-level `env`), and the deploy jobs never
+restore a dependency cache (a PR run can write it, and cached packages could
+otherwise alter workspace binaries before Wrangler runs with the Cloudflare
+token). `.github/dependabot.yml` groups weekly npm and GitHub Actions updates,
+so the pinned SHAs stay current.
 
 ### Post-deploy `/healthz` smoke check and rollback
 

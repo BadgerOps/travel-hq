@@ -15,7 +15,9 @@ import {
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import type { SignInMethods } from "../../api/client.js";
 import { applyTheme, useTheme } from "../../lib/theme.js";
+import { subscribeSignedIn } from "../../lib/auth-sync.js";
 import { errorMessage } from "../../lib/errors.js";
+import { TRIP_INVITE_PATH } from "../../lib/trip-invite-token.js";
 import {
   passkeyErrorMessage,
   startPasskeyAuthentication,
@@ -69,6 +71,7 @@ export function SignInScreen({
   intro,
   api = defaultApi,
   navigate = (url: string) => window.location.assign(url),
+  reload = () => window.location.reload(),
 }: {
   methods: SignInMethods;
   next: string;
@@ -79,6 +82,7 @@ export function SignInScreen({
   intro?: ReactNode;
   api?: AuthApi;
   navigate?: (url: string) => void;
+  reload?: () => void;
 }) {
   const passwordOn = methods.password;
   const emailCodeOn = methods.emailCode ?? methods.password;
@@ -95,6 +99,19 @@ export function SignInScreen({
     setPasskeyError(null);
     setView(nextView);
   }
+
+  // When a signed-out visitor on /trip-invite finishes a one-click magic link
+  // in another tab, reload this original tab so it immediately picks up its
+  // tab-scoped sessionStorage trip invite token.
+  useEffect(() => {
+    const onTripInvite =
+      next === TRIP_INVITE_PATH ||
+      (typeof window !== "undefined" && window.location.pathname === TRIP_INVITE_PATH);
+    if (!onTripInvite) return;
+    return subscribeSignedIn(() => {
+      reload();
+    });
+  }, [next, reload]);
 
   // Silent Conditional UI passkey autofill when on the sign-in screen:
   // browsers that support it surface the user's saved passkey right in the
@@ -228,12 +245,23 @@ export function SignInScreen({
       break;
     case "verify":
       card = (
-        <VerifyCard
+        <CodeVerifyCard
+          key="verify"
+          headingId="auth-verify-h"
           headingIsH1={cardHeadingIsH1}
           email={email}
-          next={next}
           notice={notice}
-          api={api}
+          inboxMessage="If this address can sign up, we sent a 6-digit code to"
+          codeLabel="Verification code"
+          submitLabel="Verify and continue"
+          submittingLabel="Verifying…"
+          resendLabel="Resend code"
+          resentMessage="We sent a new code. Use the newest email."
+          backLabel="Change email"
+          backView="signup"
+          footnote="Next: you join the household from your invite, or create one if this Travel HQ allows it."
+          onVerify={(code) => api.auth.verifySignup({ email, code, next })}
+          onResend={() => api.auth.resendSignup(email)}
           navigate={navigate}
           go={go}
         />
@@ -241,13 +269,27 @@ export function SignInScreen({
       break;
     case "email-code":
       card = (
-        <EmailCodeVerifyCard
+        <CodeVerifyCard
+          key="email-code"
+          headingId="auth-email-code-h"
           headingIsH1={cardHeadingIsH1}
           email={email}
-          invite={invite}
-          next={next}
           notice={notice}
-          api={api}
+          inboxMessage="If this address can sign in, we sent a one-click sign-in link and a 6-digit code to"
+          codeLabel="Sign-in code"
+          submitLabel="Sign in with code"
+          submittingLabel="Signing in…"
+          resendLabel="Resend link & code"
+          resentMessage="We sent a fresh link and code. Use the newest email."
+          backLabel="Back to sign in"
+          backView="signin"
+          footnote={
+            next === TRIP_INVITE_PATH
+              ? "Entering the 6-digit code in this tab accepts your trip invite right away. You can also click the link in your email."
+              : "You can either click the button in your email or type the 6-digit code here — both work once."
+          }
+          onVerify={(code) => api.auth.verifyEmailCode({ email, code, next })}
+          onResend={() => api.auth.startEmailCode({ email, next, ...(invite ? { invite } : {}) })}
           navigate={navigate}
           go={go}
         />
@@ -259,6 +301,7 @@ export function SignInScreen({
           headingIsH1={cardHeadingIsH1}
           email={email}
           setEmail={setEmail}
+          invite={invite}
           api={api}
           go={go}
         />
@@ -269,6 +312,7 @@ export function SignInScreen({
         <ResetCard
           headingIsH1={cardHeadingIsH1}
           email={email}
+          invite={invite}
           next={next}
           notice={notice}
           api={api}
@@ -940,22 +984,40 @@ function CheckInbox({ email, children }: { email: string; children: ReactNode })
   );
 }
 
-function EmailCodeVerifyCard({
+function CodeVerifyCard({
+  headingId,
   headingIsH1,
   email,
-  invite,
-  next,
   notice,
-  api,
+  inboxMessage,
+  codeLabel,
+  submitLabel,
+  submittingLabel,
+  resendLabel,
+  resentMessage,
+  backLabel,
+  backView,
+  footnote,
+  onVerify,
+  onResend,
   navigate,
   go,
 }: {
+  headingId: string;
   headingIsH1: boolean;
   email: string;
-  invite?: string;
-  next: string;
   notice: string | null;
-  api: AuthApi;
+  inboxMessage: string;
+  codeLabel: string;
+  submitLabel: string;
+  submittingLabel: string;
+  resendLabel: string;
+  resentMessage: string;
+  backLabel: string;
+  backView: AuthView;
+  footnote: string;
+  onVerify: (code: string) => Promise<{ next: string }>;
+  onResend: () => Promise<unknown>;
   navigate: (url: string) => void;
   go: Go;
 }) {
@@ -966,7 +1028,7 @@ function EmailCodeVerifyCard({
   function submit(e: FormEvent) {
     e.preventDefault();
     void run(async () => {
-      const result = await api.auth.verifyEmailCode({ email, code, next });
+      const result = await onVerify(code);
       navigate(result.next);
     });
   }
@@ -974,115 +1036,39 @@ function EmailCodeVerifyCard({
   async function resend() {
     setError(null);
     try {
-      await api.auth.startEmailCode({ email, next, ...(invite ? { invite } : {}) });
-      setResent("We sent a fresh link and code. Use the newest email.");
+      await onResend();
+      setResent(resentMessage);
     } catch (err) {
       setError(failure(err));
     }
   }
 
   return (
-    <section className="card auth-card" aria-labelledby="auth-email-code-h">
-      <CardHeading id="auth-email-code-h" asH1={headingIsH1}>
+    <section className="card auth-card" aria-labelledby={headingId}>
+      <CardHeading id={headingId} asH1={headingIsH1}>
         Check your inbox
       </CardHeading>
-      <CheckInbox email={email}>
-        If this address can sign in, we sent a one-click sign-in link and a 6-digit code to
-      </CheckInbox>
+      <CheckInbox email={email}>{inboxMessage}</CheckInbox>
       <Notice message={resent} />
       <form className="auth-form" onSubmit={submit}>
-        <CodeField label="Sign-in code" value={code} onChange={setCode} />
+        <CodeField label={codeLabel} value={code} onChange={setCode} />
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in with code"}
+          {busy ? submittingLabel : submitLabel}
         </button>
       </form>
       <div className="auth-row">
         <span className="text-muted">
           No email?{" "}
           <button type="button" className="auth-link" onClick={() => void resend()}>
-            Resend link &amp; code
+            {resendLabel}
           </button>
         </span>
-        <button type="button" className="auth-link" onClick={() => go("signin")}>
-          Back to sign in
+        <button type="button" className="auth-link" onClick={() => go(backView)}>
+          {backLabel}
         </button>
       </div>
-      <p className="auth-small">
-        You can either click the button in your email or type the 6-digit code here — both work
-        once.
-      </p>
-    </section>
-  );
-}
-
-function VerifyCard({
-  headingIsH1,
-  email,
-  next,
-  notice,
-  api,
-  navigate,
-  go,
-}: {
-  headingIsH1: boolean;
-  email: string;
-  next: string;
-  notice: string | null;
-  api: AuthApi;
-  navigate: (url: string) => void;
-  go: Go;
-}) {
-  const [code, setCode] = useState("");
-  const [resent, setResent] = useState<string | null>(notice);
-  const { busy, error, run, setError } = useSubmit();
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    void run(async () => {
-      const result = await api.auth.verifySignup({ email, code, next });
-      navigate(result.next);
-    });
-  }
-
-  async function resend() {
-    setError(null);
-    try {
-      await api.auth.resendSignup(email);
-      setResent("We sent a new code. Use the newest email.");
-    } catch (err) {
-      setError(failure(err));
-    }
-  }
-
-  return (
-    <section className="card auth-card" aria-labelledby="auth-verify-h">
-      <CardHeading id="auth-verify-h" asH1={headingIsH1}>
-        Check your inbox
-      </CardHeading>
-      <CheckInbox email={email}>If this address can sign up, we sent a 6-digit code to</CheckInbox>
-      <Notice message={resent} />
-      <form className="auth-form" onSubmit={submit}>
-        <CodeField label="Verification code" value={code} onChange={setCode} />
-        <Alert message={error} />
-        <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
-          {busy ? "Verifying…" : "Verify and continue"}
-        </button>
-      </form>
-      <div className="auth-row">
-        <span className="text-muted">
-          No email?{" "}
-          <button type="button" className="auth-link" onClick={() => void resend()}>
-            Resend code
-          </button>
-        </span>
-        <button type="button" className="auth-link" onClick={() => go("signup")}>
-          Change email
-        </button>
-      </div>
-      <p className="auth-small">
-        Next: you join the household from your invite, or create one if this Travel HQ allows it.
-      </p>
+      <p className="auth-small">{footnote}</p>
     </section>
   );
 }
@@ -1091,12 +1077,14 @@ function ForgotCard({
   headingIsH1,
   email,
   setEmail,
+  invite,
   api,
   go,
 }: {
   headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
+  invite?: string;
   api: AuthApi;
   go: Go;
 }) {
@@ -1128,6 +1116,11 @@ function ForgotCard({
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
+        {invite && (
+          <p className="auth-invite-note">
+            Your invite will be applied after you save your new password.
+          </p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
           {busy ? "Sending…" : "Email me a code"}
@@ -1145,6 +1138,7 @@ function ForgotCard({
 function ResetCard({
   headingIsH1,
   email,
+  invite,
   next,
   notice,
   api,
@@ -1153,6 +1147,7 @@ function ResetCard({
 }: {
   headingIsH1: boolean;
   email: string;
+  invite?: string;
   next: string;
   notice: string | null;
   api: AuthApi;
@@ -1169,7 +1164,13 @@ function ResetCard({
       return;
     }
     void run(async () => {
-      const result = await api.auth.resetPassword({ email, code, password, next });
+      const result = await api.auth.resetPassword({
+        email,
+        code,
+        password,
+        next,
+        ...(invite ? { invite } : {}),
+      });
       navigate(result.next);
     });
   }
@@ -1197,6 +1198,11 @@ function ResetCard({
           />
         </div>
         <PasswordRules password={password} />
+        {invite && (
+          <p className="auth-invite-note">
+            Your invite will be applied after you save your new password.
+          </p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
           {busy ? "Saving…" : "Save password and sign in"}
