@@ -183,12 +183,46 @@ export async function admitVerifiedEmail(opts: {
   return refuse("invite_only");
 }
 
+export type NewAccountAdmissionRefusal = "invite_only" | "invite_invalid" | "email_mismatch";
+
+export type NewAccountAdmission =
+  | { admitted: true }
+  | { admitted: false; reason: NewAccountAdmissionRefusal };
+
 /**
- * Whether a NEW account for `email` would be let in -- the same rules as
- * admitVerifiedEmail's steps 2 and 4, without writing anything. Local
- * sign-up uses it to choose which email to send, so a refusal is told to the
- * mailbox owner and never to whoever typed the address.
+ * Whether a NEW account for `email` (or an explicit invite link) would be let
+ * in -- the same rules as admitVerifiedEmail's steps 2 and 4, without writing
+ * anything. Local sign-up and email-code start use it to choose which email to
+ * send, so a refusal is told to the mailbox owner and never to whoever typed
+ * the address.
  */
+export async function checkNewAccountAdmission(opts: {
+  db: D1Database;
+  env: AuthConfigEnv;
+  email: string;
+  inviteTokenHash?: string;
+  now?: Date;
+}): Promise<NewAccountAdmission> {
+  const now = opts.now ?? new Date();
+  const invites = new InviteStore(opts.db);
+  if (opts.inviteTokenHash) {
+    const invite = await invites.findByTokenHash(opts.inviteTokenHash, now);
+    if (!invite || invite.status !== "pending") {
+      return { admitted: false, reason: "invite_invalid" };
+    }
+    if (invite.email !== opts.email) {
+      return { admitted: false, reason: "email_mismatch" };
+    }
+    return { admitted: true };
+  }
+  if (await invites.latestPendingForEmail(opts.email, now)) return { admitted: true };
+  if (signupMode(opts.env) === "open" || isInstanceAdmin(opts.env, opts.email)) {
+    return { admitted: true };
+  }
+  return { admitted: false, reason: "invite_only" };
+}
+
+/** Boolean convenience wrapper around checkNewAccountAdmission. */
 export async function wouldAdmitNewAccount(opts: {
   db: D1Database;
   env: AuthConfigEnv;
@@ -196,12 +230,5 @@ export async function wouldAdmitNewAccount(opts: {
   inviteTokenHash?: string;
   now?: Date;
 }): Promise<boolean> {
-  const now = opts.now ?? new Date();
-  const invites = new InviteStore(opts.db);
-  if (opts.inviteTokenHash) {
-    const invite = await invites.findByTokenHash(opts.inviteTokenHash);
-    return invite?.status === "pending" && invite.email === opts.email;
-  }
-  if (await invites.latestPendingForEmail(opts.email, now)) return true;
-  return signupMode(opts.env) === "open" || isInstanceAdmin(opts.env, opts.email);
+  return (await checkNewAccountAdmission(opts)).admitted;
 }

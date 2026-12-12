@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import { errorMessage } from "../../lib/errors.js";
+import { notifyAuthSignedIn } from "../../lib/auth-sync.js";
 import { usePageTitle } from "../../lib/usePageTitle.js";
 import "./auth.css";
 
@@ -58,7 +59,10 @@ export function MagicSignInLanding({
     api.auth
       .verifyMagicLink({ token, next })
       .then((res) => {
-        if (!cancelled) navigate(res.next);
+        if (!cancelled) {
+          notifyAuthSignedIn();
+          navigate(res.next);
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -68,6 +72,8 @@ export function MagicSignInLanding({
       cancelled = true;
     };
   }, [api, navigate, next, token]);
+
+  const safeBackHref = next.startsWith("/") && !next.startsWith("//") ? next : "/";
 
   return (
     <div className="auth-page">
@@ -88,7 +94,7 @@ export function MagicSignInLanding({
                 <p className="auth-alert" role="alert">
                   {error}
                 </p>
-                <a className="btn btn-primary auth-wide" href="/">
+                <a className="btn btn-primary auth-wide" href={safeBackHref}>
                   Back to sign in
                 </a>
               </>

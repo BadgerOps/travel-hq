@@ -324,6 +324,41 @@
   margin: 0;
 }
 
+.trip-invite-recovery {
+  max-width: 420px;
+  margin: clamp(2rem, 12vh, 6rem) auto 0;
+  padding: 0 4px;
+}
+.trip-invite-recovery-info {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-divider);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--color-text) 82%, transparent);
+}
+.trip-invite-recovery-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: color-mix(in srgb, var(--color-text) 74%, transparent);
+}
+.trip-invite-recovery-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+}
+.trip-invite-recovery-steps svg {
+  color: var(--color-accent);
+  flex: none;
+  margin-top: 2px;
+}
+
 @media (max-width: 860px) {
   .auth-main--hero {
     flex-direction: column;

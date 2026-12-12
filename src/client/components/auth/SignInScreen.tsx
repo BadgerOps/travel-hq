@@ -15,7 +15,9 @@ import {
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import type { SignInMethods } from "../../api/client.js";
 import { applyTheme, useTheme } from "../../lib/theme.js";
+import { subscribeAuthSignedIn } from "../../lib/auth-sync.js";
 import { errorMessage } from "../../lib/errors.js";
+import { TRIP_INVITE_PATH } from "../../lib/trip-invite-token.js";
 import {
   passkeyErrorMessage,
   startPasskeyAuthentication,
@@ -69,6 +71,7 @@ export function SignInScreen({
   intro,
   api = defaultApi,
   navigate = (url: string) => window.location.assign(url),
+  reload = () => window.location.reload(),
 }: {
   methods: SignInMethods;
   next: string;
@@ -79,6 +82,7 @@ export function SignInScreen({
   intro?: ReactNode;
   api?: AuthApi;
   navigate?: (url: string) => void;
+  reload?: () => void;
 }) {
   const passwordOn = methods.password;
   const emailCodeOn = methods.emailCode ?? methods.password;
@@ -95,6 +99,14 @@ export function SignInScreen({
     setPasskeyError(null);
     setView(nextView);
   }
+
+  // When a signed-out visitor on /trip-invite completes a magic link in
+  // another tab, reload this original tab so it can immediately use its
+  // tab-scoped sessionStorage trip invite token.
+  useEffect(() => {
+    if (next !== TRIP_INVITE_PATH) return;
+    return subscribeAuthSignedIn(reload);
+  }, [next, reload]);
 
   // Silent Conditional UI passkey autofill when on the sign-in screen:
   // browsers that support it surface the user's saved passkey right in the
@@ -259,6 +271,7 @@ export function SignInScreen({
           headingIsH1={cardHeadingIsH1}
           email={email}
           setEmail={setEmail}
+          invite={invite}
           api={api}
           go={go}
         />
@@ -269,6 +282,7 @@ export function SignInScreen({
         <ResetCard
           headingIsH1={cardHeadingIsH1}
           email={email}
+          invite={invite}
           next={next}
           notice={notice}
           api={api}
@@ -1008,6 +1022,11 @@ function EmailCodeVerifyCard({
           Back to sign in
         </button>
       </div>
+      {next === TRIP_INVITE_PATH && (
+        <p className="auth-invite-note">
+          Entering the 6-digit code in this tab accepts your trip invite right away.
+        </p>
+      )}
       <p className="auth-small">
         You can either click the button in your email or type the 6-digit code here — both work
         once.
@@ -1091,12 +1110,14 @@ function ForgotCard({
   headingIsH1,
   email,
   setEmail,
+  invite,
   api,
   go,
 }: {
   headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
+  invite?: string;
   api: AuthApi;
   go: Go;
 }) {
@@ -1128,6 +1149,11 @@ function ForgotCard({
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
+        {invite && (
+          <p className="auth-invite-note">
+            Your household invite will be applied after you save your new password.
+          </p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
           {busy ? "Sending…" : "Email me a code"}
@@ -1145,6 +1171,7 @@ function ForgotCard({
 function ResetCard({
   headingIsH1,
   email,
+  invite,
   next,
   notice,
   api,
@@ -1153,6 +1180,7 @@ function ResetCard({
 }: {
   headingIsH1: boolean;
   email: string;
+  invite?: string;
   next: string;
   notice: string | null;
   api: AuthApi;
@@ -1169,7 +1197,13 @@ function ResetCard({
       return;
     }
     void run(async () => {
-      const result = await api.auth.resetPassword({ email, code, password, next });
+      const result = await api.auth.resetPassword({
+        email,
+        code,
+        password,
+        next,
+        ...(invite ? { invite } : {}),
+      });
       navigate(result.next);
     });
   }
@@ -1197,6 +1231,11 @@ function ResetCard({
           />
         </div>
         <PasswordRules password={password} />
+        {invite && (
+          <p className="auth-invite-note">
+            Your household invite will be applied when you save your new password.
+          </p>
+        )}
         <Alert message={error} />
         <button type="submit" className="btn btn-primary auth-wide auth-cta" disabled={busy}>
           {busy ? "Saving…" : "Save password and sign in"}

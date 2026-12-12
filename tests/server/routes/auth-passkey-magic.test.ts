@@ -340,6 +340,38 @@ describe("email magic link / OTP and WebAuthn passkeys", () => {
     });
   });
 
+  it("sends distinct refusal notices for revoked and mismatched invites on email sign-in start", async () => {
+    const sent: SentMail[] = [];
+    const bindings = makeEnv(sent);
+    const { householdId, userId } = await seedOwner();
+    const inviteRepo = new HouseholdInviteRepo(env.DB, {
+      householdId,
+      userId,
+      role: "owner",
+    });
+
+    const revoked = await inviteRepo.create({ email: "revoked@example.com", role: "viewer" });
+    await inviteRepo.revoke(revoked.id);
+    const revokedRes = await app().fetch(
+      postJson("/auth/email/start", { email: "revoked@example.com", invite: revoked.token }),
+      bindings,
+    );
+    expect(revokedRes.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toMatch(/no longer valid/i);
+    expect(sent[0]!.text).not.toContain("/magic-signin#");
+
+    const active = await inviteRepo.create({ email: "target@example.com", role: "viewer" });
+    const mismatchRes = await app().fetch(
+      postJson("/auth/email/start", { email: "other@example.com", invite: active.token }),
+      bindings,
+    );
+    expect(mismatchRes.status).toBe(200);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.subject).toMatch(/different email/i);
+    expect(sent[1]!.text).not.toContain("/magic-signin#");
+  });
+
   it("registers, renames, authenticates with, and guards removal of WebAuthn passkeys", async () => {
     const sent: SentMail[] = [];
     const bindings = makeEnv(sent);

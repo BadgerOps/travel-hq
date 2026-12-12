@@ -160,6 +160,92 @@ describe("SignInScreen", () => {
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
+  it("threads household invite through ForgotCard and ResetCard and displays the invite note", async () => {
+    const forgotPassword = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const resetPassword = vi.fn(async () => ({ ok: true as const, next: "/" }));
+    const navigate = vi.fn();
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        invite="household-invite-token"
+        api={{ auth: { forgotPassword, resetPassword } } as never}
+        navigate={navigate}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    expect(
+      screen.getByText(/household invite will be applied after you save your new password/i),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a code" }));
+
+    expect(
+      await screen.findByText(/household invite will be applied when you save your new password/i),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Reset code"), "418207");
+    await userEvent.type(screen.getByLabelText("New password"), PASSPHRASE);
+    await userEvent.click(screen.getByRole("button", { name: "Save password and sign in" }));
+    expect(resetPassword).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418207",
+      password: PASSPHRASE,
+      invite: "household-invite-token",
+      next: "/",
+    });
+    expect(navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("notes on EmailCodeVerifyCard when next is /trip-invite and reloads on BroadcastChannel sign-in", async () => {
+    const startEmailCode = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const reload = vi.fn();
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const OrigBC = globalThis.BroadcastChannel;
+    class FakeBroadcastChannel {
+      name: string;
+      constructor(name: string) {
+        this.name = name;
+      }
+      addEventListener(_type: string, fn: (event: MessageEvent) => void) {
+        listeners.add(fn);
+      }
+      removeEventListener(_type: string, fn: (event: MessageEvent) => void) {
+        listeners.delete(fn);
+      }
+      postMessage(data: unknown) {
+        for (const fn of listeners) fn({ data } as MessageEvent);
+      }
+      close() {}
+    }
+    globalThis.BroadcastChannel = FakeBroadcastChannel as unknown as typeof BroadcastChannel;
+
+    try {
+      render(
+        <SignInScreen
+          methods={{ google: true, password: true, emailCode: true }}
+          next="/trip-invite"
+          api={{ auth: { startEmailCode } } as never}
+          navigate={vi.fn()}
+          reload={reload}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
+      await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+      await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+
+      expect(
+        await screen.findByText(/entering the 6-digit code in this tab accepts your trip invite/i),
+      ).toBeInTheDocument();
+
+      // Simulate another tab completing magic-link sign-in.
+      new FakeBroadcastChannel("travelhq.auth").postMessage({ type: "signed-in" });
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.BroadcastChannel = OrigBC;
+    }
+  });
+
   it("with only Google, shows no password form and no sign-up", () => {
     render(
       <SignInScreen

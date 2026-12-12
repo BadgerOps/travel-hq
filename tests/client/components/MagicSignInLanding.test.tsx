@@ -36,41 +36,76 @@ describe("MagicSignInLanding", () => {
     expect(takeMagicSignInToken(loc, hist)).toEqual({ token: "tok", next: "/" });
   });
 
-  it("exchanges the token automatically and navigates to the server's next path", async () => {
+  it("exchanges the token automatically, broadcasts sign-in, and navigates to the server's next path", async () => {
     const verifyMagicLink = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
     const navigate = vi.fn();
+    const posted: Array<{ channel: string; data: unknown }> = [];
+    const OrigBC = globalThis.BroadcastChannel;
+    class FakeBroadcastChannel {
+      name: string;
+      constructor(name: string) {
+        this.name = name;
+      }
+      postMessage(data: unknown) {
+        posted.push({ channel: this.name, data });
+      }
+      close() {}
+    }
+    globalThis.BroadcastChannel = FakeBroadcastChannel as unknown as typeof BroadcastChannel;
 
-    render(
-      <MagicSignInLanding
-        token="magic-token-1234567890"
-        next="/trips"
-        api={{ auth: { verifyMagicLink } } as never}
-        navigate={navigate}
-      />,
-    );
+    try {
+      render(
+        <MagicSignInLanding
+          token="magic-token-1234567890"
+          next="/trips"
+          api={{ auth: { verifyMagicLink } } as never}
+          navigate={navigate}
+        />,
+      );
 
-    expect(screen.getByRole("heading", { level: 1, name: /Signing you in/i })).toBeInTheDocument();
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/trips"));
-    expect(verifyMagicLink).toHaveBeenCalledWith({
-      token: "magic-token-1234567890",
-      next: "/trips",
-    });
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Signing you in/i }),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/trips"));
+      expect(verifyMagicLink).toHaveBeenCalledWith({
+        token: "magic-token-1234567890",
+        next: "/trips",
+      });
+      expect(posted).toEqual([{ channel: "travelhq.auth", data: { type: "signed-in" } }]);
+    } finally {
+      globalThis.BroadcastChannel = OrigBC;
+    }
   });
 
-  it("shows a calm error alert when the magic link is expired or missing", async () => {
+  it("shows a calm error alert when the magic link is expired or missing and preserves validated next", async () => {
     const verifyMagicLink = vi.fn(async () => {
       throw new ApiError("400", 400, "This sign-in link has expired or has already been used.");
     });
 
-    render(
+    const { unmount } = render(
       <MagicSignInLanding
         token="expired-token-123456"
+        next="/trip-invite"
         api={{ auth: { verifyMagicLink } } as never}
         navigate={vi.fn()}
       />,
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/expired or has already been used/i);
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute(
+      "href",
+      "/trip-invite",
+    );
+    unmount();
+
+    render(
+      <MagicSignInLanding
+        token={null}
+        next="//evil.example"
+        api={{ auth: { verifyMagicLink } } as never}
+        navigate={vi.fn()}
+      />,
+    );
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/");
   });
 });
