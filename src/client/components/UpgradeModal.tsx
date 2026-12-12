@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Sparkle, X } from "@phosphor-icons/react";
+import { DialogShell } from "./Dialog.js";
 import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
 import { errorMessage } from "../lib/errors.js";
@@ -8,7 +9,6 @@ import {
   type BillingSummary,
   type ProFeature,
 } from "../../shared/billing.js";
-import { restoreDialogFocus } from "./Dialog.js";
 
 const MODAL_BENEFITS = [
   "Unlimited active family trips",
@@ -127,50 +127,12 @@ export function UpgradeModal({
   const identity = useIdentity();
   const isOwner = identity?.role === "owner";
   const titleId = useId();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { title, subtitle } = featureCopy(feature, summary);
   const checkoutConfigured = summary?.checkoutConfigured !== false;
   const returnLabel = returnDestinationLabel();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const handleCancel = (event: Event) => {
-      event.preventDefault();
-      onClose();
-    };
-    dialog.addEventListener("cancel", handleCancel);
-    return () => {
-      dialog.removeEventListener("cancel", handleCancel);
-    };
-  }, [onClose]);
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-    dialog.focus();
-    return () => {
-      if (dialog.open) {
-        dialog.close();
-      }
-      restoreDialogFocus(previouslyFocused);
-    };
-  }, []);
 
   async function startCheckout() {
     setBusy(true);
@@ -185,111 +147,100 @@ export function UpgradeModal({
   }
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via the native cancel event listener
-    <dialog
-      ref={dialogRef}
+    <DialogShell
+      labelledBy={titleId}
+      onClose={onClose}
       className="upgrade-modal"
-      aria-labelledby={titleId}
-      tabIndex={-1}
-      data-testid="upgrade-modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      panelClassName="upgrade-modal-panel"
+      testId="upgrade-modal"
     >
-      <div className="upgrade-modal-panel">
-        <div className="upgrade-modal-top">
-          <span className="tag tag-accent upgrade-modal-badge">
-            <Sparkle size={13} weight="fill" aria-hidden="true" /> Family Pro
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost upgrade-modal-close"
-            aria-label="Close modal"
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
+      <div className="upgrade-modal-top">
+        <span className="tag tag-accent upgrade-modal-badge">
+          <Sparkle size={13} weight="fill" aria-hidden="true" /> Family Pro
+        </span>
+        <button
+          type="button"
+          className="btn btn-ghost upgrade-modal-close"
+          aria-label="Close modal"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <h2 id={titleId} className="upgrade-modal-title">
+        {title}
+      </h2>
+      <p className="upgrade-modal-subtitle">{subtitle}</p>
+
+      <div className="upgrade-modal-pricing">
+        <div className="upgrade-modal-price">
+          <strong>$39</strong>
+          <span>/ year</span>
         </div>
+        <span className="upgrade-modal-price-meta">Per household · cancel anytime</span>
+      </div>
 
-        <h2 id={titleId} className="upgrade-modal-title">
-          {title}
-        </h2>
-        <p className="upgrade-modal-subtitle">{subtitle}</p>
+      <ul className="upgrade-modal-benefits">
+        {MODAL_BENEFITS.map((benefit) => (
+          <li key={benefit}>
+            <Sparkle size={15} weight="fill" aria-hidden="true" />
+            <span>{benefit}</span>
+          </li>
+        ))}
+      </ul>
 
-        <div className="upgrade-modal-pricing">
-          <div className="upgrade-modal-price">
-            <strong>$39</strong>
-            <span>/ year</span>
-          </div>
-          <span className="upgrade-modal-price-meta">Per household · cancel anytime</span>
-        </div>
+      {error && (
+        <p className="warning upgrade-modal-error" role="alert">
+          {error}
+        </p>
+      )}
 
-        <ul className="upgrade-modal-benefits">
-          {MODAL_BENEFITS.map((benefit) => (
-            <li key={benefit}>
-              <Sparkle size={15} weight="fill" aria-hidden="true" />
-              <span>{benefit}</span>
-            </li>
-          ))}
-        </ul>
-
-        {error && (
-          <p className="warning upgrade-modal-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="upgrade-modal-actions">
-          {isOwner ? (
-            checkoutConfigured ? (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={onClose}
-                  disabled={busy}
-                >
-                  Not now
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary upgrade-modal-checkout"
-                  onClick={() => void startCheckout()}
-                  disabled={busy}
-                >
-                  {busy
-                    ? "Redirecting to checkout…"
-                    : `Continue to checkout — ${FAMILY_PRO_PRICE_LABEL}`}
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="text-muted upgrade-modal-owner-note">
-                  Online checkout is not configured yet on this server.
-                </p>
-                <button type="button" className="btn btn-secondary" onClick={onClose}>
-                  Close
-                </button>
-              </>
-            )
+      <div className="upgrade-modal-actions">
+        {isOwner ? (
+          checkoutConfigured ? (
+            <>
+              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+                Not now
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary upgrade-modal-checkout"
+                onClick={() => void startCheckout()}
+                disabled={busy}
+              >
+                {busy
+                  ? "Redirecting to checkout…"
+                  : `Continue to checkout — ${FAMILY_PRO_PRICE_LABEL}`}
+              </button>
+            </>
           ) : (
             <>
-              <p className="upgrade-modal-owner-note">
-                Ask a household owner to upgrade your household to Family Pro.
+              <p className="text-muted upgrade-modal-owner-note">
+                Online checkout is not configured yet on this server.
               </p>
               <button type="button" className="btn btn-secondary" onClick={onClose}>
                 Close
               </button>
             </>
-          )}
-        </div>
-
-        {isOwner && checkoutConfigured && (
-          <p className="upgrade-modal-return-note">
-            You will return right back to {returnLabel} after checkout.
-          </p>
+          )
+        ) : (
+          <>
+            <p className="upgrade-modal-owner-note">
+              Ask a household owner to upgrade your household to Family Pro.
+            </p>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          </>
         )}
       </div>
-    </dialog>
+
+      {isOwner && checkoutConfigured && (
+        <p className="upgrade-modal-return-note">
+          You will return right back to {returnLabel} after checkout.
+        </p>
+      )}
+    </DialogShell>
   );
 }

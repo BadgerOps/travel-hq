@@ -11,6 +11,7 @@ declare global {
       DB: D1Database;
       AI: Ai;
       BLOBS: R2Bucket;
+      TRIP_PHOTOS: R2Bucket;
       ENCRYPTION_KEY: string;
       TEST_MIGRATIONS: D1Migration[];
     }

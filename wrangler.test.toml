@@ -4,10 +4,11 @@
 # environment. AI is remote-only, so loading that file makes the test pool
 # establish an authenticated Cloudflare proxy before tests start. CI is
 # secret-free and model behavior is covered with injected fakes, so this
-# harness contains only locally emulated bindings (D1, and the BLOBS R2 bucket).
+# harness contains only locally emulated bindings (D1, and the BLOBS and
+# TRIP_PHOTOS R2 buckets).
 name = "travel-hq-test"
 main = "src/server/worker.ts"
-compatibility_date = "2025-06-01"
+compatibility_date = "2026-12-04"
 compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
@@ -22,3 +23,9 @@ migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "BLOBS"
 bucket_name = "travel-hq-test-blobs"
+
+# Trip cover photos. R2 is emulated locally by miniflare so server tests have
+# parity with top-level wrangler.toml.
+[[r2_buckets]]
+binding = "TRIP_PHOTOS"
+bucket_name = "travel-hq-test-photos"
