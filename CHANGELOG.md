@@ -19,6 +19,19 @@ one this file records.
 
 ## Unreleased
 
+- **Targeted invite admission fixes and cross-tab trip invite sign-in sync.**
+  `POST /auth/password/signup`, `POST /auth/password/signup/resend`, and
+  `POST /auth/email/start` now evaluate `checkNewAccountAdmission` before
+  storing password hashes or issuing verification codes, sending distinct
+  mailbox-only refusal emails (`invite_required`, `invite_invalid`,
+  `email_mismatch`) instead of codes that fail with `403`. `POST /auth/password/reset`
+  and `SignInScreen` now thread household invite tokens through password reset so
+  returning users join the invited household upon saving a new password.
+  `MagicSignInLanding` broadcasts same-origin `BroadcastChannel` sign-in events
+  so an original `/trip-invite` tab reloads into its `sessionStorage` preview,
+  preserves `next` on error recovery, and `TripInviteLanding` shows a signed-in
+  recovery card when opened without a token in a new tab.
+
 - **Restrict booking source email artifacts to household writers.**
   `GET /api/bookings/:bookingId/artifact` now checks the caller's real
   household role (`householdRoleOf`) and rejects household viewers and

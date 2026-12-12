@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Check } from "@phosphor-icons/react";
 import { ApiError, api as defaultApi } from "../api/client.js";
 import type { TripInvitePreview } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -11,6 +12,7 @@ import {
   takeTripInviteToken,
   TRIP_INVITE_PATH,
 } from "../lib/trip-invite-token.js";
+import "./auth/auth.css";
 
 export {
   clearPendingTripInvite,
@@ -65,13 +67,33 @@ export function TripInviteLanding({
 
   if (!token) {
     return (
-      <section className="auth-gate">
-        <h1 className="heading-banner">Trip invite link incomplete</h1>
-        <p className="text-muted">
-          This link is missing its code. Open it exactly as it was sent to you, or ask for a new
-          one.
-        </p>
-      </section>
+      <div className="trip-invite-recovery-wrap">
+        <section
+          className="card auth-card trip-invite-recovery"
+          aria-labelledby="trip-invite-signed-in-h"
+        >
+          <h1 id="trip-invite-signed-in-h" className="auth-card-title">
+            You're signed in
+          </h1>
+          <p className="trip-invite-status" role="status">
+            Your original trip invite tab should update automatically. If you closed it or opened
+            this link in another browser, reopen your trip invite link to join the trip.
+          </p>
+          <ul className="trip-invite-steps">
+            <li>
+              <Check size={16} weight="bold" aria-hidden="true" />
+              <span>Return to the tab where you opened the trip invite link</span>
+            </li>
+            <li>
+              <Check size={16} weight="bold" aria-hidden="true" />
+              <span>Or reopen the trip invite link — you are already signed in</span>
+            </li>
+          </ul>
+          <a className="btn btn-primary auth-wide" href="/trips">
+            Go to Trips
+          </a>
+        </section>
+      </div>
     );
   }
 
