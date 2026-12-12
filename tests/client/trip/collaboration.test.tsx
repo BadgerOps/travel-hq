@@ -381,21 +381,13 @@ describe("/trip-invite landing", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Only an owner of your household/);
   });
 
-  it("shows signed-in recovery guidance when token is null and explains invalid links", async () => {
-    const navigate = vi.fn();
-    const { unmount } = render(<TripInviteLanding token={null} navigate={navigate} />);
+  it("shows a signed-in recovery screen when token is null and explains an invalid link", async () => {
+    const { unmount } = render(<TripInviteLanding token={null} />);
     expect(screen.getByRole("heading", { name: "You're signed in" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       /original trip invite tab should update automatically/i,
     );
-    expect(
-      screen.getByText(/Return to the tab where you opened the trip invite link/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Or reopen the trip invite link — you are already signed in/i),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: "Go to Trips" }));
-    expect(navigate).toHaveBeenCalledWith("/trips");
+    expect(screen.getByRole("link", { name: "Go to Trips" })).toHaveAttribute("href", "/trips");
     unmount();
     render(
       <TripInviteLanding

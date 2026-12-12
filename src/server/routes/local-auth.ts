@@ -113,6 +113,12 @@ const passkeyVerifySchema = z
   })
   .strict();
 
+function refusalEmailKind(
+  reason: NewAccountAdmissionRefusal,
+): "invite_required" | "invite_invalid" | "email_mismatch" {
+  return reason === "invite_only" ? "invite_required" : reason;
+}
+
 const REFUSAL_MESSAGES: Record<SignInRefusal, string> = {
   invite_only:
     "This Travel HQ is invite-only. Ask a household owner to invite this email address, then open the link in their invite email.",
@@ -123,19 +129,6 @@ const REFUSAL_MESSAGES: Record<SignInRefusal, string> = {
   email_not_authoritative: "This email address can't be confirmed.",
   subject_mismatch: "This email address is linked to a different account.",
 };
-
-function refusalEmailKind(
-  reason: NewAccountAdmissionRefusal,
-): "invite_required" | "invite_invalid" | "email_mismatch" {
-  switch (reason) {
-    case "invite_only":
-      return "invite_required";
-    case "invite_invalid":
-      return "invite_invalid";
-    case "email_mismatch":
-      return "email_mismatch";
-  }
-}
 
 const WRONG_CREDENTIALS = "Email or password is incorrect.";
 const INVALID_CODE =
@@ -276,20 +269,20 @@ localAuthRoutes.post("/auth/password/signup", async (c) => {
   const db = c.get("db");
   const inviteTokenHash = input.data.invite ? await sha256Hex(input.data.invite) : null;
   const existing = await new AccountStore(db).credentialsByEmail(address);
-  const admission =
-    !existing?.passwordHash && (!existing || inviteTokenHash)
-      ? await checkNewAccountAdmission({
-          db,
-          env: c.env,
-          email: address,
-          ...(inviteTokenHash ? { inviteTokenHash } : {}),
-        })
-      : null;
-  const canIssuePasswordChallenge =
-    !existing?.passwordHash && (admission === null || admission.admitted);
+  const admission = existing
+    ? null
+    : await checkNewAccountAdmission({
+        db,
+        env: c.env,
+        email: address,
+        ...(inviteTokenHash ? { inviteTokenHash } : {}),
+      });
   // Hashed BEFORE it is stored on the challenge: a pending sign-up never
   // holds a usable password, only what the account will be created with.
-  // Unadmitted requests never store a passwordHash on the challenge row.
+  // Never store a passwordHash for an already-registered or unadmitted
+  // request so resend can never mail a live signup_code.
+  const canIssuePasswordChallenge =
+    (existing && !existing.passwordHash) || Boolean(admission?.admitted);
   const passwordHash = canIssuePasswordChallenge ? await hashPassword(input.data.password) : null;
   const issued = await issueChallenge(c, "signup", address, {
     displayName: normalizeDisplayName(input.data.name),
@@ -301,12 +294,16 @@ localAuthRoutes.post("/auth/password/signup", async (c) => {
   let payload: AuthEmailPayload;
   if (existing?.passwordHash) {
     payload = { kind: "already_registered", to: address, appUrl: appUrl(c) };
-  } else if (admission && !admission.admitted) {
-    payload = { kind: refusalEmailKind(admission.reason), to: address, appUrl: appUrl(c) };
   } else if (existing) {
     payload = { kind: "add_password_code", to: address, code: issued.code, appUrl: appUrl(c) };
-  } else {
+  } else if (admission?.admitted) {
     payload = { kind: "signup_code", to: address, code: issued.code, appUrl: appUrl(c) };
+  } else {
+    payload = {
+      kind: refusalEmailKind(admission!.reason),
+      to: address,
+      appUrl: appUrl(c),
+    };
   }
   await inBackground(c, sendAuthEmail(c.env, payload));
   return c.json({ ok: true, email: address });
@@ -320,41 +317,50 @@ localAuthRoutes.post("/auth/password/signup/resend", async (c) => {
   const address = normalizeEmail(input.data.email);
   const db = c.get("db");
   const pending = await new EmailChallengeStore(db).latestOpen(address, "signup");
-  // Nothing pending (never started, unadmitted, expired, or already used):
-  // answer the same as success -- the sign-up form starts over in that case anyway.
-  if (!pending || !pending.passwordHash) return c.json({ ok: true, email: address });
-
+  // Nothing pending (never started, expired, or already used): answer the
+  // same as success -- the sign-up form starts over in that case anyway.
+  if (!pending) return c.json({ ok: true, email: address });
   const existing = await new AccountStore(db).credentialsByEmail(address);
-  const admission =
-    !existing?.passwordHash && (!existing || pending.inviteTokenHash)
-      ? await checkNewAccountAdmission({
-          db,
-          env: c.env,
-          email: address,
-          ...(pending.inviteTokenHash ? { inviteTokenHash: pending.inviteTokenHash } : {}),
-        })
-      : null;
-  const canIssuePasswordChallenge =
-    !existing?.passwordHash && (admission === null || admission.admitted);
+  if (existing?.passwordHash) return c.json({ ok: true, email: address });
 
+  if (!existing) {
+    const admission = await checkNewAccountAdmission({
+      db,
+      env: c.env,
+      email: address,
+      ...(pending.inviteTokenHash ? { inviteTokenHash: pending.inviteTokenHash } : {}),
+    });
+    if (!admission.admitted) {
+      const issued = await issueChallenge(c, "signup", address, {
+        displayName: pending.displayName,
+        passwordHash: null,
+        inviteTokenHash: pending.inviteTokenHash,
+      });
+      if ("limited" in issued) return issued.limited;
+      await inBackground(
+        c,
+        sendAuthEmail(c.env, {
+          kind: refusalEmailKind(admission.reason),
+          to: address,
+          appUrl: appUrl(c),
+        }),
+      );
+      return c.json({ ok: true, email: address });
+    }
+  }
+
+  if (!pending.passwordHash) return c.json({ ok: true, email: address });
   const issued = await issueChallenge(c, "signup", address, {
     displayName: pending.displayName,
-    passwordHash: canIssuePasswordChallenge ? pending.passwordHash : null,
+    passwordHash: pending.passwordHash,
     inviteTokenHash: pending.inviteTokenHash,
   });
   if ("limited" in issued) return issued.limited;
-
-  let payload: AuthEmailPayload;
-  if (existing?.passwordHash) {
-    payload = { kind: "already_registered", to: address, appUrl: appUrl(c) };
-  } else if (admission && !admission.admitted) {
-    payload = { kind: refusalEmailKind(admission.reason), to: address, appUrl: appUrl(c) };
-  } else if (existing) {
-    payload = { kind: "add_password_code", to: address, code: issued.code, appUrl: appUrl(c) };
-  } else {
-    payload = { kind: "signup_code", to: address, code: issued.code, appUrl: appUrl(c) };
-  }
-  await inBackground(c, sendAuthEmail(c.env, payload));
+  const kind = existing ? "add_password_code" : "signup_code";
+  await inBackground(
+    c,
+    sendAuthEmail(c.env, { kind, to: address, code: issued.code, appUrl: appUrl(c) }),
+  );
   return c.json({ ok: true, email: address });
 });
 
@@ -555,15 +561,14 @@ localAuthRoutes.post("/auth/email/start", async (c) => {
   if ("limited" in issued) return issued.limited;
 
   const existing = await new AccountStore(db).findByEmail(address);
-  const admission =
-    !existing || inviteTokenHash
-      ? await checkNewAccountAdmission({
-          db,
-          env: c.env,
-          email: address,
-          ...(inviteTokenHash ? { inviteTokenHash } : {}),
-        })
-      : ({ admitted: true } as const);
+  const admission = existing
+    ? { admitted: true as const }
+    : await checkNewAccountAdmission({
+        db,
+        env: c.env,
+        email: address,
+        ...(inviteTokenHash ? { inviteTokenHash } : {}),
+      });
 
   const origin = appUrl(c);
   const safeNext = safeNextPath(input.data.next ?? null);

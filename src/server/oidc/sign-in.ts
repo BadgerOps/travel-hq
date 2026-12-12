@@ -124,7 +124,7 @@ export async function admitVerifiedEmail(opts: {
   //    the token is only the delivery.
   let invite: Invite | undefined;
   if (opts.inviteTokenHash) {
-    invite = await invites.findByTokenHash(opts.inviteTokenHash);
+    invite = await invites.findByTokenHash(opts.inviteTokenHash, now);
     if (!invite || invite.status !== "pending") return refuse("invite_invalid");
     if (invite.email !== email) return refuse("email_mismatch");
   } else if (!user) {
@@ -190,11 +190,10 @@ export type NewAccountAdmission =
   | { admitted: false; reason: NewAccountAdmissionRefusal };
 
 /**
- * Whether a NEW account for `email` (or an explicit invite link) would be let
- * in -- the same rules as admitVerifiedEmail's steps 2 and 4, without writing
- * anything. Local sign-up and email-code start use it to choose which email to
- * send, so a refusal is told to the mailbox owner and never to whoever typed
- * the address.
+ * Whether a NEW account for `email` would be let in -- the same rules as
+ * admitVerifiedEmail's steps 2 and 4, without writing anything. Local
+ * sign-up and email-code start use it to choose which email to send, so a
+ * refusal is told to the mailbox owner and never to whoever typed the address.
  */
 export async function checkNewAccountAdmission(opts: {
   db: D1Database;
@@ -222,7 +221,6 @@ export async function checkNewAccountAdmission(opts: {
   return { admitted: false, reason: "invite_only" };
 }
 
-/** Boolean convenience wrapper around checkNewAccountAdmission. */
 export async function wouldAdmitNewAccount(opts: {
   db: D1Database;
   env: AuthConfigEnv;

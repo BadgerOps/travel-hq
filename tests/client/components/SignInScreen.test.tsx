@@ -160,7 +160,7 @@ describe("SignInScreen", () => {
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
-  it("threads household invite through ForgotCard and ResetCard and displays the invite note", async () => {
+  it("threads a household invite through forgot password and reset password", async () => {
     const forgotPassword = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
     const resetPassword = vi.fn(async () => ({ ok: true as const, next: "/" }));
     const navigate = vi.fn();
@@ -168,20 +168,19 @@ describe("SignInScreen", () => {
       <SignInScreen
         methods={both}
         next="/"
-        invite="household-invite-token"
+        invite="inv-tok-42"
         api={{ auth: { forgotPassword, resetPassword } } as never}
         navigate={navigate}
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     expect(
-      screen.getByText(/household invite will be applied after you save your new password/i),
+      screen.getByText(/Your invite will be applied after you save your new password/i),
     ).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Email me a code" }));
-
     expect(
-      await screen.findByText(/household invite will be applied when you save your new password/i),
+      await screen.findByText(/Your invite will be applied after you save your new password/i),
     ).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Reset code"), "418207");
     await userEvent.type(screen.getByLabelText("New password"), PASSPHRASE);
@@ -190,59 +189,70 @@ describe("SignInScreen", () => {
       email: "jordan@example.com",
       code: "418207",
       password: PASSPHRASE,
-      invite: "household-invite-token",
+      invite: "inv-tok-42",
       next: "/",
     });
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
-  it("notes on EmailCodeVerifyCard when next is /trip-invite and reloads on BroadcastChannel sign-in", async () => {
+  it("notes on /trip-invite email-code verification that entering the code accepts the trip invite right away", async () => {
     const startEmailCode = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
-    const reload = vi.fn();
-    const listeners = new Set<(event: MessageEvent) => void>();
-    const OrigBC = globalThis.BroadcastChannel;
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true }}
+        next="/trip-invite"
+        api={{ auth: { startEmailCode } } as never}
+        navigate={vi.fn()}
+        reload={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    expect(
+      await screen.findByText(/Entering the 6-digit code in this tab accepts your trip invite/i),
+    ).toBeInTheDocument();
+  });
+
+  it("reloads the /trip-invite tab when another tab broadcasts a magic-link sign-in", async () => {
+    const listeners: Array<(event: MessageEvent) => void> = [];
+    const origBC = globalThis.BroadcastChannel;
     class FakeBroadcastChannel {
-      name: string;
-      constructor(name: string) {
-        this.name = name;
-      }
       addEventListener(_type: string, fn: (event: MessageEvent) => void) {
-        listeners.add(fn);
+        listeners.push(fn);
       }
       removeEventListener(_type: string, fn: (event: MessageEvent) => void) {
-        listeners.delete(fn);
+        const idx = listeners.indexOf(fn);
+        if (idx >= 0) listeners.splice(idx, 1);
       }
-      postMessage(data: unknown) {
-        for (const fn of listeners) fn({ data } as MessageEvent);
-      }
+      postMessage() {}
       close() {}
     }
-    globalThis.BroadcastChannel = FakeBroadcastChannel as unknown as typeof BroadcastChannel;
-
+    Object.defineProperty(globalThis, "BroadcastChannel", {
+      configurable: true,
+      value: FakeBroadcastChannel,
+    });
     try {
+      const reload = vi.fn();
       render(
         <SignInScreen
-          methods={{ google: true, password: true, emailCode: true }}
+          methods={both}
           next="/trip-invite"
-          api={{ auth: { startEmailCode } } as never}
+          api={{ auth: {} } as never}
           navigate={vi.fn()}
           reload={reload}
         />,
       );
-
-      await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
-      await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
-      await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
-
-      expect(
-        await screen.findByText(/entering the 6-digit code in this tab accepts your trip invite/i),
-      ).toBeInTheDocument();
-
-      // Simulate another tab completing magic-link sign-in.
-      new FakeBroadcastChannel("travelhq.auth").postMessage({ type: "signed-in" });
+      expect(listeners).toHaveLength(1);
+      listeners[0]!(
+        new MessageEvent("message", { data: { type: "signed-in", next: "/trip-invite" } }),
+      );
       expect(reload).toHaveBeenCalledTimes(1);
     } finally {
-      globalThis.BroadcastChannel = OrigBC;
+      Object.defineProperty(globalThis, "BroadcastChannel", {
+        configurable: true,
+        value: origBC,
+      });
     }
   });
 

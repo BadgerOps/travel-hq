@@ -15,7 +15,7 @@ import {
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import type { SignInMethods } from "../../api/client.js";
 import { applyTheme, useTheme } from "../../lib/theme.js";
-import { subscribeAuthSignedIn } from "../../lib/auth-sync.js";
+import { subscribeSignedIn } from "../../lib/auth-sync.js";
 import { errorMessage } from "../../lib/errors.js";
 import { TRIP_INVITE_PATH } from "../../lib/trip-invite-token.js";
 import {
@@ -100,12 +100,17 @@ export function SignInScreen({
     setView(nextView);
   }
 
-  // When a signed-out visitor on /trip-invite completes a magic link in
-  // another tab, reload this original tab so it can immediately use its
+  // When a signed-out visitor on /trip-invite finishes a one-click magic link
+  // in another tab, reload this original tab so it immediately picks up its
   // tab-scoped sessionStorage trip invite token.
   useEffect(() => {
-    if (next !== TRIP_INVITE_PATH) return;
-    return subscribeAuthSignedIn(reload);
+    const onTripInvite =
+      next === TRIP_INVITE_PATH ||
+      (typeof window !== "undefined" && window.location.pathname === TRIP_INVITE_PATH);
+    if (!onTripInvite) return;
+    return subscribeSignedIn(() => {
+      reload();
+    });
   }, [next, reload]);
 
   // Silent Conditional UI passkey autofill when on the sign-in screen:
@@ -1022,14 +1027,10 @@ function EmailCodeVerifyCard({
           Back to sign in
         </button>
       </div>
-      {next === TRIP_INVITE_PATH && (
-        <p className="auth-invite-note">
-          Entering the 6-digit code in this tab accepts your trip invite right away.
-        </p>
-      )}
       <p className="auth-small">
-        You can either click the button in your email or type the 6-digit code here — both work
-        once.
+        {next === TRIP_INVITE_PATH
+          ? "Entering the 6-digit code in this tab accepts your trip invite right away. You can also click the link in your email."
+          : "You can either click the button in your email or type the 6-digit code here — both work once."}
       </p>
     </section>
   );
@@ -1151,7 +1152,7 @@ function ForgotCard({
         </label>
         {invite && (
           <p className="auth-invite-note">
-            Your household invite will be applied after you save your new password.
+            Your invite will be applied after you save your new password.
           </p>
         )}
         <Alert message={error} />
@@ -1233,7 +1234,7 @@ function ResetCard({
         <PasswordRules password={password} />
         {invite && (
           <p className="auth-invite-note">
-            Your household invite will be applied when you save your new password.
+            Your invite will be applied after you save your new password.
           </p>
         )}
         <Alert message={error} />

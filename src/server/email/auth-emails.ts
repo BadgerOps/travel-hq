@@ -84,13 +84,13 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
       });
     case "invite_invalid":
       return buildEmail({
-        subject: "Your Travel HQ invite link is no longer valid",
+        subject: "That Travel HQ invite link is no longer valid",
         preheader:
           "The invite link used to sign up has expired, been revoked, or already been used.",
-        eyebrow: "Invite expired",
-        heading: "This invite link is no longer valid",
+        eyebrow: "Invite link expired",
+        heading: "This invite link can't be used",
         intro:
-          "Someone tried to use a Travel HQ invite link with this email address, but the invite has expired, been revoked, or already been used. Ask whoever sent it for a new invite link.",
+          "Someone tried to sign up for Travel HQ with this email address using an invite link that has expired, been revoked, or already been used. Ask whoever sent the invite for a new link.",
         facts: [{ label: "Email", value: payload.to }],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,
@@ -99,12 +99,12 @@ export function renderAuthEmail(payload: AuthEmailPayload): RenderedEmail {
       });
     case "email_mismatch":
       return buildEmail({
-        subject: "Your Travel HQ invite was sent to a different email",
-        preheader: "The invite link was issued to another email address.",
-        eyebrow: "Wrong email address",
-        heading: "This invite is for a different email",
+        subject: "That Travel HQ invite was sent to a different email",
+        preheader: "The invite link used to sign up was issued to another email address.",
+        eyebrow: "Email didn't match",
+        heading: "Invite sent to another email",
         intro:
-          "Someone tried to use a Travel HQ invite link with this email address, but that invite was sent to a different address. Open the invite link again and sign up with the address the invite was sent to.",
+          "Someone tried to sign up for Travel HQ with this email address using an invite link issued to a different address. Open the invite link and sign up with the email address the invite was sent to, or ask for a new invite to this address.",
         facts: [{ label: "Email", value: payload.to }],
         ctaLabel: "Open Travel HQ",
         ctaUrl: payload.appUrl,

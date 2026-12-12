@@ -27,7 +27,7 @@ describe("renderAuthEmail", () => {
     }
   });
 
-  it("renders distinct refusal notices for invite_required, invite_invalid, and email_mismatch", () => {
+  it("renders distinct mailbox-only refusal notices for invite_required, invite_invalid, and email_mismatch", () => {
     const required = renderAuthEmail({
       kind: "invite_required",
       to: "a@example.com",
@@ -43,12 +43,11 @@ describe("renderAuthEmail", () => {
       to: "a@example.com",
       appUrl: "https://app.example",
     });
-
     expect(new Set([required.subject, invalid.subject, mismatch.subject]).size).toBe(3);
     expect(invalid.subject).toMatch(/no longer valid/i);
     expect(invalid.text).toMatch(/expired, been revoked, or already been used/i);
     expect(mismatch.subject).toMatch(/different email/i);
-    expect(mismatch.text).toMatch(/sent to a different address/i);
+    expect(mismatch.text).toMatch(/issued to a different address/i);
   });
 
   it("escapes the address it quotes", () => {

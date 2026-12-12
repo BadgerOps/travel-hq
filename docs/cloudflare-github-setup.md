@@ -222,10 +222,13 @@ PR — never by pushing.
 
 Actions are restricted to GitHub-owned actions and must be pinned to a full
 commit SHA (repo setting, enforced), workflows run with `contents: read`,
-checkouts do not persist credentials, and the deploy jobs never restore a
-dependency cache (a PR run can write it, and the deploy jobs hold the
-Cloudflare token). `.github/dependabot.yml` groups weekly npm and
-GitHub Actions updates, so the pinned SHAs stay current.
+checkouts do not persist credentials, `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` are scoped to step-level `env` on only the Wrangler
+migration and deploy steps (not job-level `env`), and the deploy jobs never
+restore a dependency cache (a PR run can write it, and cached packages could
+otherwise alter workspace binaries before Wrangler runs with the Cloudflare
+token). `.github/dependabot.yml` groups weekly npm and GitHub Actions updates,
+so the pinned SHAs stay current.
 
 ### Post-deploy `/healthz` smoke check and rollback
 

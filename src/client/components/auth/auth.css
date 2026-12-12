@@ -324,36 +324,40 @@
   margin: 0;
 }
 
-.trip-invite-recovery {
-  max-width: 420px;
-  margin: clamp(2rem, 12vh, 6rem) auto 0;
-  padding: 0 4px;
+.trip-invite-recovery-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 40px 16px;
 }
-.trip-invite-recovery-info {
+.trip-invite-recovery {
+  width: 100%;
+  max-width: 420px;
+}
+.trip-invite-status {
+  margin: 0;
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--color-surface-2);
-  border: 1px solid var(--color-divider);
-  font-size: var(--text-md);
+  border: 1px solid var(--color-border);
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: color-mix(in srgb, var(--color-text) 82%, transparent);
 }
-.trip-invite-recovery-steps {
+.trip-invite-steps {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: 8px;
   font-size: var(--text-sm);
-  color: color-mix(in srgb, var(--color-text) 74%, transparent);
+  color: var(--color-text-muted);
 }
-.trip-invite-recovery-steps li {
+.trip-invite-steps li {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  line-height: 1.45;
 }
-.trip-invite-recovery-steps svg {
+.trip-invite-steps svg {
   color: var(--color-accent);
   flex: none;
   margin-top: 2px;

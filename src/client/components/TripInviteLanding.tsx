@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import { Check } from "@phosphor-icons/react";
 import { ApiError, api as defaultApi } from "../api/client.js";
 import type { TripInvitePreview } from "../api/types.js";
@@ -66,22 +66,20 @@ export function TripInviteLanding({
   }, [api, token]);
 
   if (!token) {
-    function openTrips(e: MouseEvent<HTMLAnchorElement>) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-      e.preventDefault();
-      navigate("/trips");
-    }
     return (
-      <div className="trip-invite-recovery">
-        <section className="card auth-card" aria-labelledby="signed-in-heading">
-          <h1 id="signed-in-heading" className="auth-card-title">
+      <div className="trip-invite-recovery-wrap">
+        <section
+          className="card auth-card trip-invite-recovery"
+          aria-labelledby="trip-invite-signed-in-h"
+        >
+          <h1 id="trip-invite-signed-in-h" className="auth-card-title">
             You're signed in
           </h1>
-          <div className="trip-invite-recovery-info" role="status">
+          <p className="trip-invite-status" role="status">
             Your original trip invite tab should update automatically. If you closed it or opened
             this link in another browser, reopen your trip invite link to join the trip.
-          </div>
-          <ul className="trip-invite-recovery-steps">
+          </p>
+          <ul className="trip-invite-steps">
             <li>
               <Check size={16} weight="bold" aria-hidden="true" />
               <span>Return to the tab where you opened the trip invite link</span>
@@ -91,7 +89,7 @@ export function TripInviteLanding({
               <span>Or reopen the trip invite link — you are already signed in</span>
             </li>
           </ul>
-          <a className="btn btn-primary auth-wide" href="/trips" onClick={openTrips}>
+          <a className="btn btn-primary auth-wide" href="/trips">
             Go to Trips
           </a>
         </section>
