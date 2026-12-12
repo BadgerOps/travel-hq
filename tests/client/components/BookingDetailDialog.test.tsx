@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BookingDetailDialog } from "../../../src/client/components/BookingDetailDialog.js";
 import { IdentityProvider, TripRoleBoundary } from "../../../src/client/api/identity.js";
@@ -474,5 +475,106 @@ describe("BookingDetailDialog — add myself with no profile", () => {
     const { assignPerson } = renderWithEnsureMe(async () => ({ id: "p9", displayName: "Ava" }));
     await userEvent.click(await screen.findByRole("button", { name: /add myself/i }));
     expect(assignPerson).toHaveBeenCalledWith("booking-tour", "p9");
+  });
+});
+
+function EditSwapHarness({ editApi }: { editApi: unknown }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <main id="main-content" tabIndex={-1}>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open Silverwood
+      </button>
+      {open && (
+        <BookingDetailDialog
+          booking={{ ...tour, sourceInboundEmailId: null }}
+          api={editApi as never}
+          onSaved={() => setOpen(false)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </main>
+  );
+}
+
+function DeleteRowHarness({ deleteApi }: { deleteApi: unknown }) {
+  const [exists, setExists] = useState(true);
+  const [open, setOpen] = useState(false);
+  return (
+    <main id="main-content" tabIndex={-1}>
+      {exists && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Open Silverwood
+        </button>
+      )}
+      {open && (
+        <BookingDetailDialog
+          booking={{ ...booking, sourceInboundEmailId: null }}
+          api={deleteApi as never}
+          onDeleted={() => {
+            setExists(false);
+            setOpen(false);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </main>
+  );
+}
+
+describe("BookingDetailDialog — focus management across modal swap and delete", () => {
+  it("preserves the original trigger across Edit -> BookingDialog cancel and save", async () => {
+    const update = vi.fn(async () => ({}));
+    const editApi = {
+      bookings: {
+        artifact: vi.fn(async () => ({ artifact: null })),
+        update,
+      },
+      cards: { list: vi.fn(async () => ({ cards: [] })) },
+    };
+
+    render(<EditSwapHarness editApi={editApi} />);
+    const rowBtn = screen.getByRole("button", { name: "Open Silverwood" });
+    rowBtn.focus();
+    await userEvent.click(rowBtn);
+
+    // Swap to BookingDialog via Edit button.
+    const editBtn = await screen.findByRole("button", { name: /^Edit / });
+    await userEvent.click(editBtn);
+    expect(await screen.findByRole("dialog", { name: "Edit booking" })).toBeInTheDocument();
+
+    // Cancel edit returns to BookingDetailDialog; closing it restores focus to the original trigger.
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("dialog", { name: tour.title })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(rowBtn));
+
+    // Re-open, enter Edit, and Save: focus returns to the original trigger instead of document.body.
+    await userEvent.click(rowBtn);
+    await userEvent.click(await screen.findByRole("button", { name: /^Edit / }));
+    await userEvent.click(await screen.findByRole("button", { name: /save changes/i }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.activeElement).toBe(rowBtn));
+  });
+
+  it("moves focus to <main> instead of document.body when deleting unmounts the trigger row", async () => {
+    const remove = vi.fn(async () => undefined);
+    const deleteApi = {
+      bookings: {
+        artifact: vi.fn(async () => ({ artifact: null })),
+        remove,
+      },
+    };
+
+    render(<DeleteRowHarness deleteApi={deleteApi} />);
+    const main = screen.getByRole("main");
+    const rowBtn = screen.getByRole("button", { name: "Open Silverwood" });
+    rowBtn.focus();
+    await userEvent.click(rowBtn);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Delete / }));
+    await userEvent.click(screen.getByRole("button", { name: /^Confirm delete / }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(booking.id));
+    await waitFor(() => expect(document.activeElement).toBe(main));
   });
 });

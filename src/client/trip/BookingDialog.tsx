@@ -202,6 +202,8 @@ export function BookingDialog({
   collaborative = false,
   householdName = "your household",
   cardsEnabled = CARDS_OPTIMIZER_ENABLED,
+  restoreFocusTo,
+  fallbackFocusTo,
 }: {
   /** Required to CREATE — the trip the new booking is added to. */
   trip?: Trip;
@@ -234,6 +236,8 @@ export function BookingDialog({
   collaborative?: boolean;
   householdName?: string;
   cardsEnabled?: boolean;
+  restoreFocusTo?: React.RefObject<HTMLElement | null>;
+  fallbackFocusTo?: React.RefObject<HTMLElement | null>;
 }) {
   const editing = booking !== undefined;
   const [sharing, setSharing] = useState<Sharing>({
@@ -754,6 +758,8 @@ export function BookingDialog({
       title={editingDraft ? "Edit import" : editing ? "Edit booking" : "Add booking"}
       subtitle={seed?.title ?? trip?.title}
       onClose={onClose}
+      restoreFocusTo={restoreFocusTo}
+      fallbackFocusTo={fallbackFocusTo}
     >
       <form ref={formRef} noValidate onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         {error && (

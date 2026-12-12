@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PencilSimple, Plus, ShieldCheck, Trash } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type { Card, CardWithPerks, PerkWithStatus } from "../api/types.js";
@@ -100,6 +100,7 @@ export function CardProtections({ card }: { card: Card }) {
 
 export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
   const canWrite = useCanWrite();
+  const addCardBtnRef = useRef<HTMLButtonElement>(null);
 
   const [cards, setCards] = useState<CardWithPerks[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -245,7 +246,12 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
         </div>
         {canWrite && (
           <div className="page-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setAddingCard(true)}>
+            <button
+              ref={addCardBtnRef}
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setAddingCard(true)}
+            >
               <Plus size={14} /> Add card
             </button>
           </div>
@@ -452,7 +458,11 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
       )}
 
       {deletingCard && (
-        <Dialog title={`Delete ${deletingCard.name}?`} onClose={closeDeleteDialogs}>
+        <Dialog
+          title={`Delete ${deletingCard.name}?`}
+          onClose={closeDeleteDialogs}
+          fallbackFocusTo={addCardBtnRef}
+        >
           <p style={{ margin: 0, fontSize: 13.5 }}>
             This permanently deletes the card
             {deletingCard.perks.length > 0 && (
@@ -492,7 +502,11 @@ export function Cards({ api = defaultApi }: { api?: typeof defaultApi }) {
       )}
 
       {deletingPerk && (
-        <Dialog title={`Delete ${deletingPerk.perk.name}?`} onClose={closeDeleteDialogs}>
+        <Dialog
+          title={`Delete ${deletingPerk.perk.name}?`}
+          onClose={closeDeleteDialogs}
+          fallbackFocusTo={addCardBtnRef}
+        >
           <p style={{ margin: 0, fontSize: 13.5 }}>
             This removes the perk from {deletingPerk.card.name}, including its used/unspent history.
             It cannot be undone.

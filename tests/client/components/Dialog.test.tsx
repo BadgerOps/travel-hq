@@ -1,8 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
-import { useRef } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useRef, useState } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Dialog } from "../../../src/client/components/Dialog.js";
+import {
+  Dialog,
+  getFocusableElements,
+  useModalDialog,
+} from "../../../src/client/components/Dialog.js";
+import { UpgradeModal } from "../../../src/client/components/UpgradeModal.js";
 
 function renderDialog(onClose = vi.fn()) {
   render(
@@ -104,6 +109,219 @@ describe("Dialog", () => {
     rerender(<TriggerHarness open={false} />);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
+
+  it("traps initial Shift+Tab from the dialog panel to the last focusable control", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Background control</button>
+        <Dialog title="Trap test" onClose={vi.fn()}>
+          <input aria-label="first" />
+          <button type="button">Save</button>
+        </Dialog>
+      </>,
+    );
+    const dialog = screen.getByRole("dialog");
+    const saveBtn = screen.getByRole("button", { name: "Save" });
+    expect(document.activeElement).toBe(dialog);
+
+    // Pressing Shift+Tab immediately after mount moves focus to the last focusable item.
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(saveBtn);
+  });
+
+  it("traps initial Tab from the dialog panel or outside the panel to the first focusable control", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Background control</button>
+        <Dialog title="Trap test" onClose={vi.fn()}>
+          <input aria-label="first" />
+          <button type="button">Save</button>
+        </Dialog>
+      </>,
+    );
+    const dialog = screen.getByRole("dialog");
+    const closeBtn = screen.getByRole("button", { name: /close/i });
+    expect(document.activeElement).toBe(dialog);
+
+    await user.tab();
+    expect(document.activeElement).toBe(closeBtn);
+
+    // If focus somehow escapes outside the panel, forward Tab pulls it back to first.
+    screen.getByRole("button", { name: "Background control" }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(closeBtn);
+  });
+
+  it("keeps focus on the panel when a modal has no focusable children", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Outside</button>
+        <EmptyPanelModal />
+      </>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(document.activeElement).toBe(dialog);
+
+    await user.tab();
+    expect(document.activeElement).toBe(dialog);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(dialog);
+  });
+
+  it("includes native <details><summary> and contenteditable while filtering hidden, inert, disabled, and closed-details controls", () => {
+    render(
+      <Dialog title="Disclosure test" onClose={vi.fn()}>
+        <button type="button">Visible action</button>
+        <button type="button" disabled>
+          Disabled action
+        </button>
+        <button type="button" hidden>
+          Hidden action
+        </button>
+        <div inert>
+          <button type="button">Inert action</button>
+        </div>
+        <div contentEditable suppressContentEditableWarning>
+          Editable note
+        </div>
+        <div contentEditable="false">Non-editable note</div>
+        <details data-testid="closed-details">
+          <summary>Calendar artifact</summary>
+          <button type="button">Inside closed details</button>
+        </details>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    const visibleBtn = screen.getByRole("button", { name: "Visible action" });
+    const editable = screen.getByText("Editable note");
+    const summary = screen.getByText("Calendar artifact");
+    const closedDetails = screen.getByTestId("closed-details") as HTMLDetailsElement;
+    const innerBtn = screen.getByRole("button", { name: "Inside closed details" });
+
+    expect(getFocusableElements(dialog)).toEqual([closeBtn, visibleBtn, editable, summary]);
+
+    // Opening <details> exposes controls inside its body to the focus trap.
+    closedDetails.open = true;
+    expect(getFocusableElements(dialog)).toEqual([
+      closeBtn,
+      visibleBtn,
+      editable,
+      summary,
+      innerBtn,
+    ]);
+  });
+
+  it("wraps Tab off the last <summary> disclosure back to the first control", () => {
+    render(
+      <Dialog title="Summary wrap test" onClose={vi.fn()}>
+        <details>
+          <summary tabIndex={0}>Message text</summary>
+          <p>Body</p>
+        </details>
+      </Dialog>,
+    );
+    const closeBtn = screen.getByRole("button", { name: /close/i });
+    const summary = screen.getByText("Message text");
+
+    summary.focus();
+    expect(document.activeElement).toBe(summary);
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
+  });
+
+  it("portals outside #root and ref-counts inert and aria-hidden on #root across nested dialogs", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.appendChild(root);
+
+    try {
+      const { rerender, unmount } = render(<NestedHarness firstOpen secondOpen={false} />, {
+        container: root,
+      });
+
+      const dialog = screen.getByRole("dialog", { name: "First" });
+      expect(root.contains(dialog)).toBe(false);
+      expect(document.body.contains(dialog)).toBe(true);
+      expect(root).toHaveAttribute("inert");
+      expect(root).toHaveAttribute("aria-hidden", "true");
+
+      // Opening a second modal keeps #root inert.
+      rerender(<NestedHarness firstOpen secondOpen />);
+      expect(root).toHaveAttribute("inert");
+      expect(root).toHaveAttribute("aria-hidden", "true");
+
+      // Closing the second modal while the first remains open keeps #root inert.
+      rerender(<NestedHarness firstOpen secondOpen={false} />);
+      expect(root).toHaveAttribute("inert");
+      expect(root).toHaveAttribute("aria-hidden", "true");
+
+      // Closing the final modal removes both attributes from #root.
+      rerender(<NestedHarness firstOpen={false} secondOpen={false} />);
+      expect(root).not.toHaveAttribute("inert");
+      expect(root).not.toHaveAttribute("aria-hidden");
+
+      unmount();
+    } finally {
+      root.remove();
+    }
+  });
+
+  it("restores focus to fallbackFocusTo when the trigger detaches before unmount", async () => {
+    render(<FallbackHarness />);
+    const deleteBtn = screen.getByRole("button", { name: "Delete row" });
+    deleteBtn.focus();
+    await userEvent.click(deleteBtn);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add item" })),
+    );
+  });
+
+  it("falls back to <main> when the trigger detaches and no fallbackFocusTo is provided", async () => {
+    render(<MainFallbackHarness />);
+    const main = screen.getByRole("main");
+    const leaveBtn = screen.getByRole("button", { name: "Leave trip" });
+    leaveBtn.focus();
+    await userEvent.click(leaveBtn);
+    await userEvent.click(screen.getByRole("button", { name: "Yes, leave" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(main));
+  });
+
+  it("portals UpgradeModal, isolates #root, and traps initial Shift+Tab", async () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.appendChild(root);
+
+    try {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <UpgradeModal feature="unlimited_trips" summary={null} onClose={vi.fn()} />,
+        { container: root },
+      );
+
+      const modal = screen.getByTestId("upgrade-modal");
+      expect(root.contains(modal)).toBe(false);
+      expect(root).toHaveAttribute("inert");
+      expect(root).toHaveAttribute("aria-hidden", "true");
+      expect(document.activeElement).toBe(modal);
+
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+
+      unmount();
+      expect(root).not.toHaveAttribute("inert");
+      expect(root).not.toHaveAttribute("aria-hidden");
+    } finally {
+      root.remove();
+    }
+  });
 });
 
 function TriggerHarness({ open }: { open: boolean }) {
@@ -119,5 +337,91 @@ function TriggerHarness({ open }: { open: boolean }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+function EmptyPanelModal() {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalDialog({ panelRef, onClose: vi.fn() });
+  return (
+    <div ref={panelRef} role="dialog" aria-modal="true" tabIndex={-1}>
+      <p>Static content only</p>
+    </div>
+  );
+}
+
+function NestedHarness({ firstOpen, secondOpen }: { firstOpen: boolean; secondOpen: boolean }) {
+  return (
+    <div>
+      <button type="button">Page button</button>
+      {firstOpen && (
+        <Dialog title="First" onClose={vi.fn()}>
+          <p>First body</p>
+        </Dialog>
+      )}
+      {secondOpen && (
+        <Dialog title="Second" onClose={vi.fn()}>
+          <p>Second body</p>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function FallbackHarness() {
+  const [showTrigger, setShowTrigger] = useState(true);
+  const [open, setOpen] = useState(false);
+  const fallbackRef = useRef<HTMLButtonElement>(null);
+  return (
+    <main tabIndex={-1}>
+      <button type="button" ref={fallbackRef}>
+        Add item
+      </button>
+      {showTrigger && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Delete row
+        </button>
+      )}
+      {open && (
+        <Dialog title="Confirm delete" onClose={() => setOpen(false)} fallbackFocusTo={fallbackRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setShowTrigger(false);
+              setOpen(false);
+            }}
+          >
+            Confirm
+          </button>
+        </Dialog>
+      )}
+    </main>
+  );
+}
+
+function MainFallbackHarness() {
+  const [showTrigger, setShowTrigger] = useState(true);
+  const [open, setOpen] = useState(false);
+  return (
+    <main id="main-content" tabIndex={-1}>
+      {showTrigger && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Leave trip
+        </button>
+      )}
+      {open && (
+        <Dialog title="Leave trip?" onClose={() => setOpen(false)}>
+          <button
+            type="button"
+            onClick={() => {
+              setShowTrigger(false);
+              setOpen(false);
+            }}
+          >
+            Yes, leave
+          </button>
+        </Dialog>
+      )}
+    </main>
   );
 }

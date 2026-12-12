@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Sparkle, X } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
@@ -8,9 +10,7 @@ import {
   type BillingSummary,
   type ProFeature,
 } from "../../shared/billing.js";
-
-const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+import { useModalDialog } from "./Dialog.js";
 
 const MODAL_BENEFITS = [
   "Unlimited active family trips",
@@ -119,12 +119,16 @@ export function UpgradeModal({
     window.location.assign(url);
   },
   onClose,
+  restoreFocusTo,
+  fallbackFocusTo,
 }: {
   feature: ProFeature | null;
   summary: BillingSummary | null;
   api?: typeof defaultApi;
   navigate?: (url: string) => void;
   onClose: () => void;
+  restoreFocusTo?: RefObject<HTMLElement | null>;
+  fallbackFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const identity = useIdentity();
   const isOwner = identity?.role === "owner";
@@ -137,45 +141,12 @@ export function UpgradeModal({
   const checkoutConfigured = summary?.checkoutConfigured !== false;
   const returnLabel = returnDestinationLabel();
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      if (e.key !== "Tab" || !panel.current) return;
-      const items = panel.current.querySelectorAll<HTMLElement>(FOCUSABLE);
-      if (items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    return () => {
-      previouslyFocused?.focus?.();
-    };
-  }, []);
+  useModalDialog({
+    panelRef: panel,
+    onClose,
+    restoreFocusTo,
+    fallbackFocusTo,
+  });
 
   async function startCheckout() {
     setBusy(true);
@@ -189,7 +160,7 @@ export function UpgradeModal({
     }
   }
 
-  return (
+  return createPortal(
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape key closes the dialog via window listener
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via window listener
     <div
@@ -301,6 +272,7 @@ export function UpgradeModal({
           </p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
