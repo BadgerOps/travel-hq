@@ -6,25 +6,21 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /**
- * One modal shell for all three forms in this plan. The token sheet already
- * provides `.dialog-backdrop`, `.dialog`, `.dialog-title`, and
- * `.dialog-actions`; this supplies the behaviour those classes imply —
- * Escape to close, backdrop-click to close, an accessible name, initial
- * focus inside the panel, a Tab focus-trap so keyboard focus cannot escape to
- * the inert page behind the modal, and focus restored to the trigger on close
- * so a keyboard user is not dumped at the top of the document. The last two
- * are WCAG requirements for a modal and every dialog in the app inherits them
- * from here.
+ * Reusable modal shell supplying Escape-to-close, backdrop-click-to-close,
+ * ARIA dialog semantics, initial focus inside the panel, a Tab focus-trap,
+ * body scroll lock, and focus restoration on unmount.
  */
-export function Dialog({
-  title,
-  subtitle,
+export function DialogShell({
+  labelledBy,
   onClose,
   children,
   restoreFocusTo,
+  backdropClassName = "dialog-backdrop",
+  backdropTestId = "dialog-backdrop",
+  panelClassName = "dialog",
+  panelTestId,
 }: {
-  title: string;
-  subtitle?: string;
+  labelledBy: string;
   onClose: () => void;
   children: ReactNode;
   /**
@@ -32,8 +28,11 @@ export function Dialog({
    * to whatever was focused at open time, which is almost always the trigger.
    */
   restoreFocusTo?: RefObject<HTMLElement | null>;
+  backdropClassName?: string;
+  backdropTestId?: string;
+  panelClassName?: string;
+  panelTestId?: string;
 }) {
-  const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -94,8 +93,8 @@ export function Dialog({
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape key closes the dialog via document listener
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via document listener
     <div
-      className="dialog-backdrop"
-      data-testid="dialog-backdrop"
+      className={backdropClassName}
+      data-testid={backdropTestId}
       // Fires only when the backdrop itself is the target, so a click that
       // began inside the panel never closes the dialog.
       onClick={(e) => {
@@ -104,36 +103,74 @@ export function Dialog({
     >
       <div
         ref={panel}
-        className="dialog"
+        className={panelClassName}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={labelledBy}
         tabIndex={-1}
+        data-testid={panelTestId}
       >
-        <div className="dialog-header">
-          <h2 id={titleId} className="dialog-title heading-section" style={{ margin: 0 }}>
-            {title}
-          </h2>
-          {subtitle && (
-            <span className="text-muted" style={{ fontSize: 12 }}>
-              {subtitle}
-            </span>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ marginLeft: "auto" }}
-            aria-label="Close"
-            onClick={onClose}
-          >
-            <X size={16} />
-          </button>
-        </div>
-        {/* The body scrolls, not the panel: a booking with a long source email
-            has to stay reachable on a phone, where the panel is already as tall
-            as the viewport allows. */}
-        <div className="dialog-content">{children}</div>
+        {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * One modal shell for all three forms in this plan. The token sheet already
+ * provides `.dialog-backdrop`, `.dialog`, `.dialog-title`, and
+ * `.dialog-actions`; this supplies the behaviour those classes imply —
+ * Escape to close, backdrop-click to close, an accessible name, initial
+ * focus inside the panel, a Tab focus-trap so keyboard focus cannot escape to
+ * the inert page behind the modal, and focus restored to the trigger on close
+ * so a keyboard user is not dumped at the top of the document. The last two
+ * are WCAG requirements for a modal and every dialog in the app inherits them
+ * from here.
+ */
+export function Dialog({
+  title,
+  subtitle,
+  onClose,
+  children,
+  restoreFocusTo,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+  /**
+   * The control that opened the dialog. Focus returns here on unmount. Defaults
+   * to whatever was focused at open time, which is almost always the trigger.
+   */
+  restoreFocusTo?: RefObject<HTMLElement | null>;
+}) {
+  const titleId = useId();
+
+  return (
+    <DialogShell labelledBy={titleId} onClose={onClose} restoreFocusTo={restoreFocusTo}>
+      <div className="dialog-header">
+        <h2 id={titleId} className="dialog-title heading-section" style={{ margin: 0 }}>
+          {title}
+        </h2>
+        {subtitle && (
+          <span className="text-muted" style={{ fontSize: 12 }}>
+            {subtitle}
+          </span>
+        )}
+        <button
+          type="button"
+          className="btn btn-ghost"
+          style={{ marginLeft: "auto" }}
+          aria-label="Close"
+          onClick={onClose}
+        >
+          <X size={16} />
+        </button>
+      </div>
+      {/* The body scrolls, not the panel: a booking with a long source email
+          has to stay reachable on a phone, where the panel is already as tall
+          as the viewport allows. */}
+      <div className="dialog-content">{children}</div>
+    </DialogShell>
   );
 }

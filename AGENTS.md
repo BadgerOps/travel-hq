@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for coding agents and contributors working in `BadgerOps/travel-hq`.
+Instructions for coding agents and contributors working in `TravelHQ/travel-hq`.
 
 ## Stack and layout
 
@@ -59,7 +59,7 @@ Running `npm install` automatically configures local Husky hooks via the `prepar
 
 ## Secret hygiene (public repository)
 
-`BadgerOps/travel-hq` is a **public** repository (see `docs/cloudflare-github-setup.md`). Never commit:
+`TravelHQ/travel-hq` is a **public** repository (see `docs/cloudflare-github-setup.md`). Never commit:
 
 - Local secret files (`.dev.vars`, `.dev-secrets/`)
 - Private key blocks
