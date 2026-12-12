@@ -64,6 +64,9 @@
     "*.{ts,tsx,mts,cts}": [
       "sh -c 'npm run typecheck'",
       "sh -c 'npx vitest run -c vitest.arch.config.ts'"
+    ],
+    "wrangler*.toml": [
+      "sh -c 'npx vitest run -c vitest.arch.config.ts'"
     ]
   }
 }
