@@ -80,8 +80,8 @@ const HEADER = "Cf-Access-Jwt-Assertion";
 
 /**
  * Selects which of the caller's households a request acts on. This is a
- * SELECTOR, never a discovery mechanism: `verify()` only ever returns a
- * household the JWT-verified email is already a confirmed member of.
+ * SELECTOR, never a discovery mechanism: `resolveIdentity()` only ever returns
+ * a household the authenticated user is already a confirmed member of.
  */
 export const HOUSEHOLD_HEADER = "X-Travel-HQ-Household";
 
@@ -135,7 +135,7 @@ async function membershipsFor(db: D1Database, userId: string): Promise<Membershi
 /**
  * Picks the household one request acts as, from the caller's CONFIRMED
  * memberships only. The single place this decision is made, shared by the
- * Access verifier, the Google session path and the dev bypass (#90 parity).
+ * Access authenticator, the Google session path and the dev bypass (#90 parity).
  *
  *  1. `X-Travel-HQ-Household` present: it must name a membership, or this
  *     fails outright -- never falls back to a different household.
@@ -209,50 +209,9 @@ export async function resolveIdentity(
 }
 
 /**
- * Resolves an identity from a bare email, with no JWT involved at all. Used
- * only by the development auth bypass (`resolveVerifier`'s dev-email path),
- * which skips the Cf-Access-Jwt-Assertion check entirely on a laptop with no
- * Cloudflare Access in front of it -- but never the membership check below.
- *
- * Honors `X-Travel-HQ-Household` exactly as production does (#90): pass the
- * header's value as `requestedHousehold`, and a non-member household throws
- * HouseholdAccessError, two memberships with no selection throw AuthError.
- *
- * This lives in auth.ts, not worker.ts, for the same reason the rest of this
- * file is the documented bootstrap exception to "repositories are the only
- * raw-SQL callers": you cannot scope a query by household before you've
- * resolved which household the request belongs to. Returns `undefined` --
- * never invents a household -- for an email with no confirmed
- * household_member row; the caller is responsible for turning that into an
- * AuthError.
- */
-export async function resolveDevIdentity(
-  db: D1Database,
-  email: string,
-  requestedHousehold: string | null = null,
-): Promise<Identity | undefined> {
-  let principal: Principal;
-  try {
-    principal = await principalForEmail(db, email, "dev");
-  } catch {
-    return undefined;
-  }
-  const memberships = await membershipsFor(db, principal.userId);
-  if (memberships.length === 0) return undefined;
-  const membership = selectMembership(memberships, requestedHousehold, null, principal.email);
-  return {
-    userId: principal.userId,
-    email: principal.email,
-    householdId: membership.household_id,
-    role: membership.role,
-    displayName: principal.displayName,
-    theme: principal.theme ?? null,
-  };
-}
-
-/**
- * The Access JWT -> Principal half of createAccessVerifier, for account-level
- * routes that must authenticate before any household is chosen.
+ * Cloudflare Access JWT -> Principal authenticator, for account-level routes
+ * that must authenticate before any household is chosen and as the first step
+ * before `resolveIdentity()`.
  */
 export function createAccessAuthenticator(
   config: AccessConfig,
@@ -309,13 +268,6 @@ export function createAccessAuthenticator(
   };
 }
 
-export function createAccessVerifier(config: AccessConfig) {
-  const authenticate = createAccessAuthenticator(config);
-  return async function verify(req: Request): Promise<Identity> {
-    return resolveIdentity(config.db, await authenticate(req), req);
-  };
-}
-
 /**
  * Google-session authentication (#85): the `__Host-thq_session` cookie,
  * looked up by hash in D1. A missing, unknown, revoked or expired session is
@@ -341,15 +293,16 @@ export function createSessionAuthenticator(db: D1Database): (req: Request) => Pr
 }
 
 /**
- * Resolves the human verifier from the Worker env. Development must be opted
- * INTO explicitly (TRAVEL_HQ_ENV === "development" AND TRAVEL_HQ_DEV_EMAIL
- * set); TRAVEL_HQ_DEV_EMAIL set with any other (or missing) TRAVEL_HQ_ENV is
- * refused outright rather than silently falling through to production
- * verification -- a wrangler.toml or CI env misconfiguration must fail loud,
- * not quietly disable the bypass. The bypass resolves an identity exactly as
- * createAccessVerifier does once a JWT checks out -- via a confirmed
- * household membership -- it just skips the JWT because a laptop has no
- * Cloudflare Access in front of it.
+ * Resolves the human authenticator from the Worker env (`resolveAuthenticator`).
+ * Development must be opted INTO explicitly (TRAVEL_HQ_ENV === "development"
+ * AND TRAVEL_HQ_DEV_EMAIL set); TRAVEL_HQ_DEV_EMAIL set with any other (or
+ * missing) TRAVEL_HQ_ENV is refused outright rather than silently falling
+ * through to production authentication -- a wrangler.toml or CI env
+ * misconfiguration must fail loud, not quietly disable the bypass. The bypass
+ * resolves a principal exactly as `createAccessAuthenticator` does once a JWT
+ * checks out -- via a confirmed user account, followed by `resolveIdentity`
+ * for confirmed household membership -- it just skips the JWT because a laptop
+ * has no Cloudflare Access in front of it.
  *
  * Precedence: dev bypass, then app-native sessions (Google sign-in when
  * GOOGLE_CLIENT_ID is set, and/or email + password -- see
@@ -411,24 +364,5 @@ export function resolveAuthenticator(env: WorkerAuthEnv): Authenticator {
   return {
     mode: "access",
     authenticate: createAccessAuthenticator({ teamDomain, audience, db: env.DB }),
-  };
-}
-
-/** Authenticate + resolve the household in one step: the full per-request identity. */
-export function resolveVerifier(env: WorkerAuthEnv): (req: Request) => Promise<Identity> {
-  const { mode, authenticate } = resolveAuthenticator(env);
-  return async function verify(req: Request): Promise<Identity> {
-    const principal = await authenticate(req);
-    if (mode === "dev") {
-      // Same selection as production, header included (#90 parity).
-      const identity = await resolveDevIdentity(
-        env.DB,
-        principal.email,
-        req.headers.get(HOUSEHOLD_HEADER),
-      );
-      if (!identity) throw new AuthError(`No household membership for ${principal.email}.`);
-      return identity;
-    }
-    return resolveIdentity(env.DB, principal, req);
   };
 }

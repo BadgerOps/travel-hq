@@ -26,17 +26,17 @@
     "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
+    "@anthropic-ai/sdk": "^1.19.0",
     "@phosphor-icons/react": "^2.1.10",
     "@tesseract.js-data/eng": "^1.0.0",
     "@vitejs/plugin-react": "^6.3.1",
     "hono": "^4.13.23",
-    "jose": "^6.3.0",
+    "jose": "^6.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tesseract.js": "^7.0.0",
     "uuid": "^14.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "wouter": "^3.13.0",
     "zod": "^4.6.7"
   },
@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/vitest-plugin": "^1.11.1",
     "@cloudflare/workers-types": "^5.20261203.1",
     "@fontsource/inter": "^5.3.1",
     "@testing-library/jest-dom": "^8.0.0",
@@ -59,11 +59,14 @@
     "lint-staged": "^17.7.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.172.1"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,cts}": [
       "sh -c 'npm run typecheck'",
+      "sh -c 'npx vitest run -c vitest.arch.config.ts'"
+    ],
+    "wrangler*.toml": [
       "sh -c 'npx vitest run -c vitest.arch.config.ts'"
     ]
   }

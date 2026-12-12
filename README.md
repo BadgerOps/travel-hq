@@ -152,8 +152,9 @@ npm run test:all        # all three test suites, in that order
 The architecture test reads source files from disk and needs a plain Node
 environment, so it is excluded from `vitest.config.ts` and run through
 `vitest.arch.config.ts`. `npm test` loads `wrangler.test.toml` — a test-only
-Worker config containing only the locally emulated D1 — so the suite never opens
-an authenticated Workers AI proxy or calls a billable model.
+Worker config containing only the locally emulated D1 (`DB`) and R2 (`BLOBS`,
+`TRIP_PHOTOS`) bindings — so the suite never opens an authenticated Workers AI
+proxy or calls a billable model.
 `.github/workflows/ci.yml` runs `npm run lint`, `npm run format:check`,
 `npm run typecheck`, the three test suites individually (not through `test:all`),
 and `npm run build`.
