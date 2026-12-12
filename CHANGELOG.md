@@ -20,6 +20,18 @@ one this file records.
 ## Unreleased
 
 - **Harden modal dialog focus trap, portal background isolation, and focus restoration (WCAG 2.2 SC 2.1.1, SC 2.4.3, SC 4.1.2).** `Dialog` and `UpgradeModal` now render into `document.body` via React portals and apply reference-counted `inert` and `aria-hidden="true"` to `#root` until the final open modal closes. Updated the focus-trap selector to include native `<details > summary:first-of-type>` disclosures and `[contenteditable]` controls while filtering out disabled, `hidden`, `inert`, and closed-`<details>` descendants; fixed initial `Shift+Tab` and `Tab` handling from the dialog panel and empty panels; and hardened unmount focus restoration to fall back to `fallbackFocusTo` or `<main>` when a trigger is detached or disabled. `BookingDetailDialog` now forwards the original trigger reference into `BookingDialog` across edit swaps, and `Cards` delete dialogs pass a surviving fallback focus target.
+- **Targeted invite admission fixes and cross-tab trip invite sign-in sync.**
+  `POST /auth/password/signup`, `POST /auth/password/signup/resend`, and
+  `POST /auth/email/start` now evaluate `checkNewAccountAdmission` before
+  storing password hashes or issuing verification codes, sending distinct
+  mailbox-only refusal emails (`invite_required`, `invite_invalid`,
+  `email_mismatch`) instead of codes that fail with `403`. `POST /auth/password/reset`
+  and `SignInScreen` now thread household invite tokens through password reset so
+  returning users join the invited household upon saving a new password.
+  `MagicSignInLanding` broadcasts same-origin `BroadcastChannel` sign-in events
+  so an original `/trip-invite` tab reloads into its `sessionStorage` preview,
+  preserves `next` on error recovery, and `TripInviteLanding` shows a signed-in
+  recovery card when opened without a token in a new tab.
 
 - **Restrict booking source email artifacts to household writers.**
   `GET /api/bookings/:bookingId/artifact` now checks the caller's real
