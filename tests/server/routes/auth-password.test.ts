@@ -196,6 +196,66 @@ describe("POST /auth/password/signup", () => {
     expect(sent[0]!.subject).toBe("Travel HQ needs an invite to sign up");
     expect(sent[0]!.text).not.toMatch(/\d{3} \d{3}/);
     expect(await countRows("user")).toBe(0);
+
+    // No password_hash stored on the rate-limit challenge row.
+    const row = await env.DB.prepare(
+      "SELECT password_hash FROM email_challenge WHERE email = 'stranger@example.com'",
+    ).first<{ password_hash: string | null }>();
+    expect(row).toEqual({ password_hash: null });
+
+    // Resend also returns HTTP 200, stores no password_hash, and never mails a 6-digit signup_code.
+    const resend = await post("/auth/password/signup/resend", {
+      email: "stranger@example.com",
+    });
+    expect(resend.status).toBe(200);
+    expect(await resend.json()).toEqual({ ok: true, email: "stranger@example.com" });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.subject).toBe("Travel HQ needs an invite to sign up");
+    expect(sent[1]!.text).not.toMatch(/\d{3} \d{3}/);
+    const nonNullHashes = await env.DB.prepare(
+      "SELECT count(*) AS n FROM email_challenge WHERE email = 'stranger@example.com' AND password_hash IS NOT NULL",
+    ).first<{ n: number }>();
+    expect(nonNullHashes).toEqual({ n: 0 });
+  });
+
+  it("sends distinct refusal emails for expired/revoked and email-mismatched invites on signup and resend", async () => {
+    await seedOwnedHousehold();
+    const repo = new HouseholdInviteRepo(env.DB, ownerCtx);
+    const validInvite = await repo.create({ email: "invited@example.com", role: "viewer" });
+
+    // Mismatched email on signup + resend
+    const mismatchRes = await post("/auth/password/signup", {
+      email: "other@example.com",
+      password: PASSWORD,
+      invite: validInvite.token,
+    });
+    expect(mismatchRes.status).toBe(200);
+    expect(sent[0]!.subject).toBe("That Travel HQ invite was sent to a different email");
+    expect(sent[0]!.text).not.toMatch(/\d{3} \d{3}/);
+
+    const mismatchResend = await post("/auth/password/signup/resend", {
+      email: "other@example.com",
+    });
+    expect(mismatchResend.status).toBe(200);
+    expect(sent[1]!.subject).toBe("That Travel HQ invite was sent to a different email");
+    expect(sent[1]!.text).not.toMatch(/\d{3} \d{3}/);
+
+    // Valid invite on signup, then revoked before resend -> resend mails invite_invalid refusal instead of signup_code
+    const okSignup = await post("/auth/password/signup", {
+      email: "invited@example.com",
+      password: PASSWORD,
+      invite: validInvite.token,
+    });
+    expect(okSignup.status).toBe(200);
+    expect(sent[2]!.subject).toMatch(/verification code/);
+
+    await repo.revoke(validInvite.id);
+    const revokedResend = await post("/auth/password/signup/resend", {
+      email: "invited@example.com",
+    });
+    expect(revokedResend.status).toBe(200);
+    expect(sent[3]!.subject).toBe("That Travel HQ invite link is no longer valid");
+    expect(sent[3]!.text).not.toMatch(/\d{3} \d{3}/);
   });
 
   it("creates a household for a stranger when SIGNUP_MODE=open", async () => {
@@ -377,7 +437,7 @@ describe("POST /auth/password/signup", () => {
       password: PASSWORD,
       invite: invite.token,
     });
-    expect(sent.at(-1)!.subject).toBe("Travel HQ needs an invite to sign up");
+    expect(sent.at(-1)!.subject).toBe("That Travel HQ invite was sent to a different email");
     expect(await countRows("user")).toBe(1);
 
     const right = await signUpAndVerify("jordan@example.com", { invite: invite.token });
@@ -535,6 +595,80 @@ describe("POST /auth/password/forgot + /reset", () => {
       (await post("/auth/password/login", { email: "jordan@example.com", password: PASSWORD }))
         .status,
     ).toBe(401);
+  });
+
+  it("redeems a valid household invite during password reset and activates the invited household", async () => {
+    await seedOwnedHousehold();
+    await seedHousehold("hh-b", "Second Household");
+    await seedPasswordUser("u-1", "jordan@example.com", PASSWORD, "hh-b");
+    const before = sessionOf(
+      await post("/auth/password/login", { email: "jordan@example.com", password: PASSWORD }),
+    )!;
+    const invite = await new HouseholdInviteRepo(env.DB, ownerCtx).create({
+      email: "jordan@example.com",
+      role: "viewer",
+    });
+
+    await post("/auth/password/forgot", { email: "jordan@example.com" });
+    const reset = await post("/auth/password/reset", {
+      email: "jordan@example.com",
+      code: lastCode(),
+      password: NEW_PASSWORD,
+      invite: invite.token,
+    });
+    expect(reset.status).toBe(200);
+    const after = sessionOf(reset)!;
+    expect(after).toBeTruthy();
+
+    // Prior session was revoked.
+    expect((await me(before)).status).toBe(401);
+
+    // New session has activeHouseholdId set to the invited household (hh-a) and membership was created.
+    const meRes = await me(after);
+    expect(meRes.status).toBe(200);
+    expect(await meRes.json()).toMatchObject({
+      email: "jordan@example.com",
+      householdId: "hh-a",
+      role: "viewer",
+    });
+  });
+
+  it("returns 403 with matching refusal code when password reset is given an invalid or mismatched invite", async () => {
+    await seedOwnedHousehold();
+    await seedHousehold("hh-b", "Second Household");
+    await seedPasswordUser("u-1", "jordan@example.com", PASSWORD, "hh-b");
+    const repo = new HouseholdInviteRepo(env.DB, ownerCtx);
+    const otherInvite = await repo.create({ email: "someone-else@example.com", role: "viewer" });
+
+    // Mismatched email invite
+    await post("/auth/password/forgot", { email: "jordan@example.com" });
+    const mismatch = await post("/auth/password/reset", {
+      email: "jordan@example.com",
+      code: lastCode(),
+      password: NEW_PASSWORD,
+      invite: otherInvite.token,
+    });
+    expect(mismatch.status).toBe(403);
+    expect(await mismatch.json()).toMatchObject({
+      code: "email_mismatch",
+      error: expect.stringMatching(/different email address/i),
+    });
+
+    // Invalid / revoked invite
+    const revokedInvite = await repo.create({ email: "jordan@example.com", role: "viewer" });
+    await repo.revoke(revokedInvite.id);
+    await post("/auth/password/forgot", { email: "jordan@example.com" });
+    const invalid = await post("/auth/password/reset", {
+      email: "jordan@example.com",
+      code: lastCode(),
+      password: NEW_PASSWORD,
+      invite: revokedInvite.token,
+    });
+    expect(invalid.status).toBe(403);
+    expect(await invalid.json()).toMatchObject({
+      code: "invite_invalid",
+      error: expect.stringMatching(/expired, been revoked, or already been used/i),
+    });
   });
 });
 
