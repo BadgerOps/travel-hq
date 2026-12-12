@@ -19,6 +19,7 @@ one this file records.
 
 ## Unreleased
 
+- **Migrate modal dialogs to native HTML `<dialog>` with `showModal()` and connected-DOM focus restoration.** Replaced the custom backdrop and manual `FOCUSABLE` Tab-trap in `Dialog` and `UpgradeModal` with native `<dialog>` elements opened via `showModal()`, synchronizing Escape dismissal via the `cancel` event and backdrop clicks via an inner panel wrapper. Native top-layer modal containment fixes backward Shift+Tab escape, makes `<details><summary>` disclosures reachable by keyboard, marks background DOM inert for assistive technology, preserves trigger focus across `BookingDetailDialog` -> `BookingDialog` transitions, and falls back to `fallbackFocusTo` or `<main>` after destructive deletes.
 - **Restrict booking source email artifacts to household writers.**
   `GET /api/bookings/:bookingId/artifact` now checks the caller's real
   household role (`householdRoleOf`) and rejects household viewers and

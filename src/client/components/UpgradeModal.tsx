@@ -8,9 +8,7 @@ import {
   type BillingSummary,
   type ProFeature,
 } from "../../shared/billing.js";
-
-const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+import { restoreDialogFocus } from "./Dialog.js";
 
 const MODAL_BENEFITS = [
   "Unlimited active family trips",
@@ -129,7 +127,7 @@ export function UpgradeModal({
   const identity = useIdentity();
   const isOwner = identity?.role === "owner";
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -138,27 +136,16 @@ export function UpgradeModal({
   const returnLabel = returnDestinationLabel();
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      if (e.key !== "Tab" || !panel.current) return;
-      const items = panel.current.querySelectorAll<HTMLElement>(FOCUSABLE);
-      if (items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const handleCancel = (event: Event) => {
+      event.preventDefault();
+      onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    dialog.addEventListener("cancel", handleCancel);
+    return () => {
+      dialog.removeEventListener("cancel", handleCancel);
+    };
   }, [onClose]);
 
   useEffect(() => {
@@ -170,10 +157,18 @@ export function UpgradeModal({
   }, []);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    dialog.focus();
     return () => {
-      previouslyFocused?.focus?.();
+      if (dialog.open) {
+        dialog.close();
+      }
+      restoreDialogFocus(previouslyFocused);
     };
   }, []);
 
@@ -190,24 +185,18 @@ export function UpgradeModal({
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape key closes the dialog via window listener
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via window listener
-    <div
-      className="dialog-backdrop upgrade-modal-backdrop"
-      data-testid="upgrade-modal-backdrop"
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via the native cancel event listener
+    <dialog
+      ref={dialogRef}
+      className="upgrade-modal"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      data-testid="upgrade-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        ref={panel}
-        className="upgrade-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        data-testid="upgrade-modal"
-      >
+      <div className="upgrade-modal-panel">
         <div className="upgrade-modal-top">
           <span className="tag tag-accent upgrade-modal-badge">
             <Sparkle size={13} weight="fill" aria-hidden="true" /> Family Pro
@@ -301,6 +290,6 @@ export function UpgradeModal({
           </p>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }
