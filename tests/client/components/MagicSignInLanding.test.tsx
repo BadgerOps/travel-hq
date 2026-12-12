@@ -73,4 +73,62 @@ describe("MagicSignInLanding", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/expired or has already been used/i);
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/");
   });
+
+  it("broadcasts a same-origin signed-in event on verification", async () => {
+    const posted: unknown[] = [];
+    const origBC = globalThis.BroadcastChannel;
+    class FakeBroadcastChannel {
+      constructor(readonly name: string) {}
+      postMessage(msg: unknown) {
+        posted.push({ channel: this.name, msg });
+      }
+      close() {}
+    }
+    Object.defineProperty(globalThis, "BroadcastChannel", {
+      configurable: true,
+      value: FakeBroadcastChannel,
+    });
+    try {
+      const verifyMagicLink = vi.fn(async () => ({ ok: true as const, next: "/trip-invite" }));
+      const navigate = vi.fn();
+      render(
+        <MagicSignInLanding
+          token="magic-token-1234567890"
+          next="/trip-invite"
+          api={{ auth: { verifyMagicLink } } as never}
+          navigate={navigate}
+        />,
+      );
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/trip-invite"));
+      expect(posted).toEqual([
+        { channel: "travelhq.auth", msg: { type: "signed-in", next: "/trip-invite" } },
+      ]);
+    } finally {
+      Object.defineProperty(globalThis, "BroadcastChannel", {
+        configurable: true,
+        value: origBC,
+      });
+    }
+  });
+
+  it("preserves a validated next path on the error-state Back to sign in link", async () => {
+    const verifyMagicLink = vi.fn(async () => {
+      throw new ApiError("400", 400, "This sign-in link has expired or has already been used.");
+    });
+
+    render(
+      <MagicSignInLanding
+        token="expired-token-123456"
+        next="/trip-invite"
+        api={{ auth: { verifyMagicLink } } as never}
+        navigate={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired or has already been used/i);
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute(
+      "href",
+      "/trip-invite",
+    );
+  });
 });

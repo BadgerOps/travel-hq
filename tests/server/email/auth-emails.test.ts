@@ -16,10 +16,38 @@ describe("renderAuthEmail", () => {
   });
 
   it("sends no code when none is needed", () => {
-    for (const kind of ["already_registered", "invite_required"] as const) {
+    for (const kind of [
+      "already_registered",
+      "invite_required",
+      "invite_invalid",
+      "email_mismatch",
+    ] as const) {
       const mail = renderAuthEmail({ kind, to: "a@example.com", appUrl: "https://app.example" });
       expect(mail.text).not.toMatch(/\d{3} \d{3}/);
     }
+  });
+
+  it("renders distinct mailbox-only refusal notices for invite_required, invite_invalid, and email_mismatch", () => {
+    const required = renderAuthEmail({
+      kind: "invite_required",
+      to: "a@example.com",
+      appUrl: "https://app.example",
+    });
+    const invalid = renderAuthEmail({
+      kind: "invite_invalid",
+      to: "a@example.com",
+      appUrl: "https://app.example",
+    });
+    const mismatch = renderAuthEmail({
+      kind: "email_mismatch",
+      to: "a@example.com",
+      appUrl: "https://app.example",
+    });
+    expect(new Set([required.subject, invalid.subject, mismatch.subject]).size).toBe(3);
+    expect(invalid.subject).toMatch(/no longer valid/i);
+    expect(invalid.text).toMatch(/expired, been revoked, or already been used/i);
+    expect(mismatch.subject).toMatch(/different email/i);
+    expect(mismatch.text).toMatch(/issued to a different address/i);
   });
 
   it("escapes the address it quotes", () => {

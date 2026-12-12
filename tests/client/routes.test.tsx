@@ -84,7 +84,7 @@ describe("routes", () => {
         <AppRoutes tripInviteToken={null} />
       </Router>,
     );
-    expect(await screen.findByText("Trip invite link incomplete")).toBeInTheDocument();
+    expect(await screen.findByText("You're signed in")).toBeInTheDocument();
     expect(screen.queryByText("Not found")).toBeNull();
   });
 
@@ -167,11 +167,7 @@ describe("routes", () => {
     expect(mains).toHaveLength(1);
     expect(mains[0]).toHaveAttribute("id", "main-content");
     expect(
-      await screen.findByRole(
-        "heading",
-        { level: 1, name: "Trip invite link incomplete" },
-        { timeout: 5000 },
-      ),
+      await screen.findByRole("heading", { level: 1, name: "You're signed in" }, { timeout: 5000 }),
     ).toBeInTheDocument();
   });
 
