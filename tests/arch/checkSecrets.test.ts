@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   parseCliArgs,
   parseRangeSpec,
@@ -23,6 +23,19 @@ const SAMPLE_ENCRYPTION_KEY = ["ENCRYPTION", "_KEY=0123456789abcdef0123456789abc
 const SAMPLE_CF_TOKEN = ["cfat_", "a".repeat(24)].join("");
 const SAMPLE_CF_AUD = ["CF_ACCESS", "_AUD=", "b".repeat(24)].join("");
 const SAMPLE_REAL_EMAIL = ["real.person", "gmail.com"].join("@");
+
+// Git hooks export GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE and friends, and this
+// suite runs from the pre-commit (lint-staged) and pre-push hooks. Inherited by
+// the git commands below — and by the scanner's own git calls, which use
+// process.env — those variables point the scratch repos back at the real
+// repository: `git init` there sets core.bare=true, `git config` writes the
+// Test Bot identity into its config, and the fixture commits land on the
+// checked-out branch. Strip them for the whole file and restore afterwards.
+const inheritedGitEnv = Object.entries(process.env).filter(([key]) => key.startsWith("GIT_"));
+for (const [key] of inheritedGitEnv) delete process.env[key];
+afterAll(() => {
+  for (const [key, value] of inheritedGitEnv) process.env[key] = value;
+});
 
 const tempDirs: string[] = [];
 
