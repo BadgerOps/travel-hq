@@ -281,13 +281,13 @@ export class InviteStore {
   }
 
   /** Lookup by the stored SHA-256 hex, as carried in the OIDC state cookie. */
-  async findByTokenHash(tokenHash: string): Promise<Invite | undefined> {
+  async findByTokenHash(tokenHash: string, now: Date = new Date()): Promise<Invite | undefined> {
     if (!/^[0-9a-f]{64}$/.test(tokenHash)) return undefined;
     const row = await this.db
       .prepare(`SELECT ${INVITE_COLUMNS} FROM invite WHERE token_hash = ?`)
       .bind(tokenHash)
       .first<InviteRow>();
-    return row ? toInvite(row) : undefined;
+    return row ? toInvite(row, now) : undefined;
   }
 
   /** The newest still-redeemable invite for an address, if any. */

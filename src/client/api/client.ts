@@ -507,8 +507,13 @@ export function createApi(config: ApiConfig = {}) {
         request<SignedIn>("/auth/password/signup/verify", jsonBody("POST", input)),
       forgotPassword: (email: string) =>
         request<CheckEmail>("/auth/password/forgot", jsonBody("POST", { email })),
-      resetPassword: (input: { email: string; code: string; password: string; next?: string }) =>
-        request<SignedIn>("/auth/password/reset", jsonBody("POST", input)),
+      resetPassword: (input: {
+        email: string;
+        code: string;
+        password: string;
+        invite?: string;
+        next?: string;
+      }) => request<SignedIn>("/auth/password/reset", jsonBody("POST", input)),
       startEmailCode: (input: { email: string; name?: string; invite?: string; next?: string }) =>
         request<CheckEmail>("/auth/email/start", jsonBody("POST", input)),
       verifyEmailCode: (input: { email: string; code: string; next?: string }) =>
