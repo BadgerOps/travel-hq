@@ -150,10 +150,9 @@ export function UpgradeModal({
     <DialogShell
       labelledBy={titleId}
       onClose={onClose}
-      backdropClassName="dialog-backdrop upgrade-modal-backdrop"
-      backdropTestId="upgrade-modal-backdrop"
-      panelClassName="upgrade-modal"
-      panelTestId="upgrade-modal"
+      className="upgrade-modal"
+      panelClassName="upgrade-modal-panel"
+      testId="upgrade-modal"
     >
       <div className="upgrade-modal-top">
         <span className="tag tag-accent upgrade-modal-badge">

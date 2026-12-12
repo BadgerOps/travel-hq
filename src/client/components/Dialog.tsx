@@ -2,64 +2,82 @@ import { useEffect, useId, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import { X } from "@phosphor-icons/react";
 
-const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+/**
+ * Restore focus after a modal unmounts without stranding keyboard users on a
+ * detached node or `document.body`. Prefers the original connected trigger,
+ * then an explicit surviving fallback ref, then the `<main>` landmark.
+ */
+export function restoreDialogFocus(
+  primary: HTMLElement | null,
+  fallback?: RefObject<HTMLElement | null>,
+): void {
+  if (primary?.isConnected && primary !== document.body) {
+    primary.focus();
+    return;
+  }
+  const fallbackEl = fallback?.current ?? null;
+  if (fallbackEl?.isConnected) {
+    fallbackEl.focus();
+    return;
+  }
+  const main = document.querySelector<HTMLElement>("main[tabindex='-1'], main");
+  if (main?.isConnected) {
+    main.focus();
+  }
+}
 
 /**
- * Reusable modal shell supplying Escape-to-close, backdrop-click-to-close,
- * ARIA dialog semantics, initial focus inside the panel, a Tab focus-trap,
- * body scroll lock, and focus restoration on unmount.
+ * Reusable modal shell backed by the native HTML `<dialog>` element opened via
+ * `showModal()`. The browser top layer provides native modal semantics,
+ * background inertness, and Tab/Shift+Tab focus containment (including
+ * `<details><summary>` disclosures), while React owns open/close state via the
+ * `cancel` event, backdrop click, and connected-DOM focus restoration on
+ * unmount. It also locks body scroll while open.
  */
 export function DialogShell({
   labelledBy,
   onClose,
   children,
   restoreFocusTo,
-  backdropClassName = "dialog-backdrop",
-  backdropTestId = "dialog-backdrop",
-  panelClassName = "dialog",
-  panelTestId,
+  fallbackFocusTo,
+  className = "dialog",
+  panelClassName = "dialog-panel",
+  testId,
 }: {
   labelledBy: string;
   onClose: () => void;
   children: ReactNode;
   /**
-   * The control that opened the dialog. Focus returns here on unmount. Defaults
-   * to whatever was focused at open time, which is almost always the trigger.
+   * The control that opened the dialog. Focus returns here on unmount if it is
+   * still connected to the DOM. Defaults to whatever was focused at open time.
    */
   restoreFocusTo?: RefObject<HTMLElement | null>;
-  backdropClassName?: string;
-  backdropTestId?: string;
+  /**
+   * Surviving control to focus on unmount when the primary trigger has been
+   * removed (for example after a destructive delete). Falls back to `<main>`.
+   */
+  fallbackFocusTo?: RefObject<HTMLElement | null>;
+  /** Class on the `<dialog>` element (its `::backdrop` is styled from it). */
+  className?: string;
+  /** Class on the inner panel that holds the content. */
   panelClassName?: string;
-  panelTestId?: string;
+  testId?: string;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      if (e.key !== "Tab" || !panel.current) return;
-      // Keep Tab and Shift+Tab cycling within the panel. Without this, tabbing
-      // past the last control lands on the page behind the modal, which is
-      // exactly what aria-modal promises does not happen.
-      const items = panel.current.querySelectorAll<HTMLElement>(FOCUSABLE);
-      if (items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    // Intercept native Escape dismissal so React state stays the single source
+    // of truth for whether the modal is mounted.
+    const handleCancel = (event: Event) => {
+      event.preventDefault();
+      onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    dialog.addEventListener("cancel", handleCancel);
+    return () => {
+      dialog.removeEventListener("cancel", handleCancel);
+    };
   }, [onClose]);
 
   useEffect(() => {
@@ -74,58 +92,53 @@ export function DialogShell({
     };
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally captures focus at mount and restores at unmount
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally opens the native dialog and captures focus at mount, then closes and restores focus at unmount
   useEffect(() => {
-    // Remember whatever had focus when the dialog opened, so it can be
-    // restored on close. Prefer an explicit trigger ref if given.
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    // Capture the trigger before showModal() moves focus into the top layer.
     const previouslyFocused = (restoreFocusTo?.current ??
       document.activeElement) as HTMLElement | null;
-    // Focus the panel itself rather than hunting for the first input: the
-    // three forms have different first fields, and `tabIndex={-1}` makes the
-    // panel focusable without putting it in the tab order.
-    panel.current?.focus();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    // Focus the dialog container itself (`tabIndex={-1}`) so opening a long
+    // dialog does not auto-scroll down to the first focusable control.
+    dialog.focus();
     return () => {
-      previouslyFocused?.focus?.();
+      if (dialog.open) {
+        dialog.close();
+      }
+      restoreDialogFocus(previouslyFocused, fallbackFocusTo);
     };
   }, []);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape key closes the dialog via document listener
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via document listener
-    <div
-      className={backdropClassName}
-      data-testid={backdropTestId}
-      // Fires only when the backdrop itself is the target, so a click that
-      // began inside the panel never closes the dialog.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape key closes the dialog via the native cancel event listener
+    <dialog
+      ref={dialogRef}
+      className={className}
+      aria-labelledby={labelledBy}
+      tabIndex={-1}
+      data-testid={testId}
+      // Fires only when the `<dialog>` element itself (the `::backdrop` area)
+      // is the target; clicks inside the panel never close the dialog.
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        ref={panel}
-        className={panelClassName}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        tabIndex={-1}
-        data-testid={panelTestId}
-      >
-        {children}
-      </div>
-    </div>
+      <div className={panelClassName}>{children}</div>
+    </dialog>
   );
 }
 
 /**
- * One modal shell for all three forms in this plan. The token sheet already
- * provides `.dialog-backdrop`, `.dialog`, `.dialog-title`, and
- * `.dialog-actions`; this supplies the behaviour those classes imply —
- * Escape to close, backdrop-click to close, an accessible name, initial
- * focus inside the panel, a Tab focus-trap so keyboard focus cannot escape to
- * the inert page behind the modal, and focus restored to the trigger on close
- * so a keyboard user is not dumped at the top of the document. The last two
- * are WCAG requirements for a modal and every dialog in the app inherits them
- * from here.
+ * One modal shell for all the forms in the app. The token sheet provides
+ * `dialog.dialog`, `.dialog-panel`, `.dialog-title`, and `.dialog-actions`;
+ * `DialogShell` supplies the behaviour those classes imply — Escape to close,
+ * backdrop-click to close, an accessible name, initial focus inside the
+ * dialog, native focus containment, and focus restored to the trigger on
+ * close so a keyboard user is not dumped at the top of the document.
  */
 export function Dialog({
   title,
@@ -133,21 +146,32 @@ export function Dialog({
   onClose,
   children,
   restoreFocusTo,
+  fallbackFocusTo,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   /**
-   * The control that opened the dialog. Focus returns here on unmount. Defaults
-   * to whatever was focused at open time, which is almost always the trigger.
+   * The control that opened the dialog. Focus returns here on unmount if it is
+   * still connected to the DOM. Defaults to whatever was focused at open time.
    */
   restoreFocusTo?: RefObject<HTMLElement | null>;
+  /**
+   * Surviving control to focus on unmount when the primary trigger has been
+   * removed (for example after a destructive delete). Falls back to `<main>`.
+   */
+  fallbackFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
 
   return (
-    <DialogShell labelledBy={titleId} onClose={onClose} restoreFocusTo={restoreFocusTo}>
+    <DialogShell
+      labelledBy={titleId}
+      onClose={onClose}
+      restoreFocusTo={restoreFocusTo}
+      fallbackFocusTo={fallbackFocusTo}
+    >
       <div className="dialog-header">
         <h2 id={titleId} className="dialog-title heading-section" style={{ margin: 0 }}>
           {title}

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BookingDetailDialog } from "../../../src/client/components/BookingDetailDialog.js";
 import { IdentityProvider, TripRoleBoundary } from "../../../src/client/api/identity.js";
@@ -474,5 +475,64 @@ describe("BookingDetailDialog — add myself with no profile", () => {
     const { assignPerson } = renderWithEnsureMe(async () => ({ id: "p9", displayName: "Ava" }));
     await userEvent.click(await screen.findByRole("button", { name: /add myself/i }));
     expect(assignPerson).toHaveBeenCalledWith("booking-tour", "p9");
+  });
+});
+
+function BookingFocusHarness({ remove }: { remove?: () => Promise<void> }) {
+  const [exists, setExists] = useState(true);
+  const [open, setOpen] = useState(false);
+  return (
+    <main tabIndex={-1}>
+      {exists && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Open booking row
+        </button>
+      )}
+      {open && (
+        <BookingDetailDialog
+          booking={tour}
+          api={
+            {
+              bookings: {
+                ...noArtifact.bookings,
+                update: vi.fn(async () => tour),
+                remove: remove ?? vi.fn(async () => undefined),
+              },
+            } as never
+          }
+          onSaved={() => setOpen(false)}
+          onDeleted={() => {
+            setExists(false);
+            setOpen(false);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </main>
+  );
+}
+
+describe("BookingDetailDialog — focus restoration across modal swaps and deletes", () => {
+  it("restores focus to the original trigger after swapping to BookingDialog and saving", async () => {
+    render(<BookingFocusHarness />);
+    const trigger = screen.getByRole("button", { name: "Open booking row" });
+    await userEvent.click(trigger);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Edit / }));
+    expect(screen.getByRole("dialog", { name: "Edit booking" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("falls back to main when deleting a booking removes the original trigger", async () => {
+    render(<BookingFocusHarness />);
+    await userEvent.click(screen.getByRole("button", { name: "Open booking row" }));
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Delete / }));
+    await userEvent.click(screen.getByRole("button", { name: /^Confirm delete / }));
+
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(document.activeElement).toBe(main));
   });
 });
