@@ -194,16 +194,23 @@ export function scanStagedDiff(diffText) {
   return violations;
 }
 
-function runGit(args) {
+const EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const DEFAULT_CI_RANGE = "origin/master...HEAD";
+const ALL_ZERO_SHA = /^0+$/;
+
+function runGit(args, options = {}) {
   return execFileSync("git", ["-c", "core.quotepath=false", ...args], {
+    cwd: options.cwd,
     encoding: "utf8",
     maxBuffer: 50 * 1024 * 1024,
   });
 }
 
-function hasMergeHead() {
+function canResolveCommit(ref, options = {}) {
+  if (!ref) return false;
   try {
-    execFileSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], {
+    execFileSync("git", ["rev-parse", "-q", "--verify", `${ref}^{commit}`], {
+      cwd: options.cwd,
       stdio: "ignore",
     });
     return true;
@@ -212,50 +219,170 @@ function hasMergeHead() {
   }
 }
 
-function getStagedPaths(baseRef) {
+function hasMergeHead(options = {}) {
+  try {
+    execFileSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], {
+      cwd: options.cwd,
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getStagedPaths(baseRef, options = {}) {
   const args = ["diff", "--cached", "--name-only", "--diff-filter=ACMR"];
   if (baseRef) {
     args.push(baseRef);
   }
-  return runGit(args)
+  return runGit(args, options)
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
 }
 
-export function runStagedSecretCheck() {
-  const headPaths = getStagedPaths();
+function getTrackedPaths(options = {}) {
+  return runGit(["ls-files"], options)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function getRangePaths(effectiveRange, options = {}) {
+  return runGit(
+    ["diff", "--name-only", "--diff-filter=ACMR", effectiveRange],
+    options,
+  )
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function parseRangeSpec(rangeSpec) {
+  if (typeof rangeSpec !== "string" || rangeSpec.trim().length === 0) {
+    throw new Error(
+      'Missing or empty --range value. Expected "<base>..<head>" or "<base>...<head>".',
+    );
+  }
+  const trimmed = rangeSpec.trim();
+  const separator = trimmed.includes("...")
+    ? "..."
+    : trimmed.includes("..")
+      ? ".."
+      : null;
+  if (!separator) {
+    throw new Error(
+      `Invalid --range value "${rangeSpec}". Expected "<base>..<head>" or "<base>...<head>".`,
+    );
+  }
+  const sepIndex = trimmed.indexOf(separator);
+  const base = trimmed.slice(0, sepIndex).trim();
+  const head = trimmed.slice(sepIndex + separator.length).trim() || "HEAD";
+  return { base, head, separator };
+}
+
+export function resolveEffectiveRange(rangeSpec, options = {}) {
+  const { base, head, separator } = parseRangeSpec(rangeSpec);
+  if (!canResolveCommit(head, options)) {
+    throw new Error(`Cannot resolve head commit "${head}".`);
+  }
+
+  const needsFallback =
+    base.length === 0 ||
+    ALL_ZERO_SHA.test(base) ||
+    !canResolveCommit(base, options);
+
+  if (needsFallback) {
+    const parentRef = `${head}^`;
+    if (canResolveCommit(parentRef, options)) {
+      return {
+        range: `${parentRef}..${head}`,
+        base: parentRef,
+        head,
+        fallback: "head-parent",
+      };
+    }
+    return {
+      range: `${EMPTY_TREE_SHA}..${head}`,
+      base: EMPTY_TREE_SHA,
+      head,
+      fallback: "empty-tree",
+    };
+  }
+
+  return {
+    range: `${base}${separator}${head}`,
+    base,
+    head,
+    fallback: null,
+  };
+}
+
+export function runRangeSecretCheck(rangeSpec, options = {}) {
+  const resolved = resolveEffectiveRange(rangeSpec, options);
+  const trackedPaths = getTrackedPaths(options);
+  const rangePaths = getRangePaths(resolved.range, options);
+
+  const uniquePaths = Array.from(new Set([...rangePaths, ...trackedPaths]));
+  const violations = checkForbiddenPaths(uniquePaths);
+
+  if (rangePaths.length > 0) {
+    const diffOutput = runGit(
+      [
+        "diff",
+        "--unified=0",
+        "--no-color",
+        "--diff-filter=ACMR",
+        resolved.range,
+      ],
+      options,
+    );
+    violations.push(...scanStagedDiff(diffOutput));
+  }
+
+  return violations;
+}
+
+export function runStagedSecretCheck(options = {}) {
+  const headPaths = getStagedPaths(undefined, options);
   if (headPaths.length === 0) {
     return [];
   }
 
-  if (hasMergeHead()) {
-    const mergeHeadPathSet = new Set(getStagedPaths("MERGE_HEAD"));
+  if (hasMergeHead(options)) {
+    const mergeHeadPathSet = new Set(getStagedPaths("MERGE_HEAD", options));
     const mergePaths = headPaths.filter((p) => mergeHeadPathSet.has(p));
     if (mergePaths.length === 0) {
       return [];
     }
 
     const violations = checkForbiddenPaths(mergePaths);
-    const diffVsHead = runGit([
-      "diff",
-      "--cached",
-      "--unified=0",
-      "--no-color",
-      "--diff-filter=ACMR",
-      "--",
-      ...mergePaths,
-    ]);
-    const diffVsMergeHead = runGit([
-      "diff",
-      "--cached",
-      "--unified=0",
-      "--no-color",
-      "--diff-filter=ACMR",
-      "MERGE_HEAD",
-      "--",
-      ...mergePaths,
-    ]);
+    const diffVsHead = runGit(
+      [
+        "diff",
+        "--cached",
+        "--unified=0",
+        "--no-color",
+        "--diff-filter=ACMR",
+        "--",
+        ...mergePaths,
+      ],
+      options,
+    );
+    const diffVsMergeHead = runGit(
+      [
+        "diff",
+        "--cached",
+        "--unified=0",
+        "--no-color",
+        "--diff-filter=ACMR",
+        "MERGE_HEAD",
+        "--",
+        ...mergePaths,
+      ],
+      options,
+    );
     const mergeHeadViolationKeys = new Set(
       scanStagedDiff(diffVsMergeHead).map(
         (v) => `${v.file}:${v.line}:${v.rule}`,
@@ -270,15 +397,52 @@ export function runStagedSecretCheck() {
   }
 
   const violations = checkForbiddenPaths(headPaths);
-  const diffOutput = runGit([
-    "diff",
-    "--cached",
-    "--unified=0",
-    "--no-color",
-    "--diff-filter=ACMR",
-  ]);
+  const diffOutput = runGit(
+    ["diff", "--cached", "--unified=0", "--no-color", "--diff-filter=ACMR"],
+    options,
+  );
   violations.push(...scanStagedDiff(diffOutput));
   return violations;
+}
+
+export function parseCliArgs(argv, env = process.env) {
+  let mode = "staged";
+  let range = null;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--ci") {
+      mode = "range";
+      if (!range) {
+        range = env.SECRET_SCAN_RANGE?.trim() || DEFAULT_CI_RANGE;
+      }
+    } else if (arg === "--range") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("-")) {
+        throw new Error(
+          'Option "--range" requires a commit range argument (e.g. "--range origin/master..HEAD").',
+        );
+      }
+      mode = "range";
+      range = next;
+      i += 1;
+    } else if (arg.startsWith("--range=")) {
+      const value = arg.slice("--range=".length);
+      if (!value.trim()) {
+        throw new Error(
+          'Option "--range=" requires a non-empty commit range argument.',
+        );
+      }
+      mode = "range";
+      range = value;
+    } else {
+      throw new Error(
+        `Unknown argument "${arg}". Usage: check-staged-secrets.mjs [--ci] [--range <base>..<head>]`,
+      );
+    }
+  }
+
+  return { mode, range };
 }
 
 const isMain =
@@ -286,18 +450,33 @@ const isMain =
   fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isMain) {
-  const violations = runStagedSecretCheck();
-  if (violations.length > 0) {
-    console.error(
-      "[check:secrets] Commit blocked — potential secret or sensitive data detected in staged changes:\n",
-    );
-    for (const v of violations) {
-      const loc = v.line > 0 ? `${v.file}:${v.line}` : v.file;
-      console.error(`  - ${loc}: ${v.rule}`);
+  try {
+    const cli = parseCliArgs(process.argv.slice(2));
+    const violations =
+      cli.mode === "range"
+        ? runRangeSecretCheck(cli.range)
+        : runStagedSecretCheck();
+
+    if (violations.length > 0) {
+      const scope =
+        cli.mode === "range"
+          ? `commit range (${cli.range}) or tracked files`
+          : "staged changes";
+      console.error(
+        `[check:secrets] Blocked — potential secret or sensitive data detected in ${scope}:\n`,
+      );
+      for (const v of violations) {
+        const loc = v.line > 0 ? `${v.file}:${v.line}` : v.file;
+        console.error(`  - ${loc}: ${v.rule}`);
+      }
+      console.error(
+        "\nThis repository is public. Remove the sensitive file or value (or use a synthetic @example.com / *.example address) before committing or pushing.",
+      );
+      process.exit(1);
     }
-    console.error(
-      "\nThis repository is public. Remove the sensitive file or value (or use a synthetic @example.com / *.example address) and re-stage before committing.",
-    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[check:secrets] Error: ${message}`);
     process.exit(1);
   }
 }
