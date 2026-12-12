@@ -18,6 +18,7 @@
     "check": "biome check .",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json && tsc -p tsconfig.test.json",
     "check:secrets": "node scripts/check-staged-secrets.mjs",
+    "check:secrets:ci": "node scripts/check-staged-secrets.mjs --ci",
     "prepare": "node -e \"const fs = require('node:fs'); const cp = require('node:child_process'); if (process.env.CI === 'true' || !fs.existsSync('.git')) process.exit(0); const res = cp.spawnSync('husky', [], { stdio: 'inherit', shell: process.platform === 'win32' }); process.exit(res.status ?? 1);\"",
     "predeploy:testing": "npm run build",
     "deploy:testing": "wrangler deploy --env testing",

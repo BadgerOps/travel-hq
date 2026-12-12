@@ -381,9 +381,13 @@ describe("/trip-invite landing", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Only an owner of your household/);
   });
 
-  it("explains an invalid or missing link", async () => {
+  it("shows a signed-in recovery screen when token is null and explains an invalid link", async () => {
     const { unmount } = render(<TripInviteLanding token={null} />);
-    expect(screen.getByText("Trip invite link incomplete")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "You're signed in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /original trip invite tab should update automatically/i,
+    );
+    expect(screen.getByRole("link", { name: "Go to Trips" })).toHaveAttribute("href", "/trips");
     unmount();
     render(
       <TripInviteLanding
