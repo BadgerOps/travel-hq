@@ -340,6 +340,40 @@ describe("email magic link / OTP and WebAuthn passkeys", () => {
     });
   });
 
+  it("mails distinct refusal notices from /auth/email/start for revoked or mismatched invites", async () => {
+    const sent: SentMail[] = [];
+    const bindings = makeEnv(sent);
+    const { householdId, userId } = await seedOwner();
+    const inviteRepo = new HouseholdInviteRepo(env.DB, {
+      householdId,
+      userId,
+      role: "owner",
+    });
+
+    const invite = await inviteRepo.create({ email: "guest@example.com", role: "viewer" });
+
+    // Mismatched email
+    const mismatchRes = await app().fetch(
+      postJson("/auth/email/start", { email: "wrong@example.com", invite: invite.token }),
+      bindings,
+    );
+    expect(mismatchRes.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe("That Travel HQ invite was sent to a different email");
+    expect(sent[0]!.text).not.toContain("/magic-signin#");
+
+    // Revoked invite
+    await inviteRepo.revoke(invite.id);
+    const invalidRes = await app().fetch(
+      postJson("/auth/email/start", { email: "guest@example.com", invite: invite.token }),
+      bindings,
+    );
+    expect(invalidRes.status).toBe(200);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.subject).toBe("That Travel HQ invite link is no longer valid");
+    expect(sent[1]!.text).not.toContain("/magic-signin#");
+  });
+
   it("registers, renames, authenticates with, and guards removal of WebAuthn passkeys", async () => {
     const sent: SentMail[] = [];
     const bindings = makeEnv(sent);
