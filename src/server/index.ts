@@ -5,6 +5,7 @@ import { CalendarFeedRepo } from "./repos/calendar-feed.js";
 import { calendar } from "./calendar.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { matchedRoutes } from "hono/route";
 import { loadKeyring } from "./crypto/envelope.js";
 import type { Keyring } from "./crypto/envelope.js";
 import { resolveAuthenticator, resolveIdentity } from "./auth.js";
@@ -209,14 +210,15 @@ function requiresJsonBody(path: string, req: Request): boolean {
  * the reveal route" is answerable, "every 500 on /api/trips/<one uuid>/..." is
  * not.
  *
- * `c.req.routePath` is the path of the CURRENTLY EXECUTING handler, which
- * inside this middleware is always "*". `matchedRoutes` holds every entry the
+ * `routePath` is the path of the CURRENTLY EXECUTING handler, which inside
+ * this middleware is always "*". `matchedRoutes(c)` (the `hono/route` helper
+ * that replaced `c.req.matchedRoutes` in Hono 5) holds every entry the
  * router matched, middleware included; middleware is registered with `app.use`
  * and therefore carries method "ALL", so the last non-ALL entry is the actual
  * endpoint. Nothing matched (a 404) yields null rather than a fake route.
  */
 function matchedRoutePattern(c: Context<AppEnv>): string | null {
-  const routes = c.req.matchedRoutes.filter((route) => route.method !== "ALL");
+  const routes = matchedRoutes(c).filter((route) => route.method !== "ALL");
   return routes[routes.length - 1]?.path ?? null;
 }
 
