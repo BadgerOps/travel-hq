@@ -24,6 +24,7 @@ Instructions for coding agents and contributors working in `BadgerOps/travel-hq`
 Run the exact same checks as `.github/workflows/ci.yml` before opening or updating a pull request:
 
 ```bash
+npm run check:secrets:ci                    # Scans origin/master...HEAD and tracked paths (matches CI)
 npm run lint                                # Biome lint (recommended + React 19 hooks)
 npm run format:check                        # Biome formatting check (CI strict gate)
 npm run check                               # Combined Biome lint + format check
