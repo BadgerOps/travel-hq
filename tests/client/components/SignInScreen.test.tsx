@@ -196,6 +196,16 @@ describe("SignInScreen", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Check your inbox" }),
     ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resend link & code" }));
+    expect(startEmailCode).toHaveBeenCalledTimes(2);
+    expect(startEmailCode).toHaveBeenLastCalledWith({
+      email: "jordan@example.com",
+      next: "/trips",
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "We sent a fresh link and code. Use the newest email.",
+    );
+
     await userEvent.type(screen.getByLabelText("Sign-in code"), "418 207");
     await userEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
     expect(verifyEmailCode).toHaveBeenCalledWith({
