@@ -4,7 +4,7 @@ How to configure the hosting and CI/CD for Travel HQ. The app runs entirely on
 Cloudflare: one Worker serves the API and the static client, backed by D1, with
 the encryption key in a Workers secret. Deploys are driven by GitHub Actions.
 
-The repository lives at **https://github.com/BadgerOps/travel-hq** (public).
+The repository lives at **https://github.com/TravelHQ/travel-hq** (public).
 
 > Some files referenced here (`wrangler.toml`, `.github/workflows/*`) are added
 > by the implementation plans. This doc is the configuration runbook — the
