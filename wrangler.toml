@@ -126,7 +126,7 @@ run_worker_first = ["/api/*", "/auth/*", "/healthz"]
 
 # No Cloudflare Access application exists for the testing Worker yet, so the
 # auth vars are unset and every /api request on testing 500s (fail-closed --
-# resolveVerifier refuses to run without them). Create a second Access app
+# resolveAuthenticator refuses to run without them). Create a second Access app
 # scoped to the testing Worker's hostname and put its AUD tag here.
 # [env.testing.vars]
 # CF_ACCESS_TEAM_DOMAIN = "https://example.cloudflareaccess.com"

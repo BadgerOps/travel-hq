@@ -3,11 +3,9 @@ import { env } from "cloudflare:test";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import type { JSONWebKeySet } from "jose";
 import {
-  createAccessVerifier,
+  createAccessAuthenticator,
   resolveAuthenticator,
-  resolveDevIdentity,
   resolveIdentity,
-  resolveVerifier,
   AuthError,
   HouseholdAccessError,
   NoHouseholdError,
@@ -41,13 +39,29 @@ function req(headers: Record<string, string>): Request {
   return new Request("http://x/api/me", { headers });
 }
 
-function verifier() {
-  return createAccessVerifier({
+function accessAuthenticator() {
+  return createAccessAuthenticator({
     teamDomain: TEAM,
     audience: AUD,
     db: env.DB,
     fetchJwks: async () => jwks,
   });
+}
+
+async function authenticateAndResolveAccess(request: Request) {
+  const principal = await accessAuthenticator()(request);
+  return resolveIdentity(env.DB, principal, request);
+}
+
+async function authenticateAndResolveDev(email: string, headers: Record<string, string> = {}) {
+  const auth = resolveAuthenticator({
+    DB: env.DB,
+    TRAVEL_HQ_ENV: "development",
+    TRAVEL_HQ_DEV_EMAIL: email,
+  });
+  const request = req(headers);
+  const principal = await auth.authenticate(request);
+  return resolveIdentity(env.DB, principal, request);
 }
 
 beforeEach(async () => {
@@ -79,35 +93,35 @@ async function member(householdId: string, role: string) {
     .run();
 }
 
-describe("createAccessVerifier", () => {
+describe("createAccessAuthenticator + resolveIdentity", () => {
   it("rejects a missing Access header", async () => {
-    await expect(verifier()(req({}))).rejects.toThrow(AuthError);
+    await expect(accessAuthenticator()(req({}))).rejects.toThrow(AuthError);
   });
 
   it("refuses a service-token JWT (common_name, no email) before the email check", async () => {
     await member("hh-a", "owner");
     const t = await token({ common_name: "svc" });
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(
+    await expect(accessAuthenticator()(req({ [HEADER]: t }))).rejects.toThrow(
       /Service tokens may not use the human API/,
     );
   });
 
   it("rejects a token with no email claim", async () => {
     const t = await token({ sub: "x" });
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(/no email claim/);
+    await expect(accessAuthenticator()(req({ [HEADER]: t }))).rejects.toThrow(/no email claim/);
   });
 
   it("rejects a token signed by the wrong key", async () => {
     await member("hh-a", "owner");
     const attacker = await generateKeyPair("RS256", { extractable: true });
     const t = await token({ email: "ava@example.com" }, { key: attacker.privateKey });
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(AuthError);
+    await expect(accessAuthenticator()(req({ [HEADER]: t }))).rejects.toThrow(AuthError);
   });
 
   it("rejects a token for the wrong audience", async () => {
     await member("hh-a", "owner");
     const t = await token({ email: "ava@example.com" }, { audience: "some-other-app" });
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(AuthError);
+    await expect(accessAuthenticator()(req({ [HEADER]: t }))).rejects.toThrow(AuthError);
   });
 
   it("rejects an expired token", async () => {
@@ -116,29 +130,35 @@ describe("createAccessVerifier", () => {
       { email: "ava@example.com" },
       { expSeconds: Math.floor(Date.now() / 1000) - 60 },
     );
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(AuthError);
+    await expect(accessAuthenticator()(req({ [HEADER]: t }))).rejects.toThrow(AuthError);
   });
 
   it("rejects a valid token for an unknown user", async () => {
     await member("hh-a", "owner");
     const t = await token({ email: "stranger@example.com" });
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(/No household membership/);
+    await expect(accessAuthenticator()(req({ [HEADER]: t }))).rejects.toThrow(
+      /No household membership/,
+    );
   });
 
   it("rejects an email with no household membership", async () => {
     const t = await token({ email: "ava@example.com" });
-    await expect(verifier()(req({ [HEADER]: t }))).rejects.toThrow(/No household membership/);
+    await expect(authenticateAndResolveAccess(req({ [HEADER]: t }))).rejects.toThrow(
+      /No household membership/,
+    );
   });
 
   it("resolves the sole membership when no header is given", async () => {
     await member("hh-a", "owner");
-    const id = await verifier()(req({ [HEADER]: await token({ email: "ava@example.com" }) }));
+    const id = await authenticateAndResolveAccess(
+      req({ [HEADER]: await token({ email: "ava@example.com" }) }),
+    );
     expect(id).toMatchObject({ userId: "u1", householdId: "hh-a", role: "owner" });
   });
 
   it("matches the Access email case-insensitively", async () => {
     await member("hh-a", "owner");
-    const id = await verifier()(
+    const id = await authenticateAndResolveAccess(
       req({
         [HEADER]: await token({ email: "AVA@EXAMPLE.COM" }),
       }),
@@ -149,7 +169,7 @@ describe("createAccessVerifier", () => {
   it("selects the requested household via the header", async () => {
     await member("hh-a", "owner");
     await member("hh-b", "viewer");
-    const id = await verifier()(
+    const id = await authenticateAndResolveAccess(
       req({ [HEADER]: await token({ email: "ava@example.com" }), [HOUSEHOLD_HEADER]: "hh-b" }),
     );
     expect(id).toMatchObject({ householdId: "hh-b", role: "viewer" });
@@ -158,7 +178,7 @@ describe("createAccessVerifier", () => {
   it("throws HouseholdAccessError for a header naming a non-member household", async () => {
     await member("hh-a", "owner");
     await expect(
-      verifier()(
+      authenticateAndResolveAccess(
         req({ [HEADER]: await token({ email: "ava@example.com" }), [HOUSEHOLD_HEADER]: "hh-b" }),
       ),
     ).rejects.toThrow(HouseholdAccessError);
@@ -168,7 +188,7 @@ describe("createAccessVerifier", () => {
     await member("hh-a", "owner");
     await member("hh-b", "viewer");
     await expect(
-      verifier()(req({ [HEADER]: await token({ email: "ava@example.com" }) })),
+      authenticateAndResolveAccess(req({ [HEADER]: await token({ email: "ava@example.com" }) })),
     ).rejects.toThrow(/Ambiguous household membership/);
   });
 
@@ -180,10 +200,10 @@ describe("createAccessVerifier", () => {
     await member("hh-a", "owner");
     const t = await token({ email: "ava@example.com" });
 
-    const notMember = await verifier()(req({ [HEADER]: t, [HOUSEHOLD_HEADER]: "hh-b" })).catch(
-      (err) => err as AuthError,
-    );
-    const doesNotExist = await verifier()(
+    const notMember = await authenticateAndResolveAccess(
+      req({ [HEADER]: t, [HOUSEHOLD_HEADER]: "hh-b" }),
+    ).catch((err) => err as AuthError);
+    const doesNotExist = await authenticateAndResolveAccess(
       req({ [HEADER]: t, [HOUSEHOLD_HEADER]: "hh-does-not-exist" }),
     ).catch((err) => err as AuthError);
 
@@ -193,29 +213,16 @@ describe("createAccessVerifier", () => {
   });
 });
 
-describe("resolveDevIdentity", () => {
-  it("resolves an identity for a member email", async () => {
-    await member("hh-a", "owner");
-    const id = await resolveDevIdentity(env.DB, "ava@example.com");
-    expect(id).toMatchObject({ userId: "u1", householdId: "hh-a", role: "owner" });
-  });
-
-  it("returns undefined for an email with no membership", async () => {
-    const id = await resolveDevIdentity(env.DB, "ava@example.com");
-    expect(id).toBeUndefined();
-  });
-});
-
-describe("resolveVerifier", () => {
+describe("resolveAuthenticator (dev bypass and Access)", () => {
   it("refuses to enable the dev bypass outside development", () => {
-    expect(() => resolveVerifier({ DB: env.DB, TRAVEL_HQ_DEV_EMAIL: "ava@example.com" })).toThrow(
-      /TRAVEL_HQ_DEV_EMAIL must never be set outside development/,
-    );
+    expect(() =>
+      resolveAuthenticator({ DB: env.DB, TRAVEL_HQ_DEV_EMAIL: "ava@example.com" }),
+    ).toThrow(/TRAVEL_HQ_DEV_EMAIL must never be set outside development/);
   });
 
   it("refuses the dev bypass even when TRAVEL_HQ_ENV is set to something other than development", () => {
     expect(() =>
-      resolveVerifier({
+      resolveAuthenticator({
         DB: env.DB,
         TRAVEL_HQ_ENV: "production",
         TRAVEL_HQ_DEV_EMAIL: "ava@example.com",
@@ -225,45 +232,45 @@ describe("resolveVerifier", () => {
 
   it("in development with a dev email, resolves an identity via confirmed membership", async () => {
     await member("hh-a", "owner");
-    const verify = resolveVerifier({
+    const auth = resolveAuthenticator({
       DB: env.DB,
       TRAVEL_HQ_ENV: "development",
       TRAVEL_HQ_DEV_EMAIL: "ava@example.com",
     });
-    const id = await verify(req({}));
+    expect(auth.mode).toBe("dev");
+    const request = req({});
+    const id = await resolveIdentity(env.DB, await auth.authenticate(request), request);
     expect(id).toMatchObject({ userId: "u1", householdId: "hh-a", role: "owner" });
   });
 
   it("the dev bypass still enforces membership -- no membership row is still an AuthError", async () => {
-    const verify = resolveVerifier({
-      DB: env.DB,
-      TRAVEL_HQ_ENV: "development",
-      TRAVEL_HQ_DEV_EMAIL: "ava@example.com",
-    });
-    await expect(verify(req({}))).rejects.toThrow(AuthError);
+    await expect(authenticateAndResolveDev("ava@example.com")).rejects.toThrow(AuthError);
   });
 
   it("without a dev email, requires CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD", () => {
-    expect(() => resolveVerifier({ DB: env.DB })).toThrow(
+    expect(() => resolveAuthenticator({ DB: env.DB })).toThrow(
       /CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD must be set/,
     );
   });
 
-  it("without a dev email, builds a real Access verifier that rejects a missing token", async () => {
-    const verify = resolveVerifier({
+  it("without a dev email, builds a real Access authenticator that rejects a missing token", async () => {
+    const auth = resolveAuthenticator({
       DB: env.DB,
       CF_ACCESS_TEAM_DOMAIN: TEAM,
       CF_ACCESS_AUD: AUD,
     });
-    await expect(verify(req({}))).rejects.toThrow(AuthError);
+    expect(auth.mode).toBe("access");
+    await expect(auth.authenticate(req({}))).rejects.toThrow(AuthError);
   });
 });
 
-describe("resolveDevIdentity header parity (#90)", () => {
+describe("dev bypass header parity (#90)", () => {
   it("honors X-Travel-HQ-Household exactly like production", async () => {
     await member("hh-a", "owner");
     await member("hh-b", "viewer");
-    expect(await resolveDevIdentity(env.DB, "ava@example.com", "hh-b")).toMatchObject({
+    expect(
+      await authenticateAndResolveDev("ava@example.com", { [HOUSEHOLD_HEADER]: "hh-b" }),
+    ).toMatchObject({
       householdId: "hh-b",
       role: "viewer",
     });
@@ -271,37 +278,39 @@ describe("resolveDevIdentity header parity (#90)", () => {
 
   it("fails closed on a non-member household with the same HouseholdAccessError", async () => {
     await member("hh-a", "owner");
-    await expect(resolveDevIdentity(env.DB, "ava@example.com", "hh-b")).rejects.toThrow(
-      HouseholdAccessError,
-    );
+    await expect(
+      authenticateAndResolveDev("ava@example.com", { [HOUSEHOLD_HEADER]: "hh-b" }),
+    ).rejects.toThrow(HouseholdAccessError);
   });
 
   it("fails closed on ambiguous membership with no header instead of picking one", async () => {
     await member("hh-a", "owner");
     await member("hh-b", "viewer");
-    await expect(resolveDevIdentity(env.DB, "ava@example.com")).rejects.toThrow(
+    await expect(authenticateAndResolveDev("ava@example.com")).rejects.toThrow(
       /Ambiguous household membership/,
     );
   });
 
   it("matches the dev email case-insensitively", async () => {
     await member("hh-a", "owner");
-    expect(await resolveDevIdentity(env.DB, "AVA@Example.COM")).toMatchObject({ userId: "u1" });
+    expect(await authenticateAndResolveDev("AVA@Example.COM")).toMatchObject({ userId: "u1" });
   });
 
-  it("the dev verifier passes the request header through", async () => {
+  it("the dev authenticator + resolveIdentity passes the request header through", async () => {
     await member("hh-a", "owner");
     await member("hh-b", "viewer");
-    const verify = resolveVerifier({
+    const auth = resolveAuthenticator({
       DB: env.DB,
       TRAVEL_HQ_ENV: "development",
       TRAVEL_HQ_DEV_EMAIL: "ava@example.com",
     });
-    expect(await verify(req({ [HOUSEHOLD_HEADER]: "hh-b" }))).toMatchObject({
+    const resolve = async (request: Request) =>
+      resolveIdentity(env.DB, await auth.authenticate(request), request);
+    expect(await resolve(req({ [HOUSEHOLD_HEADER]: "hh-b" }))).toMatchObject({
       householdId: "hh-b",
     });
-    await expect(verify(req({}))).rejects.toThrow(/Ambiguous/);
-    await expect(verify(req({ [HOUSEHOLD_HEADER]: "hh-nope" }))).rejects.toThrow(
+    await expect(resolve(req({}))).rejects.toThrow(/Ambiguous/);
+    await expect(resolve(req({ [HOUSEHOLD_HEADER]: "hh-nope" }))).rejects.toThrow(
       HouseholdAccessError,
     );
   });
