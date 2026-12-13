@@ -19,6 +19,8 @@ one this file records.
 
 ## Unreleased
 
+## 0.11.1 — 2026-12-13
+
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
   Added `PUT /api/checklist/:id` and `DELETE /api/checklist/:id` (with
   `authorizeChecklistItem` middleware on `/api/checklist/:itemId`), inline add,
