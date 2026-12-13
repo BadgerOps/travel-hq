@@ -42,6 +42,7 @@ export const SIGNUP_PATH = "/signup";
 export const FORGOT_PASSWORD_PATH = "/forgot-password";
 const AUTH_PATHS = new Set([SIGNUP_PATH, FORGOT_PASSWORD_PATH, "/signin"]);
 export const MIN_PASSWORD_CHARS = 12;
+export const INTERACTIVE_DEMO_URL = "https://thetravelhq.app/demo.html";
 
 /** Which screen a signed-out visitor lands on, from the address they opened. */
 export function initialAuthView(pathname: string): AuthView {
@@ -88,14 +89,26 @@ export function SignInScreen({
   const passwordOn = methods.password;
   const emailCodeOn = methods.emailCode ?? methods.password;
   const passkeyOn = (methods.passkey ?? (methods.google || methods.password)) && supportsPasskeys();
-  const [view, setView] = useState<AuthView>(passwordOn ? initialView : "signin");
+  const selfServeSignupEnabled = Boolean(invite) || methods.signupMode !== "invite_only";
+  const resolvedInitialView: AuthView = !passwordOn
+    ? "signin"
+    : initialView === "signup" && !selfServeSignupEnabled
+      ? "signin"
+      : initialView;
+  const [view, setView] = useState<AuthView>(resolvedInitialView);
   const [email, setEmail] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const conditionalAbortRef = useRef<AbortController | null>(null);
 
+  const activeView: AuthView =
+    !selfServeSignupEnabled && (view === "signup" || view === "verify") ? "signin" : view;
+
   function go(nextView: AuthView, message: string | null = null) {
+    if (!selfServeSignupEnabled && (nextView === "signup" || nextView === "verify")) {
+      return;
+    }
     setNotice(message);
     setPasskeyError(null);
     setView(nextView);
@@ -193,7 +206,7 @@ export function SignInScreen({
 
   const google = methods.google ? (
     <GoogleButton
-      label={view === "signup" ? "Sign up with Google" : "Continue with Google"}
+      label={activeView === "signup" ? "Sign up with Google" : "Continue with Google"}
       next={next}
       invite={invite}
       api={api}
@@ -202,7 +215,7 @@ export function SignInScreen({
   ) : null;
 
   const passkeyButton =
-    passkeyOn && view === "signin" ? (
+    passkeyOn && activeView === "signin" ? (
       <button
         type="button"
         className="btn btn-secondary auth-wide"
@@ -214,11 +227,11 @@ export function SignInScreen({
       </button>
     ) : null;
 
-  const showHero = view === "signin" && !intro;
+  const showHero = activeView === "signin" && !intro;
   const cardHeadingIsH1 = !showHero && !intro;
 
   let card: ReactNode;
-  switch (view) {
+  switch (activeView) {
     case "signin":
       card = (
         <SignInCard
@@ -228,6 +241,7 @@ export function SignInScreen({
           passwordOn={passwordOn}
           emailCodeOn={emailCodeOn}
           passkeyOn={passkeyOn}
+          selfServeSignupEnabled={selfServeSignupEnabled}
           headingIsH1={cardHeadingIsH1}
           email={email}
           setEmail={setEmail}
@@ -337,7 +351,12 @@ export function SignInScreen({
 
   return (
     <div className="auth-page">
-      <AuthHeader passwordOn={passwordOn} view={view} go={go} />
+      <AuthHeader
+        passwordOn={passwordOn}
+        canSignUp={selfServeSignupEnabled}
+        view={activeView}
+        go={go}
+      />
       <main className={showHero ? "auth-main auth-main--hero" : "auth-main"}>
         {showHero && (
           <AuthHero passwordOn={passwordOn} emailCodeOn={emailCodeOn} passkeyOn={passkeyOn} />
@@ -367,10 +386,12 @@ function CardHeading({ id, asH1, children }: { id: string; asH1: boolean; childr
 
 function AuthHeader({
   passwordOn,
+  canSignUp,
   view,
   go,
 }: {
   passwordOn: boolean;
+  canSignUp: boolean;
   view: AuthView;
   go: (v: AuthView) => void;
 }) {
@@ -400,14 +421,16 @@ function AuthHeader({
           >
             Sign in
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            aria-pressed={view === "signup" || view === "verify"}
-            onClick={() => go("signup")}
-          >
-            Sign up
-          </button>
+          {canSignUp && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              aria-pressed={view === "signup" || view === "verify"}
+              onClick={() => go("signup")}
+            >
+              Sign up
+            </button>
+          )}
         </nav>
       )}
     </header>
@@ -628,6 +651,7 @@ function SignInCard({
   passwordOn,
   emailCodeOn,
   passkeyOn,
+  selfServeSignupEnabled,
   headingIsH1,
   email,
   setEmail,
@@ -644,6 +668,7 @@ function SignInCard({
   passwordOn: boolean;
   emailCodeOn: boolean;
   passkeyOn: boolean;
+  selfServeSignupEnabled: boolean;
   headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
@@ -786,13 +811,35 @@ function SignInCard({
             </form>
           )}
 
-          <p className="auth-foot">
-            New to Travel HQ?{" "}
-            <button type="button" className="auth-link" onClick={() => go("signup")}>
-              Create an account
-            </button>
-          </p>
+          {selfServeSignupEnabled && (
+            <p className="auth-foot">
+              New to Travel HQ?{" "}
+              <button type="button" className="auth-link" onClick={() => go("signup")}>
+                Create an account
+              </button>
+            </p>
+          )}
         </>
+      )}
+      {!selfServeSignupEnabled && (
+        <div className="auth-invite-note" role="note" data-testid="invite-only-notice">
+          <p style={{ margin: 0 }}>
+            <strong>Invite-only early access.</strong> New households join via an invite link from a
+            household owner.
+          </p>
+          <p style={{ margin: "6px 0 0" }}>
+            Just exploring?{" "}
+            <a
+              className="auth-link"
+              href={INTERACTIVE_DEMO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Try the interactive demo
+            </a>
+            .
+          </p>
+        </div>
       )}
     </section>
   );
