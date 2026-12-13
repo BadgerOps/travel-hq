@@ -42,10 +42,23 @@ import type { SignInRefusal } from "../oidc/sign-in.js";
  */
 export const authRoutes = new Hono<AppEnv>();
 
-const REFUSALS: Record<SignInRefusal, { title: string; body: string }> = {
+const INTERACTIVE_DEMO_URL = "https://thetravelhq.app/demo.html";
+const CONTACT_EMAIL = "hello@thetravelhq.app";
+
+const REFUSALS: Record<
+  SignInRefusal,
+  {
+    title: string;
+    body: string;
+    extraLinks?: ReadonlyArray<{ href: string; label: string }>;
+    contactGuidance?: string;
+  }
+> = {
   invite_only: {
     title: "Invite only",
-    body: "Travel HQ is invite only. Ask a household owner to send you an invite link, then open it and sign in with the same Google account it was sent to.",
+    body: "Travel HQ is currently in invite-only early access. Ask a household owner to send you an invite link, then open it and sign in with the same Google account it was sent to.",
+    extraLinks: [{ href: INTERACTIVE_DEMO_URL, label: "Try the interactive demo" }],
+    contactGuidance: "Looking for early access or have questions? Email",
   },
   invite_invalid: {
     title: "Invite link no longer valid",
@@ -75,14 +88,27 @@ function page(
   status: 400 | 401 | 403 | 404,
   title: string,
   body: string,
+  opts?: {
+    extraLinks?: ReadonlyArray<{ href: string; label: string }>;
+    contactGuidance?: string;
+  },
 ): Response {
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
+  const linksHtml = [
+    `<a href="/auth/google/start">Try a different account</a>`,
+    ...(opts?.extraLinks ?? []).map(
+      (link) => `<a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>`,
+    ),
+  ].join(" &middot; ");
+  const contactHtml = opts?.contactGuidance
+    ? `<p>${escapeHtml(opts.contactGuidance)} <a href="mailto:${escapeHtml(CONTACT_EMAIL)}">${escapeHtml(CONTACT_EMAIL)}</a>.</p>`
+    : "";
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>${escapeHtml(title)} · Travel HQ</title>` +
       `<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5}a{color:inherit}</style>` +
       `</head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p>` +
-      `<p><a href="/auth/google/start">Try a different account</a></p></body></html>`,
+      `<p>${linksHtml}</p>${contactHtml}</body></html>`,
     status,
   );
 }
@@ -241,7 +267,10 @@ authRoutes.get("/auth/google/callback", async (c) => {
   if (!result.ok) {
     c.get("logger").info("sign_in_refused", { reason: result.reason });
     const refusal = REFUSALS[result.reason];
-    return page(c, 403, refusal.title, refusal.body);
+    return page(c, 403, refusal.title, refusal.body, {
+      ...(refusal.extraLinks ? { extraLinks: refusal.extraLinks } : {}),
+      ...(refusal.contactGuidance ? { contactGuidance: refusal.contactGuidance } : {}),
+    });
   }
 
   const session = await new SessionStore(c.get("db")).create(
