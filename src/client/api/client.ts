@@ -36,6 +36,7 @@ import type {
   TripRollup,
   TripSummariesResponse,
   UpdateCardInput,
+  UpdateChecklistInput,
   UpdateHouseholdSettingsInput,
   UpdatePersonInput,
   UpdatePerkInput,
@@ -783,6 +784,9 @@ export function createApi(config: ApiConfig = {}) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify(input),
         }),
+      update: (id: string, input: UpdateChecklistInput) =>
+        request<ChecklistItem>(`/api/checklist/${seg(id)}`, jsonBody("PUT", input)),
+      remove: (id: string) => request<void>(`/api/checklist/${seg(id)}`, { method: "DELETE" }),
       setDone: (id: string, done: boolean) =>
         request<void>(`/api/checklist/${seg(id)}/done`, {
           method: "PUT",

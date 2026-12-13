@@ -474,6 +474,183 @@ describe("API", () => {
       }[];
       expect(listed.find((i) => i.id === created.id)?.doneAt).not.toBeNull();
     });
+    it("wires PUT /:id to update fields and clear nullable fields, and DELETE /:id to remove", async () => {
+      const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
+        id: string;
+      };
+      const person = (await (await postJson("/api/people", { displayName: "Ava" })).json()) as {
+        id: string;
+      };
+      const created = (await (
+        await postJson("/api/checklist", {
+          tripId: trip.id,
+          label: "Pack passports",
+          personId: person.id,
+          dueOn: "2026-10-05",
+        })
+      ).json()) as { id: string };
+
+      const updateRes = await request(app, `/api/checklist/${created.id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ label: "Pack IDs", personId: null, dueOn: null }),
+      });
+      expect(updateRes.status).toBe(200);
+      expect(await updateRes.json()).toMatchObject({
+        id: created.id,
+        label: "Pack IDs",
+        personId: null,
+        dueOn: null,
+      });
+
+      // Empty body or invalid date returns 400.
+      const badRes = await request(app, `/api/checklist/${created.id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ dueOn: "bad-date" }),
+      });
+      expect(badRes.status).toBe(400);
+
+      // Viewer cannot update or delete.
+      await shareWithViewer(trip.id);
+      const viewerApp = appAs({ ...identity, role: "viewer" });
+      expect(
+        (
+          await request(viewerApp, `/api/checklist/${created.id}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ label: "No" }),
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await request(viewerApp, `/api/checklist/${created.id}`, { method: "DELETE" })).status,
+      ).toBe(403);
+
+      const deleteRes = await request(app, `/api/checklist/${created.id}`, { method: "DELETE" });
+      expect(deleteRes.status).toBe(204);
+      const listed = (await (await request(app, `/api/checklist?tripId=${trip.id}`)).json()) as {
+        id: string;
+      }[];
+      expect(listed).toEqual([]);
+    });
+    it("supports private per-household checklists on shared trips while keeping collaborator viewers read-only", async () => {
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+        .bind("hh-contrib", "Contrib", now)
+        .run();
+      await env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)")
+        .bind("hh-view", "ViewOnly", now)
+        .run();
+      await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES (?,?,?)")
+        .bind("u-contrib", "contrib@example.com", now)
+        .run();
+      await env.DB.prepare("INSERT INTO user (id,email,created_at) VALUES (?,?,?)")
+        .bind("u-view", "viewonly@example.com", now)
+        .run();
+      await env.DB.prepare(
+        "INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)",
+      )
+        .bind("hh-contrib", "u-contrib", "owner")
+        .run();
+      await env.DB.prepare(
+        "INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)",
+      )
+        .bind("hh-view", "u-view", "owner")
+        .run();
+      const trip = (await (await postJson("/api/trips", { title: "Shared Ski Trip" })).json()) as {
+        id: string;
+      };
+      await env.DB.prepare(
+        "INSERT INTO trip_collaborator_household (trip_id, household_id, role, created_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind(trip.id, "hh-contrib", "contributor", now)
+        .run();
+      await env.DB.prepare(
+        "INSERT INTO trip_collaborator_household (trip_id, household_id, role, created_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind(trip.id, "hh-view", "viewer", now)
+        .run();
+
+      const ownerItem = (await (
+        await postJson("/api/checklist", { tripId: trip.id, label: "Host skis" })
+      ).json()) as { id: string };
+
+      const contribApp = appAs({
+        householdId: "hh-contrib",
+        userId: "u-contrib",
+        email: "contrib@example.com",
+        role: "owner",
+      });
+      const collabViewerApp = appAs({
+        householdId: "hh-view",
+        userId: "u-view",
+        email: "viewonly@example.com",
+        role: "owner",
+      });
+
+      // Contributor creates, updates, toggles, and deletes its own private item.
+      const createRes = await request(contribApp, "/api/checklist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tripId: trip.id, label: "Contrib goggles" }),
+      });
+      expect(createRes.status).toBe(201);
+      const contribItem = (await createRes.json()) as { id: string; label: string };
+
+      // Contributor only sees its own item, not the host household's item.
+      const contribList = (await (
+        await request(contribApp, `/api/checklist?tripId=${trip.id}`)
+      ).json()) as { id: string }[];
+      expect(contribList.map((i) => i.id)).toEqual([contribItem.id]);
+
+      // Contributor cannot update or delete host household's item.
+      expect(
+        (
+          await request(contribApp, `/api/checklist/${ownerItem.id}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ label: "Hijack" }),
+          })
+        ).status,
+      ).toBe(404);
+
+      // Contributor can update, toggle, and delete its own item.
+      expect(
+        (
+          await request(contribApp, `/api/checklist/${contribItem.id}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ label: "Contrib goggles & helmet" }),
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await request(contribApp, `/api/checklist/${contribItem.id}/done`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ done: true }),
+          })
+        ).status,
+      ).toBe(204);
+      expect(
+        (await request(contribApp, `/api/checklist/${contribItem.id}`, { method: "DELETE" }))
+          .status,
+      ).toBe(204);
+
+      // Collaborator viewer can list (200) but cannot create (403), even if owner of its own household.
+      expect((await request(collabViewerApp, `/api/checklist?tripId=${trip.id}`)).status).toBe(200);
+      expect(
+        (
+          await request(collabViewerApp, "/api/checklist", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ tripId: trip.id, label: "Forbidden" }),
+          })
+        ).status,
+      ).toBe(403);
+    });
     it("rejects a malformed JSON body on setDone with 400", async () => {
       const trip = (await (await postJson("/api/trips", { title: "Trip" })).json()) as {
         id: string;

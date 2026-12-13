@@ -1,4 +1,4 @@
-import { CheckSquare, Square } from "@phosphor-icons/react";
+import { CheckSquare, PencilSimple, Square, Trash } from "@phosphor-icons/react";
 import type { ChecklistItem, Person } from "../api/types.js";
 import { formatDateRange } from "../lib/dates.js";
 import { PersonChip } from "./PersonChip.js";
@@ -8,7 +8,8 @@ import { PersonChip } from "./PersonChip.js";
  * trip/ChecklistTab.tsx.
  *
  * Writers get a real `<button type="button">` with `aria-pressed={done}` so
- * screen readers announce completion state before and after activation.
+ * screen readers announce completion state before and after activation, plus
+ * optional sibling edit and delete icon buttons.
  * Read-only viewers get a non-interactive container with visually hidden text
  * ("Completed" / "Not completed") so completion is never conveyed only by
  * strikethrough or opacity.
@@ -19,6 +20,8 @@ export function ChecklistItemRow({
   canWrite,
   today,
   onToggle,
+  onEdit,
+  onDelete,
   variant = "row",
   showEveryoneFallback = false,
 }: {
@@ -27,6 +30,8 @@ export function ChecklistItemRow({
   canWrite: boolean;
   today: string;
   onToggle: (item: ChecklistItem) => void;
+  onEdit?: (item: ChecklistItem) => void;
+  onDelete?: (item: ChecklistItem) => void;
   variant?: "row" | "card";
   showEveryoneFallback?: boolean;
 }) {
@@ -37,6 +42,37 @@ export function ChecklistItemRow({
   ) : (
     <Square size={17} color="var(--color-neutral-500)" aria-hidden="true" />
   );
+
+  const actions =
+    canWrite && (onEdit || onDelete) ? (
+      <span
+        className="checklist-row-actions"
+        style={{ display: "inline-flex", alignItems: "center", gap: 4, flex: "none" }}
+      >
+        {onEdit && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            aria-label="Edit task"
+            title="Edit task"
+            onClick={() => onEdit(item)}
+          >
+            <PencilSimple size={14} aria-hidden="true" />
+          </button>
+        )}
+        {onDelete && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            aria-label="Delete task"
+            title="Delete task"
+            onClick={() => onDelete(item)}
+          >
+            <Trash size={14} aria-hidden="true" />
+          </button>
+        )}
+      </span>
+    ) : null;
 
   if (variant === "card") {
     const content = (
@@ -72,6 +108,44 @@ export function ChecklistItemRow({
       return (
         <div className="card" style={style}>
           {content}
+        </div>
+      );
+    }
+
+    if (actions) {
+      return (
+        <div
+          className="card"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <button
+            type="button"
+            aria-pressed={done}
+            onClick={() => onToggle(item)}
+            style={{
+              display: "flex",
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              textAlign: "left",
+              background: "none",
+              border: 0,
+              padding: 0,
+              font: "inherit",
+              color: done ? "var(--color-text-muted)" : "inherit",
+              textDecoration: done ? "line-through" : "none",
+              cursor: "pointer",
+            }}
+          >
+            {content}
+          </button>
+          {actions}
         </div>
       );
     }
@@ -114,6 +188,22 @@ export function ChecklistItemRow({
 
   if (!canWrite) {
     return <div className={rowClass}>{content}</div>;
+  }
+
+  if (actions) {
+    return (
+      <div className="checklist-row-wrap">
+        <button
+          type="button"
+          aria-pressed={done}
+          onClick={() => onToggle(item)}
+          className={rowClass}
+        >
+          {content}
+        </button>
+        {actions}
+      </div>
+    );
   }
 
   return (

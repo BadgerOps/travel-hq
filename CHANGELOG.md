@@ -19,6 +19,17 @@ one this file records.
 
 ## Unreleased
 
+## 0.10.1 — 2026-12-12
+
+- **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
+  Added `PUT /api/checklist/:id` and `DELETE /api/checklist/:id` (with
+  `authorizeChecklistItem` middleware on `/api/checklist/:itemId`), inline add,
+  edit, and delete controls in both the trip Checklist tab and the cross-trip
+  Checklist page, and preset packing templates (Essentials, International,
+  Beach, Cold Weather) that skip duplicate labels. Shared trips now show the
+  Checklist tab with a private per-household checklist while keeping
+  collaborator viewers read-only.
+
 - Booking forms reflow into full-width fields on narrow screens instead of
   clipping date/time controls. Small-screen dialog headers put the subtitle
   below the title and keep the close button separate.
@@ -29,7 +40,6 @@ one this file records.
   parse failure into a `ValidationError` handled by `app.onError`, so malformed JSON
   gets one consistent 400 and never exposes a raw `SyntaxError` message. Zod
   `safeParse` failures are still handled in the route when it needs its own error label.
-
 - **Actionable empty states, mobile Settings button, and owner roster status.**
   Zero-data and 404 routes now provide direct recovery actions: Today links to
   `/settings#members`, `/trips`, and `/import` (and `/trips` when all trips are

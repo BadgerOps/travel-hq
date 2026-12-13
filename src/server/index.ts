@@ -492,6 +492,9 @@ export function createApp(overrides: AppOverrides = {}) {
   app.use("/api/bookings/:bookingId/*", (c, next) =>
     authorizeBooking(c, next, c.req.param("bookingId")),
   );
+  app.use("/api/checklist/:itemId", (c, next) =>
+    authorizeChecklistItem(c, next, c.req.param("itemId")),
+  );
   app.use("/api/checklist/:itemId/*", (c, next) =>
     authorizeChecklistItem(c, next, c.req.param("itemId")),
   );

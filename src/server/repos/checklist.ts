@@ -40,6 +40,22 @@ export type CreateChecklistInput = {
   expectedCancelBy?: string;
 };
 
+export type UpdateChecklistInput = {
+  label?: string;
+  personId?: string | null;
+  dueOn?: string | null;
+};
+
+export type ChecklistTripScopeOptions = {
+  /**
+   * True only after `authorizeTrip` verified that the caller's household is a
+   * collaborator on `tripId`. Allows the collaborating household to manage its
+   * own private `checklist_item` rows for that trip while keeping every SQL
+   * statement scoped to `{scope}` (the caller's household).
+   */
+  sharedTripAuthorized?: boolean;
+};
+
 /** How long before the deadline the radar's reminder is due. */
 export const CANCEL_REMINDER_LEAD_HOURS = 48;
 
@@ -87,8 +103,11 @@ type Row = {
 };
 
 export class ChecklistRepo extends TenantRepo {
-  async create(input: CreateChecklistInput): Promise<ChecklistItem> {
-    return (await this.createIdempotent(input)).item;
+  async create(
+    input: CreateChecklistInput,
+    options?: ChecklistTripScopeOptions,
+  ): Promise<ChecklistItem> {
+    return (await this.createIdempotent(input, options)).item;
   }
 
   /**
@@ -100,6 +119,7 @@ export class ChecklistRepo extends TenantRepo {
    */
   async createIdempotent(
     input: CreateChecklistInput,
+    options?: ChecklistTripScopeOptions,
   ): Promise<{ item: ChecklistItem; created: boolean }> {
     // Redundant with base.ts's own requireWrite() inside run()/insert() --
     // kept as explicit intent at the top of every mutating method, matching
@@ -111,8 +131,7 @@ export class ChecklistRepo extends TenantRepo {
     // client's urgency badge, both of which assume the lexicographic ordering
     // only exact YYYY-MM-DD gives. A free-text due date sorts into an
     // arbitrary position in the list and renders as "Invalid Date" on the home
-    // screen, with no way to correct it — there is no update path for this
-    // column, only setDone.
+    // screen.
     assertCalendarDate("dueOn", input.dueOn);
 
     // NotFoundError, not TenantScopeError: an id the caller supplied that
@@ -120,11 +139,13 @@ export class ChecklistRepo extends TenantRepo {
     // treats it. TenantScopeError means "this repository is written wrong"
     // and mapError() deliberately answers 500 "Internal error" for it, which
     // would hide a perfectly ordinary bad-id request behind a server fault.
-    const trip = await this.get<{ id: string }>(
-      "SELECT id FROM trip WHERE {scope} AND id = ?2",
-      input.tripId,
-    );
-    if (!trip) throw new NotFoundError("Trip not found in this household");
+    if (!options?.sharedTripAuthorized) {
+      const trip = await this.get<{ id: string }>(
+        "SELECT id FROM trip WHERE {scope} AND id = ?2",
+        input.tripId,
+      );
+      if (!trip) throw new NotFoundError("Trip not found in this household");
+    }
 
     if (input.personId) {
       await this.requireVisiblePerson(input.personId);
@@ -211,20 +232,22 @@ export class ChecklistRepo extends TenantRepo {
     return row ? toItem(row) : undefined;
   }
 
-  async listByTrip(tripId: string): Promise<ChecklistItem[]> {
-    const trip =
-      this.ctx.role === "viewer"
-        ? await this.get<{ id: string }>(
-            `SELECT id FROM trip
-              WHERE {scope} AND id = ?2
-                AND id IN (
-                  SELECT trip_id FROM trip_member WHERE user_id = ?3
-                )`,
-            tripId,
-            this.ctx.userId,
-          )
-        : await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
-    if (!trip) throw new NotFoundError("Trip not found in this household");
+  async listByTrip(tripId: string, options?: ChecklistTripScopeOptions): Promise<ChecklistItem[]> {
+    if (!options?.sharedTripAuthorized) {
+      const trip =
+        this.ctx.role === "viewer"
+          ? await this.get<{ id: string }>(
+              `SELECT id FROM trip
+                WHERE {scope} AND id = ?2
+                  AND id IN (
+                    SELECT trip_id FROM trip_member WHERE user_id = ?3
+                  )`,
+              tripId,
+              this.ctx.userId,
+            )
+          : await this.get<{ id: string }>("SELECT id FROM trip WHERE {scope} AND id = ?2", tripId);
+      if (!trip) throw new NotFoundError("Trip not found in this household");
+    }
     const rows = await this.all<Row>(
       `SELECT * FROM checklist_item
         WHERE {scope} AND trip_id = ?2
@@ -253,6 +276,64 @@ export class ChecklistRepo extends TenantRepo {
               ORDER BY done_at IS NOT NULL, due_on IS NULL, due_on, created_at`,
           );
     return rows.map(toItem);
+  }
+
+  async update(id: string, input: UpdateChecklistInput): Promise<ChecklistItem> {
+    this.requireWrite();
+    const existing = await this.findById(id);
+    if (!existing) {
+      throw new NotFoundError("Checklist item not found in this household");
+    }
+
+    let nextLabel = existing.label;
+    if (input.label !== undefined) {
+      const trimmed = input.label.trim();
+      if (trimmed === "") {
+        throw new ValidationError("label must be a non-empty string");
+      }
+      nextLabel = trimmed;
+    }
+
+    let nextDueOn = existing.dueOn;
+    if (input.dueOn !== undefined) {
+      if (input.dueOn !== null) {
+        assertCalendarDate("dueOn", input.dueOn);
+      }
+      nextDueOn = input.dueOn;
+    }
+
+    let nextPersonId = existing.personId;
+    if (input.personId !== undefined) {
+      if (input.personId !== null) {
+        await this.requireVisiblePerson(input.personId);
+        const person = await this.get<{ id: string }>(
+          "SELECT id FROM person WHERE {scope} AND id = ?2",
+          input.personId,
+        );
+        if (!person) throw new NotFoundError("Person not found in this household");
+      }
+      nextPersonId = input.personId;
+    }
+
+    await this.run(
+      "UPDATE checklist_item SET label = ?2, person_id = ?3, due_on = ?4 WHERE {scope} AND id = ?5",
+      nextLabel,
+      nextPersonId,
+      nextDueOn,
+      id,
+    );
+
+    const updated = await this.findById(id);
+    if (!updated) throw new Error("Checklist item disappeared immediately after update");
+    return updated;
+  }
+
+  async delete(id: string): Promise<void> {
+    this.requireWrite();
+    if (!(await this.findById(id))) {
+      throw new NotFoundError("Checklist item not found in this household");
+    }
+    await this.run("DELETE FROM checklist_item WHERE {scope} AND id = ?2", id);
   }
 
   async setDone(id: string, done: boolean): Promise<void> {
