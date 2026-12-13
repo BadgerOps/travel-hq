@@ -9,6 +9,7 @@ import { appOrigin } from "../oidc/config.js";
 import { sendInviteEmail } from "../email/invites.js";
 import type { AppEnv } from "../index.js";
 import { inviteLink } from "./households.js";
+import { readJsonBody } from "./request.js";
 
 /**
  * `email` is checked here only for the things a schema can honestly check —
@@ -50,13 +51,7 @@ household.get("/members", async (c) =>
 );
 
 household.post("/members", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = inviteMemberSchema.safeParse(body);
+  const parsed = inviteMemberSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid invitation", details: parsed.error.issues }, 400);
   }
@@ -98,13 +93,7 @@ household.post("/members", async (c) => {
  * person row has no role to change.
  */
 household.put("/members/:userId/role", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = setRoleSchema.safeParse(body);
+  const parsed = setRoleSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid role change", details: parsed.error.issues }, 400);
   }
@@ -133,13 +122,7 @@ household.get("/", async (c) =>
 const renameSchema = z.object({ name: z.string().max(200) }).strict();
 
 household.patch("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = renameSchema.safeParse(body);
+  const parsed = renameSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success)
     return c.json({ error: "Invalid household", details: parsed.error.issues }, 400);
   return c.json(await new HouseholdRepo(c.get("db"), c.get("identity")).rename(parsed.data.name));
@@ -153,13 +136,7 @@ const deleteSchema = z.object({ confirmName: z.string().max(200) }).strict();
  * DEK -- which is what makes it a crypto-shred).
  */
 household.delete("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = deleteSchema.safeParse(body);
+  const parsed = deleteSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success)
     return c.json({ error: "Invalid confirmation", details: parsed.error.issues }, 400);
   await new HouseholdRepo(c.get("db"), c.get("identity")).delete(parsed.data.confirmName);
@@ -182,13 +159,7 @@ const createInviteSchema = z
   .strict();
 
 household.post("/invites", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createInviteSchema.safeParse(body);
+  const parsed = createInviteSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success)
     return c.json({ error: "Invalid invitation", details: parsed.error.issues }, 400);
   const identity = c.get("identity");

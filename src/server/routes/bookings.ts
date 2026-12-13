@@ -17,7 +17,7 @@ import { isValidInstant, isValidTimezone } from "../time.js";
 import { parseMime } from "../ingest/mime.js";
 import type { AppEnv } from "../index.js";
 import { tripScopeOf } from "../trip-authorization.js";
-import { isJsonAction } from "./request.js";
+import { isJsonAction, readJsonBody } from "./request.js";
 
 /** The Private <-> Shared slider (#96). Strict: nothing else rides along. */
 const sharingSchema = z
@@ -183,13 +183,7 @@ bookings.get("/:bookingId/artifact", async (c) => {
 });
 
 bookings.put("/:bookingId", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updateBookingSchema.safeParse(body);
+  const parsed = updateBookingSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid booking", details: parsed.error.issues }, 400);
   }
@@ -218,13 +212,7 @@ bookings.delete("/:bookingId", async (c) => {
 });
 
 bookings.put("/:bookingId/status", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = setStatusSchema.safeParse(body);
+  const parsed = setStatusSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid status", details: parsed.error.issues }, 400);
   }
@@ -249,13 +237,7 @@ bookings.put("/:bookingId/sharing", async (c) => {
   if (!isJsonAction(c.req.raw)) {
     return c.json({ error: "This endpoint requires application/json" }, 415);
   }
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = sharingSchema.safeParse(body);
+  const parsed = sharingSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid sharing", details: parsed.error.issues }, 400);
   }
