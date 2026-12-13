@@ -19,6 +19,34 @@ one this file records.
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-12
+
+- **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed
+  `c.req.matchedRoutes`, which request logging used to record the matched route
+  pattern; it now uses the `matchedRoutes(c)` helper from `hono/route`, so log
+  lines carry the same patterns as before. Patch and minor bumps alongside it:
+  `@anthropic-ai/sdk` 1.19.0, `jose` 6.3.1, `vite` 8.4.2 and
+  `@cloudflare/vitest-plugin` 1.11.1, among others.
+- **CI scans every pushed commit for secrets, not just what a local hook saw.**
+  `scripts/check-staged-secrets.mjs` gains `--range <base>..<head>` and `--ci`
+  modes, and the required `test` job runs it over the pushed range, so a secret
+  that skipped the pre-commit hook (`--no-verify`, a web edit, a fork PR) still
+  fails the build. The scanner's own test suite now strips the `GIT_*`
+  variables git hooks export; without that, running it from a hook pointed its
+  scratch repositories at the real one, setting `core.bare=true` and writing a
+  test identity into `.git/config`.
+- **Server tests run on the production runtime.** `wrangler.test.toml` now
+  matches `wrangler.toml`'s `compatibility_date` (`2026-12-04`), flags
+  (`nodejs_compat`) and locally emulated bindings, including the
+  `TRIP_PHOTOS` R2 bucket.
+- **One verification card, one dialog shell, fewer dead auth paths.** The
+  sign-up and email-code screens share a single parameterized `CodeVerifyCard`
+  (with a guard against double-sending a code), every modal goes through one
+  `DialogShell`, and the unused `resolveDevIdentity`, `createAccessVerifier`
+  and `resolveVerifier` are gone from `src/server/auth.ts`, which leaves
+  `resolveAuthenticator` + `resolveIdentity` as the only route in.
+- **The repository moved to the TravelHQ organization**
+  (`https://github.com/TravelHQ/travel-hq`). The production deploy is unchanged.
 - **Dialogs never hand focus back to a dead control, and Cards delete dialogs land focus somewhere useful.** `restoreDialogFocus` now skips a trigger (or `fallbackFocusTo` target) that is disconnected, disabled, `hidden` or inside an `inert` subtree, instead of only checking `isConnected`, before falling back to `<main>`. The Cards page's delete-card and delete-perk dialogs pass the **Add card** button as `fallbackFocusTo`, so after a delete removes the row whose button opened the dialog, keyboard focus returns to the page's primary action rather than `<main>`.
 - **Migrate modal dialogs to native HTML `<dialog>` with `showModal()` and connected-DOM focus restoration.** Replaced the custom backdrop and manual `FOCUSABLE` Tab-trap in `Dialog` and `UpgradeModal` with native `<dialog>` elements opened via `showModal()`, synchronizing Escape dismissal via the `cancel` event and backdrop clicks via an inner panel wrapper. Native top-layer modal containment fixes backward Shift+Tab escape, makes `<details><summary>` disclosures reachable by keyboard, marks background DOM inert for assistive technology, preserves trigger focus across `BookingDetailDialog` -> `BookingDialog` transitions, and falls back to `fallbackFocusTo` or `<main>` after destructive deletes.
 - **Gate email-code sign-in on outbound mail configuration and harden local auth error handling.**
