@@ -19,6 +19,19 @@ one this file records.
 
 ## Unreleased
 
+- **Actionable empty states, mobile Settings button, and owner roster status.**
+  Zero-data and 404 routes now provide direct recovery actions: Today links to
+  `/settings#members`, `/trips`, and `/import` (and `/trips` when all trips are
+  cancelled); Trips hides its duplicate header `+ New trip` button when empty
+  and links to `/settings#members` when no people exist; Checklist links to
+  `/trips` when no trips exist; You shows owner/admin-specific guidance with a
+  link to `/settings#members` when no personal profile exists yet; and unknown
+  routes render a 404 card linking back to `/`. Mobile navigation adds a
+  visible `Settings` icon button to the top bar for owners and admins while
+  keeping the five-tab bottom bar unchanged. In Settings, owners and admins
+  without a `person` row now receive status `no_profile` (`No traveller
+  profile`) instead of `guest` (`Trip guest`).
+
 ## 0.10.0 — 2026-12-12
 
 - **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed
