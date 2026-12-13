@@ -762,7 +762,13 @@ export function BookingDialog({
       restoreFocusTo={restoreFocusTo}
       fallbackFocusTo={fallbackFocusTo}
     >
-      <form ref={formRef} noValidate onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+      <form
+        className="booking-form"
+        ref={formRef}
+        noValidate
+        onSubmit={submit}
+        style={{ display: "grid", gap: 14 }}
+      >
         {error && (
           <p className="warning" role="alert" style={{ margin: 0 }}>
             {error}
@@ -787,7 +793,7 @@ export function BookingDialog({
           ))}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="booking-fields">
           <FormField id="bd-title" label="Title" required error={fieldErrors.title}>
             {(props) => (
               <input
@@ -827,7 +833,7 @@ export function BookingDialog({
 
         {kind === "flight" && (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="booking-fields">
               <FormField id="bd-carrier" label="Airline" required error={fieldErrors.carrier}>
                 {(props) => (
                   <input
@@ -862,7 +868,7 @@ export function BookingDialog({
                 )}
               </FormField>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="booking-fields">
               <FormField id="bd-from" label="From" required error={fieldErrors.originIata}>
                 {(props) => (
                   <input
@@ -958,7 +964,7 @@ export function BookingDialog({
         */}
         {showPickup && (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 12 }}>
+            <div className="booking-fields">
               <div className="field">
                 <label htmlFor="bd-pickup-time">Pickup time</label>
                 <input
@@ -980,7 +986,7 @@ export function BookingDialog({
                 />
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 12 }}>
+            <div className="booking-fields">
               <div className="field">
                 <label htmlFor="bd-return-time">
                   {kind === "car" ? "Drop-off time" : "Return time"}
@@ -1059,13 +1065,7 @@ export function BookingDialog({
           <legend style={{ padding: "0 6px", fontWeight: 650 }}>
             {kind === "lodging" ? "Stay dates" : "Schedule"}
           </legend>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(150px, 1fr) minmax(110px, .7fr)",
-              gap: 12,
-            }}
-          >
+          <div className="booking-fields booking-fields--datetime">
             <FormField
               id="bd-start-date"
               label={kind === "lodging" ? "Check-in date" : "Start date"}
@@ -1217,13 +1217,7 @@ export function BookingDialog({
               </label>
             ))}
           </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(150px, 1fr) minmax(110px, .7fr)",
-              gap: 12,
-            }}
-          >
+          <div className="booking-fields booking-fields--datetime">
             <FormField
               id="bd-cancel-date"
               label="Free cancellation until"
@@ -1411,7 +1405,7 @@ export function BookingDialog({
           </FieldGroup>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="booking-fields">
           <FormField id="bd-cost" label="Cost" error={fieldErrors.cost}>
             {(props) => (
               <input

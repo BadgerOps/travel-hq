@@ -19,6 +19,10 @@ one this file records.
 
 ## Unreleased
 
+- Booking forms reflow into full-width fields on narrow screens instead of
+  clipping date/time controls. Small-screen dialog headers put the subtitle
+  below the title and keep the close button separate.
+
 ## 0.10.0 — 2026-12-12
 
 - **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed
