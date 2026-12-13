@@ -24,7 +24,7 @@
         # hashed bundles under $out/assets/ — so it can be served directly as an nginx root.
         travel-hq = pkgs.buildNpmPackage {
           pname = "travel-hq";
-          version = "0.1.0";
+          version = (builtins.fromJSON (builtins.readFile ./package.json)).version;
 
           src = pkgs.lib.cleanSourceWith {
             src = ./.;
@@ -39,8 +39,8 @@
           };
 
           # Regenerate after changing package-lock.json:
-          #   nix run nixpkgs#prefetch-npm-deps -- package-lock.json
-          npmDepsHash = "sha256-eS1ZrH+Guuuj/y+bi/7ggRM6xQTlmZ+zHPTPwrcKLxI=";
+          #   nix develop --command prefetch-npm-deps package-lock.json
+          npmDepsHash = "sha256-89SKQVdZjtjFLsUwuG+8kkGf9ZiXmDAkSEYU9MfBlOA=";
 
           nodejs = pkgs.nodejs_22;
 
@@ -54,7 +54,7 @@
 
           meta = {
             description = "Local-first travel, points, and credit-card dashboard";
-            homepage = "https://forgejo.example.lan/BadgerOps/travel-hq";
+            homepage = "https://github.com/TravelHQ/travel-hq";
             platforms = pkgs.lib.platforms.unix;
           };
         };
