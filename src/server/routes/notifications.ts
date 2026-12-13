@@ -16,6 +16,7 @@ import type { PushResult } from "../push/index.js";
 import { BillingRepo } from "../repos/billing.js";
 import type { AppEnv } from "../index.js";
 import type { AppBindings } from "../index.js";
+import { readJsonBody } from "./request.js";
 
 /**
  * Per-user notification settings over HTTP (issue #61).
@@ -248,13 +249,7 @@ notifications.get("/preferences", async (c) =>
 );
 
 notifications.put("/preferences", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updatePreferencesSchema.safeParse(body);
+  const parsed = updatePreferencesSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid notification preferences", details: parsed.error.issues }, 400);
   }
@@ -266,13 +261,7 @@ notifications.put("/preferences", async (c) => {
 });
 
 notifications.put("/timezone", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = setTimezoneSchema.safeParse(body);
+  const parsed = setTimezoneSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid timezone", details: parsed.error.issues }, 400);
   }
@@ -291,13 +280,7 @@ notifications.get("/subscriptions", async (c) => {
 
 notifications.post("/subscriptions", async (c) => {
   await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "push_notifications");
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = registerSubscriptionSchema.safeParse(body);
+  const parsed = registerSubscriptionSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid push subscription", details: parsed.error.issues }, 400);
   }
@@ -415,13 +398,7 @@ notificationSubjects.get("/bookings/:bookingId/notification", async (c) =>
 );
 
 notificationSubjects.put("/bookings/:bookingId/notification", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = setSubscribedSchema.safeParse(body);
+  const parsed = setSubscribedSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid subscription", details: parsed.error.issues }, 400);
   }
@@ -440,13 +417,7 @@ notificationSubjects.put("/bookings/:bookingId/notification", async (c) => {
 });
 
 notificationSubjects.put("/trips/:tripId/notification", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = setSubscribedSchema.safeParse(body);
+  const parsed = setSubscribedSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid subscription", details: parsed.error.issues }, 400);
   }

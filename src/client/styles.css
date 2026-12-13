@@ -702,6 +702,21 @@ select.member-role option {
   font-size: var(--text-2xs);
   color: var(--color-text-muted);
 }
+.empty-state-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.empty-state-link {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.empty-state-link:hover {
+  text-decoration: underline;
+}
 .elev-sm {
   box-shadow: var(--shadow-sm);
 }
@@ -2185,6 +2200,10 @@ dialog.upgrade-modal::backdrop {
   display: none;
 }
 
+.mobile-settings-btn {
+  display: none;
+}
+
 @media (max-width: 760px) {
   html {
     scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
@@ -2196,8 +2215,37 @@ dialog.upgrade-modal::backdrop {
     display: none;
   }
   .top-bar {
+    gap: 8px;
     padding: 10px 16px;
     padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+  .mobile-settings-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-control-border);
+    background: var(--color-surface);
+    color: var(--color-neutral-300);
+    text-decoration: none;
+    flex: none;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 120ms var(--ease-out);
+  }
+  .mobile-settings-btn:hover,
+  .mobile-settings-btn[aria-current="page"] {
+    background: var(--color-surface-2);
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+  .mobile-settings-btn:active {
+    transform: scale(0.96);
   }
   .nav-user {
     min-width: 2rem;

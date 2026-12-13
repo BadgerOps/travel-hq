@@ -88,8 +88,29 @@ describe("Me — no profile", () => {
     renderMe(api);
     expect(await screen.findByText(/no profile yet/i)).toBeInTheDocument();
     expect(screen.getByText(/ask a household owner to add you/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Settings/i })).toBeNull();
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.queryByRole("button", { name: /save your profile/i })).toBeNull();
+  });
+
+  it("gives an owner without a profile owner-specific guidance and a link to /settings#members", async () => {
+    const api = makeApi({ me: vi.fn(async () => undefined) });
+    renderMe(api, "owner");
+    expect(await screen.findByText(/no profile yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Add yourself in Settings/i })).toHaveAttribute(
+      "href",
+      "/settings#members",
+    );
+    expect(screen.queryByText(/ask a household owner to add you/i)).toBeNull();
+  });
+
+  it("gives an admin without a profile a link to /settings#members", async () => {
+    const api = makeApi({ me: vi.fn(async () => undefined) });
+    renderMe(api, "admin");
+    expect(await screen.findByRole("link", { name: /Add yourself in Settings/i })).toHaveAttribute(
+      "href",
+      "/settings#members",
+    );
   });
 
   it("still offers notification settings, which are keyed by the account and not the person row", async () => {

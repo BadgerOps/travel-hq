@@ -45,6 +45,16 @@ const GUEST: HouseholdMember = {
   status: "guest",
 };
 
+const OWNER_NO_PROFILE: HouseholdMember = {
+  personId: null,
+  displayName: null,
+  email: "newowner@example.com",
+  userId: "u-new-owner",
+  role: "owner",
+  claimed: false,
+  status: "no_profile",
+};
+
 const ROSTER = [ONBOARDED, INVITED, UNCLAIMED, GUEST];
 
 function makeApi(members: HouseholdMember[] = ROSTER) {
@@ -100,6 +110,19 @@ describe("HouseholdMembers", () => {
     // there is, and it has to be shown or the row names nobody.
     expect(guest.getByText("weekend@example.com")).toBeInTheDocument();
     expect(guest.getByText(/single shared trip/)).toBeInTheDocument();
+  });
+
+  it("renders no_profile as No traveller profile alongside Owner instead of Trip guest", async () => {
+    renderMembers(makeApi([OWNER_NO_PROFILE]));
+    await screen.findByRole("list", { name: "Household roster" });
+
+    const row = rowFor("no_profile");
+    expect(row).toBeDefined();
+    expect(row.className).toContain("member-row--no_profile");
+    expect(within(row).getByText("No traveller profile")).toBeInTheDocument();
+    expect(within(row).getByText("Owner")).toBeInTheDocument();
+    expect(within(row).getByText(/belongs to the household/i)).toBeInTheDocument();
+    expect(within(row).queryByText("Trip guest")).not.toBeInTheDocument();
   });
 
   it("says out loud that inviting sends nothing", async () => {

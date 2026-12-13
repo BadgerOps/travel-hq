@@ -224,6 +224,20 @@ describe("Shell", () => {
     expect(within(nav).queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
   });
 
+  it("renders a dedicated mobile Settings top-bar link for owners and admins and hides it for viewers", () => {
+    const { unmount } = renderAt("/", { email: "badger@example.com", role: "owner" });
+    const banner = screen.getByRole("banner");
+    const mobileSettings = banner.querySelector("a.mobile-settings-btn");
+    expect(mobileSettings).not.toBeNull();
+    expect(mobileSettings).toHaveAttribute("href", "/settings");
+    expect(mobileSettings).toHaveAttribute("aria-label", "Settings");
+    unmount();
+
+    renderAt("/", { email: "guest@example.com", role: "viewer" });
+    const viewerBanner = screen.getByRole("banner");
+    expect(viewerBanner.querySelector("a.mobile-settings-btn")).toBeNull();
+  });
+
   it("shows the offline banner with last-synced time when offline and hides it online", () => {
     renderAt("/");
     expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();

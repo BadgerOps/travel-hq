@@ -6,7 +6,7 @@ import type { DocumentField, UpdatePersonInput } from "../repos/person.js";
 import { AuditRepo } from "../repos/audit.js";
 import { isValidCalendarDate } from "../time.js";
 import type { AppEnv } from "../index.js";
-import { isJsonAction } from "./request.js";
+import { isJsonAction, readJsonBody } from "./request.js";
 
 /**
  * Mirrors `assertCalendarDate` in repos/validation.ts, which is the actual
@@ -106,17 +106,7 @@ people.get("/me", currentPerson);
 people.post("/me", currentPerson);
 
 people.post("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    // A JSON.parse-level SyntaxError, not a repo error — mapError() doesn't
-    // recognize it, and its generic 500 fallback would be the wrong status
-    // for a client that simply sent malformed JSON. Handle it here, directly,
-    // without echoing the parser's own message.
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createPersonSchema.safeParse(body);
+  const parsed = createPersonSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid person", details: parsed.error.issues }, 400);
   }
@@ -127,13 +117,7 @@ people.post("/", async (c) => {
 });
 
 people.put("/:id", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updatePersonSchema.safeParse(body);
+  const parsed = updatePersonSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid person", details: parsed.error.issues }, 400);
   }

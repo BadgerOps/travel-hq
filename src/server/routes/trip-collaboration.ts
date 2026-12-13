@@ -5,7 +5,7 @@ import type { AppEnv } from "../index.js";
 import { COLLABORATOR_ROLES, CollaborativeTripRepo } from "../repos/collaborative-trip.js";
 import { BillingRepo } from "../repos/billing.js";
 import { appOrigin } from "../oidc/config.js";
-import { isJsonAction } from "./request.js";
+import { isJsonAction, readJsonBody } from "./request.js";
 
 /**
  * Cross-household trip collaboration (#96).
@@ -20,19 +20,6 @@ import { isJsonAction } from "./request.js";
  *   collaborating household owner  leave (DELETE its own household id)
  *   redeeming household owner      redeem a /trip-invite#<token> link
  */
-
-async function readJson(
-  c: Context<AppEnv>,
-): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
-  if (!isJsonAction(c.req.raw)) {
-    return { ok: false, res: c.json({ error: "This endpoint requires application/json" }, 415) };
-  }
-  try {
-    return { ok: true, body: await c.req.json() };
-  } catch {
-    return { ok: false, res: c.json({ error: "Invalid JSON body" }, 400) };
-  }
-}
 
 const inviteSchema = z.object({ role: z.enum(COLLABORATOR_ROLES) }).strict();
 const roleSchema = z.object({ role: z.enum(COLLABORATOR_ROLES) }).strict();
@@ -53,9 +40,10 @@ tripCollaborators.get("/:tripId/collaborators", async (c) =>
 );
 
 tripCollaborators.post("/:tripId/collaborator-invites", async (c) => {
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = inviteSchema.safeParse(parsed.body);
+  if (!isJsonAction(c.req.raw)) {
+    return c.json({ error: "This endpoint requires application/json" }, 415);
+  }
+  const input = inviteSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success) return c.json({ error: "Invalid invite", details: input.error.issues }, 400);
   await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(
     c.env,
@@ -76,9 +64,10 @@ tripCollaborators.delete("/:tripId/collaborator-invites/:inviteId", async (c) =>
 );
 
 tripCollaborators.put("/:tripId/collaborators/:householdId", async (c) => {
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = roleSchema.safeParse(parsed.body);
+  if (!isJsonAction(c.req.raw)) {
+    return c.json({ error: "This endpoint requires application/json" }, 415);
+  }
+  const input = roleSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success) return c.json({ error: "Invalid role", details: input.error.issues }, 400);
   return c.json(
     await repo(c).setRole(c.req.param("tripId"), c.req.param("householdId"), input.data.role),
@@ -94,17 +83,19 @@ tripCollaborators.delete("/:tripId/collaborators/:householdId", async (c) => {
 export const tripInvites = new Hono<AppEnv>();
 
 tripInvites.post("/preview", async (c) => {
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = tokenSchema.safeParse(parsed.body);
+  if (!isJsonAction(c.req.raw)) {
+    return c.json({ error: "This endpoint requires application/json" }, 415);
+  }
+  const input = tokenSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success) return c.json({ error: "This trip invite link is no longer valid" }, 404);
   return c.json(await repo(c).preview(input.data.token));
 });
 
 tripInvites.post("/redeem", async (c) => {
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = tokenSchema.safeParse(parsed.body);
+  if (!isJsonAction(c.req.raw)) {
+    return c.json({ error: "This endpoint requires application/json" }, 415);
+  }
+  const input = tokenSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success) return c.json({ error: "This trip invite link is no longer valid" }, 404);
   return c.json(await repo(c).redeem(input.data.token));
 });
