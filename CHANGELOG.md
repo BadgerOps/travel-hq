@@ -19,6 +19,9 @@ one this file records.
 
 ## Unreleased
 
+- Booking forms reflow into full-width fields on narrow screens instead of
+  clipping date/time controls. Small-screen dialog headers put the subtitle
+  below the title and keep the close button separate.
 ## 0.11.0 — 2026-12-13
 
 - **Route JSON body parsing is consolidated on `readJsonBody`.** Every route that read
