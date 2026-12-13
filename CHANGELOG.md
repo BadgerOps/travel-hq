@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-13
+
+- **Route JSON body parsing is consolidated on `readJsonBody`.** Every route that read
+  a request body now goes through `readJsonBody` in `routes/request.ts`, which turns a
+  parse failure into a `ValidationError` handled by `app.onError`, so malformed JSON
+  gets one consistent 400 and never exposes a raw `SyntaxError` message. Zod
+  `safeParse` failures are still handled in the route when it needs its own error label.
+
 - **Actionable empty states, mobile Settings button, and owner roster status.**
   Zero-data and 404 routes now provide direct recovery actions: Today links to
   `/settings#members`, `/trips`, and `/import` (and `/trips` when all trips are
