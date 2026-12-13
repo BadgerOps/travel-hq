@@ -911,6 +911,21 @@ select.member-role option {
     no-repeat bottom / 100% 1px;
 }
 
+.booking-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+}
+.booking-fields--datetime {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.booking-fields > * {
+  min-width: 0;
+}
+.booking-form .seg-opt {
+  min-height: 2.75rem;
+}
+
 /* — dialog — */
 dialog.dialog {
   width: min(440px, calc(100% - 2 * var(--space-4)));
@@ -981,6 +996,26 @@ dialog.dialog::backdrop {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
   font-size: var(--text-2xl);
+}
+@media (max-width: 40rem) {
+  .dialog-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .dialog-header > .dialog-title {
+    grid-area: 1 / 1;
+    overflow-wrap: anywhere;
+  }
+  .dialog-header > .text-muted {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+  .dialog-header > .btn {
+    grid-area: 1 / 2;
+    min-height: 2.75rem;
+  }
 }
 .dialog-body {
   font-size: var(--text-md);
