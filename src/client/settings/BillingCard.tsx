@@ -25,6 +25,22 @@ function formatPeriodDate(iso: string | null): string | null {
   }).format(parsed);
 }
 
+function readUpgradeParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get("upgrade") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function readBillingHash(): boolean {
+  try {
+    return window.location.hash === "#billing";
+  } catch {
+    return false;
+  }
+}
+
 function readCheckoutReturnParam(): "success" | "canceled" | null {
   try {
     const param = new URLSearchParams(window.location.search).get("billing");
@@ -56,6 +72,8 @@ export function BillingCard({
   const [returnBanner] = useState<"success" | "canceled" | null>(() =>
     useShared ? null : readCheckoutReturnParam(),
   );
+  const [localUpgradeRequested] = useState<boolean>(() => readUpgradeParam());
+  const [hashTargetsBilling] = useState<boolean>(() => readBillingHash());
 
   useEffect(() => {
     if (useShared) return;
@@ -75,17 +93,51 @@ export function BillingCard({
   }, [api, useShared]);
 
   const summary = useShared ? billingCtx.summary : localSummary;
-  const billingVisible = Boolean(summary?.billingEnforced);
+  const upgradeRequested =
+    (useShared ? billingCtx.upgradeRequested : false) || localUpgradeRequested;
+  const showEarlyAccessFallback =
+    Boolean(summary && !summary.billingEnforced) && (upgradeRequested || hashTargetsBilling);
+  const billingVisible = Boolean(summary?.billingEnforced) || showEarlyAccessFallback;
 
   useEffect(() => {
     if (!billingVisible) return;
-    if (window.location.hash === "#billing") {
+    if (window.location.hash === "#billing" || showEarlyAccessFallback) {
       sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
-  }, [billingVisible]);
+  }, [billingVisible, showEarlyAccessFallback]);
 
-  // Self-hosted or non-enforced deployments keep Settings clutter-free.
-  if (!summary || !summary.billingEnforced) return null;
+  // Self-hosted or non-enforced deployments keep Settings clutter-free on routine visits.
+  if (!summary || (!summary.billingEnforced && !showEarlyAccessFallback)) return null;
+
+  if (showEarlyAccessFallback) {
+    return (
+      <section
+        id="billing"
+        ref={sectionRef}
+        className="card settings-form billing-card"
+        aria-labelledby="billing-heading"
+        data-testid="billing-early-access-card"
+      >
+        <div className="billing-head">
+          <div>
+            <h2 id="billing-heading" className="heading-section" style={{ margin: 0 }}>
+              Plan &amp; Billing
+            </h2>
+            <p className="text-muted" style={{ margin: "4px 0 0" }}>
+              One subscription covers your whole household.
+            </p>
+          </div>
+          <span className="tag tag-ok">Family Pro · Early Access</span>
+        </div>
+
+        <p className="billing-banner billing-banner--ok" role="status">
+          <CheckCircle size={15} aria-hidden="true" />
+          All Family Pro features are already included for your household at no cost during early
+          access. No upgrade or payment is needed right now.
+        </p>
+      </section>
+    );
+  }
 
   const isPro = summary.plan === "pro";
   const periodDate = formatPeriodDate(summary.currentPeriodEnd);

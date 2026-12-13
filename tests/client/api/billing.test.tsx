@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BillingProvider } from "../../../src/client/api/billing.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
+import { BillingCard } from "../../../src/client/settings/BillingCard.js";
 import {
   UpgradePrompt,
   isFeatureLocked,
@@ -157,5 +158,31 @@ describe("BillingProvider return polling and ?upgrade=1 deep-linking", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
     });
+  });
+
+  it("preserves ?upgrade=1 intent for BillingCard early-access notice when billingEnforced is false", async () => {
+    window.history.replaceState(null, "", "/settings?upgrade=1#billing");
+    const api = {
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
+      billing: { get: vi.fn(async () => summaryFor("pro", { billingEnforced: false })) },
+    };
+
+    render(
+      <IdentityProvider api={api as never}>
+        <BillingProvider api={api as never}>
+          <BillingCard api={api as never} />
+        </BillingProvider>
+      </IdentityProvider>,
+    );
+
+    expect(await screen.findByTestId("billing-early-access-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-modal")).not.toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    expect(window.location.hash).toBe("#billing");
   });
 });
