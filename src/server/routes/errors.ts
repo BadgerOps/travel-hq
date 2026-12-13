@@ -20,10 +20,11 @@ export type MappedError = {
  * The one place that decides which HTTP status a thrown error becomes.
  * `createApp`'s `app.onError` funnels every route's thrown/rejected error
  * through this, so there is exactly one status-mapping decision in the
- * codebase rather than one inline per route. (JSON-parse and Zod-schema
- * failures are handled as early returns in the routes themselves, before a
- * repo is ever called — see routes/*.ts — because a body-parse SyntaxError
- * is not a domain error mapError() can honestly classify.)
+ * codebase rather than one inline per route. JSON body parsing goes through
+ * `readJsonBody` in `routes/request.ts`, which converts parse failures into
+ * `ValidationError` so they flow through `app.onError` without exposing raw
+ * `SyntaxError` messages; routes still handle `safeParse` Zod-schema failures
+ * inline when they need route-specific error labels.
  *
  * TenantScopeError intentionally gets a generic body: its `.message` is
  * written for logs/grep (see base.ts's `logScopeBug`), not for a client, and

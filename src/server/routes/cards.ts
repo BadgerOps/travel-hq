@@ -9,6 +9,7 @@ import {
 } from "../repos/card.js";
 import type { UpdateCardInput, UpdatePerkInput } from "../repos/card.js";
 import type { AppEnv } from "../index.js";
+import { readJsonBody } from "./request.js";
 
 const createCardSchema = z.object({
   name: z.string().min(1),
@@ -70,17 +71,7 @@ cards.get("/", async (c) =>
 );
 
 cards.post("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    // A JSON.parse-level SyntaxError, not a domain error -- mapError() does
-    // not recognize it and its generic fallback would answer 500 for what is
-    // plainly a malformed request. This early return is the ONE thing routes
-    // handle locally; everything else belongs to app.onError.
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createCardSchema.safeParse(body);
+  const parsed = createCardSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid card", details: parsed.error.issues }, 400);
   }
@@ -90,13 +81,7 @@ cards.post("/", async (c) => {
 });
 
 cards.put("/:cardId", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updateCardSchema.safeParse(body);
+  const parsed = updateCardSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid card", details: parsed.error.issues }, 400);
   }
@@ -116,13 +101,7 @@ cards.delete("/:cardId", async (c) => {
 });
 
 cards.post("/:cardId/perks", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createPerkSchema.safeParse(body);
+  const parsed = createPerkSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid perk", details: parsed.error.issues }, 400);
   }
@@ -140,13 +119,7 @@ cards.post("/:cardId/perks", async (c) => {
 });
 
 cards.put("/:cardId/perks/:perkId", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updatePerkSchema.safeParse(body);
+  const parsed = updatePerkSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid perk", details: parsed.error.issues }, 400);
   }
@@ -168,13 +141,7 @@ cards.delete("/:cardId/perks/:perkId", async (c) => {
 });
 
 cards.put("/:cardId/perks/:perkId/used", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = usedSchema.safeParse(body);
+  const parsed = usedSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) return c.json({ error: "Expected { used: boolean }" }, 400);
   // An unknown/cross-household id throws NotFoundError -> 404; a viewer
   // throws ForbiddenError -> 403; a multiplier perk throws ValidationError

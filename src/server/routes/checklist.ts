@@ -5,6 +5,7 @@ import type { HouseholdContext } from "../repos/base.js";
 import { isValidCalendarDate } from "../time.js";
 import type { AppEnv } from "../index.js";
 import { authorizeTrip, tripScopeOf } from "../trip-authorization.js";
+import { readJsonBody } from "./request.js";
 
 const createSchema = z
   .object({
@@ -75,18 +76,7 @@ checklist.get("/", async (c) => {
 });
 
 checklist.post("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    // A JSON.parse-level SyntaxError, not a domain error -- mapError() does
-    // not recognize it and its generic fallback would answer 500 for what is
-    // plainly a malformed request. Handled here, directly, without echoing
-    // the parser's own message. This early return is the ONE thing routes
-    // handle locally; everything else belongs to app.onError.
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createSchema.safeParse(body);
+  const parsed = createSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid checklist item", details: parsed.error.issues }, 400);
   }
@@ -108,13 +98,7 @@ checklist.post("/", async (c) => {
 });
 
 checklist.put("/:id", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updateSchema.safeParse(body);
+  const parsed = updateSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid checklist update", details: parsed.error.issues }, 400);
   }
@@ -131,13 +115,7 @@ checklist.delete("/:id", async (c) => {
 });
 
 checklist.put("/:id/done", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = doneSchema.safeParse(body);
+  const parsed = doneSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) return c.json({ error: "Expected { done: boolean }" }, 400);
   // An unknown/cross-household item id throws NotFoundError -> 404 via
   // app.onError; a viewer throws ForbiddenError -> 403.
