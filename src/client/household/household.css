@@ -39,6 +39,10 @@
 .member-row--unclaimed {
   border-left-color: var(--color-divider);
 }
+/* Household owner or admin who has not added a person row yet. */
+.member-row--no_profile {
+  border-left-color: var(--color-warn);
+}
 /* Reached the household through one shared trip. Second accent, because it is
    a different KIND of row rather than a further stage of the same one. */
 .member-row--guest {

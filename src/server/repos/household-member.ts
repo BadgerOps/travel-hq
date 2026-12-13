@@ -33,12 +33,15 @@ export type InvitableRole = (typeof INVITABLE_ROLES)[number];
  *    it is the difference between "I invited them" and "they are here".
  *  - `unclaimed` — a person row with no account behind it at all. A child, or
  *    anyone the household tracks but never invited. Nobody can sign in as them.
- *  - `guest` — an account with household access but no person row. This is
- *    what `TripAccessRepo.invite()` leaves behind: a household `viewer` who
- *    exists only to see one shared trip. Listed rather than hidden, because
+ *  - `no_profile` — a household owner or admin account with no person row yet.
+ *    They belong to the household (unlike a shared-trip `guest`), but still
+ *    need a person row before they can be added to trips or edit `/me`.
+ *  - `guest` — a `viewer` account with household access but no person row.
+ *    This is what `TripAccessRepo.invite()` leaves behind: a household `viewer`
+ *    who exists only to see one shared trip. Listed rather than hidden, because
  *    an owner reviewing who can reach the household needs to see them.
  */
-export type HouseholdMemberStatus = "onboarded" | "invited" | "unclaimed" | "guest";
+export type HouseholdMemberStatus = "onboarded" | "invited" | "unclaimed" | "no_profile" | "guest";
 
 export type HouseholdMember = {
   /** `person.id`, or null for a `guest` — an account with no person row. */
@@ -527,7 +530,15 @@ function toMember(person: PersonRow | undefined, account: AccountRow | undefined
     userId: account?.user_id ?? person?.user_id ?? null,
     role: account?.role ?? null,
     claimed,
-    status: !person ? "guest" : claimed ? "onboarded" : account ? "invited" : "unclaimed",
+    status: !person
+      ? account?.role === "viewer"
+        ? "guest"
+        : "no_profile"
+      : claimed
+        ? "onboarded"
+        : account
+          ? "invited"
+          : "unclaimed",
   };
 }
 

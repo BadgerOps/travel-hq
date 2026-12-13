@@ -4,6 +4,7 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { Home } from "../../../src/client/pages/Home.js";
 import { ApiError } from "../../../src/client/api/client.js";
+import { IdentityProvider } from "../../../src/client/api/identity.js";
 
 const TRIP_ACTIVE = {
   id: "t1",
@@ -163,6 +164,67 @@ describe("Home", () => {
   it("renders an empty state when there are no trips", async () => {
     renderHome([], [], "2026-07-20");
     expect(await screen.findByText(/No trips yet/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /New trip/i })).toHaveAttribute("href", "/trips");
+    expect(screen.getByRole("link", { name: /import a booking confirmation/i })).toHaveAttribute(
+      "href",
+      "/import",
+    );
+    // PEOPLE is non-empty in default fixture, so Add family in Settings is omitted.
+    expect(screen.queryByRole("link", { name: /Add family in Settings/i })).not.toBeInTheDocument();
+  });
+
+  it("links to /settings#members, /trips, and /import when a new household has no people or trips", async () => {
+    renderHome([], [], "2026-07-20", undefined, {
+      people: { list: vi.fn(async () => []), reveal: vi.fn() },
+    });
+    expect(await screen.findByText(/No trips yet/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Add family in Settings/i })).toHaveAttribute(
+      "href",
+      "/settings#members",
+    );
+    expect(screen.getByRole("link", { name: /New trip/i })).toHaveAttribute("href", "/trips");
+    expect(screen.getByRole("link", { name: /import a booking confirmation/i })).toHaveAttribute(
+      "href",
+      "/import",
+    );
+  });
+
+  it("links to /trips when every trip is cancelled", async () => {
+    renderHome([{ ...TRIP_FUTURE, status: "cancelled" as const }], [], "2026-07-20");
+    expect(await screen.findByText(/Every trip is cancelled/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Go to Trips/i })).toHaveAttribute("href", "/trips");
+  });
+
+  it("hides write actions and Settings/Import links from viewers on the empty Home state", async () => {
+    const api = {
+      me: vi.fn(async () => ({
+        userId: "u-viewer",
+        email: "viewer@example.com",
+        householdId: "hh-a",
+        role: "viewer" as const,
+      })),
+      trips: {
+        list: vi.fn(async () => []),
+        summaries: vi.fn(async () => ({ trips: [], bookingsByTrip: {} })),
+        bookings: vi.fn(async () => []),
+        itinerary: vi.fn(async () => []),
+        revealConfirmation: vi.fn(),
+      },
+      people: { list: vi.fn(async () => []), reveal: vi.fn() },
+      imports: { pending: vi.fn(async () => []), createTrip: vi.fn() },
+    };
+    const { hook } = memoryLocation({ path: "/" });
+    render(
+      <Router hook={hook}>
+        <IdentityProvider api={{ me: api.me } as never}>
+          <Home api={api as never} today="2026-07-20" />
+        </IdentityProvider>
+      </Router>,
+    );
+    expect(await screen.findByText(/No trips have been shared with you yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Settings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /New trip/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /import/i })).not.toBeInTheDocument();
   });
 
   it("renders the Today page heading", async () => {

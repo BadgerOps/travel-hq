@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus } from "@phosphor-icons/react";
+import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import type { BookingSummary, Person, Trip } from "../api/types.js";
 import { compareTrips } from "../lib/dates.js";
@@ -83,7 +84,7 @@ export function Trips({
           <p className="page-subline">Everything upcoming and past.</p>
         </div>
         <div className="page-actions">
-          {canWrite && (
+          {canWrite && ordered.length > 0 && (
             <button
               type="button"
               className="btn btn-primary"
@@ -132,20 +133,28 @@ export function Trips({
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
           <span className="card-title">No trips yet</span>
           <p className="card-body" style={{ margin: 0 }}>
-            Create one and add flights, lodging, and a car to it. Add the family in Settings first
-            if you have not — a trip with no travellers has no day view.
+            {canWrite
+              ? "Create one and add flights, lodging, and a car to it. Add the family in Settings first if you have not — a trip with no travellers has no day view."
+              : "No trips have been shared with you yet."}
           </p>
           {canWrite && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={offline}
-              aria-disabled={offline || undefined}
-              title={offline ? "Unavailable while offline" : undefined}
-              onClick={handleNewTrip}
-            >
-              <Plus size={14} /> New trip
-            </button>
+            <div className="empty-state-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={offline}
+                aria-disabled={offline || undefined}
+                title={offline ? "Unavailable while offline" : undefined}
+                onClick={handleNewTrip}
+              >
+                <Plus size={14} /> New trip
+              </button>
+              {people.length === 0 && (
+                <Link href="/settings#members" className="btn btn-secondary">
+                  Add family in Settings
+                </Link>
+              )}
+            </div>
           )}
         </div>
       )}

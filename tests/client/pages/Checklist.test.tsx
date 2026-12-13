@@ -123,10 +123,18 @@ describe("Checklist page", () => {
     expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
   });
 
-  it("offers a real call to action when there are no trips yet", async () => {
+  it("offers a real call to action linking to /trips when there are no trips yet", async () => {
     const api = makeApi({ trips: { list: vi.fn(async () => []) } });
     renderChecklist(api);
     expect(await screen.findByText(/create a trip/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Go to Trips/i })).toHaveAttribute("href", "/trips");
+  });
+
+  it("does not show write actions on empty Checklist for a viewer", async () => {
+    const api = makeApi({ trips: { list: vi.fn(async () => []) } });
+    renderChecklist(api, "viewer");
+    expect(await screen.findByText(/No trips have been shared with you yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Go to Trips/i })).not.toBeInTheDocument();
   });
 
   it("invites adding an item when there are trips but no checklist items", async () => {

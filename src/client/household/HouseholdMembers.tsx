@@ -45,6 +45,11 @@ const STATUS: Record<
     tone: "neutral",
     note: "A person the household tracks with no account behind them — a child, or someone who was never invited.",
   },
+  no_profile: {
+    label: "No traveller profile",
+    tone: "outline",
+    note: "This account belongs to the household, but has no traveller profile yet. Add them below so they can be included on trips and edit their own details.",
+  },
   guest: {
     label: "Trip guest",
     tone: "neutral",

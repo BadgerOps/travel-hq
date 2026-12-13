@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { Redirect, Route, Switch, useLocation } from "wouter";
+import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { CARDS_OPTIMIZER_ENABLED } from "./lib/features.js";
 import { usePageTitle } from "./lib/usePageTitle.js";
 import { TRIP_INVITE_PATH } from "./lib/trip-invite-token.js";
@@ -155,7 +155,17 @@ export function AppRoutes({ tripInviteToken = null }: { tripInviteToken?: string
           />
           <Route>
             <PageTitle title="Not found">
-              <h1 className="heading-page">Not found</h1>
+              <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
+                <h1 className="heading-page" style={{ margin: 0 }}>
+                  Not found
+                </h1>
+                <p className="card-body" style={{ margin: 0 }}>
+                  This page does not exist or may have moved.
+                </p>
+                <Link href="/" className="btn btn-primary">
+                  Back to Today
+                </Link>
+              </div>
             </PageTitle>
           </Route>
         </Switch>

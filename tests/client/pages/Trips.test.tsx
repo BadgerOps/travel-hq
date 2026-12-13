@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { Trips } from "../../../src/client/pages/Trips.js";
+import { markOffline, resetConnectivityForTests } from "../../../src/client/lib/connectivity.js";
 
 const TRIP = {
   id: "t1",
@@ -136,9 +137,29 @@ describe("Trips", () => {
     );
   });
 
-  it("offers an empty state rather than a blank page", async () => {
-    renderTrips(makeApi([]));
+  it("offers an empty state with a single New trip button and a Settings link when no people exist", async () => {
+    const api = makeApi([]);
+    api.people.list = vi.fn(async () => []);
+    renderTrips(api);
     expect(await screen.findByText(/no trips yet/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /new trip/i })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Add family in Settings/i })).toHaveAttribute(
+      "href",
+      "/settings#members",
+    );
+  });
+
+  it("keeps the empty-state New trip button disabled with offline tooltip when offline", async () => {
+    markOffline();
+    try {
+      renderTrips(makeApi([]));
+      expect(await screen.findByText(/no trips yet/i)).toBeInTheDocument();
+      const btn = screen.getByRole("button", { name: /new trip/i });
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveAttribute("title", "Unavailable while offline");
+    } finally {
+      resetConnectivityForTests(true, null);
+    }
   });
 
   it("reports a failed load rather than spinning forever", async () => {
