@@ -748,7 +748,13 @@ describe("401 bodies name the sign-in mechanism (for [8])", () => {
       signIn: "google",
       // Email + password + passkeys follow Google unless PASSWORD_SIGN_IN=off;
       // emailCode additionally requires outbound email configuration.
-      signInMethods: { google: true, password: true, emailCode: false, passkey: true },
+      signInMethods: {
+        google: true,
+        password: true,
+        emailCode: false,
+        passkey: true,
+        signupMode: "invite_only",
+      },
     });
     const access = await createApp({
       verify: async () => {
@@ -760,7 +766,13 @@ describe("401 bodies name the sign-in mechanism (for [8])", () => {
     expect(await access.json()).toEqual({
       error: "Unauthorized",
       signIn: "access",
-      signInMethods: { google: false, password: false, emailCode: false, passkey: false },
+      signInMethods: {
+        google: false,
+        password: false,
+        emailCode: false,
+        passkey: false,
+        signupMode: "invite_only",
+      },
     });
   });
 });

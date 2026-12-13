@@ -19,6 +19,19 @@ one this file records.
 
 ## Unreleased
 
+- **Invite-only signup & early-access billing alignment.** `signInMethods()`
+  (returned by `GET /auth/methods` and 401 auth responses) now includes
+  `signupMode` (`"invite_only"` or `"open"`). When `signupMode` is
+  `"invite_only"` and no invite token is present, `SignInScreen` hides the
+  self-serve Sign up header button and registration form and displays an
+  invite-only notice with a link to the interactive demo, while keeping full
+  registration enabled for invite links and open deployments. The HTTP 403
+  `invite_only` Google refusal page now includes links to the interactive demo
+  and contact guidance alongside account switching. Visiting
+  `/settings?upgrade=1#billing` while `BILLING_ENFORCED` is unset now renders
+  and scrolls to an early-access Family Pro status notice in `BillingCard`
+  instead of failing silently, while routine `/settings` visits stay hidden.
+
 ## 0.10.0 — 2026-12-12
 
 - **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed

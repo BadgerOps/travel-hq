@@ -733,6 +733,16 @@ describe("local sign-in hardening", () => {
       password: true,
       emailCode: true,
       passkey: true,
+      signupMode: "invite_only",
+    });
+    expect(
+      await (await app().request("/auth/methods", {}, bindings({ SIGNUP_MODE: "open" }))).json(),
+    ).toEqual({
+      google: true,
+      password: true,
+      emailCode: true,
+      passkey: true,
+      signupMode: "open",
     });
     const both = await app().request("/api/me", {}, bindings());
     expect(await both.json()).toMatchObject({
@@ -837,6 +847,7 @@ describe("/api/account sign-in methods", () => {
       password: true,
       emailCode: false,
       passkey: true,
+      signupMode: "invite_only",
     });
 
     const noSender = bindings({ EMAIL_FROM: undefined, INGEST_DOMAIN: undefined });
@@ -845,6 +856,7 @@ describe("/api/account sign-in methods", () => {
       password: true,
       emailCode: false,
       passkey: true,
+      signupMode: "invite_only",
     });
 
     const acctMethods = await app().request(
