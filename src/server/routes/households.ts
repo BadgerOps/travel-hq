@@ -12,6 +12,7 @@ import { SessionStore } from "../repos/session.js";
 import { appOrigin, isInstanceAdmin, signupMode } from "../oidc/config.js";
 import { sendInviteEmail } from "../email/invites.js";
 import { THEME_IDS } from "../../shared/themes.js";
+import { readJsonBody } from "./request.js";
 
 /**
  * Account-level API (#90, #91, #92): authenticated as a USER, before -- and
@@ -22,16 +23,6 @@ import { THEME_IDS } from "../../shared/themes.js";
  */
 
 export type HouseholdListEntry = HouseholdSummary & { active: boolean };
-
-async function readJson(
-  c: Context<AppEnv>,
-): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
-  try {
-    return { ok: true, body: await c.req.json() };
-  } catch {
-    return { ok: false, res: c.json({ error: "Invalid JSON body" }, 400) };
-  }
-}
 
 export function inviteLink(c: Context<AppEnv>, invite: CreatedInvite) {
   const { token, ...rest } = invite;
@@ -75,9 +66,7 @@ households.post("/", async (c) => {
   if (signupMode(c.env) !== "open" && !isInstanceAdmin(c.env, principal.email)) {
     throw new ForbiddenError("Creating a household requires an invite");
   }
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = createHouseholdSchema.safeParse(parsed.body);
+  const input = createHouseholdSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success)
     return c.json({ error: "Invalid household", details: input.error.issues }, 400);
   const created = await new AccountStore(c.get("db")).createHousehold(
@@ -108,9 +97,7 @@ const selectSchema = z.object({ householdId: z.string().min(1).max(100) }).stric
  */
 households.put("/active", async (c) => {
   const principal = c.get("principal");
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = selectSchema.safeParse(parsed.body);
+  const input = selectSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success)
     return c.json({ error: "Invalid selection", details: input.error.issues }, 400);
   const rows = await new AccountStore(c.get("db")).memberships(principal.userId);
@@ -144,9 +131,7 @@ const accountSchema = z
 /** The caller's own display name (#91) and UI theme -- theirs to edit, nobody else's. */
 account.patch("/", async (c) => {
   const principal = c.get("principal");
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = accountSchema.safeParse(parsed.body);
+  const input = accountSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success)
     return c.json({ error: "Invalid account update", details: input.error.issues }, 400);
   const store = new AccountStore(c.get("db"));
@@ -195,9 +180,7 @@ const adminInviteSchema = z
   .strict();
 
 admin.post("/invites", async (c) => {
-  const parsed = await readJson(c);
-  if (!parsed.ok) return parsed.res;
-  const input = adminInviteSchema.safeParse(parsed.body);
+  const input = adminInviteSchema.safeParse(await readJsonBody(c.req.raw));
   if (!input.success)
     return c.json({ error: "Invalid invitation", details: input.error.issues }, 400);
   const principal = c.get("principal");
