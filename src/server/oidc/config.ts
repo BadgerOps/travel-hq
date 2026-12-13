@@ -1,3 +1,5 @@
+import { resolveFromEmail } from "../email/invites.js";
+import type { OutboundEmailSender } from "../email/invites.js";
 import { normalizeEmail } from "./tokens.js";
 
 /**
@@ -15,6 +17,10 @@ export type AuthConfigEnv = {
   APP_ORIGIN?: string;
   /** Managed email ingest domain (e.g. thetravelhq.app) for auto-provisioning new households. */
   INGEST_DOMAIN?: string;
+  /** Native Cloudflare Email Service binding for transactional emails. */
+  EMAIL?: OutboundEmailSender;
+  /** Explicit sender address for transactional emails (falls back to invites@<INGEST_DOMAIN>). */
+  EMAIL_FROM?: string;
   /**
    * Local email + password sign-in. "on" or unset: available wherever
    * app-native sign-in is (GOOGLE_CLIENT_ID set); "on" also enables it on a
@@ -67,6 +73,11 @@ export function appSessionsEnabled(env: AuthConfigEnv): boolean {
   return googleEnabled(env) || passwordSignInEnabled(env);
 }
 
+/** True when outbound transactional email can actually be sent (binding + sender address). */
+export function outboundEmailConfigured(env: AuthConfigEnv): boolean {
+  return Boolean(env.EMAIL && resolveFromEmail(env));
+}
+
 export type SignInMethods = {
   google: boolean;
   password: boolean;
@@ -80,7 +91,7 @@ export function signInMethods(env: AuthConfigEnv): Required<SignInMethods> {
   return {
     google: googleEnabled(env),
     password,
-    emailCode: password,
+    emailCode: password && outboundEmailConfigured(env),
     passkey: sessions,
   };
 }

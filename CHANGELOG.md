@@ -19,6 +19,9 @@ one this file records.
 
 ## Unreleased
 
+- **Migrate modal dialogs to native HTML `<dialog>` with `showModal()` and connected-DOM focus restoration.** Replaced the custom backdrop and manual `FOCUSABLE` Tab-trap in `Dialog` and `UpgradeModal` with native `<dialog>` elements opened via `showModal()`, synchronizing Escape dismissal via the `cancel` event and backdrop clicks via an inner panel wrapper. Native top-layer modal containment fixes backward Shift+Tab escape, makes `<details><summary>` disclosures reachable by keyboard, marks background DOM inert for assistive technology, preserves trigger focus across `BookingDetailDialog` -> `BookingDialog` transitions, and falls back to `fallbackFocusTo` or `<main>` after destructive deletes.
+- **Gate email-code sign-in on outbound mail configuration and harden local auth error handling.**
+  `signInMethods` (`GET /auth/methods`) and `GET /api/account/sign-in-methods` now gate `emailCode` on `outboundEmailConfigured(env)` (`env.EMAIL` and a resolved sender address). `POST /auth/password/signup`, `POST /auth/password/signup/resend`, `POST /auth/password/forgot`, and `POST /auth/email/start` return HTTP `503` before account lookup when mail is unconfigured and await `sendAuthEmail()` delivery status instead of discarding failures in the background. On the client, `SignInScreen` surfaces `verifyPasskey()` errors during conditional passkey autofill in an inline recovery alert, preserves pasted 6-digit codes with surrounding spaces or hyphens (`maxLength={20}`), and prevents duplicate in-flight resend requests; `SignInMethodsCard` ignores `AbortError` when passkey registration is cancelled, renders `PUT /api/account/password` server errors inline inside `PasswordForm`, and requires inline confirmation before removing a password or passkey.
 - **Targeted invite admission fixes and cross-tab trip invite sign-in sync.**
   `POST /auth/password/signup`, `POST /auth/password/signup/resend`, and
   `POST /auth/email/start` now evaluate `checkNewAccountAdmission` before
@@ -31,7 +34,6 @@ one this file records.
   so an original `/trip-invite` tab reloads into its `sessionStorage` preview,
   preserves `next` on error recovery, and `TripInviteLanding` shows a signed-in
   recovery card when opened without a token in a new tab.
-
 - **Restrict booking source email artifacts to household writers.**
   `GET /api/bookings/:bookingId/artifact` now checks the caller's real
   household role (`householdRoleOf`) and rejects household viewers and

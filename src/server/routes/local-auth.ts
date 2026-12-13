@@ -12,6 +12,7 @@ import { SESSION_COOKIE, setCookie } from "../oidc/cookies.js";
 import {
   appOrigin,
   appSessionsEnabled,
+  outboundEmailConfigured,
   passwordSignInEnabled,
   signInMethods,
 } from "../oidc/config.js";
@@ -162,20 +163,35 @@ function invalid(c: Context<AppEnv>, error: z.ZodError) {
   return c.json({ error: "Invalid request", details: error.issues }, 400);
 }
 
+function emailUnavailable(c: Context<AppEnv>): Response {
+  return c.json(
+    {
+      error: "Email delivery is not configured on this Travel HQ. Try another sign-in method.",
+      code: "email_unavailable",
+    },
+    503,
+  );
+}
+
 /**
- * Runs `work` after the response when the runtime allows it, so how long a
- * request takes says nothing about whether an email was sent. Tests (no
- * execution context) simply await it.
+ * Awaits outbound auth email delivery and maps skipped/failed results to a
+ * neutral 503 recovery error so callers never advance to an inbox confirmation
+ * screen when no email was delivered.
  */
-async function inBackground(c: Context<AppEnv>, work: Promise<unknown>): Promise<void> {
-  let ctx: ExecutionContext | undefined;
-  try {
-    ctx = c.executionCtx as ExecutionContext;
-  } catch {
-    ctx = undefined;
-  }
-  if (ctx) ctx.waitUntil(work);
-  else await work;
+async function deliverAuthEmail(
+  c: Context<AppEnv>,
+  payload: AuthEmailPayload,
+): Promise<Response | null> {
+  const result = await sendAuthEmail(c.env, payload);
+  if (result.status === "sent") return null;
+  return c.json(
+    {
+      error:
+        "We couldn't send that email right now. Please try again in a moment, or use another sign-in method.",
+      code: "email_delivery_failed",
+    },
+    503,
+  );
 }
 
 async function startSession(
@@ -259,6 +275,7 @@ localAuthRoutes.get("/auth/methods", (c) => c.json(signInMethods(c.env)));
 localAuthRoutes.post("/auth/password/signup", async (c) => {
   const g = await guard(c);
   if (!g.ok) return g.res;
+  if (!outboundEmailConfigured(c.env)) return emailUnavailable(c);
   const input = signupSchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
@@ -305,13 +322,15 @@ localAuthRoutes.post("/auth/password/signup", async (c) => {
       appUrl: appUrl(c),
     };
   }
-  await inBackground(c, sendAuthEmail(c.env, payload));
+  const deliveryError = await deliverAuthEmail(c, payload);
+  if (deliveryError) return deliveryError;
   return c.json({ ok: true, email: address });
 });
 
 localAuthRoutes.post("/auth/password/signup/resend", async (c) => {
   const g = await guard(c);
   if (!g.ok) return g.res;
+  if (!outboundEmailConfigured(c.env)) return emailUnavailable(c);
   const input = emailOnlySchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
@@ -337,14 +356,12 @@ localAuthRoutes.post("/auth/password/signup/resend", async (c) => {
         inviteTokenHash: pending.inviteTokenHash,
       });
       if ("limited" in issued) return issued.limited;
-      await inBackground(
-        c,
-        sendAuthEmail(c.env, {
-          kind: refusalEmailKind(admission.reason),
-          to: address,
-          appUrl: appUrl(c),
-        }),
-      );
+      const deliveryError = await deliverAuthEmail(c, {
+        kind: refusalEmailKind(admission.reason),
+        to: address,
+        appUrl: appUrl(c),
+      });
+      if (deliveryError) return deliveryError;
       return c.json({ ok: true, email: address });
     }
   }
@@ -357,10 +374,13 @@ localAuthRoutes.post("/auth/password/signup/resend", async (c) => {
   });
   if ("limited" in issued) return issued.limited;
   const kind = existing ? "add_password_code" : "signup_code";
-  await inBackground(
-    c,
-    sendAuthEmail(c.env, { kind, to: address, code: issued.code, appUrl: appUrl(c) }),
-  );
+  const deliveryError = await deliverAuthEmail(c, {
+    kind,
+    to: address,
+    code: issued.code,
+    appUrl: appUrl(c),
+  });
+  if (deliveryError) return deliveryError;
   return c.json({ ok: true, email: address });
 });
 
@@ -478,6 +498,7 @@ localAuthRoutes.post("/auth/password/login", async (c) => {
 localAuthRoutes.post("/auth/password/forgot", async (c) => {
   const g = await guard(c);
   if (!g.ok) return g.res;
+  if (!outboundEmailConfigured(c.env)) return emailUnavailable(c);
   const input = emailOnlySchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
@@ -485,15 +506,13 @@ localAuthRoutes.post("/auth/password/forgot", async (c) => {
   if ("limited" in issued) return issued.limited;
   const existing = await new AccountStore(c.get("db")).credentialsByEmail(address);
   if (existing) {
-    await inBackground(
-      c,
-      sendAuthEmail(c.env, {
-        kind: "reset_code",
-        to: address,
-        code: issued.code,
-        appUrl: appUrl(c),
-      }),
-    );
+    const deliveryError = await deliverAuthEmail(c, {
+      kind: "reset_code",
+      to: address,
+      code: issued.code,
+      appUrl: appUrl(c),
+    });
+    if (deliveryError) return deliveryError;
   }
   return c.json({ ok: true, email: address });
 });
@@ -545,6 +564,7 @@ localAuthRoutes.post("/auth/password/reset", async (c) => {
 localAuthRoutes.post("/auth/email/start", async (c) => {
   const g = await guard(c);
   if (!g.ok) return g.res;
+  if (!outboundEmailConfigured(c.env)) return emailUnavailable(c);
   const input = emailStartSchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
@@ -581,7 +601,8 @@ localAuthRoutes.post("/auth/email/start", async (c) => {
     ? { kind: "signin_code", to: address, code: issued.code, magicUrl, appUrl: origin }
     : { kind: refusalEmailKind(admission.reason), to: address, appUrl: origin };
 
-  await inBackground(c, sendAuthEmail(c.env, payload));
+  const deliveryError = await deliverAuthEmail(c, payload);
+  if (deliveryError) return deliveryError;
   return c.json({ ok: true, email: address });
 });
 
