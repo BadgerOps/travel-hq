@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../src/client/api/client.js";
 import {
@@ -371,5 +371,154 @@ describe("SignInScreen", () => {
         value: origCreds,
       });
     }
+  });
+
+  it("hides email-code sign-in when emailCode is false and stays on form on 503 delivery error", async () => {
+    const { unmount } = render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: false }}
+        next="/"
+        api={{ auth: {} } as never}
+        navigate={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Email link & code" })).not.toBeInTheDocument();
+    unmount();
+
+    const startEmailCode = vi.fn(async () => {
+      throw new ApiError("x", 503, "We couldn't send that email right now.");
+    });
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true }}
+        next="/"
+        api={{ auth: { startEmailCode } } as never}
+        navigate={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn't send that email right now.",
+    );
+    expect(screen.queryByRole("heading", { name: "Check your inbox" })).not.toBeInTheDocument();
+  });
+
+  it("surfaces verifyPasskey errors during conditional passkey autofill and allows retry", async () => {
+    const origPkc = window.PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    const cred = {
+      id: "cred-1",
+      rawId: new Uint8Array([1, 2, 3]).buffer,
+      type: "public-key",
+      response: {
+        clientDataJSON: new Uint8Array([4, 5]).buffer,
+        authenticatorData: new Uint8Array([6, 7]).buffer,
+        signature: new Uint8Array([8, 9]).buffer,
+        userHandle: null,
+      },
+    };
+    const getMock = vi.fn(async () => cred);
+    Object.defineProperty(window, "PublicKeyCredential", {
+      configurable: true,
+      value: { isConditionalMediationAvailable: async () => true },
+    });
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: vi.fn(), get: getMock },
+    });
+
+    try {
+      const passkeyOptions = vi.fn(async () => ({
+        challengeId: "ch-expired",
+        options: { challenge: "QUFB", rpId: "trips.example.com", allowCredentials: [] },
+      }));
+      const verifyPasskey = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError("x", 400, "That passkey sign-in expired. Try again."))
+        .mockResolvedValueOnce({ ok: true as const, next: "/trips" });
+      const navigate = vi.fn();
+
+      render(
+        <SignInScreen
+          methods={{ google: true, password: true, passkey: true }}
+          next="/trips"
+          api={{ auth: { passkeyOptions, verifyPasskey } } as never}
+          navigate={navigate}
+        />,
+      );
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "That passkey sign-in expired. Try again.",
+      );
+      const retryBtn = screen.getByRole("button", { name: "Sign in with a passkey" });
+      expect(retryBtn).toBeEnabled();
+      await userEvent.click(retryBtn);
+      expect(navigate).toHaveBeenCalledWith("/trips");
+    } finally {
+      Object.defineProperty(window, "PublicKeyCredential", {
+        configurable: true,
+        value: origPkc,
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: origCreds,
+      });
+    }
+  });
+
+  it("preserves pasted 6-digit codes with surrounding spaces or hyphens and guards resend while in flight", async () => {
+    let resolveResend!: (v: { ok: true; email: string }) => void;
+    const startEmailCode = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, email: "jordan@example.com" })
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ ok: true; email: string }>((r) => {
+            resolveResend = r;
+          }),
+      );
+    const verifyEmailCode = vi.fn(async () => ({ ok: true as const, next: "/trips" }));
+    const navigate = vi.fn();
+
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true }}
+        next="/trips"
+        api={{ auth: { startEmailCode, verifyEmailCode } } as never}
+        navigate={navigate}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Email link & code" }));
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    await screen.findByRole("heading", { name: "Check your inbox" });
+
+    // Resend guard disables the control while in flight and blocks duplicate requests.
+    const resendBtn = screen.getByRole("button", { name: "Resend link & code" });
+    await userEvent.click(resendBtn);
+    expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Sending…" }));
+    expect(startEmailCode).toHaveBeenCalledTimes(2);
+    resolveResend({ ok: true, email: "jordan@example.com" });
+    expect(await screen.findByRole("status")).toHaveTextContent("We sent a fresh link and code");
+
+    // Pasting spaced and hyphenated codes preserves all 6 digits without truncation.
+    const codeInput = screen.getByLabelText("Sign-in code") as HTMLInputElement;
+    expect(codeInput.maxLength).toBe(20);
+    fireEvent.paste(codeInput, { clipboardData: { getData: () => " 418 207 " } });
+    expect(codeInput.value).toBe("418 207");
+    fireEvent.paste(codeInput, { clipboardData: { getData: () => "418-207 " } });
+    expect(codeInput.value).toBe("418-207");
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with code" }));
+    expect(verifyEmailCode).toHaveBeenCalledWith({
+      email: "jordan@example.com",
+      code: "418-207",
+      next: "/trips",
+    });
+    expect(navigate).toHaveBeenCalledWith("/trips");
   });
 });

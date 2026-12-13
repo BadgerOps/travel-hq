@@ -746,8 +746,9 @@ describe("401 bodies name the sign-in mechanism (for [8])", () => {
     expect(await google.json()).toEqual({
       error: "Unauthorized",
       signIn: "google",
-      // Email + password + passkeys follow Google unless PASSWORD_SIGN_IN=off.
-      signInMethods: { google: true, password: true, emailCode: true, passkey: true },
+      // Email + password + passkeys follow Google unless PASSWORD_SIGN_IN=off;
+      // emailCode additionally requires outbound email configuration.
+      signInMethods: { google: true, password: true, emailCode: false, passkey: true },
     });
     const access = await createApp({
       verify: async () => {

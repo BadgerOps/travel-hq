@@ -48,10 +48,12 @@ function sessionMethodPhrase(
 export function SignInMethodsCard({ api }: { api: AccountApi }) {
   const [info, setInfo] = useState<SignInMethodsInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const browserSupportsPasskeys = supportsPasskeys();
@@ -77,9 +79,30 @@ export function SignInMethodsCard({ api }: { api: AccountApi }) {
       setNotice(done);
       await refresh();
     } catch (err) {
-      const passkeyFriendly = passkeyErrorMessage(err);
-      if (passkeyFriendly) setError(passkeyFriendly);
-      else setError(err instanceof ApiError && err.detail ? err.detail : errorMessage(err));
+      if (err instanceof DOMException && err.name === "AbortError") {
+        // User dismissed the passkey prompt silently.
+      } else {
+        const passkeyFriendly = passkeyErrorMessage(err);
+        if (passkeyFriendly) setError(passkeyFriendly);
+        else setError(err instanceof ApiError && err.detail ? err.detail : errorMessage(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePassword(input: { currentPassword?: string; newPassword: string }) {
+    setBusy(true);
+    setError(null);
+    setPasswordError(null);
+    setNotice(null);
+    try {
+      await api.account.setPassword(input);
+      setEditing(false);
+      setNotice("Password saved. Other devices were signed out.");
+      await refresh();
+    } catch (err) {
+      setPasswordError(err instanceof ApiError && err.detail ? err.detail : errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -209,26 +232,53 @@ export function SignInMethodsCard({ api }: { api: AccountApi }) {
                   className={
                     info.password.set ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"
                   }
-                  onClick={() => setEditing(true)}
+                  onClick={() => {
+                    setConfirmRemove(null);
+                    setPasswordError(null);
+                    setEditing(true);
+                  }}
                 >
                   {info.password.set ? "Change password" : "Set a password"}
                 </button>
               )}
-              {info.password.set && canRemovePassword && !editing && (
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(
-                      () => api.account.removePassword(),
-                      "Password removed. You can still sign in with your other linked methods.",
-                    )
-                  }
-                >
-                  Remove
-                </button>
-              )}
+              {info.password.set &&
+                canRemovePassword &&
+                !editing &&
+                (confirmRemove === "password" ? (
+                  <div className="method-actions">
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmRemove(null);
+                        void run(
+                          () => api.account.removePassword(),
+                          "Password removed. You can still sign in with your other linked methods.",
+                        );
+                      }}
+                    >
+                      Confirm remove
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => setConfirmRemove(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={busy}
+                    onClick={() => setConfirmRemove("password")}
+                  >
+                    Remove
+                  </button>
+                ))}
             </li>
           )}
         </ul>
@@ -283,31 +333,56 @@ export function SignInMethodsCard({ api }: { api: AccountApi }) {
                       </span>
                     </div>
                     <div className="method-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={busy}
-                        onClick={() => {
-                          setRenamingId(p.id);
-                          setRenameDraft(p.name);
-                        }}
-                      >
-                        <PencilSimple size={13} aria-hidden="true" /> Rename
-                      </button>
-                      {canRemovePasskey && (
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(
-                              () => api.account.removePasskey(p.id),
-                              `Removed passkey "${p.name}".`,
-                            )
-                          }
-                        >
-                          Remove
-                        </button>
+                      {confirmRemove === `passkey:${p.id}` ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setConfirmRemove(null);
+                              void run(
+                                () => api.account.removePasskey(p.id),
+                                `Removed passkey "${p.name}".`,
+                              );
+                            }}
+                          >
+                            Confirm remove
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={busy}
+                            onClick={() => setConfirmRemove(null)}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setConfirmRemove(null);
+                              setRenamingId(p.id);
+                              setRenameDraft(p.name);
+                            }}
+                          >
+                            <PencilSimple size={13} aria-hidden="true" /> Rename
+                          </button>
+                          {canRemovePasskey && (
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              disabled={busy}
+                              onClick={() => setConfirmRemove(`passkey:${p.id}`)}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </>
@@ -322,13 +397,12 @@ export function SignInMethodsCard({ api }: { api: AccountApi }) {
         <PasswordForm
           hasPassword={info.password.set}
           busy={busy}
-          onCancel={() => setEditing(false)}
-          onSubmit={(input) =>
-            run(async () => {
-              await api.account.setPassword(input);
-              setEditing(false);
-            }, "Password saved. Other devices were signed out.")
-          }
+          serverError={passwordError}
+          onCancel={() => {
+            setPasswordError(null);
+            setEditing(false);
+          }}
+          onSubmit={(input) => void savePassword(input)}
         />
       )}
 
@@ -385,17 +459,20 @@ export function SignInMethodsCard({ api }: { api: AccountApi }) {
 function PasswordForm({
   hasPassword,
   busy,
+  serverError,
   onCancel,
   onSubmit,
 }: {
   hasPassword: boolean;
   busy: boolean;
+  serverError: string | null;
   onCancel: () => void;
   onSubmit: (input: { currentPassword?: string; newPassword: string }) => void;
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const alertMessage = problem ?? serverError;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -436,9 +513,9 @@ function PasswordForm({
         At least {MIN_PASSWORD_CHARS} characters, and not in a known password breach. Saving signs
         out your other devices.
       </p>
-      {problem && (
+      {alertMessage && (
         <p className="warning" role="alert" style={{ margin: 0 }}>
-          {problem}
+          {alertMessage}
         </p>
       )}
       <div className="method-actions">

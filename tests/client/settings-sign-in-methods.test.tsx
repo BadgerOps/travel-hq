@@ -94,7 +94,8 @@ describe("SignInMethodsCard", () => {
       currentPassword: "old password here",
       newPassword: "a long enough passphrase",
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    const form = screen.getByLabelText("Current password").closest("form")!;
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
       "Your current password is incorrect.",
     );
   });
@@ -192,6 +193,12 @@ describe("SignInMethodsCard", () => {
       expect(api.account.renamePasskey).toHaveBeenCalledWith("pk-1", "iPhone Face ID");
 
       await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(api.account.removePasskey).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(api.account.removePasskey).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
       expect(api.account.removePasskey).toHaveBeenCalledWith("pk-1");
     } finally {
       Object.defineProperty(window, "PublicKeyCredential", {
@@ -203,5 +210,63 @@ describe("SignInMethodsCard", () => {
         value: origCreds,
       });
     }
+  });
+
+  it("ignores AbortError when passkey registration is cancelled", async () => {
+    const origPkc = window.PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    Object.defineProperty(window, "PublicKeyCredential", {
+      configurable: true,
+      value: {},
+    });
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: {
+        create: vi.fn(async () => {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }),
+        get: vi.fn(),
+      },
+    });
+
+    try {
+      const api = makeApi(
+        info({
+          passkeys: { available: true, items: [] },
+        }),
+      );
+      render(<SignInMethodsCard api={api as never} />);
+      const addBtn = await screen.findByRole("button", { name: "Add a passkey" });
+      await userEvent.click(addBtn);
+      expect(addBtn).toBeEnabled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "PublicKeyCredential", {
+        configurable: true,
+        value: origPkc,
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: origCreds,
+      });
+    }
+  });
+
+  it("requires confirmation before removing a password", async () => {
+    const api = makeApi(
+      info({
+        google: { available: true, linked: true },
+        password: { available: true, set: true, updatedAt: "2026-12-01T00:00:00.000Z" },
+      }),
+    );
+    render(<SignInMethodsCard api={api as never} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(api.account.removePassword).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.account.removePassword).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+    expect(api.account.removePassword).toHaveBeenCalledTimes(1);
   });
 });

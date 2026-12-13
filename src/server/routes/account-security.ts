@@ -10,6 +10,7 @@ import {
   appOrigin,
   appSessionsEnabled,
   googleEnabled,
+  outboundEmailConfigured,
   passwordSignInEnabled,
 } from "../oidc/config.js";
 import { base64url } from "../oidc/tokens.js";
@@ -112,7 +113,7 @@ accountSecurity.get("/sign-in-methods", async (c) => {
       set: creds?.passwordHash != null,
       updatedAt: creds?.passwordUpdatedAt ?? null,
     },
-    emailCode: { available: passwordOn },
+    emailCode: { available: passwordOn && outboundEmailConfigured(c.env) },
     passkeys: { available: appSessionsEnabled(c.env), items: passkeys },
     sessions: sessions.map((s) => ({ ...s, current: s.id === principal.sessionId })),
   });
