@@ -485,7 +485,183 @@ describe("architecture", () => {
     expect(version).toMatch(/^\d+\.\d+\.\d+/);
     expect(newestReleaseInChangelog(changelog)).toBe(version);
   });
+
+  /**
+   * Server tests run under @cloudflare/vitest-plugin against wrangler.test.toml
+   * rather than wrangler.toml so CI stays secret-free (no remote Workers AI
+   * proxy or send_email binding). Keep the two configs in sync on runtime
+   * settings and locally emulatable bindings (D1, R2) so tests exercise the
+   * same runtime date, compatibility flags, and storage bindings as production.
+   */
+  it("keeps wrangler.test.toml in parity with top-level wrangler.toml", () => {
+    const prod = parseWranglerTopLevel(readFileSync(join(REPO_ROOT, "wrangler.toml"), "utf8"));
+    const test = parseWranglerTopLevel(readFileSync(join(REPO_ROOT, "wrangler.test.toml"), "utf8"));
+
+    expect(prod.compatibilityDate, "wrangler.toml top-level compatibility_date").toMatch(
+      /^\d{4}-\d{2}-\d{2}$/,
+    );
+    expect(test.compatibilityDate, "wrangler.test.toml compatibility_date").toBe(
+      prod.compatibilityDate,
+    );
+    expect([...test.compatibilityFlags].sort(), "wrangler.test.toml compatibility_flags").toEqual(
+      [...prod.compatibilityFlags].sort(),
+    );
+
+    expect(prod.d1Bindings.length, "wrangler.toml top-level D1 bindings").toBeGreaterThan(0);
+    expect([...test.d1Bindings].sort(), "wrangler.test.toml D1 bindings").toEqual(
+      [...prod.d1Bindings].sort(),
+    );
+
+    expect(prod.r2Bindings.length, "wrangler.toml top-level R2 bindings").toBeGreaterThan(0);
+    expect([...test.r2Bindings].sort(), "wrangler.test.toml R2 bindings").toEqual(
+      [...prod.r2Bindings].sort(),
+    );
+
+    expect(test.hasRemoteSection("ai"), "wrangler.test.toml must not declare [ai]").toBe(false);
+    expect(
+      test.hasRemoteSection("send_email"),
+      "wrangler.test.toml must not declare send_email",
+    ).toBe(false);
+  });
 });
+
+interface WranglerTopLevelConfig {
+  compatibilityDate: string | null;
+  compatibilityFlags: string[];
+  d1Bindings: string[];
+  r2Bindings: string[];
+  hasRemoteSection: (name: string) => boolean;
+}
+
+function stripTomlComment(line: string): string {
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote === '"') {
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
+      if (ch === '"') quote = null;
+    } else if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "#") {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function parseTomlString(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    return JSON.parse(trimmed) as string;
+  }
+  if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
+    return trimmed.slice(1, -1);
+  }
+  return null;
+}
+
+function parseTomlStringArray(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) {
+    throw new Error(`Expected TOML array, got: ${raw}`);
+  }
+  const inner = trimmed.slice(1, -1).trim();
+  if (inner === "") return [];
+  return inner
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map((part) => {
+      const value = parseTomlString(part);
+      if (value === null) throw new Error(`Expected TOML string array item, got: ${part}`);
+      return value;
+    });
+}
+
+/**
+ * Minimal section-aware TOML reader for wrangler*.toml parity checks. Reads
+ * only top-level keys (`compatibility_date`, `compatibility_flags`) and
+ * top-level `[[d1_databases]]` / `[[r2_buckets]]` entries so `[env.testing]`
+ * and `[env.production]` blocks never pollute top-level comparisons, while
+ * recording all table and top-level key names so remote-only bindings (`[ai]`,
+ * `send_email`) are detected anywhere in `wrangler.test.toml`.
+ */
+function parseWranglerTopLevel(toml: string): WranglerTopLevelConfig {
+  let compatibilityDate: string | null = null;
+  let compatibilityFlags: string[] = [];
+  const d1Bindings: string[] = [];
+  const r2Bindings: string[] = [];
+  const tables = new Set<string>();
+  const topLevelKeys = new Set<string>();
+
+  let sectionKind: "root" | "table" | "array" = "root";
+  let sectionName = "";
+
+  const lines = toml.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    let line = stripTomlComment(lines[i] ?? "").trim();
+    if (line === "") continue;
+
+    const arrayHeader = /^\[\[([^\]]+)\]\]$/.exec(line);
+    if (arrayHeader) {
+      sectionKind = "array";
+      sectionName = arrayHeader[1]!.trim();
+      tables.add(sectionName);
+      continue;
+    }
+
+    const tableHeader = /^\[([^\]]+)\]$/.exec(line);
+    if (tableHeader) {
+      sectionKind = "table";
+      sectionName = tableHeader[1]!.trim();
+      tables.add(sectionName);
+      continue;
+    }
+
+    const kv = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);
+    if (!kv) continue;
+
+    const key = kv[1]!;
+    let value = kv[2]!.trim();
+    if (value.startsWith("[") && !value.endsWith("]")) {
+      while (i + 1 < lines.length && !value.endsWith("]")) {
+        i++;
+        const next = stripTomlComment(lines[i] ?? "").trim();
+        if (next !== "") value += ` ${next}`;
+      }
+    }
+
+    if (sectionKind === "root") {
+      topLevelKeys.add(key);
+      if (key === "compatibility_date") {
+        compatibilityDate = parseTomlString(value);
+      } else if (key === "compatibility_flags") {
+        compatibilityFlags = parseTomlStringArray(value);
+      }
+    } else if (sectionKind === "array" && sectionName === "d1_databases" && key === "binding") {
+      const binding = parseTomlString(value);
+      if (binding) d1Bindings.push(binding);
+    } else if (sectionKind === "array" && sectionName === "r2_buckets" && key === "binding") {
+      const binding = parseTomlString(value);
+      if (binding) r2Bindings.push(binding);
+    }
+  }
+
+  return {
+    compatibilityDate,
+    compatibilityFlags,
+    d1Bindings,
+    r2Bindings,
+    hasRemoteSection: (name: string) =>
+      topLevelKeys.has(name) ||
+      [...tables].some((table) => table === name || table.endsWith(`.${name}`)),
+  };
+}
 
 /**
  * The first `##` heading that names a version, reading top-down. Deliberately

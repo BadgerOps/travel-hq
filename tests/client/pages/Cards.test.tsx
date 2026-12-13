@@ -214,6 +214,11 @@ describe("Cards page", () => {
     await vi.waitFor(() => {
       expect(screen.queryByText("Sapphire Reserve")).not.toBeInTheDocument();
     });
-    expect(screen.queryByTestId("dialog-backdrop")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // The row's Delete button that opened the dialog is gone, so focus falls
+    // back to the page's Add card action rather than <main> or <body>.
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /add card/i }));
+    });
   });
 });

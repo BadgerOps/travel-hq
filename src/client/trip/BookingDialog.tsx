@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { AirplaneTakeoff, Bed, Car, Suitcase, Ticket } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type {
@@ -236,8 +237,8 @@ export function BookingDialog({
   collaborative?: boolean;
   householdName?: string;
   cardsEnabled?: boolean;
-  restoreFocusTo?: React.RefObject<HTMLElement | null>;
-  fallbackFocusTo?: React.RefObject<HTMLElement | null>;
+  restoreFocusTo?: RefObject<HTMLElement | null>;
+  fallbackFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const editing = booking !== undefined;
   const [sharing, setSharing] = useState<Sharing>({

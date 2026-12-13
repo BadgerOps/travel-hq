@@ -19,7 +19,8 @@ one this file records.
 
 ## Unreleased
 
-- **Harden modal dialog focus trap, portal background isolation, and focus restoration (WCAG 2.2 SC 2.1.1, SC 2.4.3, SC 4.1.2).** `Dialog` and `UpgradeModal` now render into `document.body` via React portals and apply reference-counted `inert` and `aria-hidden="true"` to `#root` until the final open modal closes. Updated the focus-trap selector to include native `<details > summary:first-of-type>` disclosures and `[contenteditable]` controls while filtering out disabled, `hidden`, `inert`, and closed-`<details>` descendants; fixed initial `Shift+Tab` and `Tab` handling from the dialog panel and empty panels; and hardened unmount focus restoration to fall back to `fallbackFocusTo` or `<main>` when a trigger is detached or disabled. `BookingDetailDialog` now forwards the original trigger reference into `BookingDialog` across edit swaps, and `Cards` delete dialogs pass a surviving fallback focus target.
+- **Dialogs never hand focus back to a dead control, and Cards delete dialogs land focus somewhere useful.** `restoreDialogFocus` now skips a trigger (or `fallbackFocusTo` target) that is disconnected, disabled, `hidden` or inside an `inert` subtree, instead of only checking `isConnected`, before falling back to `<main>`. The Cards page's delete-card and delete-perk dialogs pass the **Add card** button as `fallbackFocusTo`, so after a delete removes the row whose button opened the dialog, keyboard focus returns to the page's primary action rather than `<main>`.
+- **Migrate modal dialogs to native HTML `<dialog>` with `showModal()` and connected-DOM focus restoration.** Replaced the custom backdrop and manual `FOCUSABLE` Tab-trap in `Dialog` and `UpgradeModal` with native `<dialog>` elements opened via `showModal()`, synchronizing Escape dismissal via the `cancel` event and backdrop clicks via an inner panel wrapper. Native top-layer modal containment fixes backward Shift+Tab escape, makes `<details><summary>` disclosures reachable by keyboard, marks background DOM inert for assistive technology, preserves trigger focus across `BookingDetailDialog` -> `BookingDialog` transitions, and falls back to `fallbackFocusTo` or `<main>` after destructive deletes.
 - **Targeted invite admission fixes and cross-tab trip invite sign-in sync.**
   `POST /auth/password/signup`, `POST /auth/password/signup/resend`, and
   `POST /auth/email/start` now evaluate `checkNewAccountAdmission` before
@@ -32,7 +33,6 @@ one this file records.
   so an original `/trip-invite` tab reloads into its `sessionStorage` preview,
   preserves `next` on error recovery, and `TripInviteLanding` shows a signed-in
   recovery card when opened without a token in a new tab.
-
 - **Restrict booking source email artifacts to household writers.**
   `GET /api/bookings/:bookingId/artifact` now checks the caller's real
   household role (`householdRoleOf`) and rejects household viewers and

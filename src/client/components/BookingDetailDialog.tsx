@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { RefObject } from "react";
 import { BellRinging, BellSlash, Clock, MapPin, PencilSimple, Trash } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
@@ -76,21 +76,18 @@ export function BookingDetailDialog({
   restoreFocusTo?: RefObject<HTMLElement | null>;
   fallbackFocusTo?: RefObject<HTMLElement | null>;
 }) {
-  // Capture the opening trigger once on initial mount before child Dialog's
-  // effect moves focus onto the panel, so swapping into BookingDialog preserves
-  // the original page trigger instead of the unmounting Edit button.
+  // Capture the trigger element during initial render (before Dialog's mount
+  // effect calls showModal()) so swapping to BookingDialog preserves the
+  // original connected trigger instead of capturing the unmounting Edit button.
   const [capturedTrigger] = useState<HTMLElement | null>(() => {
-    if (restoreFocusTo?.current) return restoreFocusTo.current;
-    if (
-      typeof document !== "undefined" &&
-      document.activeElement instanceof HTMLElement &&
-      document.activeElement !== document.body
-    ) {
-      return document.activeElement;
-    }
-    return null;
+    if (typeof document === "undefined") return null;
+    const active = document.activeElement;
+    return active instanceof HTMLElement && active !== document.body ? active : null;
   });
-  const capturedTriggerRef = useRef<HTMLElement | null>(capturedTrigger);
+  const capturedTriggerRef = useMemo<RefObject<HTMLElement | null>>(
+    () => ({ current: capturedTrigger }),
+    [capturedTrigger],
+  );
   const effectiveRestoreFocusTo = restoreFocusTo ?? capturedTriggerRef;
   const [artifact, setArtifact] = useState<BookingSourceArtifact | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);

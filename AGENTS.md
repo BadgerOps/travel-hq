@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for coding agents and contributors working in `BadgerOps/travel-hq`.
+Instructions for coding agents and contributors working in `TravelHQ/travel-hq`.
 
 ## Stack and layout
 
@@ -16,7 +16,8 @@ Instructions for coding agents and contributors working in `BadgerOps/travel-hq`
 
 - All raw SQL (`db.prepare(...)` / `db.exec(...)`) is confined to `src/server/repos/` and `src/server/auth.ts`. Never query D1 directly from routes or other modules.
 - All R2 bucket member access is confined to `src/server/storage/`. Use `TenantBlobStore` instead of accessing `R2Bucket` directly.
-- `tests/server/architecture.test.ts` enforces these tenancy, storage, auth, and release-version invariants. Never weaken or bypass it.
+- `wrangler.test.toml` must stay in parity with top-level `wrangler.toml` (`compatibility_date`, `compatibility_flags`, and locally emulated D1/R2 bindings) while excluding remote-only `[ai]` and `send_email`.
+- `tests/server/architecture.test.ts` enforces these tenancy, storage, auth, Wrangler config parity, and release-version invariants. Never weaken or bypass it.
 - Keep `package.json` `version` in sync with the newest release heading in `CHANGELOG.md`. Put unreleased changes under `## Unreleased`.
 
 ## Local verification commands
@@ -24,6 +25,7 @@ Instructions for coding agents and contributors working in `BadgerOps/travel-hq`
 Run the exact same checks as `.github/workflows/ci.yml` before opening or updating a pull request:
 
 ```bash
+npm run check:secrets:ci                    # Scans origin/master...HEAD and tracked paths (matches CI)
 npm run lint                                # Biome lint (recommended + React 19 hooks)
 npm run format:check                        # Biome formatting check (CI strict gate)
 npm run check                               # Combined Biome lint + format check
@@ -50,7 +52,7 @@ Running `npm install` automatically configures local Husky hooks via the `prepar
 
 - **`.husky/pre-commit`**:
   1. Runs `npm run check:secrets` against staged changes.
-  2. Runs `npx --no-install lint-staged`, which runs `npm run typecheck` and `npx vitest run -c vitest.arch.config.ts` whenever staged files include TypeScript source or test files (`*.{ts,tsx,mts,cts}`).
+  2. Runs `npx --no-install lint-staged`, which runs `npm run typecheck` and `npx vitest run -c vitest.arch.config.ts` whenever staged files include TypeScript source or test files (`*.{ts,tsx,mts,cts}`), and runs `npx vitest run -c vitest.arch.config.ts` whenever staged files include Wrangler configs (`wrangler*.toml`).
 - **`.husky/pre-push`**:
   1. Runs `npm run typecheck`, `npm run test:all`, and `npm run build`.
 
@@ -58,7 +60,7 @@ Running `npm install` automatically configures local Husky hooks via the `prepar
 
 ## Secret hygiene (public repository)
 
-`BadgerOps/travel-hq` is a **public** repository (see `docs/cloudflare-github-setup.md`). Never commit:
+`TravelHQ/travel-hq` is a **public** repository (see `docs/cloudflare-github-setup.md`). Never commit:
 
 - Local secret files (`.dev.vars`, `.dev-secrets/`)
 - Private key blocks
