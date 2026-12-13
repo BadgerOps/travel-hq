@@ -825,4 +825,75 @@ describe("/api/account sign-in methods", () => {
         .status,
     ).toBe(401);
   });
+
+  it("gates emailCode on outbound email config and returns 503 before account lookup when unconfigured", async () => {
+    await seedOwnedHousehold();
+    await seedPasswordUser("u-1", "jordan@example.com");
+    const session = await signedIn();
+
+    const noMail = bindings({ EMAIL: undefined });
+    expect(await (await app().request("/auth/methods", {}, noMail)).json()).toEqual({
+      google: true,
+      password: true,
+      emailCode: false,
+      passkey: true,
+    });
+
+    const noSender = bindings({ EMAIL_FROM: undefined, INGEST_DOMAIN: undefined });
+    expect(await (await app().request("/auth/methods", {}, noSender)).json()).toEqual({
+      google: true,
+      password: true,
+      emailCode: false,
+      passkey: true,
+    });
+
+    const acctMethods = await app().request(
+      "/api/account/sign-in-methods",
+      { headers: { cookie: `__Host-thq_session=${session}` } },
+      noMail,
+    );
+    expect(acctMethods.status).toBe(200);
+    expect(await acctMethods.json()).toMatchObject({ emailCode: { available: false } });
+
+    for (const [path, body] of [
+      ["/auth/password/signup", { email: "jordan@example.com", password: PASSWORD }],
+      ["/auth/password/signup/resend", { email: "jordan@example.com" }],
+      ["/auth/password/forgot", { email: "jordan@example.com" }],
+      ["/auth/password/forgot", { email: "nobody@example.com" }],
+      ["/auth/email/start", { email: "jordan@example.com" }],
+    ] as const) {
+      const res = await post(path, body, noMail);
+      expect(res.status, path).toBe(503);
+      expect(await res.json(), path).toMatchObject({ code: "email_unavailable" });
+    }
+    expect(await countRows("email_challenge")).toBe(0);
+  });
+
+  it("returns 503 with neutral recovery copy when outbound auth email delivery fails", async () => {
+    await seedOwnedHousehold();
+    await seedPasswordUser("u-1", "jordan@example.com");
+    const failing = bindings({
+      EMAIL: {
+        send: async () => {
+          const err = new Error("verified destination required") as Error & { code: string };
+          err.code = "E_RECIPIENT_PLAN_RESTRICTED";
+          throw err;
+        },
+      },
+    });
+
+    const signupRes = await post(
+      "/auth/password/signup",
+      { email: "stranger@example.com", password: PASSWORD },
+      failing,
+    );
+    expect(signupRes.status).toBe(503);
+    const signupBody = (await signupRes.json()) as { error: string; code: string };
+    expect(signupBody.code).toBe("email_delivery_failed");
+    expect(signupBody.error).not.toContain("E_RECIPIENT_PLAN_RESTRICTED");
+
+    const forgotRes = await post("/auth/password/forgot", { email: "jordan@example.com" }, failing);
+    expect(forgotRes.status).toBe(503);
+    expect(await forgotRes.json()).toMatchObject({ code: "email_delivery_failed" });
+  });
 });

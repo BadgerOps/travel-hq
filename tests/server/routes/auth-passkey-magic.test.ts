@@ -499,4 +499,25 @@ describe("email magic link / OTP and WebAuthn passkeys", () => {
     expect(await EmailChallengeStore.purgeExpired(env.DB, now)).toBe(1);
     expect(await PasskeyStore.purgeExpiredChallenges(env.DB, now)).toBe(1);
   });
+
+  it("returns 503 from /auth/email/start when outbound email delivery fails", async () => {
+    const sent: SentMail[] = [];
+    const bindings = makeEnv(sent, {
+      EMAIL: {
+        send: async () => {
+          const err = new Error("verified destination required") as Error & { code: string };
+          err.code = "E_RECIPIENT_PLAN_RESTRICTED";
+          throw err;
+        },
+      } as unknown as AppBindings["EMAIL"],
+    });
+    await seedOwner();
+
+    const startRes = await app().fetch(
+      postJson("/auth/email/start", { email: "owner@example.com", next: "/trips" }),
+      bindings,
+    );
+    expect(startRes.status).toBe(503);
+    expect(await startRes.json()).toMatchObject({ code: "email_delivery_failed" });
+  });
 });
