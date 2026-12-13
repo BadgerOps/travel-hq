@@ -109,12 +109,15 @@ export class ApiError extends Error {
   }
 }
 
+export type SignupMode = "invite_only" | "open";
+
 /** Which of Travel HQ's own sign-in methods a deployment offers. */
 export type SignInMethods = {
   google: boolean;
   password: boolean;
   emailCode?: boolean;
   passkey?: boolean;
+  signupMode?: SignupMode;
 };
 
 export function parseSignInMethods(value: unknown): SignInMethods | undefined {
@@ -124,6 +127,7 @@ export function parseSignInMethods(value: unknown): SignInMethods | undefined {
     password?: unknown;
     emailCode?: unknown;
     passkey?: unknown;
+    signupMode?: unknown;
   };
   if (typeof v.google !== "boolean" || typeof v.password !== "boolean") return undefined;
   return {
@@ -131,6 +135,9 @@ export function parseSignInMethods(value: unknown): SignInMethods | undefined {
     password: v.password,
     ...(typeof v.emailCode === "boolean" ? { emailCode: v.emailCode } : {}),
     ...(typeof v.passkey === "boolean" ? { passkey: v.passkey } : {}),
+    ...(v.signupMode === "invite_only" || v.signupMode === "open"
+      ? { signupMode: v.signupMode }
+      : {}),
   };
 }
 

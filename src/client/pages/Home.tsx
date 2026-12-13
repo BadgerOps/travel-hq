@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import { useCanWrite } from "../api/identity.js";
 import type { BookingSummary, ItineraryDay, Person, Trip } from "../api/types.js";
@@ -145,9 +146,36 @@ export function Home({
     return (
       <>
         <h1 className="heading-page">{todayHeading()}</h1>
-        <p className="text-muted">
-          No trips yet. Add the family in Settings, then create your first trip.
-        </p>
+        <div className="card" style={{ alignItems: "flex-start", gap: 12, marginBottom: 16 }}>
+          <span className="card-title">No trips yet</span>
+          <p className="card-body" style={{ margin: 0 }}>
+            {canWrite
+              ? people.length === 0
+                ? "Add your household members first so trips have travellers, then create your first trip."
+                : "Create your first trip to see upcoming travel and day-by-day plans here."
+              : "No trips have been shared with you yet."}
+          </p>
+          {canWrite && (
+            <>
+              <div className="empty-state-actions">
+                {people.length === 0 && (
+                  <Link href="/settings#members" className="btn btn-primary">
+                    Add family in Settings
+                  </Link>
+                )}
+                <Link
+                  href="/trips"
+                  className={people.length === 0 ? "btn btn-secondary" : "btn btn-primary"}
+                >
+                  New trip
+                </Link>
+              </div>
+              <Link href="/import" className="empty-state-link">
+                Or import a booking confirmation
+              </Link>
+            </>
+          )}
+        </div>
         {pendingImports}
       </>
     );
@@ -159,9 +187,19 @@ export function Home({
     return (
       <>
         <h1 className="heading-page">{todayHeading()}</h1>
-        <p className="text-muted">
-          Every trip is cancelled. Restore one from its trip page, or create a new one under Trips.
-        </p>
+        <div className="card" style={{ alignItems: "flex-start", gap: 12, marginBottom: 16 }}>
+          <span className="card-title">All trips are cancelled</span>
+          <p className="card-body" style={{ margin: 0 }}>
+            {canWrite
+              ? "Every trip is cancelled. Restore one from its trip page, or create a new one under Trips."
+              : "Every trip is cancelled."}
+          </p>
+          <div className="empty-state-actions">
+            <Link href="/trips" className="btn btn-primary">
+              {canWrite ? "Go to Trips" : "View Trips"}
+            </Link>
+          </div>
+        </div>
         {pendingImports}
       </>
     );

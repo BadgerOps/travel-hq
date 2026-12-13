@@ -73,9 +73,11 @@ describe("routes", () => {
     ).toBeInTheDocument();
   });
 
-  it("still answers an unknown path with Not found", () => {
+  it("still answers an unknown path with a Not found card and a link back to Today", () => {
     renderAt("/nowhere");
-    expect(screen.getByText("Not found")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
+    expect(screen.getByText(/does not exist/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Back to Today/i })).toHaveAttribute("href", "/");
   });
 
   it("routes /trip-invite to the household trip invite landing (#96)", async () => {

@@ -27,6 +27,36 @@ one this file records.
   Beach, Cold Weather) that skip duplicate labels. Shared trips now show the
   Checklist tab with a private per-household checklist while keeping
   collaborator viewers read-only.
+- **Actionable empty states, mobile Settings button, and owner roster status.**
+  Zero-data and 404 routes now provide direct recovery actions: Today links to
+  `/settings#members`, `/trips`, and `/import` (and `/trips` when all trips are
+  cancelled); Trips hides its duplicate header `+ New trip` button when empty
+  and links to `/settings#members` when no people exist; Checklist links to
+  `/trips` when no trips exist; You shows owner/admin-specific guidance with a
+  link to `/settings#members` when no personal profile exists yet; and unknown
+  routes render a 404 card linking back to `/`. Mobile navigation adds a
+  visible `Settings` icon button to the top bar for owners and admins while
+  keeping the five-tab bottom bar unchanged. In Settings, owners and admins
+  without a `person` row now receive status `no_profile` (`No traveller
+  profile`) instead of `guest` (`Trip guest`).
+- **Offline reloads and push notification deep links fall back to the cached app shell.**
+  `public/sw.js` (bumped to `travelhq-static-v5`) now precaches `/` on install, refreshes
+  the canonical `/` entry on successful HTML navigations, falls back to the cached `/`
+  app shell when an offline navigation misses its exact URL (such as `/trips/:id` or a
+  push deep link `/trips/<id>#days:YYYY-MM-DD`), and serves a self-contained `503` offline
+  recovery page with a retry button when Cache Storage is empty.
+- **Invite-only signup & early-access billing alignment.** `signInMethods()`
+  (returned by `GET /auth/methods` and 401 auth responses) now includes
+  `signupMode` (`"invite_only"` or `"open"`). When `signupMode` is
+  `"invite_only"` and no invite token is present, `SignInScreen` hides the
+  self-serve Sign up header button and registration form and displays an
+  invite-only notice with a link to the interactive demo, while keeping full
+  registration enabled for invite links and open deployments. The HTTP 403
+  `invite_only` Google refusal page now includes links to the interactive demo
+  and contact guidance alongside account switching. Visiting
+  `/settings?upgrade=1#billing` while `BILLING_ENFORCED` is unset now renders
+  and scrolls to an early-access Family Pro status notice in `BillingCard`
+  instead of failing silently, while routine `/settings` visits stay hidden.
 
 ## 0.10.0 — 2026-12-12
 

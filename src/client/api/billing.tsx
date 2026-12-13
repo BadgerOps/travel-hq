@@ -26,6 +26,8 @@ export type BillingContextValue = {
   modalFeature: ProFeature | null;
   checkoutStatus: CheckoutReturnStatus;
   dismissCheckoutStatus: () => void;
+  /** True when the visitor arrived with `?upgrade=1`, preserved after the query param is stripped. */
+  upgradeRequested: boolean;
 };
 
 const BillingContext = createContext<BillingContextValue | null>(null);
@@ -102,6 +104,9 @@ export function BillingProvider({
     return "idle";
   });
   const [refreshing, setRefreshing] = useState(false);
+  const [upgradeRequested, setUpgradeRequested] = useState<boolean>(
+    () => readSearchParam("upgrade") === "1",
+  );
   const autoOpenedUpgradeRef = useRef(false);
 
   const fetchSummary = useCallback(async (): Promise<BillingSummary | null> => {
@@ -186,6 +191,7 @@ export function BillingProvider({
     if (!summary || !identity) return;
 
     autoOpenedUpgradeRef.current = true;
+    setUpgradeRequested(true);
     stripSearchParam("upgrade");
 
     if (summary.billingEnforced && summary.plan !== "pro" && identity.role === "owner") {
@@ -218,6 +224,7 @@ export function BillingProvider({
       modalFeature,
       checkoutStatus,
       dismissCheckoutStatus,
+      upgradeRequested,
     }),
     [
       api,
@@ -229,6 +236,7 @@ export function BillingProvider({
       modalFeature,
       checkoutStatus,
       dismissCheckoutStatus,
+      upgradeRequested,
     ],
   );
 

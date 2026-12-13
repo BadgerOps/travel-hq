@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FloppyDisk, UserCircle } from "@phosphor-icons/react";
+import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import { useIdentity } from "../api/identity.js";
 import type { Person } from "../api/types.js";
@@ -90,7 +91,7 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
             {load.message}
           </p>
         )}
-        {load.status === "none" && <NoProfile />}
+        {load.status === "none" && <NoProfile role={identity?.role} />}
         {load.status === "ready" && (
           <MeProfile
             // Remount if the row is ever replaced: the fields seed from this
@@ -128,7 +129,27 @@ export function Me({ api = defaultApi }: { api?: typeof defaultApi }) {
  * saying out loud — a pre-seeded row IS household membership, and a
  * shared-trip guest legitimately does not have one.
  */
-function NoProfile() {
+function NoProfile({ role }: { role?: string }) {
+  const canManageProfile = role === "owner" || role === "admin";
+  if (canManageProfile) {
+    return (
+      <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
+        <span className="card-title">
+          <UserCircle size={16} style={{ marginRight: 6, verticalAlign: "-2px" }} />
+          No profile yet
+        </span>
+        <p className="card-body" style={{ margin: 0 }}>
+          You have not added your own traveller profile in this household yet, so there is nothing
+          here to edit. Add yourself in Settings — once you do, this page becomes yours to keep up
+          to date.
+        </p>
+        <Link href="/settings#members" className="btn btn-primary">
+          Add yourself in Settings
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
       <span className="card-title">

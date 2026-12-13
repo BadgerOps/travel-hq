@@ -54,7 +54,7 @@ import { isJsonAction } from "./request.js";
  *   POST /auth/email/magic             { token, next? }                   -> signed in
  *   POST /auth/passkey/options         { invite? }                        -> WebAuthn get options
  *   POST /auth/passkey/verify          { challengeId, credential, next? } -> signed in
- *   GET  /auth/methods                                                    -> { google, password, emailCode, passkey }
+ *   GET  /auth/methods                                                    -> { google, password, emailCode, passkey, signupMode }
  *
  * Every mutation is a same-origin JSON POST (origin-checked, application/json
  * only). Sign-up, email-code sign-in, and "forgot" answer identically whether
