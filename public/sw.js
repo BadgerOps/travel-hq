@@ -1,8 +1,106 @@
-const CACHE = "travelhq-static-v4";
+const CACHE = "travelhq-static-v5";
 const CACHE_PREFIX = "travelhq-";
+const APP_SHELL_URL = "/";
+
+const OFFLINE_FALLBACK_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Travel HQ — Offline</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #edf4f5;
+        --surface: #ffffff;
+        --text: #0b1e16;
+        --muted: #466156;
+        --border: rgba(11, 30, 22, 0.12);
+        --accent: #1d5b44;
+        --accent-text: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c1412;
+          --surface: #14211d;
+          --text: #edf4f5;
+          --muted: #9fb5ac;
+          --border: rgba(237, 244, 245, 0.14);
+          --accent: #52b788;
+          --accent-text: #081c15;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        line-height: 1.5;
+      }
+      main {
+        width: 100%;
+        max-width: 420px;
+        padding: 28px 24px;
+        border-radius: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.25rem;
+        line-height: 1.3;
+      }
+      p {
+        margin: 0 0 20px;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 18px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You’re offline</h1>
+      <p>
+        Travel HQ couldn’t reach the network and no cached copy of the app is
+        available on this device yet.
+      </p>
+      <button type="button" onclick="window.location.reload()">Try again</button>
+    </main>
+  </body>
+</html>`;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.add(APP_SHELL_URL))
+      .catch(() => undefined)
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -60,18 +158,56 @@ async function cacheFirst(request, event) {
 async function networkFirst(request, event) {
   try {
     const response = await fetch(request);
-    cacheSuccessful(request, response, event);
+    cacheNavigation(request, response, event);
     return response;
-  } catch (error) {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    throw error;
+  } catch {
+    try {
+      const cached = (await caches.match(request)) || (await caches.match(APP_SHELL_URL));
+      if (cached) return cached;
+    } catch {
+      // Fall through to the self-contained offline recovery page.
+    }
+    return offlineFallbackResponse();
   }
 }
 
 function cacheSuccessful(request, response, event) {
   if (!response.ok || response.type === "opaque") return;
   event.waitUntil(caches.open(CACHE).then((cache) => cache.put(request, response.clone())));
+}
+
+function cacheNavigation(request, response, event) {
+  if (!response.ok || response.type === "opaque") return;
+  const contentType = response.headers.get("content-type") || "";
+  const isHtml = contentType.toLowerCase().includes("text/html");
+  const requestUrl = new URL(request.url);
+  const isRootShell = requestUrl.pathname === APP_SHELL_URL && requestUrl.search === "";
+  const exactClone = response.clone();
+  const shellClone = isHtml && !isRootShell ? response.clone() : null;
+
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => {
+        const writes = [cache.put(isRootShell ? APP_SHELL_URL : request, exactClone)];
+        if (shellClone) {
+          writes.push(cache.put(APP_SHELL_URL, shellClone));
+        }
+        return Promise.all(writes);
+      })
+      .catch(() => undefined),
+  );
+}
+
+function offlineFallbackResponse() {
+  return new Response(OFFLINE_FALLBACK_HTML, {
+    status: 503,
+    statusText: "Service Unavailable",
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 // ---------------------------------------------------------------- push (#61)

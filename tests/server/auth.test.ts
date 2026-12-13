@@ -13,7 +13,7 @@ import {
 import { SessionStore } from "../../src/server/repos/session.js";
 import { passesCsrfCheck } from "../../src/server/oidc/csrf.js";
 import { safeNextPath } from "../../src/server/oidc/google.js";
-import { isInstanceAdmin, signupMode } from "../../src/server/oidc/config.js";
+import { isInstanceAdmin, signInMethods, signupMode } from "../../src/server/oidc/config.js";
 
 const TEAM = "https://example.cloudflareaccess.com";
 const AUD = "test-aud";
@@ -439,5 +439,23 @@ describe("signupMode / instance admins", () => {
       isInstanceAdmin({ INSTANCE_ADMIN_EMAILS: "ops@example.com" }, "notops@example.com"),
     ).toBe(false);
     expect(isInstanceAdmin({}, "ops@example.com")).toBe(false);
+  });
+
+  it("includes signupMode in signInMethods for both invite_only and open deployments", () => {
+    expect(signInMethods({ GOOGLE_CLIENT_ID: "cid" })).toEqual({
+      google: true,
+      password: true,
+      emailCode: false,
+      passkey: true,
+      signupMode: "invite_only",
+    });
+    expect(signInMethods({ GOOGLE_CLIENT_ID: "cid", SIGNUP_MODE: "open" })).toEqual({
+      google: true,
+      password: true,
+      emailCode: false,
+      passkey: true,
+      signupMode: "open",
+    });
+    expect(signInMethods({ SIGNUP_MODE: "OPEN" }).signupMode).toBe("invite_only");
   });
 });

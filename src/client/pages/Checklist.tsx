@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { Plus } from "@phosphor-icons/react";
+import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import type { ChecklistItem, Person, Trip } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
@@ -130,9 +131,15 @@ export function Checklist({
         <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
           <span className="card-title">No trips yet</span>
           <p className="card-body" style={{ margin: 0 }}>
-            A checklist item has to belong to a trip. Create a trip first, then come back here to
-            add tasks to it.
+            {canWrite
+              ? "A checklist item has to belong to a trip. Create a trip first, then come back here to add tasks to it."
+              : "No trips have been shared with you yet. Checklist items appear here once you have a trip."}
           </p>
+          {canWrite && (
+            <Link href="/trips" className="btn btn-primary">
+              Go to Trips
+            </Link>
+          )}
         </div>
       )}
 
