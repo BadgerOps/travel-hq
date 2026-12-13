@@ -19,6 +19,13 @@ one this file records.
 
 ## Unreleased
 
+- **Offline reloads and push notification deep links fall back to the cached app shell.**
+  `public/sw.js` (bumped to `travelhq-static-v5`) now precaches `/` on install, refreshes
+  the canonical `/` entry on successful HTML navigations, falls back to the cached `/`
+  app shell when an offline navigation misses its exact URL (such as `/trips/:id` or a
+  push deep link `/trips/<id>#days:YYYY-MM-DD`), and serves a self-contained `503` offline
+  recovery page with a retry button when Cache Storage is empty.
+
 ## 0.10.0 — 2026-12-12
 
 - **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed
