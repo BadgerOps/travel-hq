@@ -172,5 +172,149 @@ describe("ChecklistTab", () => {
       renderTab(api, "owner");
       expect(await screen.findByRole("button", { name: /Pack passports/ })).toBeInTheDocument();
     });
+
+    it("hides add, template, edit, and delete controls for a viewer", async () => {
+      const api = { checklist: { list: vi.fn(async () => [item()]), setDone: vi.fn() } };
+      renderTab(api, "viewer");
+      await screen.findByText("Pack passports");
+      expect(screen.queryByRole("button", { name: /add task/i })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/add packing template/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit task" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Delete task" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("inline task CRUD, packing templates, and shared trips", () => {
+    it("creates a task inline from the Add task dialog", async () => {
+      const api = {
+        checklist: {
+          list: vi.fn(async () => []),
+          create: vi.fn(async (input: Record<string, unknown>) =>
+            item({
+              id: "c-new",
+              label: input.label,
+              personId: input.personId ?? null,
+              dueOn: input.dueOn ?? null,
+            }),
+          ),
+          setDone: vi.fn(),
+        },
+      };
+      renderTab(api);
+      await screen.findByText(/no checklist items/i);
+
+      await userEvent.click(screen.getByRole("button", { name: /add task/i }));
+      await userEvent.type(screen.getByLabelText("Label"), "Buy train tickets");
+      await userEvent.selectOptions(screen.getByLabelText("Assignee"), "p1");
+      await userEvent.type(screen.getByLabelText("Due on"), "2026-10-08");
+      await userEvent.click(screen.getByRole("button", { name: "Save task" }));
+
+      expect(api.checklist.create).toHaveBeenCalledWith({
+        tripId: "t1",
+        label: "Buy train tickets",
+        personId: "p1",
+        dueOn: "2026-10-08",
+      });
+      expect(await screen.findByText("Buy train tickets")).toBeInTheDocument();
+    });
+
+    it("edits a task and clears nullable fields to null", async () => {
+      const api = {
+        checklist: {
+          list: vi.fn(async () => [item({ personId: "p1", dueOn: "2026-10-08" })]),
+          update: vi.fn(async (id: string, input: Record<string, unknown>) =>
+            item({ id, ...input }),
+          ),
+          setDone: vi.fn(),
+        },
+      };
+      renderTab(api);
+      await screen.findByText("Pack passports");
+
+      await userEvent.click(screen.getByRole("button", { name: "Edit task" }));
+      const labelInput = screen.getByLabelText("Label");
+      await userEvent.clear(labelInput);
+      await userEvent.type(labelInput, "Pack passports & visas");
+      await userEvent.selectOptions(screen.getByLabelText("Assignee"), "");
+      await userEvent.clear(screen.getByLabelText("Due on"));
+      await userEvent.click(screen.getByRole("button", { name: "Save task" }));
+
+      expect(api.checklist.update).toHaveBeenCalledWith("c1", {
+        label: "Pack passports & visas",
+        personId: null,
+        dueOn: null,
+      });
+      expect(await screen.findByText("Pack passports & visas")).toBeInTheDocument();
+    });
+
+    it("deletes a task and preserves list state if deletion fails", async () => {
+      let shouldFail = true;
+      const api = {
+        checklist: {
+          list: vi.fn(async () => [item()]),
+          remove: vi.fn(async () => {
+            if (shouldFail) throw new Error("500");
+          }),
+          setDone: vi.fn(),
+        },
+      };
+      renderTab(api);
+      await screen.findByText("Pack passports");
+
+      await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByText("Pack passports")).toBeInTheDocument();
+
+      shouldFail = false;
+      await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
+      await vi.waitFor(() => {
+        expect(screen.queryByText("Pack passports")).not.toBeInTheDocument();
+      });
+    });
+
+    it("applies a packing template, skips case-insensitive duplicates, and preserves items on partial failure", async () => {
+      let nextId = 1;
+      const api = {
+        checklist: {
+          list: vi.fn(async () => [item({ id: "c0", label: "  reef-safe sunscreen  " })]),
+          create: vi.fn(async (input: { tripId: string; label: string }) => {
+            if (input.label === "Sunglasses & sun hat") {
+              throw new Error("500");
+            }
+            return item({ id: `t-${nextId++}`, label: input.label });
+          }),
+          setDone: vi.fn(),
+        },
+      };
+      renderTab(api);
+      await screen.findByText("reef-safe sunscreen");
+
+      const picker = screen.getByLabelText("Add packing template");
+      await userEvent.selectOptions(picker, "beach");
+
+      // First non-duplicate ("Swimsuits & cover-ups") succeeded, second failed, existing item kept.
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByText("reef-safe sunscreen")).toBeInTheDocument();
+      expect(screen.getByText("Swimsuits & cover-ups")).toBeInTheDocument();
+      // Duplicate ("Reef-safe sunscreen") was skipped and never sent to create.
+      expect(api.checklist.create).not.toHaveBeenCalledWith(
+        expect.objectContaining({ label: "Reef-safe sunscreen" }),
+      );
+    });
+
+    it("labels shared trip checklists as private to the household", async () => {
+      const api = { checklist: { list: vi.fn(async () => [item()]), setDone: vi.fn() } };
+      asRole(
+        "owner",
+        <ChecklistTab
+          tripId="t1"
+          people={PEOPLE as never}
+          api={api as never}
+          sharedTrip
+          householdName="Alpha Family"
+        />,
+      );
+      expect(await screen.findByText(/Private to Alpha Family/i)).toBeInTheDocument();
+    });
   });
 });

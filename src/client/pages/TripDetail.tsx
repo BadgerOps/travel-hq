@@ -451,14 +451,14 @@ export function TripDetail({
   const accessRole = trip.accessRole ?? (householdCanWrite ? "owner" : "viewer");
   const canWrite = accessRole !== "viewer";
   // Cross-household collaboration (#96). On a trip another household owns,
-  // the trip itself (title, dates, travelers, checklist) stays theirs; this
-  // household adds and manages only its own bookings and options.
+  // the trip itself (title, dates, travelers) stays theirs; this household
+  // adds and manages its own bookings, options, and private checklist.
   const sharedTrip = trip.isSharedTrip === true;
   const collaborative = isCollaborativeTrip(trip);
   const collaboratorCount = trip.collaboratingHouseholdCount ?? 0;
   const canShare = accessRole === "owner" || sharedTrip;
   const householdName = trip.viewerHouseholdName ?? "your household";
-  const tabs = sharedTrip ? TABS.filter((t) => t.id !== "travelers" && t.id !== "checklist") : TABS;
+  const tabs = sharedTrip ? TABS.filter((t) => t.id !== "travelers") : TABS;
 
   return (
     <TripRoleBoundary role={accessRole}>
@@ -696,11 +696,15 @@ export function TripDetail({
                   }}
                 />
               </TabPanel>
-              {!sharedTrip && (
-                <TabPanel value="checklist">
-                  <ChecklistTab tripId={trip.id} people={people} api={api} />
-                </TabPanel>
-              )}
+              <TabPanel value="checklist">
+                <ChecklistTab
+                  tripId={trip.id}
+                  people={people}
+                  api={api}
+                  sharedTrip={sharedTrip}
+                  householdName={householdName}
+                />
+              </TabPanel>
               <TabPanel value="packet">
                 <TravelPacketTab
                   trip={trip}

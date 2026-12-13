@@ -460,7 +460,16 @@ describe("hard privacy boundaries between households (#96)", () => {
     await expectStatus("bOwner", "/api/trips/t-a2/bookings", {}, 404);
     await expectStatus("bOwner", "/api/trips/t-a/itinerary?personId=p-a", {}, 404);
     await expectStatus("bOwner", "/api/trips/t-a/members", {}, 404);
-    await expectStatus("bOwner", "/api/checklist?tripId=t-a", {}, 404);
+    // Shared-trip checklists are private per household: B sees only its own
+    // items on the shared trip (never A's), and still gets 404 on A's other trips.
+    await expectStatus(
+      "aOwner",
+      "/api/checklist",
+      json("POST", { tripId: "t-a", label: "A private task" }),
+      201,
+    );
+    expect(await body(await call("bOwner", "/api/checklist?tripId=t-a"))).toEqual([]);
+    await expectStatus("bOwner", "/api/checklist?tripId=t-a2", {}, 404);
     // The trip itself stays A's: B cannot edit, delete or rename it.
     await expectStatus("bOwner", "/api/trips/t-a", json("PUT", { title: "Mine now" }), 404);
     await expectStatus("bOwner", "/api/trips/t-a", { method: "DELETE" }, 404);

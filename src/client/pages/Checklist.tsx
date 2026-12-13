@@ -34,6 +34,7 @@ export function Checklist({
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [writeError, setWriteError] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<ChecklistItem | null>(null);
   const canWrite = useCanWrite();
 
   useEffect(() => {
@@ -79,9 +80,25 @@ export function Checklist({
     );
   }
 
+  async function remove(item: ChecklistItem) {
+    setWriteError(false);
+    try {
+      await api.checklist.remove(item.id);
+    } catch {
+      setWriteError(true);
+      return;
+    }
+    setItems((prev) => (prev ?? []).filter((i) => i.id !== item.id));
+  }
+
   function onCreated(created: ChecklistItem) {
     setItems((prev) => [...(prev ?? []), created]);
     setAdding(false);
+  }
+
+  function onUpdated(updated: ChecklistItem) {
+    setItems((prev) => (prev ?? []).map((i) => (i.id === updated.id ? updated : i)));
+    setEditing(null);
   }
 
   if (loadFailed) {
@@ -144,6 +161,8 @@ export function Checklist({
           canWrite={canWrite}
           today={today}
           onToggle={toggle}
+          onEdit={(item) => setEditing(item)}
+          onDelete={remove}
           onAdd={() => setAdding(true)}
         />
       )}
@@ -157,6 +176,16 @@ export function Checklist({
           onClose={() => setAdding(false)}
         />
       )}
+
+      {editing && (
+        <EditTaskDialog
+          item={editing}
+          people={people}
+          api={api}
+          onSaved={onUpdated}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }
@@ -168,6 +197,8 @@ function ChecklistGroups({
   canWrite,
   today,
   onToggle,
+  onEdit,
+  onDelete,
   onAdd,
 }: {
   trips: Trip[];
@@ -176,6 +207,8 @@ function ChecklistGroups({
   canWrite: boolean;
   today: string;
   onToggle: (item: ChecklistItem) => void;
+  onEdit: (item: ChecklistItem) => void;
+  onDelete: (item: ChecklistItem) => void;
   onAdd: () => void;
 }) {
   if (items.length === 0) {
@@ -216,6 +249,8 @@ function ChecklistGroups({
           canWrite={canWrite}
           today={today}
           onToggle={onToggle}
+          onEdit={onEdit}
+          onDelete={onDelete}
         />
       ))}
     </div>
@@ -229,6 +264,8 @@ function TripGroup({
   canWrite,
   today,
   onToggle,
+  onEdit,
+  onDelete,
 }: {
   trip: Trip;
   items: ChecklistItem[];
@@ -236,6 +273,8 @@ function TripGroup({
   canWrite: boolean;
   today: string;
   onToggle: (item: ChecklistItem) => void;
+  onEdit: (item: ChecklistItem) => void;
+  onDelete: (item: ChecklistItem) => void;
 }) {
   // Incomplete first, then done; within each, soonest due date first and
   // undated items last.
@@ -272,6 +311,8 @@ function TripGroup({
                 canWrite={canWrite}
                 today={today}
                 onToggle={onToggle}
+                onEdit={onEdit}
+                onDelete={onDelete}
                 showEveryoneFallback
               />
             </Fragment>
@@ -387,6 +428,107 @@ function AddTaskDialog({
             <label htmlFor="ct-due">Due on</label>
             <input
               id="ct-due"
+              className="input"
+              type="date"
+              value={dueOn}
+              onChange={(e) => setDueOn(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            Save task
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditTaskDialog({
+  item,
+  people,
+  api,
+  onSaved,
+  onClose,
+}: {
+  item: ChecklistItem;
+  people: Person[];
+  api: typeof defaultApi;
+  onSaved: (item: ChecklistItem) => void;
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(item.label);
+  const [personId, setPersonId] = useState(item.personId ?? "");
+  const [dueOn, setDueOn] = useState(item.dueOn ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (label.trim() === "") {
+      setError("A label is required.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.checklist.update(item.id, {
+        label: label.trim(),
+        personId: personId === "" ? null : personId,
+        dueOn: dueOn === "" ? null : dueOn,
+      });
+      onSaved(updated);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title="Edit task" onClose={onClose}>
+      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+        {error && (
+          <p className="warning" role="alert" style={{ margin: 0 }}>
+            {error}
+          </p>
+        )}
+
+        <div className="field">
+          <label htmlFor="ct-edit-label">Label</label>
+          <input
+            id="ct-edit-label"
+            className="input"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="field">
+            <label htmlFor="ct-edit-person">Assignee</label>
+            <select
+              id="ct-edit-person"
+              className="input"
+              value={personId}
+              onChange={(e) => setPersonId(e.target.value)}
+            >
+              <option value="">Everyone</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.displayName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="ct-edit-due">Due on</label>
+            <input
+              id="ct-edit-due"
               className="input"
               type="date"
               value={dueOn}

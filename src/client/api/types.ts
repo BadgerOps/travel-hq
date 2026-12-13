@@ -45,7 +45,7 @@ export type Identity = ServerIdentity & {
   instanceAdmin?: boolean;
   authMode?: AuthMode;
 };
-export type { ChecklistItem } from "../../server/repos/checklist.js";
+export type { ChecklistItem, UpdateChecklistInput } from "../../server/repos/checklist.js";
 export type { TripRollup } from "../../server/repos/rollup.js";
 export type { CreatePersonInput, UpdatePersonInput } from "../../server/repos/person.js";
 export type { CreateTripInput, UpdateTripInput } from "../../server/repos/trip.js";

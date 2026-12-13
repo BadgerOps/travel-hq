@@ -19,6 +19,15 @@ one this file records.
 
 ## Unreleased
 
+- **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
+  Added `PUT /api/checklist/:id` and `DELETE /api/checklist/:id` (with
+  `authorizeChecklistItem` middleware on `/api/checklist/:itemId`), inline add,
+  edit, and delete controls in both the trip Checklist tab and the cross-trip
+  Checklist page, and preset packing templates (Essentials, International,
+  Beach, Cold Weather) that skip duplicate labels. Shared trips now show the
+  Checklist tab with a private per-household checklist while keeping
+  collaborator viewers read-only.
+
 ## 0.10.0 — 2026-12-12
 
 - **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed
