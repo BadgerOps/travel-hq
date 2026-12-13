@@ -68,6 +68,9 @@
     ],
     "wrangler*.toml": [
       "sh -c 'npx vitest run -c vitest.arch.config.ts'"
+    ],
+    "{flake.nix,package.json}": [
+      "sh -c 'npx vitest run -c vitest.arch.config.ts'"
     ]
   }
 }

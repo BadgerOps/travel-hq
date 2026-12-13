@@ -34,6 +34,8 @@ npm test                                    # Server suite (workerd + local D1)
 npx vitest run -c vitest.arch.config.ts     # Architecture invariants (Node)
 npm run test:client                         # Client suite (Vitest + jsdom)
 npm run build                               # Type-check app + Vite production build -> dist/
+nix flake check --no-build                  # Flake evaluation check (matches CI nix-check)
+nix develop --command prefetch-npm-deps package-lock.json  # Verify/refresh flake.nix npmDepsHash
 ```
 
 Shortcuts and formatting:
@@ -52,7 +54,7 @@ Running `npm install` automatically configures local Husky hooks via the `prepar
 
 - **`.husky/pre-commit`**:
   1. Runs `npm run check:secrets` against staged changes.
-  2. Runs `npx --no-install lint-staged`, which runs `npm run typecheck` and `npx vitest run -c vitest.arch.config.ts` whenever staged files include TypeScript source or test files (`*.{ts,tsx,mts,cts}`), and runs `npx vitest run -c vitest.arch.config.ts` whenever staged files include Wrangler configs (`wrangler*.toml`).
+  2. Runs `npx --no-install lint-staged`, which runs `npm run typecheck` and `npx vitest run -c vitest.arch.config.ts` whenever staged files include TypeScript source or test files (`*.{ts,tsx,mts,cts}`), and runs `npx vitest run -c vitest.arch.config.ts` whenever staged files include Wrangler configs (`wrangler*.toml`), `flake.nix`, or `package.json`.
 - **`.husky/pre-push`**:
   1. Runs `npm run typecheck`, `npm run test:all`, and `npm run build`.
 
@@ -73,10 +75,12 @@ Only the public app hostname and non-secret configuration belong in `wrangler.to
 
 ## Dependencies and Nix
 
-After modifying `package.json` / `package-lock.json`, refresh `npmDepsHash` in `flake.nix` so Nix builds stay reproducible:
+After modifying `package.json` / `package-lock.json`, refresh `npmDepsHash` in `flake.nix` using the pinned `prefetch-npm-deps` from the dev shell and verify flake and architecture parity:
 
 ```bash
-nix run nixpkgs#prefetch-npm-deps -- package-lock.json
+nix develop --command prefetch-npm-deps package-lock.json
+nix flake check --no-build
+npx vitest run -c vitest.arch.config.ts
 ```
 
-Paste the resulting `sha256-...` hash into `npmDepsHash` in `flake.nix`.
+Paste the resulting `sha256-...` hash into `npmDepsHash` in `flake.nix`. CI (`nix-check` in `.github/workflows/ci.yml`) automatically verifies `nix flake check --no-build` and `npmDepsHash` parity on every PR and push to `master`.

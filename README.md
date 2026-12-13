@@ -173,13 +173,15 @@ single deployment. Two environments are declared in `wrangler.toml`: `testing`
 database, R2 bucket, and secrets. `.github/workflows/ci.yml` applies
 migrations with `wrangler d1 migrations apply --remote` before each deploy.
 
-After changing dependencies, refresh the vendored-dependency hash:
+After changing dependencies, refresh the vendored-dependency hash and verify Nix and architecture parity:
 
 ```bash
-nix run nixpkgs#prefetch-npm-deps -- package-lock.json
+nix develop --command prefetch-npm-deps package-lock.json
+nix flake check --no-build
+npx vitest run -c vitest.arch.config.ts
 ```
 
-and paste the result into `npmDepsHash` in `flake.nix`.
+Paste the resulting `sha256-...` hash into `npmDepsHash` in `flake.nix`. `.github/workflows/ci.yml` runs `nix flake check --no-build` and verifies `npmDepsHash` parity automatically in the `nix-check` job.
 
 ## Layout
 

@@ -86,8 +86,58 @@ jobs:
 
       - run: npm run build
 
+  nix-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: experimental-features = nix-command flakes
+
+      - name: Check flake evaluation
+        run: nix flake check --no-build
+
+      - name: Verify npmDepsHash parity
+        run: |
+          set -euo pipefail
+          declared_hash="$(
+            sed -nE 's/^[[:space:]]*npmDepsHash[[:space:]]*=[[:space:]]*"(sha256-[A-Za-z0-9+/]+=*)";.*/\1/p' flake.nix \
+              | head -n 1
+          )"
+          if [ -z "$declared_hash" ]; then
+            echo "ERROR: Could not extract npmDepsHash from flake.nix." >&2
+            exit 1
+          fi
+
+          prefetch_output="$(nix develop --command prefetch-npm-deps package-lock.json)"
+          expected_hash="$(
+            printf '%s\n' "$prefetch_output" \
+              | grep -E '^sha256-[A-Za-z0-9+/]+=*$' \
+              | tail -n 1
+          )"
+          if [ -z "$expected_hash" ]; then
+            echo "ERROR: Could not parse sha256 hash from prefetch-npm-deps output:" >&2
+            printf '%s\n' "$prefetch_output" >&2
+            exit 1
+          fi
+
+          if [ "$declared_hash" != "$expected_hash" ]; then
+            echo "ERROR: flake.nix npmDepsHash is out of sync with package-lock.json." >&2
+            echo "  flake.nix: ${declared_hash}" >&2
+            echo "  expected:  ${expected_hash}" >&2
+            echo "Run 'nix develop --command prefetch-npm-deps package-lock.json' and update npmDepsHash in flake.nix." >&2
+            exit 1
+          fi
+
+          echo "flake.nix npmDepsHash matches package-lock.json (${declared_hash})."
+
   deploy-testing:
-    needs: test
+    needs: [test, nix-check]
     # Only auto-deploy same-repo PRs opened and updated by BadgerOps. Fork PRs
     # and Dependabot PRs never run next to the Cloudflare deploy token.
     if: >-
@@ -196,7 +246,7 @@ jobs:
           exit 1
 
   deploy-production:
-    needs: test
+    needs: [test, nix-check]
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&

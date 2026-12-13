@@ -523,6 +523,29 @@ describe("architecture", () => {
       "wrangler.test.toml must not declare send_email",
     ).toBe(false);
   });
+
+  /**
+   * flake.nix must stay aligned with package.json and the canonical GitHub
+   * repository metadata so Nix builds never drift on release bumps or point
+   * at legacy Forgejo URLs. Exact npmDepsHash parity against package-lock.json
+   * is enforced in CI by the `nix-check` job.
+   */
+  it("keeps flake.nix metadata and npmDepsHash format in sync with package.json", () => {
+    const flake = readFileSync(join(REPO_ROOT, "flake.nix"), "utf8");
+
+    expect(flake, "flake.nix must derive version from package.json").toMatch(
+      /\bversion\s*=\s*\(builtins\.fromJSON\s*\(builtins\.readFile\s+\.\/package\.json\)\)\.version\s*;/,
+    );
+    expect(flake, "flake.nix homepage must point to TravelHQ/travel-hq").toMatch(
+      /\bhomepage\s*=\s*"https:\/\/github\.com\/TravelHQ\/travel-hq"\s*;/,
+    );
+    expect(flake, "flake.nix must not reference legacy forgejo.example.lan").not.toContain(
+      "forgejo.example.lan",
+    );
+    expect(flake, "flake.nix must declare an SRI sha256- npmDepsHash").toMatch(
+      /\bnpmDepsHash\s*=\s*"sha256-[A-Za-z0-9+/]+=*"\s*;/,
+    );
+  });
 });
 
 interface WranglerTopLevelConfig {
