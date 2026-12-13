@@ -3,7 +3,6 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog } from "../../../src/client/components/Dialog.js";
 import { UpgradeModal } from "../../../src/client/components/UpgradeModal.js";
-import { IdentityProvider } from "../../../src/client/api/identity.js";
 import { entitlementsForPlan, type BillingSummary } from "../../../src/shared/billing.js";
 
 function freeSummary(over: Partial<BillingSummary> = {}): BillingSummary {
@@ -20,17 +19,6 @@ function freeSummary(over: Partial<BillingSummary> = {}): BillingSummary {
     activeTripLimit: 1,
     entitlements: entitlementsForPlan("free"),
     ...over,
-  };
-}
-
-function ownerIdentityApi() {
-  return {
-    me: vi.fn(async () => ({
-      userId: "u1",
-      email: "owner@example.com",
-      householdId: "hh-1",
-      role: "owner" as const,
-    })),
   };
 }
 
@@ -53,27 +41,27 @@ function TriggerHarness({ open }: { open: boolean }) {
 }
 
 describe("UpgradeModal", () => {
-  it("renders as a labelled modal dialog with expected classes and test IDs", () => {
+  it("renders as a native labelled modal dialog with expected classes and test IDs", () => {
     renderUpgradeModal();
-    const backdrop = screen.getByTestId("upgrade-modal-backdrop");
-    expect(backdrop).toHaveClass("dialog-backdrop", "upgrade-modal-backdrop");
-
     const dialog = screen.getByRole("dialog");
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog).toHaveAttribute("open");
     expect(dialog).toBe(screen.getByTestId("upgrade-modal"));
     expect(dialog).toHaveClass("upgrade-modal");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAccessibleName("Unlock unlimited active family trips");
   });
 
-  it("closes on Escape", async () => {
+  it("closes through React state when the native cancel event fires (Escape)", () => {
     const { onClose } = renderUpgradeModal();
-    await userEvent.keyboard("{Escape}");
+    const cancelEvent = new Event("cancel", { cancelable: true });
+    screen.getByRole("dialog").dispatchEvent(cancelEvent);
+    expect(cancelEvent.defaultPrevented).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("closes on a click of the backdrop", async () => {
     const { onClose } = renderUpgradeModal();
-    await userEvent.click(screen.getByTestId("upgrade-modal-backdrop"));
+    await userEvent.click(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -89,30 +77,12 @@ describe("UpgradeModal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("wraps Tab and Shift+Tab focus within the modal", async () => {
-    const user = userEvent.setup();
-    render(
-      <IdentityProvider api={ownerIdentityApi() as never}>
-        <UpgradeModal feature="unlimited_trips" summary={freeSummary()} onClose={vi.fn()} />
-      </IdentityProvider>,
-    );
-
-    const closeBtn = screen.getByRole("button", { name: /close modal/i });
-    const checkoutBtn = await screen.findByRole("button", {
-      name: /continue to checkout/i,
-    });
-    const notNowBtn = screen.getByRole("button", { name: /not now/i });
-
-    // Forward-tab off the last focusable wraps back to the first focusable inside the modal.
-    checkoutBtn.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(closeBtn);
-
-    // Shift+Tab off the first focusable wraps to the last focusable inside the modal.
-    closeBtn.focus();
-    await user.tab({ shift: true });
-    expect([closeBtn, notNowBtn, checkoutBtn]).toContain(document.activeElement);
-    expect(document.activeElement).toBe(checkoutBtn);
+  it("opens via showModal and focuses the dialog so native focus containment applies", () => {
+    const showModalSpy = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    renderUpgradeModal();
+    expect(showModalSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    showModalSpy.mockRestore();
   });
 
   it("locks page scroll while open and restores it on unmount", () => {

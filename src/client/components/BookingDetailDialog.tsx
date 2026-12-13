@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { RefObject } from "react";
 import { BellRinging, BellSlash, Clock, MapPin, PencilSimple, Trash } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type {
@@ -53,6 +54,8 @@ export function BookingDetailDialog({
   onDeleted,
   onClose,
   cardsEnabled = CARDS_OPTIMIZER_ENABLED,
+  restoreFocusTo,
+  fallbackFocusTo,
 }: {
   booking: Booking;
   people?: Person[];
@@ -70,7 +73,22 @@ export function BookingDetailDialog({
   onDeleted?: () => void;
   onClose: () => void;
   cardsEnabled?: boolean;
+  restoreFocusTo?: RefObject<HTMLElement | null>;
+  fallbackFocusTo?: RefObject<HTMLElement | null>;
 }) {
+  // Capture the trigger element during initial render (before Dialog's mount
+  // effect calls showModal()) so swapping to BookingDialog preserves the
+  // original connected trigger instead of capturing the unmounting Edit button.
+  const [capturedTrigger] = useState<HTMLElement | null>(() => {
+    if (typeof document === "undefined") return null;
+    const active = document.activeElement;
+    return active instanceof HTMLElement && active !== document.body ? active : null;
+  });
+  const capturedTriggerRef = useMemo<RefObject<HTMLElement | null>>(
+    () => ({ current: capturedTrigger }),
+    [capturedTrigger],
+  );
+  const effectiveRestoreFocusTo = restoreFocusTo ?? capturedTriggerRef;
   const [artifact, setArtifact] = useState<BookingSourceArtifact | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [personIds, setPersonIds] = useState(booking.personIds);
@@ -244,12 +262,20 @@ export function BookingDetailDialog({
           (onSaved ?? onPeopleChanged)?.();
         }}
         onClose={() => setEditing(false)}
+        restoreFocusTo={effectiveRestoreFocusTo}
+        fallbackFocusTo={fallbackFocusTo}
       />
     );
   }
 
   return (
-    <Dialog title={booking.title} subtitle="Booking details" onClose={onClose}>
+    <Dialog
+      title={booking.title}
+      subtitle="Booking details"
+      onClose={onClose}
+      restoreFocusTo={effectiveRestoreFocusTo}
+      fallbackFocusTo={fallbackFocusTo}
+    >
       <div style={{ display: "grid", gap: 10 }}>
         <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
           <span className="tag tag-accent">{booking.kind}</span>

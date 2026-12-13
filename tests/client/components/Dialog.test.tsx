@@ -14,11 +14,15 @@ function renderDialog(onClose = vi.fn()) {
 }
 
 describe("Dialog", () => {
-  it("renders as a labelled modal dialog", () => {
+  it("renders as a native labelled modal dialog opened via showModal", () => {
+    const showModalSpy = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     renderDialog();
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog).toHaveAttribute("open");
     expect(dialog).toHaveAccessibleName("Add person");
+    expect(showModalSpy).toHaveBeenCalledTimes(1);
+    showModalSpy.mockRestore();
   });
 
   it("renders its children", () => {
@@ -26,19 +30,22 @@ describe("Dialog", () => {
     expect(screen.getByText("body content")).toBeInTheDocument();
   });
 
-  it("closes on Escape", async () => {
+  it("closes through React state when the native cancel event fires (Escape)", () => {
     const onClose = renderDialog();
-    await userEvent.keyboard("{Escape}");
+    const dialog = screen.getByRole("dialog");
+    const cancelEvent = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(cancelEvent);
+    expect(cancelEvent.defaultPrevented).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("closes on a click of the backdrop", async () => {
+  it("closes on a click of the native dialog backdrop area", async () => {
     const onClose = renderDialog();
-    await userEvent.click(screen.getByTestId("dialog-backdrop"));
+    await userEvent.click(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("does not close on a click inside the dialog", async () => {
+  it("does not close on a click inside the dialog panel", async () => {
     // A click that starts on a form control and lands on the panel must not
     // discard a half-filled passport form.
     const onClose = renderDialog();
@@ -52,27 +59,14 @@ describe("Dialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("wraps Tab focus at the end of the dialog back to the start", async () => {
-    const user = userEvent.setup();
+  it("focuses the dialog container on mount so opening a long dialog does not scroll past top content", () => {
     render(
       <Dialog title="Add person" onClose={vi.fn()}>
         <input aria-label="first" />
         <input aria-label="last" />
       </Dialog>,
     );
-    const first = screen.getByLabelText("first");
-    const last = screen.getByLabelText("last");
-    const close = screen.getByRole("button", { name: /close/i });
-
-    // Forward-tab off the last focusable wraps back inside the modal, never to body.
-    last.focus();
-    await user.tab();
-    expect([first, last, close]).toContain(document.activeElement);
-
-    // Shift+Tab off the first focusable wraps to the end, not out of the modal.
-    first.focus();
-    await user.tab({ shift: true });
-    expect([first, last, close]).toContain(document.activeElement);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
   });
 
   it("puts the body in its own scroll container so a tall dialog stays reachable", () => {
@@ -96,13 +90,27 @@ describe("Dialog", () => {
     expect(document.body.style.overflow).toBe("auto");
   });
 
-  it("restores focus to the trigger when it closes", async () => {
+  it("restores focus to the connected trigger when it closes", async () => {
     const { rerender } = render(<TriggerHarness open />);
     const trigger = screen.getByRole("button", { name: "open" });
     // While open, focus is inside the dialog, not on the trigger behind it.
     expect(document.activeElement).not.toBe(trigger);
     rerender(<TriggerHarness open={false} />);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("falls back to fallbackFocusTo when the original trigger is detached on close", async () => {
+    const { rerender } = render(<DetachedTriggerHarness open showTrigger showFallback />);
+    const fallback = screen.getByRole("button", { name: "fallback" });
+    rerender(<DetachedTriggerHarness open={false} showTrigger={false} showFallback />);
+    await waitFor(() => expect(document.activeElement).toBe(fallback));
+  });
+
+  it("falls back to the main landmark when both trigger and fallback are detached on close", async () => {
+    const { rerender } = render(<DetachedTriggerHarness open showTrigger showFallback={false} />);
+    const main = screen.getByRole("main");
+    rerender(<DetachedTriggerHarness open={false} showTrigger={false} showFallback={false} />);
+    await waitFor(() => expect(document.activeElement).toBe(main));
   });
 });
 
@@ -119,5 +127,42 @@ function TriggerHarness({ open }: { open: boolean }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+function DetachedTriggerHarness({
+  open,
+  showTrigger,
+  showFallback,
+}: {
+  open: boolean;
+  showTrigger: boolean;
+  showFallback: boolean;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const fallbackRef = useRef<HTMLButtonElement>(null);
+  return (
+    <main tabIndex={-1}>
+      {showTrigger && (
+        <button type="button" ref={triggerRef}>
+          delete row
+        </button>
+      )}
+      {showFallback && (
+        <button type="button" ref={fallbackRef}>
+          fallback
+        </button>
+      )}
+      {open && (
+        <Dialog
+          title="Confirm delete"
+          onClose={() => {}}
+          restoreFocusTo={triggerRef}
+          fallbackFocusTo={showFallback ? fallbackRef : undefined}
+        >
+          <p>Are you sure?</p>
+        </Dialog>
+      )}
+    </main>
   );
 }
