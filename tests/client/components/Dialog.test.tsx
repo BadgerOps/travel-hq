@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { useRef } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Dialog } from "../../../src/client/components/Dialog.js";
+import { Dialog, restoreDialogFocus } from "../../../src/client/components/Dialog.js";
 
 function renderDialog(onClose = vi.fn()) {
   render(
@@ -111,6 +111,43 @@ describe("Dialog", () => {
     const main = screen.getByRole("main");
     rerender(<DetachedTriggerHarness open={false} showTrigger={false} showFallback={false} />);
     await waitFor(() => expect(document.activeElement).toBe(main));
+  });
+});
+
+describe("restoreDialogFocus", () => {
+  function setup() {
+    document.body.innerHTML = `
+      <main tabindex="-1">
+        <button id="trigger">trigger</button>
+        <button id="fallback">fallback</button>
+      </main>`;
+    const get = (id: string) => document.getElementById(id) as HTMLElement;
+    return {
+      trigger: get("trigger"),
+      fallback: get("fallback"),
+      main: document.querySelector("main") as HTMLElement,
+    };
+  }
+
+  it("skips a disabled trigger and focuses the fallback", () => {
+    const { trigger, fallback } = setup();
+    trigger.setAttribute("disabled", "");
+    restoreDialogFocus(trigger, { current: fallback });
+    expect(document.activeElement).toBe(fallback);
+  });
+
+  it("skips hidden and inert targets and lands on <main>", () => {
+    const { trigger, fallback, main } = setup();
+    trigger.hidden = true;
+    fallback.setAttribute("inert", "");
+    restoreDialogFocus(trigger, { current: fallback });
+    expect(document.activeElement).toBe(main);
+  });
+
+  it("never restores focus to document.body", () => {
+    const { main } = setup();
+    restoreDialogFocus(document.body);
+    expect(document.activeElement).toBe(main);
   });
 });
 

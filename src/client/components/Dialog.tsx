@@ -3,25 +3,39 @@ import type { ReactNode, RefObject } from "react";
 import { X } from "@phosphor-icons/react";
 
 /**
+ * Whether focus can meaningfully return to `el`: it must still be in the
+ * document and able to take focus. A disabled button, a `hidden` subtree, or
+ * an `inert` region would silently drop focus onto `document.body`.
+ */
+function canRestoreFocus(el: HTMLElement | null | undefined): el is HTMLElement {
+  if (!el?.isConnected) return false;
+  if (el === document.body || el === document.documentElement) return false;
+  if (el.hasAttribute("disabled") || el.matches(":disabled")) return false;
+  if (el.closest("[hidden]") !== null || el.closest("[inert]") !== null) return false;
+  return true;
+}
+
+/**
  * Restore focus after a modal unmounts without stranding keyboard users on a
- * detached node or `document.body`. Prefers the original connected trigger,
- * then an explicit surviving fallback ref, then the `<main>` landmark.
+ * detached, disabled, hidden or inert node or on `document.body`. Prefers the
+ * original trigger, then an explicit surviving fallback ref, then the `<main>`
+ * landmark.
  */
 export function restoreDialogFocus(
   primary: HTMLElement | null,
   fallback?: RefObject<HTMLElement | null>,
 ): void {
-  if (primary?.isConnected && primary !== document.body) {
+  if (canRestoreFocus(primary)) {
     primary.focus();
     return;
   }
   const fallbackEl = fallback?.current ?? null;
-  if (fallbackEl?.isConnected) {
+  if (canRestoreFocus(fallbackEl)) {
     fallbackEl.focus();
     return;
   }
   const main = document.querySelector<HTMLElement>("main[tabindex='-1'], main");
-  if (main?.isConnected) {
+  if (main?.isConnected && main.closest("[inert]") === null) {
     main.focus();
   }
 }
