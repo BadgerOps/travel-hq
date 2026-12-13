@@ -19,6 +19,13 @@ one this file records.
 
 ## Unreleased
 
+- **Offline reloads and push notification deep links fall back to the cached app shell.**
+  `public/sw.js` (bumped to `travelhq-static-v5`) now precaches `/` on install, refreshes
+  the canonical `/` entry on successful HTML navigations, falls back to the cached `/`
+  app shell when an offline navigation misses its exact URL (such as `/trips/:id` or a
+  push deep link `/trips/<id>#days:YYYY-MM-DD`), and serves a self-contained `503` offline
+  recovery page with a retry button when Cache Storage is empty.
+
 - **Invite-only signup & early-access billing alignment.** `signInMethods()`
   (returned by `GET /auth/methods` and 401 auth responses) now includes
   `signupMode` (`"invite_only"` or `"open"`). When `signupMode` is
