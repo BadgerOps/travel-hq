@@ -19,7 +19,7 @@ one this file records.
 
 ## Unreleased
 
-## 0.10.1 — 2026-12-12
+## 0.11.1 — 2026-12-13
 
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
   Added `PUT /api/checklist/:id` and `DELETE /api/checklist/:id` (with
@@ -33,6 +33,7 @@ one this file records.
 - Booking forms reflow into full-width fields on narrow screens instead of
   clipping date/time controls. Small-screen dialog headers put the subtitle
   below the title and keep the close button separate.
+
 ## 0.11.0 — 2026-12-13
 
 - **Route JSON body parsing is consolidated on `readJsonBody`.** Every route that read
