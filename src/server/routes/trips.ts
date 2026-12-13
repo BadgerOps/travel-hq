@@ -13,7 +13,7 @@ import { BOOKING_KINDS } from "../schemas/booking-kinds.js";
 import { isValidCalendarDate, isValidInstant, isValidTimezone } from "../time.js";
 import { ForbiddenError, NotFoundError } from "../repos/base.js";
 import type { AppEnv } from "../index.js";
-import { isJsonAction } from "./request.js";
+import { isJsonAction, readJsonBody } from "./request.js";
 import { TripPhotoStore } from "../storage/trip-photos.js";
 import { TripAccessRepo, TRIP_MEMBER_ROLES, type TripMemberRole } from "../repos/trip-access.js";
 import { CollaborativeTripRepo } from "../repos/collaborative-trip.js";
@@ -379,13 +379,7 @@ trips.get("/:tripId/members", async (c) =>
 );
 
 trips.post("/:tripId/members", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = inviteTripMemberSchema.safeParse(body);
+  const parsed = inviteTripMemberSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid trip invitation", details: parsed.error.issues }, 400);
   }
@@ -427,13 +421,7 @@ trips.delete("/:tripId/members/:userId", async (c) => {
 });
 
 trips.post("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createTripSchema.safeParse(body);
+  const parsed = createTripSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid trip", details: parsed.error.issues }, 400);
   }
@@ -444,13 +432,7 @@ trips.post("/", async (c) => {
 });
 
 trips.put("/:tripId", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updateTripSchema.safeParse(body);
+  const parsed = updateTripSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid trip", details: parsed.error.issues }, 400);
   }
@@ -496,13 +478,7 @@ trips.get("/:tripId/rollup", async (c) =>
 );
 
 trips.post("/:tripId/bookings", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = createBookingSchema.safeParse(body);
+  const parsed = createBookingSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid booking", details: parsed.error.issues }, 400);
   }
@@ -584,13 +560,7 @@ trips.get("/:tripId/duplicates", async (c) =>
 );
 
 trips.post("/:tripId/duplicates/merge", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = mergeDuplicatesSchema.safeParse(body);
+  const parsed = mergeDuplicatesSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid merge", details: parsed.error.issues }, 400);
   }
@@ -608,13 +578,7 @@ trips.post("/:tripId/duplicates/merge", async (c) => {
 });
 
 trips.post("/:tripId/duplicates/dismiss", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = dismissDuplicatesSchema.safeParse(body);
+  const parsed = dismissDuplicatesSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid dismissal", details: parsed.error.issues }, 400);
   }

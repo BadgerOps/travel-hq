@@ -1,4 +1,4 @@
-import { isJsonAction } from "./request.js";
+import { isJsonAction, readJsonBody } from "./request.js";
 import { AiUsageRepo, AiQuotaError } from "../repos/ai-usage.js";
 import { BillingRepo } from "../repos/billing.js";
 import { Hono } from "hono";
@@ -86,17 +86,7 @@ settings.post("/forward-address/regenerate", async (c) => {
 });
 
 settings.put("/", async (c) => {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    // A JSON.parse-level SyntaxError, not a domain error -- mapError() does
-    // not recognize it and its generic fallback would answer 500 for what is
-    // plainly a malformed request. Handled here, directly, without echoing
-    // the parser's own message. Matches routes/people.ts and routes/checklist.ts.
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = updateSettingsSchema.safeParse(body);
+  const parsed = updateSettingsSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid settings", details: parsed.error.issues }, 400);
   }
@@ -131,13 +121,7 @@ settings.get("/ai-models", async (c) => {
 
 settings.post("/extraction-test", async (c) => {
   await new BillingRepo(c.get("db"), c.get("identity")).requireFeature(c.env, "email_import");
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
-  const parsed = extractionTestSchema.safeParse(body);
+  const parsed = extractionTestSchema.safeParse(await readJsonBody(c.req.raw));
   if (!parsed.success) {
     return c.json({ error: "Invalid extraction test", details: parsed.error.issues }, 400);
   }

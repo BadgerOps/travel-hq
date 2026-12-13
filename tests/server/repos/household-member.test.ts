@@ -356,7 +356,7 @@ describe("HouseholdMemberRepo.list", () => {
     ]);
   });
 
-  it("lists an account with no person row as a guest rather than hiding it", async () => {
+  it("lists a viewer account with no person row as a guest rather than hiding it", async () => {
     await addUser("u-guest", "guest@example.com");
     await addMembership("hh-a", "u-guest", "viewer");
 
@@ -371,6 +371,39 @@ describe("HouseholdMemberRepo.list", () => {
         claimed: false,
         status: "guest",
       },
+    ]);
+  });
+
+  it("classifies an owner or admin without a person row as no_profile instead of guest", async () => {
+    await env.DB.prepare("DELETE FROM person WHERE id = ?").bind("p-sid").run();
+    await addUser("u-admin", "admin@example.com");
+    await addMembership("hh-a", "u-admin", "admin");
+    await addUser("u-guest", "guest@example.com");
+    await addMembership("hh-a", "u-guest", "viewer");
+
+    const list = await repo(owner).list();
+    expect(list.filter((m) => m.status === "no_profile")).toEqual([
+      {
+        personId: null,
+        displayName: null,
+        email: "admin@example.com",
+        userId: "u-admin",
+        role: "admin",
+        claimed: false,
+        status: "no_profile",
+      },
+      {
+        personId: null,
+        displayName: null,
+        email: "sid@example.com",
+        userId: owner.userId,
+        role: "owner",
+        claimed: false,
+        status: "no_profile",
+      },
+    ]);
+    expect(list.filter((m) => m.status === "guest").map((m) => m.email)).toEqual([
+      "guest@example.com",
     ]);
   });
 

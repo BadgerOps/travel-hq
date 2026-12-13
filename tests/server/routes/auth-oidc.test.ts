@@ -173,7 +173,11 @@ describe("/auth/google/callback", () => {
       name: "Stranger",
     });
     expect(res.status).toBe(403);
-    expect(await res.text()).toContain("Invite only");
+    const html = await res.text();
+    expect(html).toContain("Invite only");
+    expect(html).toContain('href="/auth/google/start"');
+    expect(html).toContain('href="https://thetravelhq.app/demo.html"');
+    expect(html).toContain('href="mailto:hello@thetravelhq.app"');
     expect(session).toBeUndefined();
     expect(await snapshot()).toEqual(before);
   });

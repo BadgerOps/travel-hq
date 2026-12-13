@@ -83,6 +83,7 @@ export type SignInMethods = {
   password: boolean;
   emailCode?: boolean;
   passkey?: boolean;
+  signupMode?: SignupMode;
 };
 
 export function signInMethods(env: AuthConfigEnv): Required<SignInMethods> {
@@ -93,6 +94,7 @@ export function signInMethods(env: AuthConfigEnv): Required<SignInMethods> {
     password,
     emailCode: password && outboundEmailConfigured(env),
     passkey: sessions,
+    signupMode: signupMode(env),
   };
 }
 

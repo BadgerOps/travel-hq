@@ -37,7 +37,7 @@ import {
 } from "../local-auth/webauthn.js";
 import { sendAuthEmail } from "../email/auth-emails.js";
 import type { AuthEmailPayload } from "../email/auth-emails.js";
-import { isJsonAction } from "./request.js";
+import { isJsonAction, readJsonBody } from "./request.js";
 
 /**
  * Local sign-in alongside Google: passwords, email magic links / 6-digit OTPs,
@@ -54,7 +54,7 @@ import { isJsonAction } from "./request.js";
  *   POST /auth/email/magic             { token, next? }                   -> signed in
  *   POST /auth/passkey/options         { invite? }                        -> WebAuthn get options
  *   POST /auth/passkey/verify          { challengeId, credential, next? } -> signed in
- *   GET  /auth/methods                                                    -> { google, password, emailCode, passkey }
+ *   GET  /auth/methods                                                    -> { google, password, emailCode, passkey, signupMode }
  *
  * Every mutation is a same-origin JSON POST (origin-checked, application/json
  * only). Sign-up, email-code sign-in, and "forgot" answer identically whether
@@ -152,11 +152,7 @@ async function guard(
   if (!isJsonAction(c.req.raw)) {
     return { ok: false, res: c.json({ error: "This endpoint requires application/json" }, 415) };
   }
-  try {
-    return { ok: true, body: await c.req.json() };
-  } catch {
-    return { ok: false, res: c.json({ error: "Invalid JSON body" }, 400) };
-  }
+  return { ok: true, body: await readJsonBody(c.req.raw) };
 }
 
 function invalid(c: Context<AppEnv>, error: z.ZodError) {

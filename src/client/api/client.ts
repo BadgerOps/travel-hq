@@ -36,6 +36,7 @@ import type {
   TripRollup,
   TripSummariesResponse,
   UpdateCardInput,
+  UpdateChecklistInput,
   UpdateHouseholdSettingsInput,
   UpdatePersonInput,
   UpdatePerkInput,
@@ -108,12 +109,15 @@ export class ApiError extends Error {
   }
 }
 
+export type SignupMode = "invite_only" | "open";
+
 /** Which of Travel HQ's own sign-in methods a deployment offers. */
 export type SignInMethods = {
   google: boolean;
   password: boolean;
   emailCode?: boolean;
   passkey?: boolean;
+  signupMode?: SignupMode;
 };
 
 export function parseSignInMethods(value: unknown): SignInMethods | undefined {
@@ -123,6 +127,7 @@ export function parseSignInMethods(value: unknown): SignInMethods | undefined {
     password?: unknown;
     emailCode?: unknown;
     passkey?: unknown;
+    signupMode?: unknown;
   };
   if (typeof v.google !== "boolean" || typeof v.password !== "boolean") return undefined;
   return {
@@ -130,6 +135,9 @@ export function parseSignInMethods(value: unknown): SignInMethods | undefined {
     password: v.password,
     ...(typeof v.emailCode === "boolean" ? { emailCode: v.emailCode } : {}),
     ...(typeof v.passkey === "boolean" ? { passkey: v.passkey } : {}),
+    ...(v.signupMode === "invite_only" || v.signupMode === "open"
+      ? { signupMode: v.signupMode }
+      : {}),
   };
 }
 
@@ -776,6 +784,9 @@ export function createApi(config: ApiConfig = {}) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify(input),
         }),
+      update: (id: string, input: UpdateChecklistInput) =>
+        request<ChecklistItem>(`/api/checklist/${seg(id)}`, jsonBody("PUT", input)),
+      remove: (id: string) => request<void>(`/api/checklist/${seg(id)}`, { method: "DELETE" }),
       setDone: (id: string, done: boolean) =>
         request<void>(`/api/checklist/${seg(id)}/done`, {
           method: "PUT",

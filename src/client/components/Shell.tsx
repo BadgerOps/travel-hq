@@ -6,6 +6,7 @@ import {
   Check,
   CheckSquare,
   CloudSlash,
+  GearSix,
   House,
   HouseLine,
   Moon,
@@ -129,6 +130,18 @@ export function Shell({
             </Link>
           )}
         </nav>
+
+        {!sharedOnly && (
+          <Link
+            href="/settings"
+            className="mobile-settings-btn"
+            aria-label="Settings"
+            title="Settings"
+            aria-current={location === "/settings" ? "page" : undefined}
+          >
+            <GearSix size={16} aria-hidden="true" />
+          </Link>
+        )}
 
         <button
           type="button"

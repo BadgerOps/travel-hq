@@ -11,6 +11,16 @@
   margin-top: 4px;
 }
 
+.checklist-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.checklist-row-wrap > .checklist-row {
+  flex: 1;
+}
+
 /* One task row. Rendered as a <button> for writers and a <div> for viewers;
    the reset below makes the two indistinguishable except for the cursor. */
 .checklist-row {

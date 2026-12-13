@@ -521,4 +521,61 @@ describe("SignInScreen", () => {
     });
     expect(navigate).toHaveBeenCalledWith("/trips");
   });
+
+  it("hides self-serve signup and shows an invite-only notice with demo link when signupMode is invite_only and no invite is present", () => {
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true, signupMode: "invite_only" }}
+        next="/"
+        initialView="signup"
+        api={{ auth: {} } as never}
+        navigate={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Sign up" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create an account" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Create your account" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+
+    const notice = screen.getByTestId("invite-only-notice");
+    expect(notice).toHaveTextContent(/Invite-only early access/i);
+    const demoLink = screen.getByRole("link", { name: /Try the interactive demo/i });
+    expect(demoLink).toHaveAttribute("href", "https://thetravelhq.app/demo.html");
+  });
+
+  it("keeps full SignUpCard registration enabled on invite_only deployments when an invite token is present", () => {
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true, signupMode: "invite_only" }}
+        next="/"
+        initialView="signup"
+        invite="inv-token-123"
+        api={{ auth: {} } as never}
+        navigate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Create your account" })).toBeInTheDocument();
+    expect(screen.queryByTestId("invite-only-notice")).not.toBeInTheDocument();
+  });
+
+  it("keeps full self-serve signup enabled when signupMode is open", async () => {
+    render(
+      <SignInScreen
+        methods={{ google: true, password: true, emailCode: true, signupMode: "open" }}
+        next="/"
+        api={{ auth: {} } as never}
+        navigate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create an account" })).toBeInTheDocument();
+    expect(screen.queryByTestId("invite-only-notice")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    expect(screen.getByRole("heading", { name: "Create your account" })).toBeInTheDocument();
+  });
 });

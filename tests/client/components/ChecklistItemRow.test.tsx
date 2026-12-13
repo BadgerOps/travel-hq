@@ -74,4 +74,45 @@ describe("ChecklistItemRow", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("Completed")).toHaveClass("sr-only");
   });
+
+  it("renders sibling edit and delete buttons for writers without triggering toggle", async () => {
+    const onToggle = vi.fn();
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const item = makeItem();
+
+    const { rerender } = render(
+      <ChecklistItemRow
+        item={item}
+        canWrite
+        today="2026-12-09"
+        onToggle={onToggle}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        variant="card"
+      />,
+    );
+
+    const toggleBtn = screen.getByRole("button", { name: /Pack passports/ });
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Edit task" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
+    expect(onEdit).toHaveBeenCalledWith(item);
+    expect(onDelete).toHaveBeenCalledWith(item);
+    expect(onToggle).not.toHaveBeenCalled();
+
+    // Viewers never see edit or delete buttons even when callbacks are supplied.
+    rerender(
+      <ChecklistItemRow
+        item={item}
+        canWrite={false}
+        today="2026-12-09"
+        onToggle={onToggle}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        variant="card"
+      />,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
 });

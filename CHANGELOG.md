@@ -19,6 +19,58 @@ one this file records.
 
 ## Unreleased
 
+## 0.10.1 — 2026-12-12
+
+- **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
+  Added `PUT /api/checklist/:id` and `DELETE /api/checklist/:id` (with
+  `authorizeChecklistItem` middleware on `/api/checklist/:itemId`), inline add,
+  edit, and delete controls in both the trip Checklist tab and the cross-trip
+  Checklist page, and preset packing templates (Essentials, International,
+  Beach, Cold Weather) that skip duplicate labels. Shared trips now show the
+  Checklist tab with a private per-household checklist while keeping
+  collaborator viewers read-only.
+
+- Booking forms reflow into full-width fields on narrow screens instead of
+  clipping date/time controls. Small-screen dialog headers put the subtitle
+  below the title and keep the close button separate.
+## 0.11.0 — 2026-12-13
+
+- **Route JSON body parsing is consolidated on `readJsonBody`.** Every route that read
+  a request body now goes through `readJsonBody` in `routes/request.ts`, which turns a
+  parse failure into a `ValidationError` handled by `app.onError`, so malformed JSON
+  gets one consistent 400 and never exposes a raw `SyntaxError` message. Zod
+  `safeParse` failures are still handled in the route when it needs its own error label.
+- **Actionable empty states, mobile Settings button, and owner roster status.**
+  Zero-data and 404 routes now provide direct recovery actions: Today links to
+  `/settings#members`, `/trips`, and `/import` (and `/trips` when all trips are
+  cancelled); Trips hides its duplicate header `+ New trip` button when empty
+  and links to `/settings#members` when no people exist; Checklist links to
+  `/trips` when no trips exist; You shows owner/admin-specific guidance with a
+  link to `/settings#members` when no personal profile exists yet; and unknown
+  routes render a 404 card linking back to `/`. Mobile navigation adds a
+  visible `Settings` icon button to the top bar for owners and admins while
+  keeping the five-tab bottom bar unchanged. In Settings, owners and admins
+  without a `person` row now receive status `no_profile` (`No traveller
+  profile`) instead of `guest` (`Trip guest`).
+- **Offline reloads and push notification deep links fall back to the cached app shell.**
+  `public/sw.js` (bumped to `travelhq-static-v5`) now precaches `/` on install, refreshes
+  the canonical `/` entry on successful HTML navigations, falls back to the cached `/`
+  app shell when an offline navigation misses its exact URL (such as `/trips/:id` or a
+  push deep link `/trips/<id>#days:YYYY-MM-DD`), and serves a self-contained `503` offline
+  recovery page with a retry button when Cache Storage is empty.
+- **Invite-only signup & early-access billing alignment.** `signInMethods()`
+  (returned by `GET /auth/methods` and 401 auth responses) now includes
+  `signupMode` (`"invite_only"` or `"open"`). When `signupMode` is
+  `"invite_only"` and no invite token is present, `SignInScreen` hides the
+  self-serve Sign up header button and registration form and displays an
+  invite-only notice with a link to the interactive demo, while keeping full
+  registration enabled for invite links and open deployments. The HTTP 403
+  `invite_only` Google refusal page now includes links to the interactive demo
+  and contact guidance alongside account switching. Visiting
+  `/settings?upgrade=1#billing` while `BILLING_ENFORCED` is unset now renders
+  and scrolls to an early-access Family Pro status notice in `BillingCard`
+  instead of failing silently, while routine `/settings` visits stay hidden.
+
 ## 0.10.0 — 2026-12-12
 
 - **Hono 5.** The Worker now runs on Hono 5.0.0 (from 4.13.23). Hono 5 removed
