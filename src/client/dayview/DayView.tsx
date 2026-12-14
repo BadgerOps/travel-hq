@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { NavigationArrow } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
 import type { Booking, ItineraryDay, Person } from "../api/types.js";
 import { PersonFilter } from "./PersonFilter.js";
@@ -7,6 +8,7 @@ import { SharedAgenda } from "./SharedAgenda.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
 import { useCanWrite } from "../api/identity.js";
 import { errorMessage, isOfflineError } from "../lib/errors.js";
+import { bookingMapTarget, buildMultiStopRouteUrl, type MapTarget } from "../lib/maps.js";
 import "./dayview.css";
 
 /**
@@ -168,6 +170,11 @@ export function DayView({
       )
     : 0;
   const current = days[index];
+  const dayRouteUrl = current
+    ? buildMultiStopRouteUrl(
+        current.bookings.map((b) => bookingMapTarget(b)).filter((t): t is MapTarget => t !== null),
+      )
+    : null;
 
   return (
     <div className="dayview">
@@ -178,15 +185,28 @@ export function DayView({
           </div>
           {current && <h2 className="heading-page">{longDayLabel(current.date)}</h2>}
         </div>
-        <DatePager
-          dates={days.map((d) => d.date)}
-          index={index}
-          onChange={(i) => {
-            const next = days[i]?.date ?? null;
-            setDate(next);
-            if (next) onDateChange?.(next);
-          }}
-        />
+        <div className="dayview-header-actions">
+          {dayRouteUrl && (
+            <a
+              href={dayRouteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary dayview-route-btn"
+            >
+              <NavigationArrow size={14} aria-hidden="true" />
+              Open day route in Maps
+            </a>
+          )}
+          <DatePager
+            dates={days.map((d) => d.date)}
+            index={index}
+            onChange={(i) => {
+              const next = days[i]?.date ?? null;
+              setDate(next);
+              if (next) onDateChange?.(next);
+            }}
+          />
+        </div>
       </div>
 
       {/* Rendered even when the filtered view has no days: the selected chip

@@ -740,6 +740,8 @@ export function createApi(config: ApiConfig = {}) {
        */
       update: (bookingId: string, input: UpdateBookingInput) =>
         request<Booking>(`/api/bookings/${seg(bookingId)}`, jsonBody("PUT", input)),
+      geocode: (bookingId: string) =>
+        request<Booking>(`/api/bookings/${seg(bookingId)}/geocode`, { method: "POST" }),
       remove: (bookingId: string) =>
         // No body: the route reads the id from the path and never calls
         // c.req.json(). Sending a content-type here would be a lie.

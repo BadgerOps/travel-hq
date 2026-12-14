@@ -104,6 +104,11 @@ export type AppBindings = {
   STRIPE_PRICE_ID_PRO_ANNUAL?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /** Optional Nominatim-compatible geocoding endpoint & User-Agent header. */
+  GEOCODING_API_URL?: string;
+  GEOCODING_USER_AGENT?: string;
+  /** "true" disables live external geocoding (used in wrangler.test.toml). */
+  GEOCODING_DISABLED?: string;
 };
 
 export type AppEnv = {
@@ -125,6 +130,8 @@ export type AppEnv = {
     googleDeps: GoogleDeps;
     /** Undefined in production: the breach check uses global fetch. */
     breachFetch?: typeof globalThis.fetch;
+    /** Undefined in production: booking geocoding uses global fetch. */
+    geocodeFetch?: typeof globalThis.fetch;
     anthropicClientFactory: AnthropicClientFactory;
     modelCatalog: WorkersAiModelCatalog;
     stripe?: StripeClient;
@@ -153,6 +160,8 @@ export type AppOverrides = {
   google?: GoogleDeps;
   /** Fake for the password breach-list lookup (local-auth/password.ts). */
   breachFetch?: typeof globalThis.fetch;
+  /** Fake for external geocoding lookups (geocoding.ts). */
+  geocodeFetch?: typeof globalThis.fetch;
   ring?: Keyring;
   anthropicClientFactory?: AnthropicClientFactory;
   modelCatalog?: WorkersAiModelCatalog;
@@ -414,6 +423,7 @@ export function createApp(overrides: AppOverrides = {}) {
     c.set("anthropicClientFactory", overrides.anthropicClientFactory ?? createAnthropicClient);
     c.set("modelCatalog", overrides.modelCatalog ?? defaultModelCatalog);
     if (overrides.breachFetch) c.set("breachFetch", overrides.breachFetch);
+    if (overrides.geocodeFetch) c.set("geocodeFetch", overrides.geocodeFetch);
     if (overrides.stripe) c.set("stripe", overrides.stripe);
     const req = c.req.raw;
     const accountScoped = isAccountPath(new URL(req.url).pathname);

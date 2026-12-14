@@ -28,6 +28,8 @@ import { PersonChip, PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
 import { BookingSharingControl } from "../components/SharingSlider.js";
+import { DirectionsLink } from "../components/DirectionsLink.js";
+import { bookingMapTarget } from "../lib/maps.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { useIsOffline } from "../lib/connectivity.js";
@@ -504,6 +506,7 @@ function BookingRow({
   const canWrite = useCanWrite();
   const Icon = ICONS[b.kind] ?? Ticket;
   const highlights = bookingHighlights(b);
+  const mapTarget = bookingMapTarget(b);
   // Three distinct states, not two. `planned` is a decision the family has
   // made but not yet paid for; `draft` is an unreviewed email import that no
   // one has confirmed is even real, and which the Costs tab deliberately
@@ -551,6 +554,7 @@ function BookingRow({
           {highlights.map((highlight) => (
             <span key={highlight}>{highlight}</span>
           ))}
+          {mapTarget && <DirectionsLink target={mapTarget} compact stopPropagation />}
           <span>{bookingWhenLine(b)}</span>
           {b.confirmationNumberMasked && (
             // biome-ignore lint/a11y/noStaticElementInteractions: stops click bubbling to parent booking row

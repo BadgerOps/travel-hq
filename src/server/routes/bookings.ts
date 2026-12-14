@@ -18,6 +18,7 @@ import { parseMime } from "../ingest/mime.js";
 import type { AppEnv } from "../index.js";
 import { tripScopeOf } from "../trip-authorization.js";
 import { isJsonAction, readJsonBody } from "./request.js";
+import { geocodeAndPersistBooking, scheduleBookingGeocode } from "../geocoding.js";
 
 /** The Private <-> Shared slider (#96). Strict: nothing else rides along. */
 const sharingSchema = z
@@ -55,6 +56,8 @@ const updateBookingSchema = z
     kind: z.enum(BOOKING_KINDS).optional(),
     title: z.string().min(1).optional(),
     location: z.string().nullable().optional(),
+    latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+    longitude: z.number().finite().min(-180).max(180).nullable().optional(),
     startsAt: z
       .string()
       .refine(isValidInstant, {
@@ -191,12 +194,14 @@ bookings.put("/:bookingId", async (c) => {
   // (400 — unpaired timezone, masked confirmation number, details that do not
   // match the kind) and a ZodError from parseDetails all reach app.onError,
   // which is the single place that decides status. No local try/catch.
-  return c.json(
-    await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).update(
-      c.req.param("bookingId"),
-      parsed.data satisfies UpdateBookingInput,
-    ),
+  const updated = await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).update(
+    c.req.param("bookingId"),
+    parsed.data satisfies UpdateBookingInput,
   );
+  if (parsed.data.latitude === undefined && parsed.data.longitude === undefined) {
+    scheduleBookingGeocode(c, updated);
+  }
+  return c.json(updated);
 });
 
 bookings.delete("/:bookingId", async (c) => {
@@ -247,4 +252,24 @@ bookings.put("/:bookingId/sharing", async (c) => {
       parsed.data,
     ),
   );
+});
+
+/**
+ * On-demand geocoding retry for a booking whose automatic geocoding failed
+ * or predated migration 0033. Runs with a strict timeout and returns the
+ * updated booking (with `latitude`/`longitude` populated if resolved).
+ */
+bookings.post("/:bookingId/geocode", async (c) => {
+  const repo = new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring"));
+  const booking = await repo.findById(c.req.param("bookingId"));
+  if (!booking) throw new NotFoundError("Booking not found in this household");
+  if (booking.ownedByViewer === false) {
+    throw new ForbiddenError("Only the household that added this booking can change it");
+  }
+  const identity = tripScopeOf(c);
+  if (identity.role === "viewer") {
+    throw new ForbiddenError("Viewers may not geocode bookings");
+  }
+  const updated = await geocodeAndPersistBooking(c, booking);
+  return c.json(updated);
 });

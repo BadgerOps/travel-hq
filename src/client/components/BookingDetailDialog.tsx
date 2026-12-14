@@ -12,6 +12,8 @@ import type {
 import { formatDeadline } from "../lib/cancellation.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { RefundabilityBadge } from "./RefundabilityBadge.js";
+import { DirectionsLink } from "./DirectionsLink.js";
+import { bookingMapTarget } from "../lib/maps.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { useIsOffline } from "../lib/connectivity.js";
 import { formatBookingWhen } from "../lib/dates.js";
@@ -334,7 +336,17 @@ export function BookingDetailDialog({
           </p>
         )}
         <div className="card-meta">{formatBookingWhen(booking, "No date yet")}</div>
-        {booking.location && <div className="card-body">{booking.location}</div>}
+        {(() => {
+          const mapTarget = bookingMapTarget(booking);
+          const displayLocation = booking.location || mapTarget?.address;
+          if (!displayLocation && !mapTarget) return null;
+          return (
+            <div className="card-body booking-location-row">
+              {displayLocation && <span>{displayLocation}</span>}
+              <DirectionsLink target={mapTarget} compact />
+            </div>
+          );
+        })()}
         <ExcursionLogistics details={booking.details} />
         {booking.confirmationNumberMasked && (
           <div className="card-meta">
@@ -563,7 +575,12 @@ function ExcursionLogistics({ details }: { details: unknown }) {
             {pickupLocation && (
               <>
                 {" · "}
-                <MapPin size={12} /> {pickupLocation}
+                <MapPin size={12} /> {pickupLocation}{" "}
+                <DirectionsLink
+                  target={{ address: pickupLocation }}
+                  contextLabel="pickup location"
+                  compact
+                />
               </>
             )}
           </span>
@@ -585,7 +602,12 @@ function ExcursionLogistics({ details }: { details: unknown }) {
             {returnLocation && (
               <>
                 {" · "}
-                <MapPin size={12} /> {returnLocation}
+                <MapPin size={12} /> {returnLocation}{" "}
+                <DirectionsLink
+                  target={{ address: returnLocation }}
+                  contextLabel="return location"
+                  compact
+                />
               </>
             )}
           </span>

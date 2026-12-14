@@ -15,6 +15,7 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
+import { DirectionsLink } from "./DirectionsLink.js";
 import { useAnnounce } from "./LiveAnnouncer.js";
 import { useIdentity } from "../api/identity.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
@@ -450,8 +451,11 @@ function OptionCard({
       {(o.location || o.starts_at || o.ends_at) && (
         <div className="option-meta">
           {o.location && (
-            <span>
-              <MapPin size={12} aria-hidden="true" /> {o.location}
+            <span className="booking-location-row">
+              <span>
+                <MapPin size={12} aria-hidden="true" /> {o.location}
+              </span>
+              <DirectionsLink target={{ address: o.location, label: o.title }} compact />
             </span>
           )}
           {(o.starts_at || o.ends_at) && (

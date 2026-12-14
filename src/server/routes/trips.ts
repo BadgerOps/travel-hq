@@ -23,6 +23,7 @@ import { sendInviteEmail } from "../email/invites.js";
 import { VISIBILITIES } from "../repos/booking.js";
 import { tripScopeOf } from "../trip-authorization.js";
 import { BillingRepo } from "../repos/billing.js";
+import { scheduleBookingGeocode } from "../geocoding.js";
 
 // A cover photo URL is rendered straight into an <img src> on the trip card,
 // so only web-fetchable http(s) URLs or the app's own authenticated upload
@@ -124,6 +125,8 @@ const createBookingSchema = z
     kind: z.enum(BOOKING_KINDS),
     title: z.string().min(1),
     location: z.string().optional(),
+    latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+    longitude: z.number().finite().min(-180).max(180).nullable().optional(),
     startsAt: z
       .string()
       .refine(isValidInstant, {
@@ -199,7 +202,16 @@ const createBookingSchema = z
   .refine((v) => !v.startsAt || !v.endsAt || Date.parse(v.startsAt) <= Date.parse(v.endsAt), {
     message: "startsAt must be at or before endsAt",
     path: ["endsAt"],
-  });
+  })
+  .refine(
+    (v) =>
+      (v.latitude === undefined || v.latitude === null) ===
+      (v.longitude === undefined || v.longitude === null),
+    {
+      message: "latitude and longitude must be sent together",
+      path: ["longitude"],
+    },
+  );
 
 // `.strict()` on both: a client that posts `bookingIds` to /merge (or
 // `mergeIds` to /dismiss) has confused the two resolutions, and the two do
@@ -485,7 +497,9 @@ trips.post("/:tripId/bookings", async (c) => {
   const repo = new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring"));
   // Unknown trip (NotFoundError) and per-kind detail validation (ZodError,
   // from parseDetails) land in app.onError via mapError.
-  return c.json(await repo.create({ ...parsed.data, tripId: c.req.param("tripId") }), 201);
+  const created = await repo.create({ ...parsed.data, tripId: c.req.param("tripId") });
+  scheduleBookingGeocode(c, created);
+  return c.json(created, 201);
 });
 
 // Revealing plaintext is an audited action, not a safe/idempotent resource

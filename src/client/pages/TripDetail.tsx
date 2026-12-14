@@ -31,6 +31,9 @@ import { isCollaborativeTrip } from "../components/SharingSlider.js";
 import { Tab, TabList, TabPanel, Tabs } from "../components/Tabs.js";
 
 const DayView = lazy(() => import("../dayview/DayView.js").then((m) => ({ default: m.DayView })));
+const TripMapTab = lazy(() =>
+  import("../trip/TripMapTab.js").then((m) => ({ default: m.TripMapTab })),
+);
 const CostAnalysisTab = lazy(() =>
   import("../trip/CostAnalysisTab.js").then((m) => ({ default: m.CostAnalysisTab })),
 );
@@ -64,6 +67,7 @@ type Api = typeof defaultApi;
 const TABS = [
   { id: "overview", label: "Overview" },
   { id: "days", label: "Day by day" },
+  { id: "map", label: "Map" },
   { id: "costs", label: "Costs" },
   { id: "travelers", label: "Travelers" },
   { id: "checklist", label: "Checklist" },
@@ -653,6 +657,17 @@ export function TripDetail({
                   reloadKey={reloadKey}
                   requestedDate={view.date}
                   onDateChange={showDay}
+                />
+              </TabPanel>
+              <TabPanel value="map">
+                <TripMapTab
+                  trip={trip}
+                  bookings={bookings}
+                  people={travelers}
+                  api={api}
+                  onBookingClick={setSelectedBooking}
+                  onBookingUpdated={() => setReloadKey((n) => n + 1)}
+                  reloadKey={reloadKey}
                 />
               </TabPanel>
               <TabPanel value="costs">

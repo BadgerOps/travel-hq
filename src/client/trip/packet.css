@@ -82,6 +82,10 @@
 }
 .packet-address {
   font-size: var(--text-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .packet-detail {
   font-size: var(--text-xs);
