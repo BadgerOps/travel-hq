@@ -19,7 +19,6 @@ import {
   exchangeCode,
   newOidcState,
   readState,
-  safeNextPath,
   signState,
   stateMatches,
   stateSigningKey,
@@ -29,6 +28,7 @@ import { signInWithGoogle } from "../oidc/sign-in.js";
 import { sha256Hex } from "../oidc/tokens.js";
 import type { OidcState } from "../oidc/google.js";
 import type { AuthErrorCode } from "../../shared/auth-errors.js";
+import { safeNextPath } from "../../shared/safe-next-path.js";
 
 /**
  * App-native Google sign-in (#85). Mounted at the app root (not under /api)
@@ -60,6 +60,20 @@ function invalidStartPage(c: Context<AppEnv>, title: string, body: string): Resp
   );
 }
 
+function appendAuthErrorParam(base: string, code: AuthErrorCode): string {
+  const hashIdx = base.indexOf("#");
+  const withoutHash = hashIdx === -1 ? base : base.slice(0, hashIdx);
+  const hash = hashIdx === -1 ? "" : base.slice(hashIdx);
+  const sep =
+    withoutHash.endsWith("?") || withoutHash.endsWith("&")
+      ? ""
+      : withoutHash.includes("?")
+        ? "&"
+        : "?";
+  const candidate = `${withoutHash}${sep}auth_error=${code}${hash}`;
+  return safeNextPath(candidate) === candidate ? candidate : `/?auth_error=${code}`;
+}
+
 /**
  * Clears the OIDC state cookie and redirects back to the React SPA with a
  * coarse `auth_error` query parameter. When the verified state cookie carried
@@ -73,9 +87,7 @@ function redirectAuthError(
 ): Response {
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
   const base = state?.inviteHash ? "/invite" : safeNextPath(state?.next);
-  const url = new URL(base, "http://placeholder.invalid");
-  url.searchParams.set("auth_error", code);
-  return c.redirect(`${url.pathname}${url.search}${url.hash}`, 302);
+  return c.redirect(appendAuthErrorParam(base, code), 302);
 }
 
 function requireGoogle(c: Context<AppEnv>): { clientId: string; clientSecret: string } | null {

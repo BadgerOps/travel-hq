@@ -286,9 +286,9 @@ describe("/auth/google/callback", () => {
     const bindings = oidcEnv();
     const app = oidcApp(fake);
 
-    // Non-invite flow preserves safe next path with existing query params
+    // Non-invite flow preserves safe next path with existing query params and fragment
     const startNext = await app.request(
-      `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=days")}`,
+      `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=days#day2")}`,
       {},
       bindings,
     );
@@ -300,10 +300,30 @@ describe("/auth/google/callback", () => {
       bindings,
     );
     expect(cancelled.status).toBe(302);
-    expect(cancelled.headers.get("location")).toBe("/trips/t1?tab=days&auth_error=cancelled");
+    expect(cancelled.headers.get("location")).toBe("/trips/t1?tab=days&auth_error=cancelled#day2");
     expect(cancelled.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(
       true,
     );
+
+    // Dot-segment next payloads never produce protocol-relative redirects on error
+    for (const badNext of ["/.//evil.example/x", "/a/../..//x", "/%2e//x"]) {
+      const startBad = await app.request(
+        `/auth/google/start?next=${encodeURIComponent(badNext)}`,
+        {},
+        bindings,
+      );
+      const badCookie = cookieFrom(startBad, "__Host-thq_oidc");
+      const cancelledBad = await app.request(
+        "/auth/google/callback?error=access_denied",
+        { headers: { cookie: `__Host-thq_oidc=${badCookie}` } },
+        bindings,
+      );
+      expect(cancelledBad.status).toBe(302);
+      expect(cancelledBad.headers.get("location")).toBe("/?auth_error=cancelled");
+      expect(
+        cancelledBad.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;")),
+      ).toBe(true);
+    }
 
     // Invite flow redirects back to /invite with auth_error
     const startInvite = await app.request(
