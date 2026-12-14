@@ -3,8 +3,9 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../index.js";
 import { AccountStore, normalizeDisplayName, MAX_DISPLAY_NAME_CHARS } from "../repos/account.js";
+import type { NewUser, UserRecord } from "../repos/account.js";
 import { EmailChallengeStore, MAX_CODES_PER_HOUR } from "../repos/email-challenge.js";
-import type { ChallengePurpose } from "../repos/email-challenge.js";
+import type { ChallengePurpose, EmailChallenge } from "../repos/email-challenge.js";
 import { PasskeyStore } from "../repos/passkey.js";
 import { SessionStore, SESSION_TTL_MS } from "../repos/session.js";
 import type { SessionMethod } from "../repos/session.js";
@@ -212,6 +213,38 @@ async function startSession(
   return c.json({ ok: true, next: safeNextPath(nextPath ?? null) });
 }
 
+async function admitAndStartSession(
+  c: Context<AppEnv>,
+  opts: {
+    email: string;
+    user: UserRecord | undefined;
+    newUser: NewUser;
+    inviteTokenHash?: string | null;
+    now?: Date;
+    method: SessionMethod;
+    nextPath: string | undefined;
+    afterAdmit?: () => Promise<void>;
+  },
+): Promise<Response> {
+  const result = await admitVerifiedEmail({
+    db: c.get("db"),
+    ring: c.get("ring"),
+    env: c.env,
+    email: opts.email,
+    emailAuthoritative: true,
+    user: opts.user,
+    newUser: opts.newUser,
+    ...(opts.inviteTokenHash ? { inviteTokenHash: opts.inviteTokenHash } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
+  });
+  if (!result.ok) {
+    c.get("logger").info("sign_in_refused", { reason: result.reason, method: opts.method });
+    return c.json({ error: REFUSAL_MESSAGES[result.reason], code: result.reason }, 403);
+  }
+  if (opts.afterAdmit) await opts.afterAdmit();
+  return startSession(c, result.userId, result.activeHouseholdId, opts.method, opts.nextPath);
+}
+
 async function checkPassword(c: Context<AppEnv>, candidate: string): Promise<Response | null> {
   const problem = await passwordProblem(candidate, c.env, c.get("breachFetch"));
   return problem
@@ -257,6 +290,32 @@ async function issueChallenge(
   const code = newVerificationCode();
   await challenges.issue({ email: address, purpose, code, ...extra }, now);
   return { code };
+}
+
+type VerifiedEmailChallenge =
+  | { ok: true; challenge: EmailChallenge }
+  | { ok: false; res: Response };
+
+async function verifyEmailChallenge(
+  c: Context<AppEnv>,
+  address: string,
+  purpose: ChallengePurpose,
+  rawCode: string,
+): Promise<VerifiedEmailChallenge> {
+  const code = normalizeVerificationCode(rawCode);
+  if (!code) return { ok: false, res: c.json({ error: INVALID_CODE, code: "invalid_code" }, 400) };
+
+  const checked = await new EmailChallengeStore(c.get("db")).check(address, purpose, code);
+  if (!checked.ok) {
+    return {
+      ok: false,
+      res:
+        checked.reason === "too_many_attempts"
+          ? c.json({ error: TOO_MANY_ATTEMPTS, code: "too_many_attempts" }, 429)
+          : c.json({ error: INVALID_CODE, code: "invalid_code" }, 400),
+    };
+  }
+  return { ok: true, challenge: checked.challenge };
 }
 
 /**
@@ -386,20 +445,13 @@ localAuthRoutes.post("/auth/password/signup/verify", async (c) => {
   const input = verifySchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
-  const code = normalizeVerificationCode(input.data.code);
-  if (!code) return c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
+  const verified = await verifyEmailChallenge(c, address, "signup", input.data.code);
+  if (!verified.ok) return verified.res;
+  const challenge = verified.challenge;
+  const passwordHash = challenge.passwordHash;
+  if (!passwordHash) return c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
 
-  const db = c.get("db");
-  const checked = await new EmailChallengeStore(db).check(address, "signup", code);
-  if (!checked.ok) {
-    return checked.reason === "too_many_attempts"
-      ? c.json({ error: TOO_MANY_ATTEMPTS, code: "too_many_attempts" }, 429)
-      : c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
-  }
-  const challenge = checked.challenge;
-  if (!challenge.passwordHash) return c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
-
-  const accounts = new AccountStore(db);
+  const accounts = new AccountStore(c.get("db"));
   const existing = await accounts.credentialsByEmail(address);
   if (existing) {
     // The code proved the mailbox: the same authority as "forgot password",
@@ -416,28 +468,21 @@ localAuthRoutes.post("/auth/password/signup/verify", async (c) => {
     }
   }
   const user = existing ? await accounts.findById(existing.id) : undefined;
-  const result = await admitVerifiedEmail({
-    db,
-    ring: c.get("ring"),
-    env: c.env,
+  return admitAndStartSession(c, {
     email: address,
-    emailAuthoritative: true,
     user,
     newUser: {
       email: address,
       authSubject: null,
       displayName: challenge.displayName,
-      passwordHash: challenge.passwordHash,
+      passwordHash,
     },
-    ...(challenge.inviteTokenHash ? { inviteTokenHash: challenge.inviteTokenHash } : {}),
+    inviteTokenHash: challenge.inviteTokenHash,
+    method: "password",
+    nextPath: input.data.next,
+    // Only once admitted: a refused attempt leaves an existing account as it was.
+    ...(existing ? { afterAdmit: () => accounts.setPasswordHash(existing.id, passwordHash) } : {}),
   });
-  if (!result.ok) {
-    c.get("logger").info("sign_in_refused", { reason: result.reason, method: "password" });
-    return c.json({ error: REFUSAL_MESSAGES[result.reason], code: result.reason }, 403);
-  }
-  // Only once admitted: a refused attempt leaves an existing account as it was.
-  if (existing) await accounts.setPasswordHash(existing.id, challenge.passwordHash);
-  return startSession(c, result.userId, result.activeHouseholdId, "password", input.data.next);
 });
 
 // ------------------------------------------------------------------ sign-in
@@ -472,21 +517,14 @@ localAuthRoutes.post("/auth/password/login", async (c) => {
   await accounts.clearFailedLogins(creds.id);
 
   const user = await accounts.findById(creds.id);
-  const result = await admitVerifiedEmail({
-    db,
-    ring: c.get("ring"),
-    env: c.env,
+  return admitAndStartSession(c, {
     email: creds.email,
-    emailAuthoritative: true,
     user,
     newUser: { email: creds.email, authSubject: null, displayName: null },
-    ...(input.data.invite ? { inviteTokenHash: await sha256Hex(input.data.invite) } : {}),
+    inviteTokenHash: input.data.invite ? await sha256Hex(input.data.invite) : null,
+    method: "password",
+    nextPath: input.data.next,
   });
-  if (!result.ok) {
-    c.get("logger").info("sign_in_refused", { reason: result.reason, method: "password" });
-    return c.json({ error: REFUSAL_MESSAGES[result.reason], code: result.reason }, 403);
-  }
-  return startSession(c, result.userId, result.activeHouseholdId, "password", input.data.next);
 });
 
 // ------------------------------------------------------------------- reset
@@ -519,18 +557,13 @@ localAuthRoutes.post("/auth/password/reset", async (c) => {
   const input = resetSchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
-  const code = normalizeVerificationCode(input.data.code);
-  if (!code) return c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
   const rejected = await checkPassword(c, input.data.password);
   if (rejected) return rejected;
 
+  const verified = await verifyEmailChallenge(c, address, "reset", input.data.code);
+  if (!verified.ok) return verified.res;
+
   const db = c.get("db");
-  const checked = await new EmailChallengeStore(db).check(address, "reset", code);
-  if (!checked.ok) {
-    return checked.reason === "too_many_attempts"
-      ? c.json({ error: TOO_MANY_ATTEMPTS, code: "too_many_attempts" }, 429)
-      : c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
-  }
   const accounts = new AccountStore(db);
   const user = await accounts.findByEmail(address);
   if (!user) return c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
@@ -538,21 +571,14 @@ localAuthRoutes.post("/auth/password/reset", async (c) => {
   // A reset is what someone does when they think their password leaked:
   // every existing session goes, then this browser gets a fresh one.
   await new SessionStore(db).revokeAllForUser(user.id);
-  const result = await admitVerifiedEmail({
-    db,
-    ring: c.get("ring"),
-    env: c.env,
+  return admitAndStartSession(c, {
     email: user.email,
-    emailAuthoritative: true,
     user,
     newUser: { email: user.email, authSubject: null, displayName: user.displayName },
-    ...(input.data.invite ? { inviteTokenHash: await sha256Hex(input.data.invite) } : {}),
+    inviteTokenHash: input.data.invite ? await sha256Hex(input.data.invite) : null,
+    method: "password",
+    nextPath: input.data.next,
   });
-  if (!result.ok) {
-    c.get("logger").info("sign_in_refused", { reason: result.reason, method: "password" });
-    return c.json({ error: REFUSAL_MESSAGES[result.reason], code: result.reason }, 403);
-  }
-  return startSession(c, result.userId, result.activeHouseholdId, "password", input.data.next);
 });
 
 // ------------------------------------------------ email magic link & 6-digit OTP
@@ -611,28 +637,19 @@ async function completeEmailSignIn(
   },
   nextPath: string | undefined,
 ): Promise<Response> {
-  const db = c.get("db");
-  const accounts = new AccountStore(db);
-  const user = await accounts.findByEmail(challenge.email);
-  const result = await admitVerifiedEmail({
-    db,
-    ring: c.get("ring"),
-    env: c.env,
+  const user = await new AccountStore(c.get("db")).findByEmail(challenge.email);
+  return admitAndStartSession(c, {
     email: challenge.email,
-    emailAuthoritative: true,
     user,
     newUser: {
       email: challenge.email,
       authSubject: null,
       displayName: challenge.displayName,
     },
-    ...(challenge.inviteTokenHash ? { inviteTokenHash: challenge.inviteTokenHash } : {}),
+    inviteTokenHash: challenge.inviteTokenHash,
+    method: "email_code",
+    nextPath,
   });
-  if (!result.ok) {
-    c.get("logger").info("sign_in_refused", { reason: result.reason, method: "email_code" });
-    return c.json({ error: REFUSAL_MESSAGES[result.reason], code: result.reason }, 403);
-  }
-  return startSession(c, result.userId, result.activeHouseholdId, "email_code", nextPath);
 }
 
 localAuthRoutes.post("/auth/email/verify", async (c) => {
@@ -641,16 +658,9 @@ localAuthRoutes.post("/auth/email/verify", async (c) => {
   const input = verifySchema.safeParse(g.body);
   if (!input.success) return invalid(c, input.error);
   const address = normalizeEmail(input.data.email);
-  const code = normalizeVerificationCode(input.data.code);
-  if (!code) return c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
-
-  const checked = await new EmailChallengeStore(c.get("db")).check(address, "signin", code);
-  if (!checked.ok) {
-    return checked.reason === "too_many_attempts"
-      ? c.json({ error: TOO_MANY_ATTEMPTS, code: "too_many_attempts" }, 429)
-      : c.json({ error: INVALID_CODE, code: "invalid_code" }, 400);
-  }
-  return completeEmailSignIn(c, checked.challenge, input.data.next);
+  const verified = await verifyEmailChallenge(c, address, "signin", input.data.code);
+  if (!verified.ok) return verified.res;
+  return completeEmailSignIn(c, verified.challenge, input.data.next);
 });
 
 localAuthRoutes.post("/auth/email/magic", async (c) => {
@@ -750,20 +760,13 @@ localAuthRoutes.post("/auth/passkey/verify", async (c) => {
   if (!user) {
     return c.json({ error: "Account not found.", code: "passkey_unknown" }, 401);
   }
-  const result = await admitVerifiedEmail({
-    db,
-    ring: c.get("ring"),
-    env: c.env,
+  return admitAndStartSession(c, {
     email: user.email,
-    emailAuthoritative: true,
     user,
     newUser: { email: user.email, authSubject: null, displayName: user.displayName },
-    ...(consumed.inviteTokenHash ? { inviteTokenHash: consumed.inviteTokenHash } : {}),
+    inviteTokenHash: consumed.inviteTokenHash,
     now,
+    method: "passkey",
+    nextPath: input.data.next,
   });
-  if (!result.ok) {
-    c.get("logger").info("sign_in_refused", { reason: result.reason, method: "passkey" });
-    return c.json({ error: REFUSAL_MESSAGES[result.reason], code: result.reason }, 403);
-  }
-  return startSession(c, result.userId, result.activeHouseholdId, "passkey", input.data.next);
 });
