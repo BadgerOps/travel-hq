@@ -12,7 +12,7 @@ import type {
   UpdateNotificationPreferencesInput,
   UserTimezone,
 } from "../repos/notification.js";
-import { DEFAULT_CONCURRENCY, mapWithConcurrency } from "../notifications/sweep.js";
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from "../notifications/concurrency.js";
 import { sendPush, validatePushEndpoint } from "../push/index.js";
 import type { PushResult } from "../push/index.js";
 import { BillingRepo } from "../repos/billing.js";
@@ -388,12 +388,19 @@ notifications.post("/test", async (c) => {
   });
 
   if (outcomes.length > 0) {
-    const { prunedEndpoints } = await NotificationRepo.recordPushOutcomesBatch(
-      c.get("db"),
-      outcomes,
-    );
-    for (const { index, endpoint } of goneIndices) {
-      results[index]!.pruned = prunedEndpoints.has(endpoint);
+    try {
+      const { prunedEndpoints } = await NotificationRepo.recordPushOutcomesBatch(
+        c.get("db"),
+        outcomes,
+      );
+      for (const { index, endpoint } of goneIndices) {
+        results[index]!.pruned = prunedEndpoints.has(endpoint);
+      }
+    } catch (err) {
+      logger.error("test_push_outcomes_write_error", {
+        count: outcomes.length,
+        reason: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      });
     }
   }
   return c.json({ results });

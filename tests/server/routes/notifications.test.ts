@@ -852,6 +852,52 @@ describe("POST /api/notifications/test", () => {
       { endpoint: ep3, last_success_at: expect.any(String), failure_count: 0 },
     ]);
   });
+
+  it("still returns 200 with per-device results if the final batch write fails", async () => {
+    const ep1 = "https://fcm.googleapis.com/fcm/send/write-fail-1";
+    const ep2 = "https://updates.push.services.mozilla.com/wpush/v2/write-fail-2";
+
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription(ep1)),
+    );
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription(ep2)),
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === ep1
+          ? new Response(null, { status: 201 })
+          : new Response("gone", { status: 410 }),
+      ),
+    );
+
+    const failingDb = {
+      prepare: env.DB.prepare.bind(env.DB),
+      batch: vi.fn(async () => {
+        throw new Error("D1 write unavailable");
+      }),
+      exec: env.DB.exec.bind(env.DB),
+      dump: env.DB.dump.bind(env.DB),
+      withSession: env.DB.withSession?.bind(env.DB),
+    } as unknown as D1Database;
+    const failingEnv = { ...testEnv, DB: failingDb } as unknown as AppBindings;
+
+    const res = await request(app, "/api/notifications/test", json("POST", {}), failingEnv);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      results: { outcome: string; status: number | null; pruned: boolean }[];
+    };
+    expect(body.results).toEqual([
+      expect.objectContaining({ outcome: "sent", status: 201, pruned: false }),
+      expect.objectContaining({ outcome: "gone", status: 410, pruned: false }),
+    ]);
+  });
 });
 
 /**

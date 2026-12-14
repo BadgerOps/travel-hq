@@ -48,6 +48,7 @@ import { log } from "../logging.js";
 import type { Logger } from "../logging.js";
 import { sendPush } from "../push/index.js";
 import type { NotificationPayload, VapidConfig } from "../push/index.js";
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from "./concurrency.js";
 import {
   chooseDigestTimezone,
   composeDigest,
@@ -55,7 +56,7 @@ import {
   firstEventTimezone,
   splitDigestEntries,
 } from "./digest.js";
-import type { DigestChecklistItem, DigestEntry } from "./digest.js";
+import type { ComposedDigest, DigestChecklistItem, DigestEntry } from "./digest.js";
 import { eventLocalDate } from "./format.js";
 import { reminderPayload } from "./reminders.js";
 import { isStale, sweepWindow } from "./window.js";
@@ -115,26 +116,19 @@ export type SweepStats = {
   errors: number;
 };
 
-/**
- * How many push requests may be in flight at once.
- *
- * Eight. Not one (a household with four devices and forty reminders would
- * serialise into minutes of wall clock inside a scheduled invocation with a
- * CPU and duration budget), and not unbounded (a thousand simultaneous
- * `fetch`es to `fcm.googleapis.com` is how a Worker earns a 429 that then
- * costs the *live* subscriptions their delivery, and workerd caps concurrent
- * subrequests anyway). Eight keeps a realistic sweep — tens of pushes — inside
- * a second or two while staying far below anything a push service would treat
- * as abuse.
- *
- * Applied at BOTH levels: across due notifications, and across the devices of
- * one user. The worst case is therefore bounded at 8 × 8 in-flight requests.
- */
-export const DEFAULT_CONCURRENCY = 8;
+export { DEFAULT_CONCURRENCY, mapWithConcurrency } from "./concurrency.js";
 
 /** How far either side of the send instant the digest reads for content. */
 const DIGEST_LOOKBEHIND_MS = 24 * 3_600_000;
 const DIGEST_LOOKAHEAD_MS = 48 * 3_600_000;
+
+/**
+ * Flush buffered claim closures and push outcomes in increments matching the
+ * repo batch chunk sizes so a mid-sweep Worker eviction loses at most one
+ * increment of bookkeeping while keeping D1 statement counts minimal.
+ */
+const FLUSH_CLAIM_THRESHOLD = 22;
+const FLUSH_OUTCOME_THRESHOLD = 90;
 
 /**
  * Run one tick. Returns what it did, so the caller can log a single summary
@@ -206,12 +200,196 @@ export async function runNotificationSweep(
     else freshDigests.push({ due, key });
   }
 
-  // Property 2: claim every candidate BEFORE any push is sent.
+  // Run idempotent bulk reads BEFORE claiming so a transient read failure never
+  // leaves unclaimed notifications permanently claimed and dropped.
+  const uniqueFreshUserIds = [
+    ...new Set([
+      ...freshReminders.map((item) => item.due.userId),
+      ...freshDigests.map((item) => item.due.userId),
+    ]),
+  ];
+  const digestWindow = computeDigestEntriesWindow(freshDigests);
+
+  const [subscriptionsResult, entriesResult] = await Promise.allSettled([
+    uniqueFreshUserIds.length > 0
+      ? NotificationRepo.listPushSubscriptionsForUsers(env.DB, uniqueFreshUserIds)
+      : Promise.resolve(new Map<string, PushSubscriptionRecord[]>()),
+    digestWindow !== null
+      ? NotificationDigestRepo.findEntriesForUsers(
+          env.DB,
+          freshDigests.map((item) => item.due.userId),
+          digestWindow.from,
+          digestWindow.to,
+        )
+      : Promise.resolve(new Map<string, DigestEntry[]>()),
+  ]);
+
+  let subscriptionsAvailable = true;
+  let subscriptionsByUser = new Map<string, PushSubscriptionRecord[]>();
+  if (subscriptionsResult.status === "fulfilled") {
+    subscriptionsByUser = subscriptionsResult.value;
+  } else {
+    subscriptionsAvailable = false;
+    stats.errors += 1;
+    logger.error("notification_subscriptions_read_error", {
+      userCount: uniqueFreshUserIds.length,
+      reason: describe(subscriptionsResult.reason),
+    });
+  }
+
+  // Prepare and compose digests before claiming so a failed digest read only
+  // leaves the affected digests unclaimed (for retry on the next tick) and
+  // never blocks reminders.
+  type PreparedDigest = {
+    due: DueDigest;
+    key: NotificationClaim;
+    localDate: string;
+    timezone: string;
+    timezoneSource: "stored" | "first-event";
+    entries: DigestEntry[];
+    tripIds: string[];
+  };
+  type CandidateDeliverableDigest = {
+    due: DueDigest;
+    key: NotificationClaim;
+    localDate: string;
+    timezoneSource: "stored" | "first-event";
+    composed: ComposedDigest;
+  };
+  const candidateEmptyDigests: { due: DueDigest; key: NotificationClaim }[] = [];
+  const candidateDeliverableDigests: CandidateDeliverableDigest[] = [];
+
+  if (subscriptionsAvailable && freshDigests.length > 0) {
+    if (entriesResult.status === "rejected") {
+      stats.errors += 1;
+      logger.error("notification_digest_entries_error", {
+        digestCount: freshDigests.length,
+        reason: describe(entriesResult.reason),
+      });
+    } else {
+      const entriesByUser = entriesResult.value;
+      const preparedDigests: PreparedDigest[] = [];
+      const checklistQueries: ChecklistItemsQuery[] = [];
+
+      for (const item of freshDigests) {
+        try {
+          const sendAtMs = Date.parse(item.due.sendAt);
+          const sendAt = new Date(sendAtMs);
+          const fromIso = new Date(sendAtMs - DIGEST_LOOKBEHIND_MS).toISOString();
+          const toIso = new Date(sendAtMs + DIGEST_LOOKAHEAD_MS).toISOString();
+          const entries = (entriesByUser.get(item.due.userId) ?? []).filter(
+            (entry) => entry.startsAt >= fromIso && entry.startsAt < toIso,
+          );
+
+          const choice = chooseDigestTimezone({
+            storedTimezone: item.due.timezone,
+            timezoneUpdatedAt: item.due.timezoneUpdatedAt ?? null,
+            now: sendAt,
+            firstEventTimezone: donorZone(entries, item.due.localDate),
+          });
+          const localDate = digestLocalDate(item.due.sendAt, choice.timezone);
+          const split = splitDigestEntries(entries, localDate);
+          const tripIds = [...split.today, ...split.earlyTomorrow].map((entry) => entry.tripId);
+          if (tripIds.length > 0) {
+            checklistQueries.push({
+              userId: item.due.userId,
+              tripIds,
+              dueOnOrBefore: localDate,
+            });
+          }
+          preparedDigests.push({
+            due: item.due,
+            key: item.key,
+            localDate,
+            timezone: choice.timezone,
+            timezoneSource: choice.source,
+            entries,
+            tripIds,
+          });
+        } catch (err) {
+          stats.errors += 1;
+          logger.error("notification_digest_error", {
+            userId: item.due.userId,
+            localDate: item.due.localDate,
+            reason: describe(err),
+          });
+        }
+      }
+
+      let checklistReadFailed = false;
+      let checklistByUser = new Map<string, DigestChecklistItem[]>();
+      if (checklistQueries.length > 0) {
+        try {
+          checklistByUser = await NotificationDigestRepo.findChecklistItemsForUsers(
+            env.DB,
+            checklistQueries,
+          );
+        } catch (err) {
+          checklistReadFailed = true;
+          stats.errors += 1;
+          logger.error("notification_digest_checklist_error", {
+            queryCount: checklistQueries.length,
+            reason: describe(err),
+          });
+        }
+      }
+
+      for (const prepared of preparedDigests) {
+        // Only digests that depended on the failed checklist query are skipped
+        // (and left unclaimed so the next tick retries them).
+        if (checklistReadFailed && prepared.tripIds.length > 0) continue;
+        try {
+          const tripIdSet = new Set(prepared.tripIds);
+          const checklist =
+            tripIdSet.size === 0
+              ? []
+              : (checklistByUser.get(prepared.due.userId) ?? []).filter(
+                  (item) => tripIdSet.has(item.tripId) && item.dueOn <= prepared.localDate,
+                );
+          const composed = composeDigest({
+            localDate: prepared.localDate,
+            entries: prepared.entries,
+            checklist,
+            sendAt: prepared.due.sendAt,
+          });
+          if (composed === null) {
+            candidateEmptyDigests.push({ due: prepared.due, key: prepared.key });
+            continue;
+          }
+          candidateDeliverableDigests.push({
+            due: prepared.due,
+            key: prepared.key,
+            localDate: prepared.localDate,
+            timezoneSource: prepared.timezoneSource,
+            composed,
+          });
+        } catch (err) {
+          stats.errors += 1;
+          logger.error("notification_digest_error", {
+            userId: prepared.due.userId,
+            localDate: prepared.due.localDate,
+            reason: describe(err),
+          });
+        }
+      }
+    }
+  }
+
+  const eligibleReminders = subscriptionsAvailable ? freshReminders : [];
+
+  // Property 2: claim every eligible candidate BEFORE any push is sent.
   const allClaims = [
     ...staleItems.map((item) => item.key),
-    ...freshReminders.map((item) => item.key),
-    ...freshDigests.map((item) => item.key),
+    ...eligibleReminders.map((item) => item.key),
+    ...candidateEmptyDigests.map((item) => item.key),
+    ...candidateDeliverableDigests.map((item) => item.key),
   ];
+
+  if (allClaims.length === 0) {
+    logger.info("notification_sweep", { ...stats });
+    return stats;
+  }
+
   const claimWins = await NotificationRepo.claimBatch(env.DB, allClaims, now);
 
   const claimClosures: NotificationClaimUpdate[] = [];
@@ -240,103 +418,19 @@ export async function runNotificationSweep(
   }
 
   const claimedReminders: { due: DueReminder; key: NotificationClaim }[] = [];
-  for (const item of freshReminders) {
+  for (const item of eligibleReminders) {
     if (claimWins[offset++] === true) claimedReminders.push(item);
     else stats.remindersDeduped += 1;
   }
 
-  const claimedDigests: { due: DueDigest; key: NotificationClaim }[] = [];
-  for (const item of freshDigests) {
-    if (claimWins[offset++] === true) claimedDigests.push(item);
-    else stats.digestsDeduped += 1;
-  }
-
-  // Prefetch push subscriptions once for all claimed users, and concurrently
-  // fetch digest entries for all claimed digest users.
-  const uniqueUserIds = [
-    ...new Set([
-      ...claimedReminders.map((item) => item.due.userId),
-      ...claimedDigests.map((item) => item.due.userId),
-    ]),
-  ];
-
-  const digestWindow = computeDigestEntriesWindow(claimedDigests);
-  const [subscriptionsByUser, entriesByUser] = await Promise.all([
-    uniqueUserIds.length > 0
-      ? NotificationRepo.listPushSubscriptionsForUsers(env.DB, uniqueUserIds)
-      : Promise.resolve(new Map<string, PushSubscriptionRecord[]>()),
-    digestWindow !== null
-      ? NotificationDigestRepo.findEntriesForUsers(
-          env.DB,
-          claimedDigests.map((item) => item.due.userId),
-          digestWindow.from,
-          digestWindow.to,
-        )
-      : Promise.resolve(new Map<string, DigestEntry[]>()),
-  ]);
-
-  // Prepare digests: choose timezone/date, bulk-fetch checklist items, compose.
-  type PreparedDigest = {
-    due: DueDigest;
-    key: NotificationClaim;
-    localDate: string;
-    timezone: string;
-    timezoneSource: "stored" | "first-event";
-    entries: DigestEntry[];
-    tripIds: string[];
-  };
-  const preparedDigests: PreparedDigest[] = [];
-  const checklistQueries: ChecklistItemsQuery[] = [];
-
-  for (const item of claimedDigests) {
-    try {
-      const sendAtMs = Date.parse(item.due.sendAt);
-      const sendAt = new Date(sendAtMs);
-      const fromIso = new Date(sendAtMs - DIGEST_LOOKBEHIND_MS).toISOString();
-      const toIso = new Date(sendAtMs + DIGEST_LOOKAHEAD_MS).toISOString();
-      const entries = (entriesByUser.get(item.due.userId) ?? []).filter(
-        (entry) => entry.startsAt >= fromIso && entry.startsAt < toIso,
-      );
-
-      const choice = chooseDigestTimezone({
-        storedTimezone: item.due.timezone,
-        timezoneUpdatedAt: item.due.timezoneUpdatedAt ?? null,
-        now: sendAt,
-        firstEventTimezone: donorZone(entries, item.due.localDate),
-      });
-      const localDate = digestLocalDate(item.due.sendAt, choice.timezone);
-      const split = splitDigestEntries(entries, localDate);
-      const tripIds = [...split.today, ...split.earlyTomorrow].map((entry) => entry.tripId);
-      if (tripIds.length > 0) {
-        checklistQueries.push({
-          userId: item.due.userId,
-          tripIds,
-          dueOnOrBefore: localDate,
-        });
-      }
-      preparedDigests.push({
-        due: item.due,
-        key: item.key,
-        localDate,
-        timezone: choice.timezone,
-        timezoneSource: choice.source,
-        entries,
-        tripIds,
-      });
-    } catch (err) {
-      stats.errors += 1;
-      logger.error("notification_digest_error", {
-        userId: item.due.userId,
-        localDate: item.due.localDate,
-        reason: describe(err),
-      });
+  for (const item of candidateEmptyDigests) {
+    if (claimWins[offset++] === true) {
+      claimClosures.push({ claim: item.key, status: "failed", outcome: "empty" });
+      stats.digestsEmpty += 1;
+    } else {
+      stats.digestsDeduped += 1;
     }
   }
-
-  const checklistByUser =
-    checklistQueries.length > 0
-      ? await NotificationDigestRepo.findChecklistItemsForUsers(env.DB, checklistQueries)
-      : new Map<string, DigestChecklistItem[]>();
 
   type DeliverableDigest = {
     due: DueDigest;
@@ -344,49 +438,75 @@ export async function runNotificationSweep(
     payload: NotificationPayload;
   };
   const deliverableDigests: DeliverableDigest[] = [];
-
-  for (const prepared of preparedDigests) {
-    try {
-      const tripIdSet = new Set(prepared.tripIds);
-      const checklist =
-        tripIdSet.size === 0
-          ? []
-          : (checklistByUser.get(prepared.due.userId) ?? []).filter(
-              (item) => tripIdSet.has(item.tripId) && item.dueOn <= prepared.localDate,
-            );
-      const composed = composeDigest({
-        localDate: prepared.localDate,
-        entries: prepared.entries,
-        checklist,
-        sendAt: prepared.due.sendAt,
-      });
-      if (composed === null) {
-        claimClosures.push({ claim: prepared.key, status: "failed", outcome: "empty" });
-        stats.digestsEmpty += 1;
-        continue;
-      }
+  for (const candidate of candidateDeliverableDigests) {
+    if (claimWins[offset++] === true) {
       logger.info("notification_digest_composed", {
-        userId: prepared.due.userId,
-        localDate: prepared.localDate,
-        timezoneSource: prepared.timezoneSource,
-        todayCount: composed.todayCount,
-        earlyCount: composed.earlyCount,
-        checklistCount: composed.checklistCount,
+        userId: candidate.due.userId,
+        localDate: candidate.localDate,
+        timezoneSource: candidate.timezoneSource,
+        todayCount: candidate.composed.todayCount,
+        earlyCount: candidate.composed.earlyCount,
+        checklistCount: candidate.composed.checklistCount,
       });
       deliverableDigests.push({
-        due: prepared.due,
-        key: prepared.key,
-        payload: composed.payload,
+        due: candidate.due,
+        key: candidate.key,
+        payload: candidate.composed.payload,
       });
-    } catch (err) {
-      stats.errors += 1;
-      logger.error("notification_digest_error", {
-        userId: prepared.due.userId,
-        localDate: prepared.due.localDate,
-        reason: describe(err),
-      });
+    } else {
+      stats.digestsDeduped += 1;
     }
   }
+
+  // Serialized incremental flusher: drains bounded increments during delivery
+  // and flushes everything remaining in `finally` with Promise.allSettled.
+  let flushChain: Promise<void> = Promise.resolve();
+
+  const flushPending = async (force: boolean): Promise<void> => {
+    if (
+      !force &&
+      claimClosures.length < FLUSH_CLAIM_THRESHOLD &&
+      pushOutcomes.length < FLUSH_OUTCOME_THRESHOLD
+    ) {
+      return;
+    }
+    const closuresToFlush = force
+      ? claimClosures.splice(0, claimClosures.length)
+      : claimClosures.splice(0, Math.min(claimClosures.length, FLUSH_CLAIM_THRESHOLD));
+    const outcomesToFlush = force
+      ? pushOutcomes.splice(0, pushOutcomes.length)
+      : pushOutcomes.splice(0, Math.min(pushOutcomes.length, FLUSH_OUTCOME_THRESHOLD));
+    if (closuresToFlush.length === 0 && outcomesToFlush.length === 0) return;
+
+    const [outcomeRes, closureRes] = await Promise.allSettled([
+      outcomesToFlush.length > 0
+        ? NotificationRepo.recordPushOutcomesBatch(env.DB, outcomesToFlush)
+        : Promise.resolve(undefined),
+      closuresToFlush.length > 0
+        ? NotificationRepo.closeClaimsBatch(env.DB, closuresToFlush)
+        : Promise.resolve(undefined),
+    ]);
+
+    if (outcomeRes.status === "rejected") {
+      stats.errors += 1;
+      logger.error("notification_push_outcomes_flush_error", {
+        count: outcomesToFlush.length,
+        reason: describe(outcomeRes.reason),
+      });
+    }
+    if (closureRes.status === "rejected") {
+      stats.errors += 1;
+      logger.error("notification_claim_closures_flush_error", {
+        count: closuresToFlush.length,
+        reason: describe(closureRes.reason),
+      });
+    }
+  };
+
+  const scheduleFlush = (force = false): Promise<void> => {
+    flushChain = flushChain.then(() => flushPending(force));
+    return flushChain;
+  };
 
   // Track endpoints pruned during this sweep in memory so later notifications
   // for the same user skip dead endpoints without re-querying D1.
@@ -403,55 +523,66 @@ export async function runNotificationSweep(
       stats,
     );
 
-  // Deliver reminders before digests so any dead endpoint pruned by a reminder
-  // is already removed from memory before the same user's digest sends.
-  await mapWithConcurrency(claimedReminders, concurrency, async ({ due, key }) => {
-    try {
-      const outcome = await send(due.userId, reminderPayload(due));
-      if (outcome.sent > 0) {
-        claimClosures.push({ claim: key, status: "sent", at: options.now });
-        stats.remindersSent += 1;
-      } else {
-        claimClosures.push({ claim: key, status: "failed", outcome: outcome.reason });
-        stats.remindersFailed += 1;
+  try {
+    // Deliver reminders before digests so any dead endpoint pruned by a
+    // reminder is already removed from memory before the same user's digest
+    // sends.
+    await mapWithConcurrency(claimedReminders, concurrency, async ({ due, key }) => {
+      try {
+        const outcome = await send(due.userId, reminderPayload(due));
+        if (outcome.sent > 0) {
+          claimClosures.push({ claim: key, status: "sent", at: options.now });
+          stats.remindersSent += 1;
+        } else {
+          claimClosures.push({ claim: key, status: "failed", outcome: outcome.reason });
+          stats.remindersFailed += 1;
+        }
+      } catch (err) {
+        // Property 3. One booking's failure is one booking's failure.
+        stats.errors += 1;
+        logger.error("notification_reminder_error", {
+          userId: due.userId,
+          bookingId: due.bookingId,
+          tripId: due.tripId,
+          reason: describe(err),
+        });
       }
-    } catch (err) {
-      // Property 3. One booking's failure is one booking's failure.
-      stats.errors += 1;
-      logger.error("notification_reminder_error", {
-        userId: due.userId,
-        bookingId: due.bookingId,
-        tripId: due.tripId,
-        reason: describe(err),
-      });
-    }
-  });
-
-  await mapWithConcurrency(deliverableDigests, concurrency, async ({ due, key, payload }) => {
-    try {
-      const outcome = await send(due.userId, payload);
-      if (outcome.sent > 0) {
-        claimClosures.push({ claim: key, status: "sent", at: options.now });
-        stats.digestsSent += 1;
-      } else {
-        claimClosures.push({ claim: key, status: "failed", outcome: outcome.reason });
-        stats.digestsFailed += 1;
+      if (
+        claimClosures.length >= FLUSH_CLAIM_THRESHOLD ||
+        pushOutcomes.length >= FLUSH_OUTCOME_THRESHOLD
+      ) {
+        await scheduleFlush(false);
       }
-    } catch (err) {
-      stats.errors += 1;
-      logger.error("notification_digest_error", {
-        userId: due.userId,
-        localDate: due.localDate,
-        reason: describe(err),
-      });
-    }
-  });
+    });
 
-  // Flush batched push status updates and claim closures.
-  await Promise.all([
-    NotificationRepo.recordPushOutcomesBatch(env.DB, pushOutcomes),
-    NotificationRepo.closeClaimsBatch(env.DB, claimClosures),
-  ]);
+    await mapWithConcurrency(deliverableDigests, concurrency, async ({ due, key, payload }) => {
+      try {
+        const outcome = await send(due.userId, payload);
+        if (outcome.sent > 0) {
+          claimClosures.push({ claim: key, status: "sent", at: options.now });
+          stats.digestsSent += 1;
+        } else {
+          claimClosures.push({ claim: key, status: "failed", outcome: outcome.reason });
+          stats.digestsFailed += 1;
+        }
+      } catch (err) {
+        stats.errors += 1;
+        logger.error("notification_digest_error", {
+          userId: due.userId,
+          localDate: due.localDate,
+          reason: describe(err),
+        });
+      }
+      if (
+        claimClosures.length >= FLUSH_CLAIM_THRESHOLD ||
+        pushOutcomes.length >= FLUSH_OUTCOME_THRESHOLD
+      ) {
+        await scheduleFlush(false);
+      }
+    });
+  } finally {
+    await scheduleFlush(true);
+  }
 
   logger.info("notification_sweep", { ...stats });
   return stats;
@@ -739,32 +870,6 @@ export function resolveVapid(env: SweepEnv): VapidConfig | null {
   const subject = (env.VAPID_SUBJECT ?? "").trim();
   if (publicKey === "" || privateKey === "" || subject === "") return null;
   return { publicKey, privateKey, subject };
-}
-
-/**
- * Run `worker` over `items` with at most `limit` in flight.
- *
- * Deliberately not `Promise.all(items.map(...))`: that is unbounded fan-out,
- * and the whole reason a concurrency limit exists here is that the work is
- * network calls to somebody else's service. Also deliberately not a queue
- * library — this is nine lines and one shared cursor.
- */
-export async function mapWithConcurrency<T>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  if (items.length === 0) return;
-  const width = Math.max(1, Math.min(limit, items.length));
-  let cursor = 0;
-  const lanes = Array.from({ length: width }, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      await worker(items[index]!);
-    }
-  });
-  await Promise.all(lanes);
 }
 
 function normalizeConcurrency(value: number | undefined): number {
