@@ -4,6 +4,7 @@ import { ApiError, api as defaultApi } from "../../api/client.js";
 import { broadcastSignedIn } from "../../lib/auth-sync.js";
 import { errorMessage } from "../../lib/errors.js";
 import { usePageTitle } from "../../lib/usePageTitle.js";
+import { safeNextPath } from "../../../shared/safe-next-path.js";
 import "./auth.css";
 
 export const MAGIC_SIGNIN_PATH = "/magic-signin";
@@ -21,8 +22,7 @@ export function takeMagicSignInToken(
   if (loc.pathname !== MAGIC_SIGNIN_PATH) return { token: null, next: "/" };
   const raw = loc.hash.startsWith("#") ? loc.hash.slice(1) : "";
   const params = new URLSearchParams(loc.search);
-  const rawNext = params.get("next") ?? "/";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  const next = safeNextPath(params.get("next"), loc.origin);
   hist.replaceState(hist.state, "", MAGIC_SIGNIN_PATH);
   if (raw === "") return { token: null, next };
   try {
@@ -43,7 +43,8 @@ export function MagicSignInLanding({
   api?: Pick<typeof defaultApi, "auth">;
   navigate?: (url: string) => void;
 }) {
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  const baseOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
+  const safeNext = safeNextPath(next, baseOrigin);
   const [error, setError] = useState<string | null>(
     token
       ? null
@@ -61,8 +62,9 @@ export function MagicSignInLanding({
       .verifyMagicLink({ token, next: safeNext })
       .then((res) => {
         if (cancelled) return;
-        broadcastSignedIn(res.next);
-        navigate(res.next);
+        const verifiedNext = safeNextPath(res.next, baseOrigin);
+        broadcastSignedIn(verifiedNext);
+        navigate(verifiedNext);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -71,7 +73,7 @@ export function MagicSignInLanding({
     return () => {
       cancelled = true;
     };
-  }, [api, navigate, safeNext, token]);
+  }, [api, baseOrigin, navigate, safeNext, token]);
 
   return (
     <div className="auth-page">
