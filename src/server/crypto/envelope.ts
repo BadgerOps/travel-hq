@@ -29,6 +29,8 @@ function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 }
 
 export class Keyring {
+  private readonly importedKeys = new Map<string, Promise<CryptoKey>>();
+
   constructor(
     private readonly activeKeyId: string,
     private readonly keys: Record<string, Uint8Array<ArrayBuffer>>,
@@ -43,10 +45,23 @@ export class Keyring {
     }
   }
 
-  private importKey(id: string): Promise<CryptoKey> {
-    // Imported per operation. Workers have no node:crypto; a raw AES-GCM key is
-    // non-extractable and used only for encrypt/decrypt.
-    return crypto.subtle.importKey("raw", this.keys[id]!, "AES-GCM", false, ["encrypt", "decrypt"]);
+  private async importKey(id: string): Promise<CryptoKey> {
+    let pending = this.importedKeys.get(id);
+    if (!pending) {
+      // Workers have no node:crypto; a raw AES-GCM key is non-extractable and
+      // used only for encrypt/decrypt. Memoized per key id; rejected promises
+      // are evicted so transient failures never poison later operations.
+      pending = crypto.subtle
+        .importKey("raw", this.keys[id]!, "AES-GCM", false, ["encrypt", "decrypt"])
+        .catch((err: unknown) => {
+          if (this.importedKeys.get(id) === pending) {
+            this.importedKeys.delete(id);
+          }
+          throw err;
+        });
+      this.importedKeys.set(id, pending);
+    }
+    return await pending;
   }
 
   async encrypt(plaintext: string): Promise<string> {
@@ -467,12 +482,26 @@ export function assertNotMasked(field: string, value: string): void {
   }
 }
 
+const MAX_KEYRING_CACHE_ENTRIES = 4;
+const keyringCache = new Map<string, Keyring>();
+
 /**
  * Load the keyring from a secret string (a Workers secret value, not a file).
  * Contains base64 keys, one per line, as `<key_id> <base64-32-bytes>`. The
  * last non-comment line is the active key.
+ *
+ * Results are cached per isolate in a small bounded LRU map keyed by the raw
+ * secret string so warm requests reuse both the parsed `Keyring` and its
+ * memoized `CryptoKey` objects while rotated secrets miss immediately.
  */
 export function loadKeyring(contents: string): Keyring {
+  const cached = keyringCache.get(contents);
+  if (cached) {
+    keyringCache.delete(contents);
+    keyringCache.set(contents, cached);
+    return cached;
+  }
+
   const lines = contents
     .split("\n")
     .map((l) => l.trim())
@@ -490,5 +519,12 @@ export function loadKeyring(contents: string): Keyring {
     keys[id] = b64ToBytes(b64);
     activeKeyId = id;
   }
-  return new Keyring(activeKeyId, keys);
+  const ring = new Keyring(activeKeyId, keys);
+
+  if (keyringCache.size >= MAX_KEYRING_CACHE_ENTRIES) {
+    const oldest = keyringCache.keys().next().value;
+    if (oldest !== undefined) keyringCache.delete(oldest);
+  }
+  keyringCache.set(contents, ring);
+  return ring;
 }
