@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+- **Searchable IANA timezone combobox in booking and decision option forms.**
+  Replaced the hardcoded timezone `<select>` lists in `BookingDialog` (start,
+  arrival, and cancellation deadline timezones) and `DecisionBoard` (pre-booking
+  option timezone) with a shared accessible `TimezonePicker` combobox backed by
+  `Intl.supportedValuesOf("timeZone")` (with fallback to curated common zones).
+  Travelers can search by region, city, or UTC offset while keeping their local,
+  stored, and common timezones pinned at the top.
+
 ## 0.11.1 — 2026-12-13
 
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**

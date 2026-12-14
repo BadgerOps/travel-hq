@@ -1,0 +1,388 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CaretDown, MagnifyingGlass, X } from "@phosphor-icons/react";
+import {
+  buildTimezoneOptions,
+  filterTimezoneOptions,
+  type TimezoneOption,
+} from "../lib/timezones.js";
+
+export interface TimezonePickerProps {
+  id?: string;
+  name?: string;
+  value: string;
+  onChange: (timezone: string) => void;
+  /** Extra zones to pin near the top (e.g. stored booking or trip zones). */
+  pinnedZones?: readonly (string | null | undefined)[];
+  placeholder?: string;
+  disabled?: boolean;
+  required?: boolean;
+  /** When true, clicking clear on a non-searching filled value emits `""`. */
+  allowClear?: boolean;
+  className?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean | "true" | "false";
+  "aria-required"?: boolean | "true" | "false";
+}
+
+interface OptionSection {
+  key: string;
+  label: string;
+  compact?: boolean;
+  items: TimezoneOption[];
+}
+
+/**
+ * Accessible searchable IANA timezone combobox.
+ *
+ * Implements WAI-ARIA 1.2 combobox (`role="combobox"` + `role="listbox"` with
+ * `aria-expanded`, `aria-controls`, and `aria-activedescendant`), forwards
+ * `FormField` props onto the visible `<input>`, emits only canonical IANA
+ * timezone identifiers via `onChange`, and reverts partial search text on blur.
+ */
+export function TimezonePicker({
+  id,
+  name,
+  value,
+  onChange,
+  pinnedZones,
+  placeholder = "Search timezone…",
+  disabled = false,
+  required,
+  allowClear = false,
+  className,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
+  "aria-required": ariaRequired,
+}: TimezonePickerProps) {
+  const generatedId = useId();
+  const inputId = id ?? `${generatedId}-input`;
+  const listboxId = `${generatedId}-listbox`;
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const [open, setOpen] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const pinnedKey = [value, ...(pinnedZones ?? [])].filter(Boolean).join("|");
+  const allOptions = useMemo(
+    () => buildTimezoneOptions({ pinned: pinnedKey ? pinnedKey.split("|") : [] }),
+    [pinnedKey],
+  );
+
+  const selectedOption = useMemo(
+    () => allOptions.find((opt) => opt.id === value) ?? null,
+    [allOptions, value],
+  );
+
+  const trimmedQuery = isSearching ? query.trim() : "";
+
+  const { sections, flatOptions } = useMemo(() => {
+    const nextSections: OptionSection[] = [];
+
+    if (trimmedQuery !== "") {
+      const matches = filterTimezoneOptions(allOptions, trimmedQuery);
+      nextSections.push({
+        key: "matching",
+        label: "Matching timezones",
+        items: matches,
+      });
+
+      const matchedIds = new Set(matches.map((m) => m.id));
+      const quickPinned = allOptions.filter(
+        (opt) => (opt.isLocal || opt.id === "UTC") && !matchedIds.has(opt.id),
+      );
+      if (quickPinned.length > 0) {
+        nextSections.push({
+          key: "pinned-quick",
+          label: "Pinned & common",
+          compact: true,
+          items: quickPinned,
+        });
+      }
+    } else {
+      const pinned = allOptions.filter((opt) => opt.pinned);
+      const rest = allOptions.filter((opt) => !opt.pinned);
+      if (pinned.length > 0) {
+        nextSections.push({
+          key: "pinned",
+          label: "Pinned & common",
+          items: pinned,
+        });
+      }
+      if (rest.length > 0) {
+        nextSections.push({
+          key: "all",
+          label: "All timezones",
+          items: rest,
+        });
+      }
+    }
+
+    const flat: TimezoneOption[] = [];
+    for (const section of nextSections) {
+      for (const item of section.items) {
+        flat.push(item);
+      }
+    }
+    return { sections: nextSections, flatOptions: flat };
+  }, [allOptions, trimmedQuery]);
+
+  // Clamp activeIndex whenever the filtered option list changes.
+  const clampedActiveIndex =
+    flatOptions.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), flatOptions.length - 1);
+  const activeOption = clampedActiveIndex >= 0 ? flatOptions[clampedActiveIndex] : undefined;
+
+  const optionElementId = (optId: string) =>
+    `${generatedId}-opt-${optId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+
+  useEffect(() => {
+    if (!open || !activeOption) return;
+    const el = optionRefs.current.get(activeOption.id);
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeOption]);
+
+  function openDropdown() {
+    if (disabled) return;
+    setOpen(true);
+    const currentIdx = value ? flatOptions.findIndex((opt) => opt.id === value) : 0;
+    setActiveIndex(Math.max(currentIdx, 0));
+  }
+
+  function closeAndRevert() {
+    setOpen(false);
+    setIsSearching(false);
+    setQuery("");
+    setActiveIndex(0);
+  }
+
+  function commitSelection(option: TimezoneOption) {
+    onChange(option.id);
+    setOpen(false);
+    setIsSearching(false);
+    setQuery("");
+    setActiveIndex(0);
+  }
+
+  function handleInputChange(nextText: string) {
+    setIsSearching(true);
+    setQuery(nextText);
+    setOpen(true);
+    setActiveIndex(0);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (disabled) return;
+
+    switch (e.key) {
+      case "ArrowDown": {
+        e.preventDefault();
+        if (!open) {
+          openDropdown();
+        } else if (flatOptions.length > 0) {
+          setActiveIndex((prev) => (prev + 1) % flatOptions.length);
+        }
+        break;
+      }
+      case "ArrowUp": {
+        e.preventDefault();
+        if (!open) {
+          openDropdown();
+        } else if (flatOptions.length > 0) {
+          setActiveIndex((prev) => (prev - 1 + flatOptions.length) % flatOptions.length);
+        }
+        break;
+      }
+      case "Home": {
+        if (open && flatOptions.length > 0) {
+          e.preventDefault();
+          setActiveIndex(0);
+        }
+        break;
+      }
+      case "End": {
+        if (open && flatOptions.length > 0) {
+          e.preventDefault();
+          setActiveIndex(flatOptions.length - 1);
+        }
+        break;
+      }
+      case "Enter": {
+        if (open && activeOption) {
+          e.preventDefault();
+          commitSelection(activeOption);
+        }
+        break;
+      }
+      case "Escape": {
+        if (open || isSearching) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeAndRevert();
+        }
+        break;
+      }
+    }
+  }
+
+  function handleClearClick() {
+    if (isSearching && query !== "") {
+      setQuery("");
+      setActiveIndex(0);
+      setOpen(true);
+      inputRef.current?.focus();
+      return;
+    }
+    if (allowClear && value !== "") {
+      onChange("");
+      setIsSearching(false);
+      setQuery("");
+      setActiveIndex(0);
+      inputRef.current?.focus();
+    }
+  }
+
+  const displayValue = isSearching ? query : value;
+  const showOffsetBadge = !open && !isSearching && Boolean(selectedOption?.offset);
+  const showClearButton =
+    !disabled && ((isSearching && query !== "") || (allowClear && !isSearching && value !== ""));
+
+  let flatCursor = 0;
+
+  return (
+    <div className={className ? `tz-picker ${className}` : "tz-picker"}>
+      <div className="tz-picker-control">
+        <MagnifyingGlass
+          size={16}
+          weight="regular"
+          className={open ? "tz-picker-icon is-active" : "tz-picker-icon"}
+          aria-hidden="true"
+        />
+        <input
+          ref={inputRef}
+          id={inputId}
+          name={name}
+          type="text"
+          role="combobox"
+          className={
+            showOffsetBadge ? "input tz-picker-input has-offset-badge" : "input tz-picker-input"
+          }
+          value={displayValue}
+          placeholder={placeholder}
+          disabled={disabled}
+          required={required}
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          aria-activedescendant={
+            open && activeOption ? optionElementId(activeOption.id) : undefined
+          }
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
+          aria-required={ariaRequired}
+          autoComplete="off"
+          spellCheck={false}
+          onFocus={openDropdown}
+          onClick={() => {
+            if (!open) openDropdown();
+          }}
+          onChange={(e) => handleInputChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onBlur={closeAndRevert}
+        />
+        <div className="tz-picker-trailing">
+          {!open && !isSearching && selectedOption?.offset && (
+            <span className="tz-picker-offset-badge" aria-hidden="true">
+              {selectedOption.offset}
+            </span>
+          )}
+          {showClearButton ? (
+            <button
+              type="button"
+              className="tz-picker-clear"
+              aria-label={isSearching ? "Clear search" : "Clear timezone"}
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleClearClick}
+            >
+              <X size={14} weight="bold" aria-hidden="true" />
+            </button>
+          ) : (
+            <CaretDown size={14} weight="bold" className="tz-picker-chevron" aria-hidden="true" />
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <div id={listboxId} role="listbox" aria-label="Timezones" className="tz-picker-popover">
+          {sections.map((section, sectionIdx) => {
+            const isEmptyMatch = section.key === "matching" && section.items.length === 0;
+            return (
+              <div key={section.key} className="tz-picker-section">
+                {sectionIdx > 0 && <div className="tz-picker-divider" aria-hidden="true" />}
+                <div className="tz-picker-group-label" aria-hidden="true">
+                  {section.label}
+                </div>
+                {isEmptyMatch ? (
+                  <div className="tz-picker-empty">No matching timezones</div>
+                ) : (
+                  <ul className="tz-picker-list">
+                    {section.items.map((option) => {
+                      const itemIndex = flatCursor++;
+                      const isActive = itemIndex === clampedActiveIndex;
+                      const isSelected = option.id === value;
+                      return (
+                        <li key={option.id} role="presentation">
+                          <div
+                            id={optionElementId(option.id)}
+                            ref={(node) => {
+                              if (node) optionRefs.current.set(option.id, node);
+                              else optionRefs.current.delete(option.id);
+                            }}
+                            role="option"
+                            tabIndex={-1}
+                            aria-selected={isSelected}
+                            data-active={isActive ? "true" : undefined}
+                            className={
+                              section.compact
+                                ? "tz-picker-option tz-picker-option--compact"
+                                : "tz-picker-option"
+                            }
+                            onMouseEnter={() => setActiveIndex(itemIndex)}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => commitSelection(option)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                commitSelection(option);
+                              }
+                            }}
+                          >
+                            <div className="tz-picker-option-main">
+                              <span className="tz-picker-option-id">
+                                {option.id}
+                                {option.isLocal ? " (Local)" : ""}
+                              </span>
+                              {!section.compact && option.city && (
+                                <span className="tz-picker-option-city">{option.city}</span>
+                              )}
+                            </div>
+                            {option.offset && (
+                              <span className="tz-picker-option-offset">{option.offset}</span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
