@@ -20,6 +20,43 @@ export const COMMON_TIMEZONES = [
   "UTC",
 ] as const;
 
+/**
+ * Bidirectional legacy CLDR <-> modern IANA timezone pairs so searching for
+ * modern names like "Kyiv", "Kolkata", or "Ho Chi Minh" matches runtimes that
+ * only enumerate legacy IDs (`Europe/Kiev`, `Asia/Calcutta`, `Asia/Saigon`),
+ * and vice versa.
+ */
+const TIMEZONE_ALIAS_PAIRS: readonly (readonly [string, string])[] = [
+  ["Europe/Kiev", "Europe/Kyiv"],
+  ["Asia/Calcutta", "Asia/Kolkata"],
+  ["Asia/Saigon", "Asia/Ho_Chi_Minh"],
+  ["Asia/Katmandu", "Asia/Kathmandu"],
+  ["Asia/Rangoon", "Asia/Yangon"],
+  ["America/Godthab", "America/Nuuk"],
+  ["Pacific/Ponape", "Pacific/Pohnpei"],
+  ["Pacific/Truk", "Pacific/Chuuk"],
+  ["Atlantic/Faeroe", "Atlantic/Faroe"],
+  ["Africa/Asmera", "Africa/Asmara"],
+  ["Asia/Macao", "Asia/Macau"],
+  ["America/Scoresbysund", "America/Ittoqqortoormiit"],
+  ["Asia/Ulan_Bator", "Asia/Ulaanbaatar"],
+  ["Asia/Thimbu", "Asia/Thimphu"],
+];
+
+const TIMEZONE_ALIASES: ReadonlyMap<string, readonly string[]> = (() => {
+  const map = new Map<string, string[]>();
+  const link = (from: string, to: string) => {
+    const existing = map.get(from);
+    if (existing) existing.push(to);
+    else map.set(from, [to]);
+  };
+  for (const [legacyId, modernId] of TIMEZONE_ALIAS_PAIRS) {
+    link(legacyId, modernId);
+    link(modernId, legacyId);
+  }
+  return map;
+})();
+
 export interface TimezoneOption {
   /** Canonical IANA timezone identifier (e.g. "Asia/Singapore", "UTC"). */
   id: string;
@@ -31,7 +68,9 @@ export interface TimezoneOption {
   isLocal: boolean;
   /** True when this option belongs to the pinned & common section. */
   pinned: boolean;
-  /** Precomputed lowercase search text across id, city, region, and offset. */
+  /** Alternate IANA identifiers that refer to the same zone (legacy/modern pairs). */
+  aliases: readonly string[];
+  /** Precomputed lowercase search text across id, aliases, city, region, and offset. */
   searchText: string;
 }
 
@@ -165,9 +204,24 @@ function createTimezoneOption(
   const city = formatTimezoneCity(id);
   const isLocal = id === localTimezone;
   const spacedId = id.replace(/_/g, " ");
+  const aliases = TIMEZONE_ALIASES.get(id) ?? [];
+  const aliasTerms = aliases.flatMap((alias) => [
+    alias,
+    alias.replace(/_/g, " "),
+    formatTimezoneCity(alias),
+  ]);
   const gmtOffset = offset ? offset.replace(/^UTC/, "GMT") : "";
   const shortOffset = offset ? offset.replace(/^UTC/, "") : "";
-  const searchText = [id, spacedId, city, offset, gmtOffset, shortOffset, isLocal ? "local" : ""]
+  const searchText = [
+    id,
+    spacedId,
+    city,
+    ...aliasTerms,
+    offset,
+    gmtOffset,
+    shortOffset,
+    isLocal ? "local" : "",
+  ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
@@ -178,6 +232,7 @@ function createTimezoneOption(
     offset,
     isLocal,
     pinned,
+    aliases,
     searchText,
   };
 }
@@ -243,14 +298,37 @@ export function filterTimezoneOptions(
   const tokens = normalized.split(/\s+/).filter(Boolean);
   const matches = options.filter((opt) => tokens.every((token) => opt.searchText.includes(token)));
 
-  // Rank exact/prefix city & id matches ahead of substring matches while
+  // Rank exact/prefix city, id, and alias matches ahead of substring matches while
   // preserving pinned priority among ties.
   const score = (opt: TimezoneOption): number => {
     const idLower = opt.id.toLowerCase();
     const cityLower = opt.city.toLowerCase();
     if (idLower === normalized || cityLower === normalized) return 0;
+    for (const alias of opt.aliases) {
+      const aliasLower = alias.toLowerCase();
+      const aliasSpaced = aliasLower.replace(/_/g, " ");
+      const aliasCity = formatTimezoneCity(alias).toLowerCase();
+      if (aliasLower === normalized || aliasSpaced === normalized || aliasCity === normalized) {
+        return 0;
+      }
+    }
     if (cityLower.startsWith(normalized)) return 1;
+    if (
+      opt.aliases.some((alias) => formatTimezoneCity(alias).toLowerCase().startsWith(normalized))
+    ) {
+      return 1;
+    }
     if (idLower.startsWith(normalized)) return 2;
+    if (
+      opt.aliases.some((alias) => {
+        const aliasLower = alias.toLowerCase();
+        return (
+          aliasLower.startsWith(normalized) || aliasLower.replace(/_/g, " ").startsWith(normalized)
+        );
+      })
+    ) {
+      return 2;
+    }
     if (opt.offset.toLowerCase().startsWith(normalized)) return 3;
     return opt.pinned ? 4 : 5;
   };

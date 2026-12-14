@@ -148,4 +148,30 @@ describe("timezones helper", () => {
     expect(asia.map((o) => o.id)).toEqual(expect.arrayContaining(["Asia/Singapore", "Asia/Tokyo"]));
     expect(asia.map((o) => o.id)).not.toContain("Europe/London");
   });
+
+  it("matches modern IANA names against legacy runtime IDs and vice versa", () => {
+    const winter = new Date("2026-01-15T12:00:00Z");
+    const legacyOptions = buildTimezoneOptions({
+      localTimezone: "Europe/Paris",
+      date: winter,
+      supportedValues: ["Europe/Paris", "Europe/Kiev", "Asia/Calcutta", "Asia/Saigon", "UTC"],
+    });
+
+    expect(filterTimezoneOptions(legacyOptions, "Kyiv")[0]?.id).toBe("Europe/Kiev");
+    expect(filterTimezoneOptions(legacyOptions, "Europe/Kyiv")[0]?.id).toBe("Europe/Kiev");
+    expect(filterTimezoneOptions(legacyOptions, "Kolkata")[0]?.id).toBe("Asia/Calcutta");
+    expect(filterTimezoneOptions(legacyOptions, "Asia/Kolkata")[0]?.id).toBe("Asia/Calcutta");
+    expect(filterTimezoneOptions(legacyOptions, "Ho Chi Minh")[0]?.id).toBe("Asia/Saigon");
+    expect(filterTimezoneOptions(legacyOptions, "Asia/Ho_Chi_Minh")[0]?.id).toBe("Asia/Saigon");
+
+    const modernOptions = buildTimezoneOptions({
+      localTimezone: "Europe/Paris",
+      date: winter,
+      supportedValues: ["Europe/Paris", "Europe/Kyiv", "Asia/Kolkata", "Asia/Ho_Chi_Minh", "UTC"],
+    });
+
+    expect(filterTimezoneOptions(modernOptions, "Kiev")[0]?.id).toBe("Europe/Kyiv");
+    expect(filterTimezoneOptions(modernOptions, "Calcutta")[0]?.id).toBe("Asia/Kolkata");
+    expect(filterTimezoneOptions(modernOptions, "Saigon")[0]?.id).toBe("Asia/Ho_Chi_Minh");
+  });
 });

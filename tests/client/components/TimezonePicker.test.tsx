@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { Dialog } from "../../../src/client/components/Dialog.js";
 import { FormField, focusFirstInvalid } from "../../../src/client/components/FormField.js";
 import { TimezonePicker } from "../../../src/client/components/TimezonePicker.js";
 
@@ -172,5 +173,112 @@ describe("TimezonePicker", () => {
 
     expect(onChange).toHaveBeenCalledWith("");
     expect(screen.getByRole("combobox", { name: "Timezone" })).toHaveValue("");
+  });
+
+  it("does nothing on Enter when no timezones match and leaves no option active", async () => {
+    const onChange = vi.fn();
+    const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <ControlledPicker initial="Europe/Paris" onChangeSpy={onChange} />
+      </form>,
+    );
+
+    const input = screen.getByRole("combobox", { name: "Timezone" });
+    await userEvent.click(input);
+    await userEvent.clear(input);
+    await userEvent.type(input, "Nonexistent_City_XYZ");
+
+    const listbox = screen.getByRole("listbox");
+    expect(within(listbox).getByText("No matching timezones")).toBeInTheDocument();
+    // Pinned & common fallback options are still shown, but none should be active.
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    for (const opt of within(listbox).getAllByRole("option")) {
+      expect(opt).not.toHaveAttribute("data-active");
+    }
+
+    await userEvent.keyboard("{Enter}");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("renders valid ARIA listbox groups without list roles or aria-hidden group labels", async () => {
+    render(<ControlledPicker initial="America/Denver" />);
+
+    const input = screen.getByRole("combobox", { name: "Timezone" });
+    await userEvent.click(input);
+
+    const listbox = screen.getByRole("listbox");
+    // No implicit list/listitem roles inside role="listbox".
+    expect(within(listbox).queryByRole("list")).toBeNull();
+    expect(within(listbox).queryByRole("listitem")).toBeNull();
+
+    // Idle state exposes "Pinned & common" and "All timezones" groups via aria-labelledby.
+    const pinnedGroup = within(listbox).getByRole("group", { name: "Pinned & common" });
+    const pinnedLabelId = pinnedGroup.getAttribute("aria-labelledby");
+    expect(pinnedLabelId).toBeTruthy();
+    const pinnedLabel = pinnedLabelId ? document.getElementById(pinnedLabelId) : null;
+    expect(pinnedLabel).not.toBeNull();
+    expect(pinnedLabel).not.toHaveAttribute("aria-hidden");
+
+    // Searching exposes "Matching timezones" as a labelled group as well.
+    await userEvent.clear(input);
+    await userEvent.type(input, "Sing");
+    const matchingGroup = within(listbox).getByRole("group", { name: "Matching timezones" });
+    expect(within(matchingGroup).getByRole("option", { name: /Asia\/Singapore/ })).toBeVisible();
+  });
+
+  it("closes the popover on Escape without closing a surrounding Dialog", async () => {
+    const onDialogClose = vi.fn();
+    const onParentKeyDown = vi.fn();
+    render(
+      <Dialog title="Add booking" onClose={onDialogClose}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: test wrapper verifying Escape stopPropagation */}
+        <div onKeyDown={onParentKeyDown}>
+          <ControlledPicker initial="America/Denver" />
+        </div>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    // Mirror native browser behavior: after the Escape keydown event finishes
+    // dispatching (including React's root-delegated handler), an un-prevented
+    // Escape inside a modal <dialog> fires the native `cancel` event.
+    const dispatchEscape = (target: HTMLElement) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        fireEvent(target, event);
+        if (!event.defaultPrevented) {
+          dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        }
+      });
+      return event;
+    };
+
+    const input = screen.getByRole("combobox", { name: "Timezone" });
+    await userEvent.click(input);
+    await userEvent.clear(input);
+    await userEvent.type(input, "Tok");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+
+    onParentKeyDown.mockClear();
+    const firstEscape = dispatchEscape(input);
+
+    expect(firstEscape.defaultPrevented).toBe(true);
+    expect(onParentKeyDown).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(input).toHaveValue("America/Denver");
+    expect(onDialogClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // A second Escape once the popover is closed is not intercepted and closes the dialog.
+    const secondEscape = dispatchEscape(input);
+    expect(secondEscape.defaultPrevented).toBe(false);
+    expect(onDialogClose).toHaveBeenCalledTimes(1);
   });
 });

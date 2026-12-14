@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CaretDown, MagnifyingGlass, X } from "@phosphor-icons/react";
 import {
   buildTimezoneOptions,
@@ -58,6 +67,7 @@ export function TimezonePicker({
   const inputId = id ?? `${generatedId}-input`;
   const listboxId = `${generatedId}-listbox`;
 
+  const controlRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
@@ -65,6 +75,7 @@ export function TimezonePicker({
   const [isSearching, setIsSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [popoverStyle, setPopoverStyle] = useState<CSSProperties | undefined>(undefined);
 
   const pinnedKey = [value, ...(pinnedZones ?? [])].filter(Boolean).join("|");
   const allOptions = useMemo(
@@ -130,13 +141,60 @@ export function TimezonePicker({
     return { sections: nextSections, flatOptions: flat };
   }, [allOptions, trimmedQuery]);
 
-  // Clamp activeIndex whenever the filtered option list changes.
+  // Clamp activeIndex whenever the filtered option list changes. A negative
+  // activeIndex (-1) intentionally leaves no option active (e.g. when a search
+  // has no matches so Enter does not commit a pinned fallback timezone).
   const clampedActiveIndex =
-    flatOptions.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), flatOptions.length - 1);
+    flatOptions.length === 0 || activeIndex < 0
+      ? -1
+      : Math.min(activeIndex, flatOptions.length - 1);
   const activeOption = clampedActiveIndex >= 0 ? flatOptions[clampedActiveIndex] : undefined;
 
   const optionElementId = (optId: string) =>
     `${generatedId}-opt-${optId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+
+  const updatePopoverPosition = useCallback(() => {
+    const control = controlRef.current;
+    if (!control) return;
+    const rect = control.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setPopoverStyle(undefined);
+      return;
+    }
+    const viewportHeight = window.innerHeight;
+    const gap = 6;
+    const edgeMargin = 12;
+    const spaceBelow = viewportHeight - rect.bottom - gap - edgeMargin;
+    const spaceAbove = rect.top - gap - edgeMargin;
+    const flipUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const available = flipUp ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(120, Math.min(280, Math.floor(available)));
+
+    setPopoverStyle({
+      position: "fixed",
+      left: rect.left,
+      width: rect.width,
+      right: "auto",
+      maxHeight,
+      ...(flipUp
+        ? { bottom: viewportHeight - rect.top + gap, top: "auto" }
+        : { top: rect.bottom + gap, bottom: "auto" }),
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPopoverStyle(undefined);
+      return;
+    }
+    updatePopoverPosition();
+    window.addEventListener("resize", updatePopoverPosition);
+    window.addEventListener("scroll", updatePopoverPosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePopoverPosition);
+      window.removeEventListener("scroll", updatePopoverPosition, true);
+    };
+  }, [open, updatePopoverPosition]);
 
   useEffect(() => {
     if (!open || !activeOption) return;
@@ -167,10 +225,13 @@ export function TimezonePicker({
   }
 
   function handleInputChange(nextText: string) {
+    const nextTrimmed = nextText.trim();
+    const hasMatches =
+      nextTrimmed === "" || filterTimezoneOptions(allOptions, nextTrimmed).length > 0;
     setIsSearching(true);
     setQuery(nextText);
     setOpen(true);
-    setActiveIndex(0);
+    setActiveIndex(hasMatches ? 0 : -1);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -182,7 +243,7 @@ export function TimezonePicker({
         if (!open) {
           openDropdown();
         } else if (flatOptions.length > 0) {
-          setActiveIndex((prev) => (prev + 1) % flatOptions.length);
+          setActiveIndex((prev) => (prev < 0 ? 0 : (prev + 1) % flatOptions.length));
         }
         break;
       }
@@ -191,7 +252,11 @@ export function TimezonePicker({
         if (!open) {
           openDropdown();
         } else if (flatOptions.length > 0) {
-          setActiveIndex((prev) => (prev - 1 + flatOptions.length) % flatOptions.length);
+          setActiveIndex((prev) =>
+            prev < 0
+              ? flatOptions.length - 1
+              : (prev - 1 + flatOptions.length) % flatOptions.length,
+          );
         }
         break;
       }
@@ -210,9 +275,11 @@ export function TimezonePicker({
         break;
       }
       case "Enter": {
-        if (open && activeOption) {
+        if (open) {
           e.preventDefault();
-          commitSelection(activeOption);
+          if (activeOption) {
+            commitSelection(activeOption);
+          }
         }
         break;
       }
@@ -253,7 +320,7 @@ export function TimezonePicker({
 
   return (
     <div className={className ? `tz-picker ${className}` : "tz-picker"}>
-      <div className="tz-picker-control">
+      <div ref={controlRef} className="tz-picker-control">
         <MagnifyingGlass
           size={16}
           weight="regular"
@@ -316,19 +383,31 @@ export function TimezonePicker({
       </div>
 
       {open && (
-        <div id={listboxId} role="listbox" aria-label="Timezones" className="tz-picker-popover">
-          {sections.map((section, sectionIdx) => {
+        <div
+          id={listboxId}
+          role="listbox"
+          aria-label="Timezones"
+          className="tz-picker-popover"
+          style={popoverStyle}
+        >
+          {sections.map((section) => {
             const isEmptyMatch = section.key === "matching" && section.items.length === 0;
+            const groupLabelId = `${generatedId}-group-${section.key}`;
             return (
-              <div key={section.key} className="tz-picker-section">
-                {sectionIdx > 0 && <div className="tz-picker-divider" aria-hidden="true" />}
-                <div className="tz-picker-group-label" aria-hidden="true">
+              // biome-ignore lint/a11y/useSemanticElements: WAI-ARIA listbox group requires role="group" (not <fieldset>) inside role="listbox"
+              <div
+                key={section.key}
+                role="group"
+                aria-labelledby={groupLabelId}
+                className="tz-picker-section"
+              >
+                <div id={groupLabelId} className="tz-picker-group-label">
                   {section.label}
                 </div>
                 {isEmptyMatch ? (
                   <div className="tz-picker-empty">No matching timezones</div>
                 ) : (
-                  <ul className="tz-picker-list">
+                  <ul role="presentation" className="tz-picker-list">
                     {section.items.map((option) => {
                       const itemIndex = flatCursor++;
                       const isActive = itemIndex === clampedActiveIndex;

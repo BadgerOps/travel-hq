@@ -636,10 +636,10 @@ input.tz-picker-input.has-offset-badge.input {
   margin: 0;
   padding: 0;
 }
-.tz-picker-divider {
-  height: 1px;
-  margin: 4px 0;
-  background: var(--color-divider);
+.tz-picker-section + .tz-picker-section {
+  border-top: 1px solid var(--color-divider);
+  margin-top: 4px;
+  padding-top: 4px;
 }
 .tz-picker-group-label {
   padding: 6px 12px 4px;
