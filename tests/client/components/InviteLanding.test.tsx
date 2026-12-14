@@ -1,8 +1,26 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { InviteLanding, takeInviteToken } from "../../../src/client/components/InviteLanding.js";
+import {
+  InviteLanding,
+  PENDING_INVITE_KEY,
+  PENDING_INVITE_TTL_MS,
+  clearPendingInvite,
+  takeInviteToken,
+} from "../../../src/client/components/InviteLanding.js";
 import { ApiError, createApi } from "../../../src/client/api/client.js";
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  window.history.pushState(null, "", "/");
+});
+
+afterEach(() => {
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  window.history.pushState(null, "", "/");
+});
 
 /**
  * Re-review finding 2: an invite link is /invite#<token>. The fragment is
@@ -10,11 +28,11 @@ import { ApiError, createApi } from "../../../src/client/api/client.js";
  * body -- and must not linger in the address bar or history.
  */
 describe("takeInviteToken", () => {
-  function fakeLocation(pathname: string, hash: string) {
-    return { pathname, hash } as Location;
+  function fakeLocation(pathname: string, hash: string, search = "") {
+    return { pathname, hash, search } as Location;
   }
 
-  it("reads the fragment and immediately erases it from history", () => {
+  it("reads the fragment, saves it to sessionStorage (never localStorage), and immediately erases it from history", () => {
     const replaceState = vi.fn();
     const token = takeInviteToken(fakeLocation("/invite", "#abc_DEF-123"), {
       state: null,
@@ -22,6 +40,41 @@ describe("takeInviteToken", () => {
     } as unknown as History);
     expect(token).toBe("abc_DEF-123");
     expect(replaceState).toHaveBeenCalledWith(null, "", "/invite");
+    expect(window.sessionStorage.getItem(PENDING_INVITE_KEY)).toContain("abc_DEF-123");
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it("restores the tab-scoped invite token when returning to /invite?auth_error=... without a fragment and preserves the query string", () => {
+    const replaceState = vi.fn();
+    const hist = { state: null, replaceState } as unknown as History;
+    const now = 10_000;
+    expect(
+      takeInviteToken(fakeLocation("/invite", "#saved-tok"), hist, window.sessionStorage, now),
+    ).toBe("saved-tok");
+
+    const restored = takeInviteToken(
+      fakeLocation("/invite", "", "?auth_error=email_mismatch"),
+      hist,
+      window.sessionStorage,
+      now + 1_000,
+    );
+    expect(restored).toBe("saved-tok");
+    expect(replaceState).toHaveBeenLastCalledWith(null, "", "/invite?auth_error=email_mismatch");
+  });
+
+  it("drops expired sessionStorage invite tokens after 30 minutes", () => {
+    const replaceState = vi.fn();
+    const hist = { state: null, replaceState } as unknown as History;
+    const start = 10_000;
+    takeInviteToken(fakeLocation("/invite", "#expiring-tok"), hist, window.sessionStorage, start);
+    const expired = takeInviteToken(
+      fakeLocation("/invite", "", "?auth_error=email_mismatch"),
+      hist,
+      window.sessionStorage,
+      start + PENDING_INVITE_TTL_MS + 1,
+    );
+    expect(expired).toBeNull();
+    expect(window.sessionStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
   });
 
   it("returns null (and still clears) for a missing or malformed fragment", () => {
@@ -49,6 +102,119 @@ describe("takeInviteToken", () => {
     expect(window.location.hash).toBe("");
     expect(window.location.pathname).toBe("/invite");
     window.history.pushState(null, "", "/");
+  });
+});
+
+describe("InviteLanding OIDC error recovery", () => {
+  const methods = vi.fn(async () => ({ google: true, password: true, emailCode: true }));
+
+  it("strips auth_error on mount, shows the wrong-account alert on Sign in, and retries Google with the stored invite token", async () => {
+    window.history.pushState(null, "", "/invite#tok-retry");
+    const saved = takeInviteToken();
+    expect(saved).toBe("tok-retry");
+
+    window.history.pushState(null, "", "/invite?auth_error=email_mismatch");
+    const restored = takeInviteToken();
+    expect(restored).toBe("tok-retry");
+
+    const startInvite = vi.fn(async () => ({
+      url: "https://accounts.google.com/o/oauth2/v2/auth?retry=1",
+    }));
+    const navigate = vi.fn();
+    render(
+      <InviteLanding
+        token={restored}
+        api={{ auth: { methods, startInvite } } as never}
+        navigate={navigate}
+      />,
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Wrong Google account/);
+    expect(window.location.search).toBe("");
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(startInvite).toHaveBeenCalledWith("tok-retry", "/");
+    expect(navigate).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?retry=1");
+  });
+
+  it("lets a user who hit email_not_authoritative finish invite redemption with email and password and clears sessionStorage", async () => {
+    window.history.pushState(null, "", "/invite#tok-pw");
+    const saved = takeInviteToken();
+    window.history.pushState(null, "", "/invite?auth_error=email_not_authoritative");
+    const login = vi.fn(async () => ({ ok: true as const, next: "/" }));
+    const navigate = vi.fn();
+
+    render(
+      <InviteLanding
+        token={saved}
+        api={{ auth: { methods, login, startInvite: vi.fn() } } as never}
+        navigate={navigate}
+      />,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Can't confirm this email address/);
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@corp.example");
+    await userEvent.type(screen.getByLabelText("Password"), "a long enough passphrase");
+    const submit = screen
+      .getAllByRole("button", { name: "Sign in" })
+      .find((b) => b.getAttribute("type") === "submit")!;
+    await userEvent.click(submit);
+
+    expect(login).toHaveBeenCalledWith({
+      email: "jordan@corp.example",
+      password: "a long enough passphrase",
+      next: "/",
+      invite: "tok-pw",
+    });
+    expect(window.sessionStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+    expect(navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("clears sessionStorage and shows a back-to-sign-in link when auth_error is invite_invalid", async () => {
+    window.history.pushState(null, "", "/invite#tok-dead");
+    const saved = takeInviteToken();
+    expect(window.sessionStorage.getItem(PENDING_INVITE_KEY)).toBeTruthy();
+
+    window.history.pushState(null, "", "/invite?auth_error=invite_invalid");
+    const navigate = vi.fn();
+    render(<InviteLanding token={saved} navigate={navigate} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Invite link no longer valid/);
+    expect(window.location.search).toBe("");
+    expect(window.sessionStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("link", { name: "Back to standard sign-in" }));
+    expect(navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("shows the error alert and prompts to reopen the invite link when sessionStorage is empty", async () => {
+    window.history.pushState(null, "", "/invite?auth_error=email_mismatch");
+    render(<InviteLanding token={null} navigate={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Wrong Google account/);
+    expect(screen.getByText(/Reopen your invite link/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to standard sign-in" })).toBeInTheDocument();
+  });
+
+  it("clears stored invite token when clicking Back to standard sign-in from the active invite card", async () => {
+    window.history.pushState(null, "", "/invite#tok-dismiss");
+    const saved = takeInviteToken();
+    const navigate = vi.fn();
+    render(
+      <InviteLanding
+        token={saved}
+        api={{ auth: { methods, startInvite: vi.fn() } } as never}
+        navigate={navigate}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Back to standard sign-in" }));
+    expect(window.sessionStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+    expect(navigate).toHaveBeenCalledWith("/");
+    clearPendingInvite();
   });
 });
 

@@ -157,13 +157,16 @@ describe("/auth/google/callback", () => {
       sub: "someone-else",
       email: "ava@example.com",
     });
-    expect(hijack.res.status).toBe(403);
-    expect(await hijack.res.text()).toContain("already linked");
+    expect(hijack.res.status).toBe(302);
+    expect(hijack.res.headers.get("location")).toBe("/?auth_error=subject_mismatch");
+    expect(hijack.res.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(
+      true,
+    );
     expect(hijack.session).toBeUndefined();
     expect(await snapshot()).toEqual(before);
   });
 
-  it("under invite_only, an uninvited Google account gets 403 'Invite only' with ZERO D1 writes", async () => {
+  it("under invite_only, an uninvited Google account redirects to /?auth_error=invite_only with ZERO D1 writes", async () => {
     await seedHousehold("hh-a");
     const bindings = oidcEnv();
     const before = await snapshot();
@@ -172,12 +175,9 @@ describe("/auth/google/callback", () => {
       email: "stranger@example.com",
       name: "Stranger",
     });
-    expect(res.status).toBe(403);
-    const html = await res.text();
-    expect(html).toContain("Invite only");
-    expect(html).toContain('href="/auth/google/start"');
-    expect(html).toContain('href="https://thetravelhq.app/demo.html"');
-    expect(html).toContain('href="mailto:hello@thetravelhq.app"');
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/?auth_error=invite_only");
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(true);
     expect(session).toBeUndefined();
     expect(await snapshot()).toEqual(before);
   });
@@ -189,7 +189,8 @@ describe("/auth/google/callback", () => {
       sub: "s",
       email: "s@example.com",
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/?auth_error=invite_only");
     expect(await snapshot()).toEqual(before);
   });
 
@@ -202,7 +203,9 @@ describe("/auth/google/callback", () => {
         email: "new@example.com",
         email_verified: emailVerified,
       });
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/?auth_error=failed");
+      expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(true);
       expect(session).toBeUndefined();
       expect(await snapshot()).toEqual(before);
     }
@@ -215,44 +218,39 @@ describe("/auth/google/callback", () => {
     const bindings = oidcEnv();
     const app = oidcApp(fake);
 
-    expect(
-      (
-        await signIn(
-          app,
-          bindings,
-          fake,
-          { sub: "g", email: "ava@example.com" },
-          { tamperState: true },
-        )
-      ).res.status,
-    ).toBe(400);
-    expect(
-      (
-        await signIn(app, bindings, fake, {
-          sub: "g",
-          email: "ava@example.com",
-          aud: "other-client",
-        })
-      ).res.status,
-    ).toBe(401);
-    expect(
-      (
-        await signIn(app, bindings, fake, {
-          sub: "g",
-          email: "ava@example.com",
-          iss: "https://evil.example",
-        })
-      ).res.status,
-    ).toBe(401);
-    expect(
-      (
-        await signIn(app, bindings, fake, {
-          sub: "g",
-          email: "ava@example.com",
-          nonce: "stale-nonce",
-        })
-      ).res.status,
-    ).toBe(401);
+    const forgedState = await signIn(
+      app,
+      bindings,
+      fake,
+      { sub: "g", email: "ava@example.com" },
+      { tamperState: true },
+    );
+    expect(forgedState.res.status).toBe(302);
+    expect(forgedState.res.headers.get("location")).toBe("/?auth_error=expired");
+
+    const wrongAud = await signIn(app, bindings, fake, {
+      sub: "g",
+      email: "ava@example.com",
+      aud: "other-client",
+    });
+    expect(wrongAud.res.status).toBe(302);
+    expect(wrongAud.res.headers.get("location")).toBe("/?auth_error=failed");
+
+    const wrongIss = await signIn(app, bindings, fake, {
+      sub: "g",
+      email: "ava@example.com",
+      iss: "https://evil.example",
+    });
+    expect(wrongIss.res.status).toBe(302);
+    expect(wrongIss.res.headers.get("location")).toBe("/?auth_error=failed");
+
+    const replayedNonce = await signIn(app, bindings, fake, {
+      sub: "g",
+      email: "ava@example.com",
+      nonce: "stale-nonce",
+    });
+    expect(replayedNonce.res.status).toBe(302);
+    expect(replayedNonce.res.headers.get("location")).toBe("/?auth_error=failed");
     expect(await countRows("session")).toBe(0);
   });
 
@@ -260,7 +258,11 @@ describe("/auth/google/callback", () => {
     const bindings = oidcEnv();
     const app = oidcApp(fake);
     const noCookie = await app.request("/auth/google/callback?code=c&state=s", {}, bindings);
-    expect(noCookie.status).toBe(400);
+    expect(noCookie.status).toBe(302);
+    expect(noCookie.headers.get("location")).toBe("/?auth_error=expired");
+    expect(noCookie.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(
+      true,
+    );
 
     const start = await app.request(
       "/auth/google/start",
@@ -274,8 +276,59 @@ describe("/auth/google/callback", () => {
       { headers: { cookie: `__Host-thq_oidc=${forgedCookie}` } },
       bindings,
     );
-    expect(forged.status).toBe(400);
+    expect(forged.status).toBe(302);
+    expect(forged.headers.get("location")).toBe("/?auth_error=expired");
+    expect(forged.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(true);
     expect(fake.tokenRequests).toHaveLength(0);
+  });
+
+  it("redirects cancelled and missing-code callbacks back to safeNextPath or /invite and clears the state cookie", async () => {
+    const bindings = oidcEnv();
+    const app = oidcApp(fake);
+
+    // Non-invite flow preserves safe next path with existing query params
+    const startNext = await app.request(
+      `/auth/google/start?next=${encodeURIComponent("/trips/t1?tab=days")}`,
+      {},
+      bindings,
+    );
+    const nextCookie = cookieFrom(startNext, "__Host-thq_oidc");
+    const nextState = new URL(startNext.headers.get("location")!).searchParams.get("state")!;
+    const cancelled = await app.request(
+      `/auth/google/callback?error=access_denied&state=${encodeURIComponent(nextState)}`,
+      { headers: { cookie: `__Host-thq_oidc=${nextCookie}` } },
+      bindings,
+    );
+    expect(cancelled.status).toBe(302);
+    expect(cancelled.headers.get("location")).toBe("/trips/t1?tab=days&auth_error=cancelled");
+    expect(cancelled.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(
+      true,
+    );
+
+    // Invite flow redirects back to /invite with auth_error
+    const startInvite = await app.request(
+      "/auth/google/start",
+      {
+        method: "POST",
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ invite: "tok-cancel", next: "/trips/t1" }),
+      },
+      bindings,
+    );
+    const inviteCookie = cookieFrom(startInvite, "__Host-thq_oidc");
+    const inviteState = new URL(
+      ((await startInvite.json()) as { url: string }).url,
+    ).searchParams.get("state")!;
+    const missingCode = await app.request(
+      `/auth/google/callback?state=${encodeURIComponent(inviteState)}`,
+      { headers: { cookie: `__Host-thq_oidc=${inviteCookie}` } },
+      bindings,
+    );
+    expect(missingCode.status).toBe(302);
+    expect(missingCode.headers.get("location")).toBe("/invite?auth_error=failed");
+    expect(missingCode.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(
+      true,
+    );
   });
 
   it("never redirects off-origin after sign-in", async () => {
@@ -450,8 +503,11 @@ describe("invite redemption", () => {
       { sub: "friend-sub", email: "friend@example.com" },
       { invite: token },
     );
-    expect(again.res.status).toBe(403);
-    expect(await again.res.text()).toContain("no longer valid");
+    expect(again.res.status).toBe(302);
+    expect(again.res.headers.get("location")).toBe("/invite?auth_error=invite_invalid");
+    expect(again.res.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(
+      true,
+    );
   });
 
   it("a forwarded invite link is useless: a different Google email is refused and nothing is written", async () => {
@@ -470,14 +526,59 @@ describe("invite redemption", () => {
         invite: token,
       },
     );
-    expect(res.status).toBe(403);
-    expect(await res.text()).toContain("different email");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/invite?auth_error=email_mismatch");
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-thq_oidc=;"))).toBe(true);
     expect(session).toBeUndefined();
     expect(await snapshot()).toEqual(before);
     const row = await env.DB.prepare("SELECT accepted_at FROM invite WHERE id = ?")
       .bind(invite.id)
       .first();
     expect(row).toEqual({ accepted_at: null });
+  });
+
+  it("an existing user who hits email_mismatch can retry with the invited Google account and redeem the invite", async () => {
+    const bindings = oidcEnv();
+    const app = oidcApp(fake);
+    const owner = await ownerSession(bindings, app);
+    // Existing user already has a separate household and pinned Google subject.
+    await seedHousehold("hh-existing", "Existing");
+    await seedUser("u-existing", "friend@example.com", "friend-sub");
+    await seedMember("hh-existing", "u-existing", "owner");
+
+    const invite = await createJoinInvite(app, bindings, owner, "friend@example.com");
+    const token = tokenOf(invite.url);
+
+    // First attempt: wrong Google account -> redirected to /invite?auth_error=email_mismatch.
+    const wrong = await signIn(
+      app,
+      bindings,
+      fake,
+      { sub: "other-sub", email: "other@example.com" },
+      { invite: token },
+    );
+    expect(wrong.res.status).toBe(302);
+    expect(wrong.res.headers.get("location")).toBe("/invite?auth_error=email_mismatch");
+    expect(wrong.session).toBeUndefined();
+
+    // Retry from /invite posting the tab-scoped invite token with the invited Google account.
+    const retry = await signIn(
+      app,
+      bindings,
+      fake,
+      { sub: "friend-sub", email: "friend@example.com" },
+      { invite: token },
+    );
+    expect(retry.res.status).toBe(302);
+    expect(retry.res.headers.get("location")).toBe("/");
+    expect(retry.session).toBeTruthy();
+
+    const meBody = await (await me(app, bindings, retry.session)).json();
+    expect(meBody).toMatchObject({
+      userId: "u-existing",
+      householdId: "hh-a",
+      role: "admin",
+    });
   });
 
   it("a revoked or expired invite cannot be redeemed", async () => {
@@ -503,7 +604,8 @@ describe("invite redemption", () => {
         invite: token,
       },
     );
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/invite?auth_error=invite_invalid");
     expect(await snapshot()).toEqual(before);
 
     const second = await createJoinInvite(app, bindings, owner, "late@example.com");
@@ -519,7 +621,8 @@ describe("invite redemption", () => {
         invite: tokenOf(second.url),
       },
     );
-    expect(late.res.status).toBe(403);
+    expect(late.res.status).toBe(302);
+    expect(late.res.headers.get("location")).toBe("/invite?auth_error=invite_invalid");
   });
 
   it("an Instance Admin's create_household invite lets an uninvited-mode stranger found a household with its DEK", async () => {

@@ -16,8 +16,16 @@ import {
 import { ApiError, api as defaultApi } from "../../api/client.js";
 import type { SignInMethods } from "../../api/client.js";
 import { applyTheme, useTheme } from "../../lib/theme.js";
+import {
+  AUTH_ERROR_COPY,
+  CONTACT_EMAIL,
+  readAuthError,
+  stripAuthError,
+  type AuthErrorCode,
+} from "../../lib/auth-error.js";
 import { subscribeSignedIn } from "../../lib/auth-sync.js";
 import { errorMessage } from "../../lib/errors.js";
+import { clearPendingInvite } from "../../lib/invite-token.js";
 import { TRIP_INVITE_PATH } from "../../lib/trip-invite-token.js";
 import {
   passkeyErrorMessage,
@@ -56,7 +64,10 @@ export function returnPath(
   loc: Pick<Location, "pathname" | "search" | "hash"> = window.location,
 ): string {
   if (AUTH_PATHS.has(loc.pathname)) return "/";
-  return `${loc.pathname}${loc.search}${loc.hash}`;
+  const params = new URLSearchParams(loc.search);
+  params.delete("auth_error");
+  const search = params.toString();
+  return `${loc.pathname}${search ? `?${search}` : ""}${loc.hash}`;
 }
 
 export function signInHref(next: string): string {
@@ -70,6 +81,8 @@ export function SignInScreen({
   next,
   initialView = "signin",
   invite,
+  authError: authErrorProp,
+  onDismissInvite,
   intro,
   api = defaultApi,
   navigate = (url: string) => window.location.assign(url),
@@ -80,6 +93,10 @@ export function SignInScreen({
   initialView?: AuthView;
   /** An invite token from /invite#<token>: applied by whichever method is used. */
   invite?: string;
+  /** Coarse OIDC callback error code passed by InviteLanding, or read from `?auth_error=` on mount. */
+  authError?: AuthErrorCode | null;
+  /** Called when the user leaves the invite flow for standard sign-in. */
+  onDismissInvite?: () => void;
   /** Shown above the card, e.g. "You've been invited". */
   intro?: ReactNode;
   api?: AuthApi;
@@ -98,9 +115,30 @@ export function SignInScreen({
   const [view, setView] = useState<AuthView>(resolvedInitialView);
   const [email, setEmail] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [urlAuthError] = useState<AuthErrorCode | null>(() =>
+    authErrorProp !== undefined ? authErrorProp : readAuthError(),
+  );
+  const authError = authErrorProp !== undefined ? authErrorProp : urlAuthError;
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const conditionalAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (authErrorProp === undefined) {
+      stripAuthError();
+    }
+  }, [authErrorProp]);
+
+  function finishSignIn(url: string) {
+    clearPendingInvite();
+    navigate(url);
+  }
+
+  function dismissInvite() {
+    clearPendingInvite();
+    if (onDismissInvite) onDismissInvite();
+    else navigate("/");
+  }
 
   const activeView: AuthView =
     !selfServeSignupEnabled && (view === "signup" || view === "verify") ? "signin" : view;
@@ -162,7 +200,10 @@ export function SignInScreen({
       setPasskeyError(null);
       try {
         const result = await api.auth.verifyPasskey({ challengeId, credential, next });
-        if (!cancelled) navigate(result.next);
+        if (!cancelled) {
+          clearPendingInvite();
+          navigate(result.next);
+        }
       } catch (err) {
         if (!cancelled) {
           setPasskeyError(failure(err));
@@ -191,7 +232,7 @@ export function SignInScreen({
       });
       const credential = await startPasskeyAuthentication(options);
       const result = await api.auth.verifyPasskey({ challengeId, credential, next });
-      navigate(result.next);
+      finishSignIn(result.next);
     } catch (err) {
       const friendly = passkeyErrorMessage(err);
       if (friendly) setPasskeyError(friendly);
@@ -238,6 +279,7 @@ export function SignInScreen({
           google={google}
           passkeyButton={passkeyButton}
           passkeyError={passkeyError}
+          authError={authError}
           passwordOn={passwordOn}
           emailCodeOn={emailCodeOn}
           passkeyOn={passkeyOn}
@@ -246,10 +288,11 @@ export function SignInScreen({
           email={email}
           setEmail={setEmail}
           invite={invite}
+          onDismissInvite={dismissInvite}
           next={next}
           notice={notice}
           api={api}
-          navigate={navigate}
+          navigate={finishSignIn}
           go={go}
         />
       );
@@ -258,11 +301,13 @@ export function SignInScreen({
       card = (
         <SignUpCard
           google={google}
+          authError={authError}
           emailCodeOn={emailCodeOn}
           headingIsH1={cardHeadingIsH1}
           email={email}
           setEmail={setEmail}
           invite={invite}
+          onDismissInvite={dismissInvite}
           next={next}
           api={api}
           go={go}
@@ -288,7 +333,7 @@ export function SignInScreen({
           footnote="Next: you join the household from your invite, or create one if this Travel HQ allows it."
           onVerify={(code) => api.auth.verifySignup({ email, code, next })}
           onResend={() => api.auth.resendSignup(email)}
-          navigate={navigate}
+          navigate={finishSignIn}
           go={go}
         />
       );
@@ -316,7 +361,7 @@ export function SignInScreen({
           }
           onVerify={(code) => api.auth.verifyEmailCode({ email, code, next })}
           onResend={() => api.auth.startEmailCode({ email, next, ...(invite ? { invite } : {}) })}
-          navigate={navigate}
+          navigate={finishSignIn}
           go={go}
         />
       );
@@ -342,7 +387,7 @@ export function SignInScreen({
           next={next}
           notice={notice}
           api={api}
-          navigate={navigate}
+          navigate={finishSignIn}
           go={go}
         />
       );
@@ -609,6 +654,52 @@ function Alert({ message, tone = "danger" }: { message: string | null; tone?: "d
   );
 }
 
+export function AuthErrorBanner({ code }: { code: AuthErrorCode | null }) {
+  if (!code) return null;
+  const copy = AUTH_ERROR_COPY[code];
+  return (
+    <div className="auth-alert auth-error-banner" role="alert" data-auth-error={code}>
+      <p className="auth-error-text">
+        <strong>{copy.title}</strong> — {copy.body}
+      </p>
+      {(copy.showDemoLink || copy.showContactEmail) && (
+        <p className="auth-error-links">
+          {copy.showDemoLink && (
+            <a
+              className="auth-link"
+              href={INTERACTIVE_DEMO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Try the interactive demo
+            </a>
+          )}
+          {copy.showDemoLink && copy.showContactEmail && " · "}
+          {copy.showContactEmail && (
+            <>
+              Questions?{" "}
+              <a className="auth-link" href={`mailto:${CONTACT_EMAIL}`}>
+                {CONTACT_EMAIL}
+              </a>
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function InviteFooter({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <div className="auth-invite-footer">
+      <p className="auth-invite-status">Your household invite stays active in this tab.</p>
+      <button type="button" className="auth-link auth-link-muted" onClick={onDismiss}>
+        Back to standard sign-in
+      </button>
+    </div>
+  );
+}
+
 function Notice({ message }: { message: string | null }) {
   return message ? (
     <p className="auth-notice" role="status">
@@ -648,6 +739,7 @@ function SignInCard({
   google,
   passkeyButton,
   passkeyError,
+  authError,
   passwordOn,
   emailCodeOn,
   passkeyOn,
@@ -656,6 +748,7 @@ function SignInCard({
   email,
   setEmail,
   invite,
+  onDismissInvite,
   next,
   notice,
   api,
@@ -665,6 +758,7 @@ function SignInCard({
   google: ReactNode;
   passkeyButton: ReactNode;
   passkeyError: string | null;
+  authError: AuthErrorCode | null;
   passwordOn: boolean;
   emailCodeOn: boolean;
   passkeyOn: boolean;
@@ -673,6 +767,7 @@ function SignInCard({
   email: string;
   setEmail: (v: string) => void;
   invite?: string;
+  onDismissInvite: () => void;
   next: string;
   notice: string | null;
   api: AuthApi;
@@ -711,6 +806,7 @@ function SignInCard({
       <CardHeading id="auth-signin-h" asH1={headingIsH1}>
         Sign in
       </CardHeading>
+      <AuthErrorBanner code={authError} />
       <Notice message={notice} />
       {hasQuickMethods && (
         <div className="auth-quick-methods">
@@ -841,6 +937,7 @@ function SignInCard({
           </p>
         </div>
       )}
+      {invite && <InviteFooter onDismiss={onDismissInvite} />}
     </section>
   );
 }
@@ -864,21 +961,25 @@ function PasswordRules({ password }: { password: string }) {
 
 function SignUpCard({
   google,
+  authError,
   emailCodeOn,
   headingIsH1,
   email,
   setEmail,
   invite,
+  onDismissInvite,
   next,
   api,
   go,
 }: {
   google: ReactNode;
+  authError: AuthErrorCode | null;
   emailCodeOn: boolean;
   headingIsH1: boolean;
   email: string;
   setEmail: (v: string) => void;
   invite?: string;
+  onDismissInvite: () => void;
   next: string;
   api: AuthApi;
   go: Go;
@@ -933,6 +1034,7 @@ function SignUpCard({
             : "Create an account with your email."}
         </p>
       </div>
+      <AuthErrorBanner code={authError} />
       {google}
       {google && <Divider>or</Divider>}
       {emailCodeOn && (
@@ -1027,6 +1129,7 @@ function SignUpCard({
           Sign in
         </button>
       </p>
+      {invite && <InviteFooter onDismiss={onDismissInvite} />}
     </section>
   );
 }

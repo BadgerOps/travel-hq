@@ -19,6 +19,18 @@ one this file records.
 
 ## Unreleased
 
+- **Google OIDC error redirects into the sign-in SPA with tab-scoped invite recovery.**
+  `GET /auth/google/callback` now clears `OIDC_STATE_COOKIE` and returns a `302`
+  redirect to `/invite?auth_error=<code>` (when the verified state cookie
+  carries `inviteHash`) or `safeNextPath(state.next)` with `?auth_error=<code>`
+  instead of rendering an unstyled server HTML error page. `InviteLanding`
+  persists the `#<token>` invite in tab-scoped `sessionStorage` (30-minute TTL,
+  never in URLs or `localStorage`), strips `auth_error` on mount, shows a themed
+  `role="alert"` recovery banner on both `InviteLanding` and `SignInScreen`,
+  clears stale tokens on `invite_invalid`, successful sign-in, or dismissal, and
+  lets invited users retry Google with another account or switch to email,
+  one-time code, or passkey without losing invite redemption.
+
 ## 0.11.1 — 2026-12-13
 
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
