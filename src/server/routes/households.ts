@@ -6,8 +6,9 @@ import { HouseholdAccessError, HOUSEHOLD_HEADER } from "../auth.js";
 import { AccountStore, MAX_DISPLAY_NAME_CHARS, normalizeDisplayName } from "../repos/account.js";
 import type { HouseholdSummary } from "../repos/account.js";
 import { ForbiddenError } from "../repos/base.js";
-import { InviteStore } from "../repos/invite.js";
+import { InviteRedemptionError, InviteStore } from "../repos/invite.js";
 import type { CreatedInvite } from "../repos/invite.js";
+import { normalizeEmail } from "../oidc/tokens.js";
 import { SessionStore } from "../repos/session.js";
 import { appOrigin, isInstanceAdmin, signupMode } from "../oidc/config.js";
 import { sendInviteEmail } from "../email/invites.js";
@@ -148,6 +149,82 @@ account.patch("/", async (c) => {
     displayName: user?.displayName ?? null,
     theme: user?.theme ?? null,
   });
+});
+
+const accountInviteTokenSchema = z.object({ token: z.string().min(1).max(256) }).strict();
+
+/**
+ * Authenticated preview for `/invite#<token>`. Enforces `invite.email ===
+ * principal.email` before returning household or inviter details; invalid,
+ * revoked, expired, and already-used tokens all collapse to 404.
+ */
+account.post("/invites/preview", async (c) => {
+  const input = accountInviteTokenSchema.safeParse(await readJsonBody(c.req.raw));
+  if (!input.success) return c.json({ error: "This invite link is no longer valid" }, 404);
+  const principal = c.get("principal");
+  try {
+    const preview = await new InviteStore(c.get("db")).previewForEmail(
+      input.data.token,
+      principal.email,
+    );
+    return c.json(preview);
+  } catch (err) {
+    if (err instanceof InviteRedemptionError) {
+      if (err.reason === "email_mismatch") {
+        return c.json({ error: err.message, code: "email_mismatch" }, 403);
+      }
+      return c.json({ error: err.message }, 404);
+    }
+    throw err;
+  }
+});
+
+/**
+ * Direct one-click redemption for an already signed-in user. Reuses
+ * `InviteStore.redeem()` with `{ existing: user }` (preserving atomic
+ * `claim_id` single-use checks and per-household DEK creation), updates the
+ * session's active household, and returns the joined/created household ID.
+ */
+account.post("/invites/redeem", async (c) => {
+  const input = accountInviteTokenSchema.safeParse(await readJsonBody(c.req.raw));
+  if (!input.success) return c.json({ error: "This invite link is no longer valid" }, 404);
+  const principal = c.get("principal");
+  const db = c.get("db");
+  const invites = new InviteStore(db);
+  const invite = await invites.findByToken(input.data.token);
+  if (!invite || invite.status !== "pending") {
+    return c.json({ error: "This invite link is no longer valid" }, 404);
+  }
+  if (invite.email !== normalizeEmail(principal.email)) {
+    return c.json(
+      { error: "This invite was sent to a different email address", code: "email_mismatch" },
+      403,
+    );
+  }
+  const user = await new AccountStore(db).findById(principal.userId);
+  if (!user) return c.json({ error: "Unauthorized" }, 401);
+  try {
+    const redeemed = await invites.redeem(
+      invite,
+      { existing: user },
+      principal.email,
+      c.get("ring"),
+      new Date(),
+      c.env.INGEST_DOMAIN,
+    );
+    if (principal.sessionId) {
+      await new SessionStore(db).setActiveHousehold(principal.sessionId, redeemed.householdId);
+    }
+    return c.json({ householdId: redeemed.householdId });
+  } catch (err) {
+    if (err instanceof InviteRedemptionError) {
+      if (err.reason === "email_mismatch") {
+        return c.json({ error: err.message, code: "email_mismatch" }, 403);
+      }
+      return c.json({ error: err.message }, 404);
+    }
+    throw err;
+  }
 });
 
 // ----------------------------------------------------------------- /api/admin
