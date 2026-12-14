@@ -414,7 +414,7 @@ function AddTaskDialog({
           />
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <div className="field">
             <label htmlFor="ct-person">Assignee</label>
             <select
@@ -515,7 +515,7 @@ function EditTaskDialog({
           />
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <div className="field">
             <label htmlFor="ct-edit-person">Assignee</label>
             <select

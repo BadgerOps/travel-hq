@@ -19,6 +19,12 @@ one this file records.
 
 ## Unreleased
 
+- **Responsive form grids on narrow mobile screens.** Added a shared `.form-grid`
+  responsive CSS utility in `src/client/styles.css` and migrated fifteen inline
+  two-column grids across trip, import, checklist, profile, card, and perk forms
+  so paired date inputs and select controls stack full-width on narrow viewports
+  while keeping two columns on desktop.
+
 ## 0.11.1 — 2026-12-13
 
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**

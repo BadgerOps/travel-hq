@@ -92,7 +92,7 @@ export function CreateImportedTripDialog({
             onChange={(event) => setDestination(event.target.value)}
           />
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <div className="field">
             <label htmlFor="import-trip-starts">Starts on</label>
             <input

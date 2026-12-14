@@ -911,6 +911,7 @@ select.member-role option {
     no-repeat bottom / 100% 1px;
 }
 
+.form-grid,
 .booking-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
@@ -919,8 +920,12 @@ select.member-role option {
 .booking-fields--datetime {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
 }
+.form-grid > *,
 .booking-fields > * {
   min-width: 0;
+}
+fieldset.card .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
 }
 .booking-form .seg-opt {
   min-height: 2.75rem;

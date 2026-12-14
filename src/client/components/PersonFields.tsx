@@ -239,7 +239,7 @@ export function PersonDetailFields({
 }) {
   return (
     <>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      <div className="form-grid">
         <FormField id={`${idPrefix}-name`} label="Name" required error={fields.errors.displayName}>
           {(props) => (
             <input
@@ -267,7 +267,7 @@ export function PersonDetailFields({
         </FormField>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      <div className="form-grid">
         <FormField id={`${idPrefix}-email`} label="Email">
           {(props) => (
             <input
@@ -322,7 +322,7 @@ export function PersonDocumentFields({
   return (
     <>
       <DocumentReader fields={fields} />
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      <div className="form-grid">
         <div className="field">
           <label htmlFor={`${idPrefix}-expiry`}>Passport expiry</label>
           <input
@@ -344,7 +344,7 @@ export function PersonDocumentFields({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      <div className="form-grid">
         <div className="field">
           <label htmlFor={`${idPrefix}-driver-license-expiry`}>Driver's licence expiry</label>
           <input

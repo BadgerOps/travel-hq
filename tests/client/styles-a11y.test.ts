@@ -62,4 +62,30 @@ describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () 
     const printBlock = packetCss.slice(printBlockIndex);
     expect(printBlock).toMatch(/\.table-scroll\s*\{\s*overflow:\s*visible;\s*\}/);
   });
+
+  it("defines shared responsive .form-grid rules and eliminates inline 1fr 1fr form grids", () => {
+    const stylesCss = readFileSync(join(CLIENT_ROOT, "styles.css"), "utf8");
+    expect(stylesCss).toMatch(
+      /\.form-grid[\s\S]*?grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*12rem\),\s*1fr\)\);[\s\S]*?gap:\s*12px;/,
+    );
+    expect(stylesCss).toMatch(/\.form-grid\s*>\s*\*[\s\S]*?min-width:\s*0;/);
+    expect(stylesCss).toMatch(/\.booking-fields--datetime/);
+
+    const migratedForms = [
+      "components/TripForm.tsx",
+      "imports/CreateImportedTripDialog.tsx",
+      "trip/ChecklistTab.tsx",
+      "pages/Checklist.tsx",
+      "components/PersonFields.tsx",
+      "cards/CardForm.tsx",
+      "cards/PerkForm.tsx",
+    ];
+    for (const relPath of migratedForms) {
+      const source = readFileSync(join(CLIENT_ROOT, relPath), "utf8");
+      expect(source, `${relPath} should not hardcode inline 1fr 1fr grids`).not.toMatch(
+        /gridTemplateColumns:\s*["']1fr 1fr["']/,
+      );
+      expect(source, `${relPath} should use .form-grid`).toContain('className="form-grid"');
+    }
+  });
 });
