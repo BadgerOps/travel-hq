@@ -7,8 +7,9 @@ name: CI & Deploy
 # SECURITY: this is a PUBLIC repo. `CLOUDFLARE_API_TOKEN` /
 # `CLOUDFLARE_ACCOUNT_ID` are referenced ONLY in step-level `env` on the
 # Wrangler steps inside the deploy-testing and deploy-production jobs below --
-# never in the `test` job, and never at workflow or job level. A pull_request
-# from a fork always runs `test` only:
+# never in the verification or `test` gate jobs, and never at workflow or job
+# level. A pull_request from a fork always runs verification and the `test`
+# gate only:
 # the `if:` on deploy-testing requires
 # `github.event.pull_request.head.repo.full_name == github.repository`,
 # which is false for a fork, so the job (and the secrets it references) is
@@ -34,7 +35,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  static-checks:
+    name: Static checks & build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -70,21 +72,86 @@ jobs:
 
       - run: npm run typecheck
 
-      # Server suite on @cloudflare/vitest-plugin: workerd is
-      # downloaded as a package dependency and runs fine on a stock
-      # ubuntu-latest runner -- no extra setup (no Docker, no additional
-      # runner permissions) is required beyond `npm ci`.
-      - run: npm test
-
       # The architecture test (raw-SQL confinement) runs under its own node
       # config, so `npm test` (the workers pool) does not include it. Run it
       # explicitly here: it is the guard that keeps a future route from
       # bypassing the adversarially-reviewed tenancy layer, and must gate CI.
       - run: npx vitest run -c vitest.arch.config.ts
 
+      - run: npm run build
+
+  client-tests:
+    name: Client tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
       - run: npm run test:client
 
-      - run: npm run build
+  server-tests:
+    name: Server tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Server suite on @cloudflare/vitest-plugin: workerd is downloaded as a
+      # package dependency and runs fine on a stock ubuntu-latest runner -- no
+      # extra setup (no Docker, no additional runner permissions) is required
+      # beyond `npm ci`. Each shard keeps `fileParallelism: false` so workerd
+      # stays deadlock-free while shards execute in parallel across runners.
+      - name: Run server tests (shard ${{ matrix.shard }}/4)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npm test -- --shard="${SHARD}/4"
+
+  # Lightweight gate job preserving the exact `test` status check name required
+  # by the `Protect master` ruleset and `needs: test` on the deploy jobs below.
+  test:
+    needs: [static-checks, client-tests, server-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all CI jobs succeeded
+        env:
+          STATIC_CHECKS_RESULT: ${{ needs.static-checks.result }}
+          CLIENT_TESTS_RESULT: ${{ needs.client-tests.result }}
+          SERVER_TESTS_RESULT: ${{ needs.server-tests.result }}
+        run: |
+          set -euo pipefail
+          echo "static-checks: ${STATIC_CHECKS_RESULT}"
+          echo "client-tests: ${CLIENT_TESTS_RESULT}"
+          echo "server-tests: ${SERVER_TESTS_RESULT}"
+          if [ "${STATIC_CHECKS_RESULT}" != "success" ] || \
+             [ "${CLIENT_TESTS_RESULT}" != "success" ] || \
+             [ "${SERVER_TESTS_RESULT}" != "success" ]; then
+            echo "ERROR: One or more required verification jobs did not succeed." >&2
+            exit 1
+          fi
 
   deploy-testing:
     needs: test

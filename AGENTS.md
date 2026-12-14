@@ -22,18 +22,24 @@ Instructions for coding agents and contributors working in `TravelHQ/travel-hq`.
 
 ## Local verification commands
 
-Run the exact same checks as `.github/workflows/ci.yml` before opening or updating a pull request:
+`.github/workflows/ci.yml` runs verification across three parallel job groups (`static-checks`, `client-tests`, and a 4-shard `server-tests` matrix) aggregated by the required `test` gate job. Run the same checks locally before opening or updating a pull request:
 
 ```bash
+# Static checks & build (`static-checks` job)
 npm run check:secrets:ci                    # Scans origin/master...HEAD and tracked paths (matches CI)
 npm run lint                                # Biome lint (recommended + React 19 hooks)
 npm run format:check                        # Biome formatting check (CI strict gate)
 npm run check                               # Combined Biome lint + format check
 npm run typecheck                           # tsc -b + tsconfig.server.json + tsconfig.test.json
-npm test                                    # Server suite (workerd + local D1)
 npx vitest run -c vitest.arch.config.ts     # Architecture invariants (Node)
-npm run test:client                         # Client suite (Vitest + jsdom)
 npm run build                               # Type-check app + Vite production build -> dist/
+
+# Client suite (`client-tests` job)
+npm run test:client                         # Client suite (Vitest + jsdom)
+
+# Server suite (`server-tests` 4-shard matrix job)
+npm test                                    # Full server suite (workerd + local D1)
+npm test -- --shard=1/4                     # Run a single CI server test shard locally (1/4 .. 4/4)
 ```
 
 Shortcuts and formatting:
