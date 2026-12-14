@@ -35,9 +35,15 @@ permissions:
   contents: read
 
 jobs:
+  # Verification jobs and the `test` gate run on ephemeral runners on
+  # mack.badger.lan, started per job by the Runners auto-scaler (label
+  # travel-hq-ci -> image tfprovider:1). The deploy jobs stay on GitHub-hosted
+  # runners (`ubuntu-latest`). Fork PRs from outside contributors need approval
+  # before they run (repo setting), so they can't reach the LAN runner
+  # unreviewed.
   static-checks:
     name: Static checks & build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, travel-hq-ci]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,7 +88,7 @@ jobs:
 
   client-tests:
     name: Client tests
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, travel-hq-ci]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +106,7 @@ jobs:
 
   server-tests:
     name: Server tests (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, travel-hq-ci]
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -119,7 +125,7 @@ jobs:
       - run: npm ci
 
       # Server suite on @cloudflare/vitest-plugin: workerd is downloaded as a
-      # package dependency and runs fine on a stock ubuntu-latest runner -- no
+      # package dependency and runs fine on the ephemeral Linux runner -- no
       # extra setup (no Docker, no additional runner permissions) is required
       # beyond `npm ci`. Each shard keeps `fileParallelism: false` so workerd
       # stays deadlock-free while shards execute in parallel across runners.
@@ -133,7 +139,7 @@ jobs:
   test:
     needs: [static-checks, client-tests, server-tests]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, travel-hq-ci]
     timeout-minutes: 5
     steps:
       - name: Verify all CI jobs succeeded
