@@ -949,3 +949,194 @@ describe("household role checks and revoked trip guest subscription pruning", ()
     expect(posted).not.toContain(VIEWER_PHONE);
   });
 });
+
+describe("batched sweep D1 efficiency and in-memory subscription cache", () => {
+  function countPrepareCalls(db: D1Database) {
+    const queries: string[] = [];
+    const wrapped = {
+      prepare(sql: string) {
+        queries.push(sql);
+        return db.prepare(sql);
+      },
+      batch: db.batch.bind(db),
+      exec: db.exec.bind(db),
+      dump: db.dump.bind(db),
+      withSession: db.withSession?.bind(db),
+    } as unknown as D1Database;
+    return { db: wrapped, queries };
+  }
+
+  it("drops a 50-digest, 2-device sweep from 402 D1 prepare calls to 15 or fewer", async () => {
+    const DIGEST_AT = new Date("2026-10-07T22:00:00Z");
+    const created = "2026-09-01T00:00:00.000Z";
+    const keys = await subscriptionKeys();
+
+    // Seed 50 independent users, each with their own trip, booking, checklist
+    // item, morning digest due in the window, and 2 push devices (100 devices).
+    const setupStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < 50; i++) {
+      const uid = `u-bench-${i}`;
+      const hid = `hh-bench-${i}`;
+      const tid = `t-bench-${i}`;
+      const pid = `p-bench-${i}`;
+      const bid = `b-bench-${i}`;
+      const cid = `c-bench-${i}`;
+      setupStmts.push(
+        env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(
+          hid,
+          `HH ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO user (id,email,timezone,timezone_source,timezone_updated_at,created_at) VALUES (?,?,?,?,?,?)",
+        ).bind(
+          uid,
+          `bench-${i}@example.com`,
+          "Asia/Tokyo",
+          "manual",
+          "2026-10-06T00:00:00.000Z",
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)",
+        ).bind(hid, uid, "owner"),
+        env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind(
+          tid,
+          hid,
+          `Trip ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES (?,?,?,?,?)",
+        ).bind(pid, hid, `Traveller ${i}`, uid, created),
+        env.DB.prepare(
+          `INSERT INTO booking (id,household_id,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
+           VALUES (?,?,?,'flight',?,'Narita',?,'Asia/Tokyo','booked',?)`,
+        ).bind(bid, hid, tid, `Flight ${i}`, DEPARTURE, created),
+        env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES (?,?)").bind(
+          bid,
+          pid,
+        ),
+        env.DB.prepare(
+          `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+           VALUES (?,?,?,NULL,?,'2026-10-08',NULL,?)`,
+        ).bind(cid, hid, tid, `Task ${i}`, created),
+        env.DB.prepare(
+          `INSERT INTO notification_preference
+             (user_id,digest_enabled,digest_send_time,reminders_enabled,reminder_lead_minutes,created_at,updated_at)
+           VALUES (?,1,'07:00',1,60,?,?)`,
+        ).bind(uid, created, created),
+        env.DB.prepare(
+          `INSERT INTO push_subscription (id,user_id,endpoint,p256dh,auth,created_at,failure_count)
+           VALUES (?,?,?,?,?,?,0)`,
+        ).bind(
+          `s-bench-${i}-a`,
+          uid,
+          `https://updates.push.services.mozilla.com/wpush/v2/bench-${i}-a`,
+          keys.p256dh,
+          keys.auth,
+          created,
+        ),
+        env.DB.prepare(
+          `INSERT INTO push_subscription (id,user_id,endpoint,p256dh,auth,created_at,failure_count)
+           VALUES (?,?,?,?,?,?,0)`,
+        ).bind(
+          `s-bench-${i}-b`,
+          uid,
+          `https://updates.push.services.mozilla.com/wpush/v2/bench-${i}-b`,
+          keys.p256dh,
+          keys.auth,
+          created,
+        ),
+      );
+    }
+    await env.DB.batch(setupStmts);
+
+    const { db, queries } = countPrepareCalls(env.DB);
+    const { fetchImpl, posted } = stubPush();
+
+    const stats = await runNotificationSweep(
+      { DB: db },
+      { now: new Date(DIGEST_AT.getTime() + 60_000), fetchImpl, vapid },
+    );
+
+    expect(stats.digestsDue).toBe(50);
+    expect(stats.digestsSent).toBe(50);
+    expect(stats.pushesSent).toBe(100);
+    expect(stats.errors).toBe(0);
+    expect(posted).toHaveLength(100);
+
+    // Baseline per-item waterfall ran 2 + 50 * (6 + 2) = 402 D1 queries.
+    // Batched sweep must stay at or below 15 D1 prepare calls.
+    expect(queries.length).toBeLessThanOrEqual(15);
+
+    const { results } = await logRows();
+    const sentDigests = results.filter((r) => r.kind === "digest" && r.outcome === "sent");
+    expect(sentDigests).toHaveLength(50);
+  });
+
+  it("prefetches subscriptions once when a user has both a due reminder and a due digest, and skips endpoints pruned by the first push", async () => {
+    // 09:00 Asia/Tokyo = 00:00 UTC, matching DUE_AT so both reminder and digest
+    // are fresh in the same TICK (00:02 UTC).
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+    await addSubscription("s-ava-laptop", "u-ava", AVA_LAPTOP);
+
+    const { db, queries } = countPrepareCalls(env.DB);
+    const { fetchImpl, posted } = stubPush({
+      [AVA_PHONE]: 410,
+      [AVA_LAPTOP]: 201,
+    });
+
+    const stats = await runNotificationSweep({ DB: db }, { now: TICK, fetchImpl, vapid });
+
+    expect(stats.remindersDue).toBe(1);
+    expect(stats.remindersSent).toBe(1);
+    expect(stats.digestsDue).toBe(1);
+    expect(stats.digestsSent).toBe(1);
+    expect(stats.pushesPruned).toBe(1);
+    expect(stats.pushesSent).toBe(2);
+
+    // Only one SELECT against push_subscription across the whole sweep.
+    const subSelects = queries.filter((sql) => /SELECT[\s\S]*FROM\s+push_subscription/i.test(sql));
+    expect(subSelects).toHaveLength(1);
+
+    // Dead phone endpoint was hit once (by reminder) and skipped by digest;
+    // live laptop endpoint received both notifications.
+    expect(posted.filter((url) => url === AVA_PHONE)).toHaveLength(1);
+    expect(posted.filter((url) => url === AVA_LAPTOP)).toHaveLength(2);
+
+    const remaining = await env.DB.prepare("SELECT endpoint FROM push_subscription").all<{
+      endpoint: string;
+    }>();
+    expect(remaining.results).toEqual([{ endpoint: AVA_LAPTOP }]);
+  });
+
+  it("skips userContext in buildDigest when timezoneUpdatedAt is supplied, and falls back when omitted", async () => {
+    await enableDigest("u-ava", "07:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const withField = countPrepareCalls(env.DB);
+    const digestWithField = await buildDigest(withField.db, {
+      userId: "u-ava",
+      timezone: "Asia/Tokyo",
+      timezoneUpdatedAt: "2026-10-06T00:00:00.000Z",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: "2026-10-07T22:00:00.000Z",
+    });
+    expect(digestWithField?.todayCount).toBe(1);
+    expect(withField.queries.filter((sql) => /FROM\s+user\b/i.test(sql))).toHaveLength(0);
+
+    const withoutField = countPrepareCalls(env.DB);
+    const digestWithoutField = await buildDigest(withoutField.db, {
+      userId: "u-ava",
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: "2026-10-07T22:00:00.000Z",
+    });
+    expect(digestWithoutField?.todayCount).toBe(1);
+    expect(withoutField.queries.filter((sql) => /FROM\s+user\b/i.test(sql))).toHaveLength(1);
+  });
+});

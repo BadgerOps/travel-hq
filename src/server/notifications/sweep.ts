@@ -34,8 +34,16 @@
  */
 
 import { NotificationRepo } from "../repos/notification.js";
-import type { DueDigest, DueReminder, NotificationClaim } from "../repos/notification.js";
+import type {
+  DueDigest,
+  DueReminder,
+  NotificationClaim,
+  NotificationClaimUpdate,
+  PushOutcomeUpdate,
+  PushSubscriptionRecord,
+} from "../repos/notification.js";
 import { NotificationDigestRepo } from "../repos/notification-digest.js";
+import type { ChecklistItemsQuery } from "../repos/notification-digest.js";
 import { log } from "../logging.js";
 import type { Logger } from "../logging.js";
 import { sendPush } from "../push/index.js";
@@ -47,7 +55,7 @@ import {
   firstEventTimezone,
   splitDigestEntries,
 } from "./digest.js";
-import type { DigestEntry } from "./digest.js";
+import type { DigestChecklistItem, DigestEntry } from "./digest.js";
 import { eventLocalDate } from "./format.js";
 import { reminderPayload } from "./reminders.js";
 import { isStale, sweepWindow } from "./window.js";
@@ -166,14 +174,247 @@ export async function runNotificationSweep(
   }
 
   const concurrency = normalizeConcurrency(options.concurrency);
-  const send = (userId: string, payload: NotificationPayload) =>
-    deliverToUser(env.DB, userId, payload, vapid, { ...options, logger, concurrency }, stats);
 
-  const reminders = await NotificationRepo.findDueReminders(env.DB, window.from, window.to);
+  const [reminders, digests] = await Promise.all([
+    NotificationRepo.findDueReminders(env.DB, window.from, window.to),
+    NotificationRepo.findDueDigests(env.DB, window.from, window.to),
+  ]);
   stats.remindersDue = reminders.length;
-  await mapWithConcurrency(reminders, concurrency, async (due) => {
+  stats.digestsDue = digests.length;
+
+  if (reminders.length === 0 && digests.length === 0) {
+    logger.info("notification_sweep", { ...stats });
+    return stats;
+  }
+
+  type StaleItem =
+    | { kind: "reminder"; due: DueReminder; key: NotificationClaim }
+    | { kind: "digest"; due: DueDigest; key: NotificationClaim };
+
+  const staleItems: StaleItem[] = [];
+  const freshReminders: { due: DueReminder; key: NotificationClaim }[] = [];
+  const freshDigests: { due: DueDigest; key: NotificationClaim }[] = [];
+
+  for (const due of reminders) {
+    const key = reminderClaimKey(due);
+    if (isStale(due.sendAt, window)) staleItems.push({ kind: "reminder", due, key });
+    else freshReminders.push({ due, key });
+  }
+  for (const due of digests) {
+    const key = digestClaimKey(due);
+    if (isStale(due.sendAt, window)) staleItems.push({ kind: "digest", due, key });
+    else freshDigests.push({ due, key });
+  }
+
+  // Property 2: claim every candidate BEFORE any push is sent.
+  const allClaims = [
+    ...staleItems.map((item) => item.key),
+    ...freshReminders.map((item) => item.key),
+    ...freshDigests.map((item) => item.key),
+  ];
+  const claimWins = await NotificationRepo.claimBatch(env.DB, allClaims, now);
+
+  const claimClosures: NotificationClaimUpdate[] = [];
+  const pushOutcomes: PushOutcomeUpdate[] = [];
+
+  let offset = 0;
+  for (const item of staleItems) {
+    const won = claimWins[offset++] === true;
+    if (won) {
+      claimClosures.push({ claim: item.key, status: "failed", outcome: "stale" });
+    }
+    if (item.kind === "reminder") {
+      logDroppedStale(item.key, item.due.sendAt, window, logger, {
+        userId: item.due.userId,
+        bookingId: item.due.bookingId,
+        tripId: item.due.tripId,
+      });
+      stats.remindersStale += 1;
+    } else {
+      logDroppedStale(item.key, item.due.sendAt, window, logger, {
+        userId: item.due.userId,
+        localDate: item.due.localDate,
+      });
+      stats.digestsStale += 1;
+    }
+  }
+
+  const claimedReminders: { due: DueReminder; key: NotificationClaim }[] = [];
+  for (const item of freshReminders) {
+    if (claimWins[offset++] === true) claimedReminders.push(item);
+    else stats.remindersDeduped += 1;
+  }
+
+  const claimedDigests: { due: DueDigest; key: NotificationClaim }[] = [];
+  for (const item of freshDigests) {
+    if (claimWins[offset++] === true) claimedDigests.push(item);
+    else stats.digestsDeduped += 1;
+  }
+
+  // Prefetch push subscriptions once for all claimed users, and concurrently
+  // fetch digest entries for all claimed digest users.
+  const uniqueUserIds = [
+    ...new Set([
+      ...claimedReminders.map((item) => item.due.userId),
+      ...claimedDigests.map((item) => item.due.userId),
+    ]),
+  ];
+
+  const digestWindow = computeDigestEntriesWindow(claimedDigests);
+  const [subscriptionsByUser, entriesByUser] = await Promise.all([
+    uniqueUserIds.length > 0
+      ? NotificationRepo.listPushSubscriptionsForUsers(env.DB, uniqueUserIds)
+      : Promise.resolve(new Map<string, PushSubscriptionRecord[]>()),
+    digestWindow !== null
+      ? NotificationDigestRepo.findEntriesForUsers(
+          env.DB,
+          claimedDigests.map((item) => item.due.userId),
+          digestWindow.from,
+          digestWindow.to,
+        )
+      : Promise.resolve(new Map<string, DigestEntry[]>()),
+  ]);
+
+  // Prepare digests: choose timezone/date, bulk-fetch checklist items, compose.
+  type PreparedDigest = {
+    due: DueDigest;
+    key: NotificationClaim;
+    localDate: string;
+    timezone: string;
+    timezoneSource: "stored" | "first-event";
+    entries: DigestEntry[];
+    tripIds: string[];
+  };
+  const preparedDigests: PreparedDigest[] = [];
+  const checklistQueries: ChecklistItemsQuery[] = [];
+
+  for (const item of claimedDigests) {
     try {
-      await handleReminder(env.DB, due, window, send, logger, stats);
+      const sendAtMs = Date.parse(item.due.sendAt);
+      const sendAt = new Date(sendAtMs);
+      const fromIso = new Date(sendAtMs - DIGEST_LOOKBEHIND_MS).toISOString();
+      const toIso = new Date(sendAtMs + DIGEST_LOOKAHEAD_MS).toISOString();
+      const entries = (entriesByUser.get(item.due.userId) ?? []).filter(
+        (entry) => entry.startsAt >= fromIso && entry.startsAt < toIso,
+      );
+
+      const choice = chooseDigestTimezone({
+        storedTimezone: item.due.timezone,
+        timezoneUpdatedAt: item.due.timezoneUpdatedAt ?? null,
+        now: sendAt,
+        firstEventTimezone: donorZone(entries, item.due.localDate),
+      });
+      const localDate = digestLocalDate(item.due.sendAt, choice.timezone);
+      const split = splitDigestEntries(entries, localDate);
+      const tripIds = [...split.today, ...split.earlyTomorrow].map((entry) => entry.tripId);
+      if (tripIds.length > 0) {
+        checklistQueries.push({
+          userId: item.due.userId,
+          tripIds,
+          dueOnOrBefore: localDate,
+        });
+      }
+      preparedDigests.push({
+        due: item.due,
+        key: item.key,
+        localDate,
+        timezone: choice.timezone,
+        timezoneSource: choice.source,
+        entries,
+        tripIds,
+      });
+    } catch (err) {
+      stats.errors += 1;
+      logger.error("notification_digest_error", {
+        userId: item.due.userId,
+        localDate: item.due.localDate,
+        reason: describe(err),
+      });
+    }
+  }
+
+  const checklistByUser =
+    checklistQueries.length > 0
+      ? await NotificationDigestRepo.findChecklistItemsForUsers(env.DB, checklistQueries)
+      : new Map<string, DigestChecklistItem[]>();
+
+  type DeliverableDigest = {
+    due: DueDigest;
+    key: NotificationClaim;
+    payload: NotificationPayload;
+  };
+  const deliverableDigests: DeliverableDigest[] = [];
+
+  for (const prepared of preparedDigests) {
+    try {
+      const tripIdSet = new Set(prepared.tripIds);
+      const checklist =
+        tripIdSet.size === 0
+          ? []
+          : (checklistByUser.get(prepared.due.userId) ?? []).filter(
+              (item) => tripIdSet.has(item.tripId) && item.dueOn <= prepared.localDate,
+            );
+      const composed = composeDigest({
+        localDate: prepared.localDate,
+        entries: prepared.entries,
+        checklist,
+        sendAt: prepared.due.sendAt,
+      });
+      if (composed === null) {
+        claimClosures.push({ claim: prepared.key, status: "failed", outcome: "empty" });
+        stats.digestsEmpty += 1;
+        continue;
+      }
+      logger.info("notification_digest_composed", {
+        userId: prepared.due.userId,
+        localDate: prepared.localDate,
+        timezoneSource: prepared.timezoneSource,
+        todayCount: composed.todayCount,
+        earlyCount: composed.earlyCount,
+        checklistCount: composed.checklistCount,
+      });
+      deliverableDigests.push({
+        due: prepared.due,
+        key: prepared.key,
+        payload: composed.payload,
+      });
+    } catch (err) {
+      stats.errors += 1;
+      logger.error("notification_digest_error", {
+        userId: prepared.due.userId,
+        localDate: prepared.due.localDate,
+        reason: describe(err),
+      });
+    }
+  }
+
+  // Track endpoints pruned during this sweep in memory so later notifications
+  // for the same user skip dead endpoints without re-querying D1.
+  const prunedEndpoints = new Set<string>();
+  const send: Delivery = (userId, payload) =>
+    deliverToUser(
+      subscriptionsByUser,
+      prunedEndpoints,
+      pushOutcomes,
+      userId,
+      payload,
+      vapid,
+      { ...options, logger, concurrency },
+      stats,
+    );
+
+  // Deliver reminders before digests so any dead endpoint pruned by a reminder
+  // is already removed from memory before the same user's digest sends.
+  await mapWithConcurrency(claimedReminders, concurrency, async ({ due, key }) => {
+    try {
+      const outcome = await send(due.userId, reminderPayload(due));
+      if (outcome.sent > 0) {
+        claimClosures.push({ claim: key, status: "sent", at: options.now });
+        stats.remindersSent += 1;
+      } else {
+        claimClosures.push({ claim: key, status: "failed", outcome: outcome.reason });
+        stats.remindersFailed += 1;
+      }
     } catch (err) {
       // Property 3. One booking's failure is one booking's failure.
       stats.errors += 1;
@@ -186,11 +427,16 @@ export async function runNotificationSweep(
     }
   });
 
-  const digests = await NotificationRepo.findDueDigests(env.DB, window.from, window.to);
-  stats.digestsDue = digests.length;
-  await mapWithConcurrency(digests, concurrency, async (due) => {
+  await mapWithConcurrency(deliverableDigests, concurrency, async ({ due, key, payload }) => {
     try {
-      await handleDigest(env.DB, due, window, send, logger, stats);
+      const outcome = await send(due.userId, payload);
+      if (outcome.sent > 0) {
+        claimClosures.push({ claim: key, status: "sent", at: options.now });
+        stats.digestsSent += 1;
+      } else {
+        claimClosures.push({ claim: key, status: "failed", outcome: outcome.reason });
+        stats.digestsFailed += 1;
+      }
     } catch (err) {
       stats.errors += 1;
       logger.error("notification_digest_error", {
@@ -201,21 +447,20 @@ export async function runNotificationSweep(
     }
   });
 
+  // Flush batched push status updates and claim closures.
+  await Promise.all([
+    NotificationRepo.recordPushOutcomesBatch(env.DB, pushOutcomes),
+    NotificationRepo.closeClaimsBatch(env.DB, claimClosures),
+  ]);
+
   logger.info("notification_sweep", { ...stats });
   return stats;
 }
 
 // ------------------------------------------------------------------ reminders
 
-async function handleReminder(
-  db: D1Database,
-  due: DueReminder,
-  window: SweepWindow,
-  send: Delivery,
-  logger: Logger,
-  stats: SweepStats,
-): Promise<void> {
-  const key: NotificationClaim = {
+function reminderClaimKey(due: DueReminder): NotificationClaim {
+  return {
     userId: due.userId,
     kind: "reminder",
     // The instant is half the claim key on purpose: keyed on the booking
@@ -223,43 +468,12 @@ async function handleReminder(
     subjectId: due.bookingId,
     eventInstant: due.startsAt,
   };
-
-  if (isStale(due.sendAt, window)) {
-    await dropStale(db, key, due.sendAt, window, logger, {
-      userId: due.userId,
-      bookingId: due.bookingId,
-      tripId: due.tripId,
-    });
-    stats.remindersStale += 1;
-    return;
-  }
-
-  if (!(await NotificationRepo.claim(db, key))) {
-    stats.remindersDeduped += 1;
-    return;
-  }
-
-  const outcome = await send(due.userId, reminderPayload(due));
-  if (outcome.sent > 0) {
-    await NotificationRepo.markSent(db, key);
-    stats.remindersSent += 1;
-  } else {
-    await NotificationRepo.markFailed(db, key, outcome.reason);
-    stats.remindersFailed += 1;
-  }
 }
 
 // -------------------------------------------------------------------- digests
 
-async function handleDigest(
-  db: D1Database,
-  due: DueDigest,
-  window: SweepWindow,
-  send: Delivery,
-  logger: Logger,
-  stats: SweepStats,
-): Promise<void> {
-  const key: NotificationClaim = {
+function digestClaimKey(due: DueDigest): NotificationClaim {
+  return {
     userId: due.userId,
     kind: "digest",
     // A digest has no subject row; the empty string IS its subject. The column
@@ -267,48 +481,24 @@ async function handleDigest(
     subjectId: "",
     eventInstant: due.localDate,
   };
+}
 
-  if (isStale(due.sendAt, window)) {
-    await dropStale(db, key, due.sendAt, window, logger, {
-      userId: due.userId,
-      localDate: due.localDate,
-    });
-    stats.digestsStale += 1;
-    return;
+function computeDigestEntriesWindow(
+  digests: readonly { due: DueDigest }[],
+): { from: Date; to: Date } | null {
+  let minMs = Number.POSITIVE_INFINITY;
+  let maxMs = Number.NEGATIVE_INFINITY;
+  for (const { due } of digests) {
+    const ms = Date.parse(due.sendAt);
+    if (!Number.isFinite(ms)) continue;
+    if (ms < minMs) minMs = ms;
+    if (ms > maxMs) maxMs = ms;
   }
-
-  if (!(await NotificationRepo.claim(db, key))) {
-    stats.digestsDeduped += 1;
-    return;
-  }
-
-  const composed = await buildDigest(db, due);
-  if (composed === null) {
-    // Closed out rather than left open, so the next tick does not rebuild the
-    // same empty day. An empty day should produce silence, not a push saying
-    // "nothing today" — that is how people turn digests off.
-    await NotificationRepo.markFailed(db, key, "empty");
-    stats.digestsEmpty += 1;
-    return;
-  }
-
-  logger.info("notification_digest_composed", {
-    userId: due.userId,
-    localDate: composed.localDate,
-    timezoneSource: composed.timezoneSource,
-    todayCount: composed.todayCount,
-    earlyCount: composed.earlyCount,
-    checklistCount: composed.checklistCount,
-  });
-
-  const outcome = await send(due.userId, composed.payload);
-  if (outcome.sent > 0) {
-    await NotificationRepo.markSent(db, key);
-    stats.digestsSent += 1;
-  } else {
-    await NotificationRepo.markFailed(db, key, outcome.reason);
-    stats.digestsFailed += 1;
-  }
+  if (!Number.isFinite(minMs) || !Number.isFinite(maxMs)) return null;
+  return {
+    from: new Date(minMs - DIGEST_LOOKBEHIND_MS),
+    to: new Date(maxMs + DIGEST_LOOKAHEAD_MS),
+  };
 }
 
 export type BuiltDigest = {
@@ -340,10 +530,16 @@ export async function buildDigest(db: D1Database, due: DueDigest): Promise<Built
     new Date(sendAt.getTime() + DIGEST_LOOKAHEAD_MS),
   );
 
-  const context = await NotificationDigestRepo.userContext(db, due.userId);
+  const context =
+    due.timezoneUpdatedAt === undefined
+      ? await NotificationDigestRepo.userContext(db, due.userId)
+      : undefined;
   const choice = chooseDigestTimezone({
     storedTimezone: context?.timezone ?? due.timezone,
-    timezoneUpdatedAt: context?.timezoneUpdatedAt ?? null,
+    timezoneUpdatedAt:
+      due.timezoneUpdatedAt !== undefined
+        ? due.timezoneUpdatedAt
+        : (context?.timezoneUpdatedAt ?? null),
     now: sendAt,
     firstEventTimezone: donorZone(entries, due.localDate),
   });
@@ -404,14 +600,18 @@ export type DeliveryOutcome = {
  * and a phone plus a laptop is two endpoints that should both ring.
  */
 async function deliverToUser(
-  db: D1Database,
+  subscriptionsByUser: Map<string, PushSubscriptionRecord[]>,
+  prunedEndpoints: Set<string>,
+  pushOutcomes: PushOutcomeUpdate[],
   userId: string,
   payload: NotificationPayload,
   vapid: VapidConfig,
   options: SweepOptions & { logger: Logger; concurrency: number },
   stats: SweepStats,
 ): Promise<DeliveryOutcome> {
-  const subscriptions = await NotificationRepo.listPushSubscriptionsForUser(db, userId);
+  const subscriptions = (subscriptionsByUser.get(userId) ?? []).filter(
+    (subscription) => !prunedEndpoints.has(subscription.endpoint),
+  );
   if (subscriptions.length === 0) {
     return { sent: 0, pruned: 0, failed: 0, reason: "no-subscriptions" };
   }
@@ -420,7 +620,7 @@ async function deliverToUser(
   const reasons: string[] = [];
 
   await mapWithConcurrency(subscriptions, options.concurrency, async (subscription) => {
-    // sendPush never throws; this guard is for the bookkeeping writes around it.
+    // sendPush never throws; this guard is for the bookkeeping around it.
     try {
       const result = await sendPush({
         subscription: {
@@ -437,14 +637,22 @@ async function deliverToUser(
 
       switch (result.outcome) {
         case "sent":
-          await NotificationRepo.recordPushSuccess(db, subscription.endpoint, options.now);
+          pushOutcomes.push({ kind: "success", endpoint: subscription.endpoint, at: options.now });
           outcome.sent += 1;
           stats.pushesSent += 1;
           return;
-        case "gone":
+        case "gone": {
           // Property 4. The push service has told us this row is dead; the
-          // only correct response is to delete it.
-          await NotificationRepo.pruneEndpoint(db, subscription.endpoint);
+          // only correct response is to delete it and drop it from memory.
+          prunedEndpoints.add(subscription.endpoint);
+          const remaining = subscriptionsByUser.get(userId);
+          if (remaining) {
+            subscriptionsByUser.set(
+              userId,
+              remaining.filter((entry) => entry.endpoint !== subscription.endpoint),
+            );
+          }
+          pushOutcomes.push({ kind: "prune", endpoint: subscription.endpoint });
           outcome.pruned += 1;
           stats.pushesPruned += 1;
           reasons.push("gone");
@@ -454,12 +662,13 @@ async function deliverToUser(
             status: result.status,
           });
           return;
+        }
         case "invalid":
           // A config problem (`invalid_vapid_key`, `invalid_payload`) is OUR
           // bug and must not be charged to the subscription's failure streak;
           // `invalid_subscription` genuinely is the row's fault.
           if (result.code === "invalid_subscription") {
-            await NotificationRepo.recordPushFailure(db, subscription.endpoint);
+            pushOutcomes.push({ kind: "failure", endpoint: subscription.endpoint });
           } else {
             options.logger.error("push_send_misconfigured", {
               subscriptionId: subscription.id,
@@ -473,7 +682,7 @@ async function deliverToUser(
         default:
           // retryable / failed. Counted, not pruned: a 502 from a push service
           // is not evidence the subscription is dead.
-          await NotificationRepo.recordPushFailure(db, subscription.endpoint);
+          pushOutcomes.push({ kind: "failure", endpoint: subscription.endpoint });
           outcome.failed += 1;
           stats.pushesFailed += 1;
           reasons.push(result.outcome);
@@ -498,27 +707,17 @@ async function deliverToUser(
 // -------------------------------------------------------------------- shared
 
 /**
- * Close out something too old to send: claim it (so no later tick rediscovers
- * it), mark it `stale`, and say so once.
- *
- * The claim is the point. Dropping without claiming would mean re-finding and
- * re-logging the same dead reminder on every tick for as long as the lookback
- * window reaches — and would leave no record of the decision. `outcome =
- * 'stale'` in `notification_log` is that record: whoever asks "why was I not
- * told about my 6am flight" gets an answer instead of an absence.
+ * Log that an overdue notification was dropped as `stale` (its claim and
+ * `outcome = 'stale'` closure are handled by the bulk claim/close batches).
  */
-async function dropStale(
-  db: D1Database,
+function logDroppedStale(
   key: NotificationClaim,
   sendAt: string,
   window: SweepWindow,
   logger: Logger,
   fields: Record<string, unknown>,
-): Promise<void> {
+): void {
   const overdueMinutes = Math.round((window.to.getTime() - Date.parse(sendAt)) / 60_000);
-  if (await NotificationRepo.claim(db, key)) {
-    await NotificationRepo.markFailed(db, key, "stale");
-  }
   logger.warn("notification_dropped_stale", {
     ...fields,
     kind: key.kind,

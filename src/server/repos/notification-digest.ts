@@ -59,6 +59,19 @@ type ChecklistRow = {
   due_on: string;
 };
 
+/** Maximum bound parameters per bulk query, staying safely under D1's 100-bind limit. */
+const D1_MAX_BIND_PARAMS = 90;
+const USER_IN_CHUNK_SIZE = 90;
+
+export type ChecklistItemsQuery = {
+  userId: string;
+  tripIds: readonly string[];
+  dueOnOrBefore: string;
+};
+
+type BulkEntryRow = EntryRow & { user_id: string };
+type BulkChecklistRow = ChecklistRow & { user_id: string };
+
 export class NotificationDigestRepo {
   /**
    * The stored zone and its age. Two columns rather than one because the age
@@ -209,5 +222,248 @@ export class NotificationDigestRepo {
       label: row.label,
       dueOn: row.due_on,
     }));
+  }
+
+  /**
+   * Bulk counterpart to `findEntries`: fetches candidate digest entries for a
+   * batch of users in `[from, to)`, chunked under D1's 100-bind limit and
+   * enforcing the exact same SQL reachability and subscription precedence rules.
+   */
+  static async findEntriesForUsers(
+    db: D1Database,
+    userIds: readonly string[],
+    from: Date,
+    to: Date,
+  ): Promise<Map<string, DigestEntry[]>> {
+    const unique = [...new Set(userIds)].filter((id) => typeof id === "string" && id !== "");
+    const map = new Map<string, DigestEntry[]>();
+    if (unique.length === 0) return map;
+
+    const fromIso = from.toISOString();
+    const toIso = to.toISOString();
+    const statements: D1PreparedStatement[] = [];
+
+    for (let i = 0; i < unique.length; i += USER_IN_CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + USER_IN_CHUNK_SIZE);
+      // ?1 from, ?2 to, ?3.. user ids (2 + 90 = 92 <= 99 params).
+      const placeholders = chunk.map((_, index) => `?${index + 3}`).join(",");
+      statements.push(
+        db
+          .prepare(
+            `SELECT u.id            AS user_id,
+                    b.id            AS booking_id,
+                    b.trip_id       AS trip_id,
+                    t.title         AS trip_title,
+                    b.kind          AS kind,
+                    b.title         AS title,
+                    b.location      AS location,
+                    b.starts_at     AS starts_at,
+                    b.starts_at_tz  AS starts_at_tz
+               FROM booking b
+               JOIN trip t ON t.id = b.trip_id
+               JOIN user u ON u.id IN (${placeholders})
+               LEFT JOIN notification_subscription bsub
+                      ON bsub.user_id = u.id AND bsub.booking_id = b.id
+               LEFT JOIN notification_subscription tsub
+                      ON tsub.user_id = u.id AND tsub.trip_id = b.trip_id
+              WHERE b.starts_at IS NOT NULL
+                AND b.status != 'cancelled'
+                -- #96: only the trip household's own bookings. Another household's
+                -- row on a shared trip (private or not) is never pushed to anyone.
+                AND b.owner_household_id = b.household_id
+                AND b.starts_at >= ?1
+                AND b.starts_at < ?2
+                AND (CASE
+                       WHEN bsub.subscribed IS NOT NULL THEN bsub.subscribed
+                       WHEN tsub.subscribed IS NOT NULL THEN tsub.subscribed
+                       ELSE (SELECT COUNT(*)
+                               FROM booking_person bp
+                               JOIN person p ON p.id = bp.person_id
+                              WHERE bp.booking_id = b.id AND p.user_id = u.id)
+                     END) > 0
+                AND (
+                      EXISTS (SELECT 1 FROM household_member hm
+                               WHERE hm.user_id = u.id AND hm.household_id = b.household_id
+                                 AND hm.role IN ('owner', 'admin'))
+                   OR EXISTS (SELECT 1 FROM trip_member tm
+                               WHERE tm.user_id = u.id AND tm.trip_id = b.trip_id)
+                    )
+              ORDER BY u.id, b.starts_at, b.id`,
+          )
+          .bind(fromIso, toIso, ...chunk),
+      );
+    }
+
+    const batchResults =
+      statements.length === 1
+        ? [await statements[0]!.all<BulkEntryRow>()]
+        : await db.batch<BulkEntryRow>(statements);
+
+    for (const res of batchResults) {
+      for (const row of res.results ?? []) {
+        const entry: DigestEntry = {
+          bookingId: row.booking_id,
+          tripId: row.trip_id,
+          tripTitle: row.trip_title,
+          kind: row.kind,
+          title: row.title,
+          location: row.location,
+          startsAt: row.starts_at,
+          startsAtTz: row.starts_at_tz,
+        };
+        const list = map.get(row.user_id);
+        if (list) list.push(entry);
+        else map.set(row.user_id, [entry]);
+      }
+    }
+    return map;
+  }
+
+  /**
+   * Bulk counterpart to `findChecklistItems`: fetches open checklist items for
+   * a batch of `(userId, tripIds, dueOnOrBefore)` queries while staying under
+   * D1's 100-bind limit and enforcing the exact same SQL reachability and
+   * person-assignment rules.
+   */
+  static async findChecklistItemsForUsers(
+    db: D1Database,
+    queries: readonly ChecklistItemsQuery[],
+  ): Promise<Map<string, DigestChecklistItem[]>> {
+    const map = new Map<string, DigestChecklistItem[]>();
+
+    // Merge by userId in case a caller passes duplicate user entries, and
+    // normalize non-empty trip ids.
+    const perUser = new Map<string, { tripIds: Set<string>; dueOnOrBefore: string }>();
+    for (const q of queries) {
+      if (typeof q.userId !== "string" || q.userId === "") continue;
+      const validTrips = q.tripIds.filter((id) => typeof id === "string" && id !== "");
+      if (validTrips.length === 0) continue;
+      const existing = perUser.get(q.userId);
+      if (existing) {
+        for (const id of validTrips) existing.tripIds.add(id);
+        if (q.dueOnOrBefore > existing.dueOnOrBefore) existing.dueOnOrBefore = q.dueOnOrBefore;
+      } else {
+        perUser.set(q.userId, { tripIds: new Set(validTrips), dueOnOrBefore: q.dueOnOrBefore });
+      }
+    }
+
+    if (perUser.size === 0) return map;
+
+    // Pack (userChunk, tripChunk) pairs so `1 (maxDueOn) + users + trips <= D1_MAX_BIND_PARAMS`.
+    type Chunk = { users: string[]; trips: string[]; maxDueOn: string };
+    const chunks: Chunk[] = [];
+    let currentUsers: string[] = [];
+    let currentTrips = new Set<string>();
+    let currentMaxDueOn = "";
+
+    const flushCurrent = () => {
+      if (currentUsers.length > 0 && currentTrips.size > 0) {
+        chunks.push({
+          users: currentUsers,
+          trips: [...currentTrips],
+          maxDueOn: currentMaxDueOn,
+        });
+      }
+      currentUsers = [];
+      currentTrips = new Set<string>();
+      currentMaxDueOn = "";
+    };
+
+    const maxTripsForSingleUser = D1_MAX_BIND_PARAMS - 2; // 1 dueOn + 1 user
+    for (const [userId, spec] of perUser) {
+      const userTrips = [...spec.tripIds];
+      if (userTrips.length > maxTripsForSingleUser) {
+        flushCurrent();
+        for (let i = 0; i < userTrips.length; i += maxTripsForSingleUser) {
+          chunks.push({
+            users: [userId],
+            trips: userTrips.slice(i, i + maxTripsForSingleUser),
+            maxDueOn: spec.dueOnOrBefore,
+          });
+        }
+        continue;
+      }
+
+      const nextTrips = new Set(currentTrips);
+      for (const tripId of userTrips) nextTrips.add(tripId);
+      const nextParamCount = 1 + (currentUsers.length + 1) + nextTrips.size;
+      if (nextParamCount > D1_MAX_BIND_PARAMS && currentUsers.length > 0) {
+        flushCurrent();
+      }
+      currentUsers.push(userId);
+      for (const tripId of userTrips) currentTrips.add(tripId);
+      if (currentMaxDueOn === "" || spec.dueOnOrBefore > currentMaxDueOn) {
+        currentMaxDueOn = spec.dueOnOrBefore;
+      }
+    }
+    flushCurrent();
+
+    const statements: D1PreparedStatement[] = chunks.map((chunk) => {
+      // ?1 maxDueOn, ?2.. users, ?(2+users).. trips
+      const userPlaceholders = chunk.users.map((_, index) => `?${index + 2}`).join(",");
+      const tripOffset = 2 + chunk.users.length;
+      const tripPlaceholders = chunk.trips.map((_, index) => `?${index + tripOffset}`).join(",");
+      return db
+        .prepare(
+          `SELECT u.id       AS user_id,
+                  ci.id      AS id,
+                  ci.trip_id AS trip_id,
+                  ci.label   AS label,
+                  ci.due_on  AS due_on
+             FROM checklist_item ci
+             JOIN user u ON u.id IN (${userPlaceholders})
+            WHERE ci.done_at IS NULL
+              AND ci.due_on IS NOT NULL
+              AND ci.due_on <= ?1
+              AND ci.trip_id IN (${tripPlaceholders})
+              AND (
+                    ci.person_id IS NULL
+                 OR EXISTS (SELECT 1 FROM person p
+                             WHERE p.id = ci.person_id AND p.user_id = u.id)
+                  )
+              AND (
+                    EXISTS (SELECT 1 FROM household_member hm
+                             WHERE hm.user_id = u.id AND hm.household_id = ci.household_id
+                               AND hm.role IN ('owner', 'admin'))
+                 OR EXISTS (SELECT 1 FROM trip_member tm
+                             WHERE tm.user_id = u.id AND tm.trip_id = ci.trip_id)
+                  )
+            ORDER BY u.id, ci.due_on, ci.id`,
+        )
+        .bind(chunk.maxDueOn, ...chunk.users, ...chunk.trips);
+    });
+
+    const batchResults =
+      statements.length === 1
+        ? [await statements[0]!.all<BulkChecklistRow>()]
+        : await db.batch<BulkChecklistRow>(statements);
+
+    const seenPerUser = new Map<string, Set<string>>();
+    for (const res of batchResults) {
+      for (const row of res.results ?? []) {
+        const spec = perUser.get(row.user_id);
+        if (!spec) continue;
+        if (!spec.tripIds.has(row.trip_id) || row.due_on > spec.dueOnOrBefore) continue;
+
+        let seen = seenPerUser.get(row.user_id);
+        if (!seen) {
+          seen = new Set<string>();
+          seenPerUser.set(row.user_id, seen);
+        }
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+
+        const item: DigestChecklistItem = {
+          id: row.id,
+          tripId: row.trip_id,
+          label: row.label,
+          dueOn: row.due_on,
+        };
+        const list = map.get(row.user_id);
+        if (list) list.push(item);
+        else map.set(row.user_id, [item]);
+      }
+    }
+    return map;
   }
 }

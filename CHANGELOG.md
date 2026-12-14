@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+- **Batched notification sweep D1 queries and parallel multi-device test push fan-out.**
+  `runNotificationSweep` now discovers due reminders and digests in parallel, prefetches push
+  subscriptions once per sweep with in-memory pruning of 404/410 endpoints, reads digest
+  entries and checklist items in chunked bulk queries under D1's 100-bind limit, and flushes
+  claims, claim closures, and push delivery outcomes via `db.batch()`. `POST /api/notifications/test`
+  now fans out device pushes concurrently (bounded by `DEFAULT_CONCURRENCY`), preserves device
+  result order, and records prune/success updates in a single `db.batch()` call.
+
 ## 0.11.1 — 2026-12-13
 
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**
