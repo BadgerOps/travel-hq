@@ -493,6 +493,9 @@ const keyringCache = new Map<string, Keyring>();
  * Results are cached per isolate in a small bounded LRU map keyed by the raw
  * secret string so warm requests reuse both the parsed `Keyring` and its
  * memoized `CryptoKey` objects while rotated secrets miss immediately.
+ * Tradeoff: after a secret rotation, up to `MAX_KEYRING_CACHE_ENTRIES` (4)
+ * previous `ENCRYPTION_KEY` strings and their parsed keyrings stay in a warm
+ * isolate's memory until evicted or the isolate is recycled.
  */
 export function loadKeyring(contents: string): Keyring {
   const cached = keyringCache.get(contents);

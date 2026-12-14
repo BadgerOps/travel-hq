@@ -520,5 +520,38 @@ describe("createVapidAuthorization", () => {
         importSpy.mockRestore();
       }
     });
+
+    it("evicts a rejected token signing promise so subsequent calls retry and cache the result", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const signSpy = vi
+        .spyOn(crypto.subtle, "sign")
+        .mockRejectedValueOnce(new Error("transient sign failure"));
+      try {
+        await expect(
+          createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, { nowMs }),
+        ).rejects.toThrow("transient sign failure");
+
+        const header = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/1",
+          cfg,
+          { nowMs },
+        );
+        const cached = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/2",
+          cfg,
+          { nowMs },
+        );
+
+        expect(cached).toBe(header);
+        expect(decodeJwt(splitHeader(header).t).aud).toBe("https://fcm.googleapis.com");
+        expect(importSpy).toHaveBeenCalledTimes(1);
+        expect(signSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        importSpy.mockRestore();
+        signSpy.mockRestore();
+      }
+    });
   });
 });
