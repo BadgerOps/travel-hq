@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus } from "@phosphor-icons/react";
+import { CaretRight, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import type { BookingSummary, Person, Trip } from "../api/types.js";
-import { compareTrips } from "../lib/dates.js";
+import { compareTrips, resolveTripState } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { TripCard } from "../home/TripCard.js";
 import { TripForm } from "../components/TripForm.js";
@@ -14,6 +14,8 @@ import { useOpenUpgradeModal, useOptionalBillingContext } from "../api/billing.j
 import { useCanWrite } from "../api/identity.js";
 import { useIsOffline } from "../lib/connectivity.js";
 import "../home/home.css";
+
+type StatusFilter = "all" | "upcoming" | "past" | "cancelled";
 
 export function Trips({
   api = defaultApi,
@@ -28,6 +30,9 @@ export function Trips({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [cancelledOpen, setCancelledOpen] = useState(false);
   const canWrite = useCanWrite();
   const offline = useIsOffline();
   const billing = useBilling(api);
@@ -45,6 +50,22 @@ export function Trips({
       return;
     }
     setCreating(true);
+  }
+
+  function handleQueryChange(next: string) {
+    setQuery(next);
+    setCancelledOpen(next.trim().length > 0 || statusFilter === "cancelled");
+  }
+
+  function handleStatusFilterChange(next: StatusFilter) {
+    setStatusFilter(next);
+    setCancelledOpen(next === "cancelled" || query.trim().length > 0);
+  }
+
+  function clearFilters() {
+    setQuery("");
+    setStatusFilter("all");
+    setCancelledOpen(false);
   }
 
   useEffect(() => {
@@ -75,6 +96,44 @@ export function Trips({
   // cancelled last. Unlike Home this page shows cancelled trips — it is the
   // page you restore one from — with their "Cancelled" badge.
   const ordered = (trips ?? []).slice().sort((a, b) => compareTrips(a, b, today));
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const counts = { all: ordered.length, upcoming: 0, past: 0, cancelled: 0 };
+  const upcomingTrips: Trip[] = [];
+  const pastTrips: Trip[] = [];
+  const cancelledTrips: Trip[] = [];
+
+  for (const trip of ordered) {
+    const state = resolveTripState(trip, today);
+    const bucket: Exclude<StatusFilter, "all"> =
+      state === "active" || state === "upcoming"
+        ? "upcoming"
+        : state === "past" || state === "complete"
+          ? "past"
+          : "cancelled";
+    counts[bucket] += 1;
+
+    if (statusFilter !== "all" && statusFilter !== bucket) continue;
+    if (
+      normalizedQuery &&
+      !trip.title.toLowerCase().includes(normalizedQuery) &&
+      !(trip.destination ?? "").toLowerCase().includes(normalizedQuery)
+    ) {
+      continue;
+    }
+
+    if (bucket === "upcoming") upcomingTrips.push(trip);
+    else if (bucket === "past") pastTrips.push(trip);
+    else cancelledTrips.push(trip);
+  }
+
+  const totalMatches = upcomingTrips.length + pastTrips.length + cancelledTrips.length;
+  const filterOptions: { value: StatusFilter; label: string; count: number }[] = [
+    { value: "all", label: "All", count: counts.all },
+    { value: "upcoming", label: "Upcoming", count: counts.upcoming },
+    { value: "past", label: "Past", count: counts.past },
+    { value: "cancelled", label: "Cancelled", count: counts.cancelled },
+  ];
 
   return (
     <>
@@ -124,7 +183,10 @@ export function Trips({
         api={api}
         existingTrips={trips}
         style={{ marginBottom: 14 }}
-        onTripCreated={(trip) => setTrips((current) => [...(current ?? []), trip])}
+        onTripCreated={(trip) => {
+          setTrips((current) => [...(current ?? []), trip]);
+          clearFilters();
+        }}
       />
 
       {!error && trips === null && <LoadingState />}
@@ -160,17 +222,134 @@ export function Trips({
       )}
 
       {!error && ordered.length > 0 && (
-        <div className="grid-cards">
-          {ordered.map((t) => (
-            <TripCard
-              key={t.id}
-              trip={t}
-              bookings={bookingsByTrip[t.id] ?? []}
-              people={people}
-              today={today}
-            />
-          ))}
-        </div>
+        <>
+          <div className="trips-toolbar">
+            <div className="trips-search">
+              <MagnifyingGlass size={15} className="trips-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                className="input trips-search-input"
+                value={query}
+                onChange={(e) => handleQueryChange(e.target.value)}
+                placeholder="Search trips by title or destination…"
+                aria-label="Search trips"
+              />
+              {query.length > 0 && (
+                <button
+                  type="button"
+                  className="trips-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => handleQueryChange("")}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <fieldset className="chip-row field-group" aria-label="Trip status filters">
+              {filterOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className="chip-toggle"
+                  aria-pressed={statusFilter === opt.value}
+                  onClick={() => handleStatusFilterChange(opt.value)}
+                >
+                  {opt.label} ({opt.count})
+                </button>
+              ))}
+            </fieldset>
+          </div>
+
+          {totalMatches === 0 ? (
+            <div className="card" style={{ alignItems: "flex-start", gap: 10 }}>
+              <span className="card-title">No matching trips</span>
+              <p className="card-body" style={{ margin: 0 }}>
+                No trips match your current search or status filter.
+              </p>
+              <div className="empty-state-actions">
+                <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {upcomingTrips.length > 0 && (
+                <section className="trips-section" aria-labelledby="trips-section-upcoming">
+                  <h2 id="trips-section-upcoming" className="section-kicker">
+                    Active &amp; upcoming
+                  </h2>
+                  <div className="grid-cards">
+                    {upcomingTrips.map((t) => (
+                      <TripCard
+                        key={t.id}
+                        trip={t}
+                        bookings={bookingsByTrip[t.id] ?? []}
+                        people={people}
+                        today={today}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {pastTrips.length > 0 && (
+                <section className="trips-section" aria-labelledby="trips-section-past">
+                  <h2 id="trips-section-past" className="section-kicker">
+                    Past &amp; completed
+                  </h2>
+                  <div className="grid-cards">
+                    {pastTrips.map((t) => (
+                      <TripCard
+                        key={t.id}
+                        trip={t}
+                        bookings={bookingsByTrip[t.id] ?? []}
+                        people={people}
+                        today={today}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {cancelledTrips.length > 0 && (
+                <details
+                  className="trips-cancelled-section"
+                  open={cancelledOpen}
+                  onToggle={(e) => setCancelledOpen(e.currentTarget.open)}
+                >
+                  <summary className="trips-cancelled-summary">
+                    <span className="trips-cancelled-summary-main">
+                      <CaretRight
+                        size={14}
+                        className="trips-cancelled-chevron"
+                        aria-hidden="true"
+                      />
+                      <span className="section-kicker trips-cancelled-title">
+                        Cancelled ({cancelledTrips.length})
+                      </span>
+                      <span className="tag tag-danger tag-sm">{cancelledTrips.length}</span>
+                    </span>
+                    <span className="trips-cancelled-hint">
+                      {cancelledOpen ? "Click to hide" : "Click to show"}
+                    </span>
+                  </summary>
+                  <div className="grid-cards trips-cancelled-grid">
+                    {cancelledTrips.map((t) => (
+                      <TripCard
+                        key={t.id}
+                        trip={t}
+                        bookings={bookingsByTrip[t.id] ?? []}
+                        people={people}
+                        today={today}
+                      />
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+        </>
       )}
 
       {creating && (
@@ -179,6 +358,7 @@ export function Trips({
           api={api}
           onSaved={(trip) => {
             setTrips((prev) => [...(prev ?? []), trip]);
+            clearFilters();
             setCreating(false);
             void billingCtx?.refresh();
           }}
