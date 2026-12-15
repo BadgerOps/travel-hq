@@ -751,6 +751,153 @@ describe("POST /api/notifications/test", () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { results: unknown[] }).results).toHaveLength(1);
   });
+
+  it("fans out pushes concurrently across devices, preserves result order, and batches D1 writes", async () => {
+    const ep1 = "https://fcm.googleapis.com/fcm/send/order-1";
+    const ep2 = "https://updates.push.services.mozilla.com/wpush/v2/order-2";
+    const ep3 = "https://web.push.apple.com/order-3";
+
+    const r1 = (await (
+      await request(
+        app,
+        "/api/notifications/subscriptions",
+        json("POST", await realSubscription(ep1)),
+      )
+    ).json()) as { device: { id: string } };
+    const r2 = (await (
+      await request(
+        app,
+        "/api/notifications/subscriptions",
+        json("POST", await realSubscription(ep2)),
+      )
+    ).json()) as { device: { id: string } };
+    const r3 = (await (
+      await request(
+        app,
+        "/api/notifications/subscriptions",
+        json("POST", await realSubscription(ep3)),
+      )
+    ).json()) as { device: { id: string } };
+
+    // Hold ep1 open until both ep2 and ep3 have started — proving concurrent
+    // execution (a serial loop would deadlock waiting for ep1).
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const started: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        started.push(url);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          if (started.length === 3) releaseFirst();
+          if (url === ep1) {
+            await firstGate;
+            return new Response(null, { status: 201 });
+          }
+          if (url === ep2) {
+            return new Response("gone", { status: 410 });
+          }
+          return new Response(null, { status: 201 });
+        } finally {
+          inFlight -= 1;
+        }
+      }),
+    );
+
+    const batchSpy = vi.fn((stmts: D1PreparedStatement[]) => env.DB.batch(stmts));
+    const spyDb = {
+      prepare: env.DB.prepare.bind(env.DB),
+      batch: batchSpy,
+      exec: env.DB.exec.bind(env.DB),
+      dump: env.DB.dump.bind(env.DB),
+      withSession: env.DB.withSession?.bind(env.DB),
+    } as unknown as D1Database;
+    const spyEnv = { ...testEnv, DB: spyDb } as unknown as AppBindings;
+
+    const res = await request(app, "/api/notifications/test", json("POST", {}), spyEnv);
+    expect(res.status).toBe(200);
+    expect(maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+
+    const body = (await res.json()) as {
+      results: {
+        id: string;
+        host: string;
+        outcome: string;
+        status: number | null;
+        pruned: boolean;
+      }[];
+    };
+    // Exact original device order preserved even though ep1 finished last.
+    expect(body.results.map((item) => item.id)).toEqual([r1.device.id, r2.device.id, r3.device.id]);
+    expect(body.results).toEqual([
+      expect.objectContaining({ id: r1.device.id, outcome: "sent", status: 201, pruned: false }),
+      expect.objectContaining({ id: r2.device.id, outcome: "gone", status: 410, pruned: true }),
+      expect.objectContaining({ id: r3.device.id, outcome: "sent", status: 201, pruned: false }),
+    ]);
+
+    const remaining = await env.DB.prepare(
+      "SELECT endpoint, last_success_at, failure_count FROM push_subscription ORDER BY created_at, id",
+    ).all<{ endpoint: string; last_success_at: string | null; failure_count: number }>();
+    expect(remaining.results).toEqual([
+      { endpoint: ep1, last_success_at: expect.any(String), failure_count: 0 },
+      { endpoint: ep3, last_success_at: expect.any(String), failure_count: 0 },
+    ]);
+  });
+
+  it("still returns 200 with per-device results if the final batch write fails", async () => {
+    const ep1 = "https://fcm.googleapis.com/fcm/send/write-fail-1";
+    const ep2 = "https://updates.push.services.mozilla.com/wpush/v2/write-fail-2";
+
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription(ep1)),
+    );
+    await request(
+      app,
+      "/api/notifications/subscriptions",
+      json("POST", await realSubscription(ep2)),
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === ep1
+          ? new Response(null, { status: 201 })
+          : new Response("gone", { status: 410 }),
+      ),
+    );
+
+    const failingDb = {
+      prepare: env.DB.prepare.bind(env.DB),
+      batch: vi.fn(async () => {
+        throw new Error("D1 write unavailable");
+      }),
+      exec: env.DB.exec.bind(env.DB),
+      dump: env.DB.dump.bind(env.DB),
+      withSession: env.DB.withSession?.bind(env.DB),
+    } as unknown as D1Database;
+    const failingEnv = { ...testEnv, DB: failingDb } as unknown as AppBindings;
+
+    const res = await request(app, "/api/notifications/test", json("POST", {}), failingEnv);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      results: { outcome: string; status: number | null; pruned: boolean }[];
+    };
+    expect(body.results).toEqual([
+      expect.objectContaining({ outcome: "sent", status: 201, pruned: false }),
+      expect.objectContaining({ outcome: "gone", status: 410, pruned: false }),
+    ]);
+  });
 });
 
 /**
