@@ -315,4 +315,188 @@ describe("TimezonePicker", () => {
     expect(secondEscape.defaultPrevented).toBe(false);
     expect(onDialogClose).toHaveBeenCalledTimes(1);
   });
+
+  it("defers buildTimezoneOptions while closed and still shows the selected offset badge", async () => {
+    const buildSpy = vi.spyOn(timezonesLib, "buildTimezoneOptions");
+    try {
+      const { container } = render(<ControlledPicker initial="Asia/Calcutta" />);
+
+      expect(buildSpy).not.toHaveBeenCalled();
+      const badge = container.querySelector(".tz-picker-offset-badge");
+      expect(badge).not.toBeNull();
+      expect(badge).toHaveTextContent("UTC+05:30");
+
+      const input = screen.getByRole("combobox", { name: "Timezone" });
+      await userEvent.click(input);
+      expect(buildSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      buildSpy.mockRestore();
+    }
+  });
+
+  it("window-renders large open sections with bounded DOM options and per-group ARIA setsize/posinset", async () => {
+    render(<ControlledPicker initial="America/Denver" />);
+
+    const input = screen.getByRole("combobox", { name: "Timezone" });
+    await userEvent.click(input);
+
+    const listbox = screen.getByRole("listbox");
+    const renderedOptions = within(listbox).getAllByRole("option");
+    const fullCount = timezonesLib.getAllTimezones().length;
+
+    // Open empty-query listbox renders Pinned & common plus a bounded window of All timezones.
+    expect(fullCount).toBeGreaterThan(100);
+    expect(renderedOptions.length).toBeGreaterThan(10);
+    expect(renderedOptions.length).toBeLessThan(80);
+
+    // aria-setsize and aria-posinset are scoped per ARIA group.
+    const pinnedGroup = within(listbox).getByRole("group", { name: "Pinned & common" });
+    const pinnedOptions = within(pinnedGroup).getAllByRole("option");
+    expect(pinnedOptions[0]).toHaveAttribute("aria-setsize", String(pinnedOptions.length));
+    expect(pinnedOptions[0]).toHaveAttribute("aria-posinset", "1");
+    expect(pinnedOptions[pinnedOptions.length - 1]).toHaveAttribute(
+      "aria-posinset",
+      String(pinnedOptions.length),
+    );
+
+    const allGroup = within(listbox).getByRole("group", { name: "All timezones" });
+    const allOptions = within(allGroup).getAllByRole("option");
+    const expectedAllCount = fullCount - pinnedOptions.length;
+    expect(allOptions[0]).toHaveAttribute("aria-setsize", String(expectedAllCount));
+    expect(allOptions[0]).toHaveAttribute("aria-posinset", "1");
+
+    // Windowed list carries the fixed-row-height class and sizes its bottom spacer
+    // as `n * (rowHeight + rowGap) - rowGap` (54 + 2 = 56px stride, 2px gap).
+    const allList = allGroup.querySelector("ul");
+    expect(allList).toHaveClass("tz-picker-list--windowed");
+    const bottomSpacer = allList?.querySelector<HTMLLIElement>('li[aria-hidden="true"]');
+    expect(bottomSpacer).not.toBeNull();
+    const hiddenRows = expectedAllCount - allOptions.length;
+    expect(bottomSpacer?.style.height).toBe(`${hiddenRows * 56 - 2}px`);
+
+    // Spacer <li> elements remain presentational and do not introduce list/listitem roles.
+    expect(within(listbox).queryByRole("list")).toBeNull();
+    expect(within(listbox).queryByRole("listitem")).toBeNull();
+
+    // Opening highlights the currently selected value once flatOptions populates.
+    const activeId = input.getAttribute("aria-activedescendant") ?? "";
+    expect(activeId).not.toBe("");
+    const activeEl = document.getElementById(activeId);
+    expect(activeEl).not.toBeNull();
+    expect(activeEl).toHaveTextContent("America/Denver");
+  });
+
+  it("keeps aria-activedescendant mounted across Home, End, PageUp, PageDown, ArrowDown, and ArrowUp", async () => {
+    const onChange = vi.fn();
+    render(<ControlledPicker initial="" onChangeSpy={onChange} />);
+
+    const input = screen.getByRole("combobox", { name: "Timezone" });
+    await userEvent.click(input);
+
+    const assertActiveMounted = () => {
+      const id = input.getAttribute("aria-activedescendant") ?? "";
+      expect(id).not.toBe("");
+      const el = document.getElementById(id);
+      expect(el).not.toBeNull();
+      expect(el).toHaveAttribute("data-active", "true");
+      return el as HTMLElement;
+    };
+
+    const firstEl = assertActiveMounted();
+    expect(firstEl).toHaveAttribute("aria-posinset", "1");
+
+    // PageDown advances by a visible page (floor(280 / 56) = 5) and keeps the target mounted.
+    await userEvent.keyboard("{PageDown}");
+    const afterPageDown = assertActiveMounted();
+    expect(afterPageDown).toHaveAttribute("aria-posinset", "6");
+
+    // PageUp retreats back to the first option and clamps at 1.
+    await userEvent.keyboard("{PageUp}");
+    expect(assertActiveMounted()).toHaveAttribute("aria-posinset", "1");
+    await userEvent.keyboard("{PageUp}");
+    expect(assertActiveMounted()).toHaveAttribute("aria-posinset", "1");
+
+    // End jumps to the very last option in the 400+ item list and keeps it mounted.
+    await userEvent.keyboard("{End}");
+    const lastEl = assertActiveMounted();
+    const lastGroupSize = lastEl.getAttribute("aria-setsize");
+    expect(Number(lastGroupSize)).toBeGreaterThan(300);
+    expect(lastEl).toHaveAttribute("aria-posinset", lastGroupSize ?? "");
+
+    // PageDown at End clamps at the last option rather than wrapping.
+    await userEvent.keyboard("{PageDown}");
+    expect(assertActiveMounted()).toHaveAttribute("aria-posinset", lastGroupSize ?? "");
+
+    // ArrowDown from End wraps back to the first option.
+    await userEvent.keyboard("{ArrowDown}");
+    expect(assertActiveMounted()).toHaveAttribute("aria-posinset", "1");
+
+    // ArrowUp from the first option wraps to the last option and keeps it mounted.
+    await userEvent.keyboard("{ArrowUp}");
+    const wrappedLastEl = assertActiveMounted();
+    expect(wrappedLastEl).toHaveAttribute("aria-posinset", lastGroupSize ?? "");
+
+    // Home jumps back to the first option.
+    await userEvent.keyboard("{Home}");
+    expect(assertActiveMounted()).toHaveAttribute("aria-posinset", "1");
+
+    // End + Enter commits the last timezone cleanly.
+    await userEvent.keyboard("{End}{Enter}");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(input).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("re-windows when the popover resizes without requiring a scroll event", async () => {
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const observeSpy = vi.fn();
+    const disconnectSpy = vi.fn();
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe = observeSpy;
+      unobserve = vi.fn();
+      disconnect = disconnectSpy;
+    }
+
+    const originalResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      render(<ControlledPicker initial="" />);
+      const input = screen.getByRole("combobox", { name: "Timezone" });
+      await userEvent.click(input);
+
+      const listbox = screen.getByRole("listbox");
+      const allGroup = within(listbox).getByRole("group", { name: "All timezones" });
+      const initialCount = within(allGroup).getAllByRole("option").length;
+      expect(observeSpy).toHaveBeenCalledWith(listbox);
+
+      // Simulate the popover growing taller via ResizeObserver (without scrolling).
+      Object.defineProperty(listbox, "clientHeight", { configurable: true, value: 840 });
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+
+      const resizedCount = within(allGroup).getAllByRole("option").length;
+      expect(resizedCount).toBeGreaterThan(initialCount);
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
+  it("searches across all unpinned IANA zones even when the idle list is windowed", async () => {
+    const onChange = vi.fn();
+    render(<ControlledPicker initial="" onChangeSpy={onChange} />);
+
+    const input = screen.getByRole("combobox", { name: "Timezone" });
+    await userEvent.click(input);
+    await userEvent.type(input, "Pacific/Auckland");
+
+    const listbox = screen.getByRole("listbox");
+    const aucklandOption = within(listbox).getByRole("option", { name: /Pacific\/Auckland/ });
+    await userEvent.click(aucklandOption);
+
+    expect(onChange).toHaveBeenCalledWith("Pacific/Auckland");
+    expect(input).toHaveValue("Pacific/Auckland");
+  });
 });

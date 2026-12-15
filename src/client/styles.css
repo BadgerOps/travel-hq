@@ -625,6 +625,7 @@ input.tz-picker-input.has-offset-badge.input {
   list-style: none;
   max-height: 280px;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   background: var(--color-surface-2);
   border: 1px solid var(--color-control-border);
@@ -654,6 +655,10 @@ input.tz-picker-input.has-offset-badge.input {
   padding: 0 6px 4px;
   display: grid;
   gap: 2px;
+}
+.tz-picker-list--windowed .tz-picker-option {
+  height: 3.375rem;
+  box-sizing: border-box;
 }
 .tz-picker-option {
   display: flex;

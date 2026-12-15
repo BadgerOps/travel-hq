@@ -19,6 +19,13 @@ one this file records.
 
 ## Unreleased
 
+- **Faster timezone picker mount and scrolling.** Deferred building the full
+  419-zone IANA catalog in `TimezonePicker` until the dropdown opens (using a
+  single-zone cached offset lookup while closed), cached unpinned base timezone
+  options per 15-minute bucket across selection changes, and window-rendered
+  large open listbox sections with `aria-setsize`/`aria-posinset` and guaranteed
+  `aria-activedescendant` mounting.
+
 ## 0.12.0 — 2026-12-15
 
 - **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**

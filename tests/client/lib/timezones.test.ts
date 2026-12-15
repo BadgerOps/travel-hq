@@ -7,6 +7,7 @@ import {
   formatUtcOffset,
   getAllTimezones,
   getBrowserTimezone,
+  getCachedUtcOffset,
 } from "../../../src/client/lib/timezones.js";
 
 describe("timezones helper", () => {
@@ -173,5 +174,82 @@ describe("timezones helper", () => {
     expect(filterTimezoneOptions(modernOptions, "Kiev")[0]?.id).toBe("Europe/Kyiv");
     expect(filterTimezoneOptions(modernOptions, "Calcutta")[0]?.id).toBe("Asia/Kolkata");
     expect(filterTimezoneOptions(modernOptions, "Saigon")[0]?.id).toBe("Asia/Ho_Chi_Minh");
+  });
+
+  it("caches single-zone UTC offsets in getCachedUtcOffset and handles empty, explicit-date, and legacy inputs", () => {
+    expect(getCachedUtcOffset("")).toBe("");
+    expect(getCachedUtcOffset("   ")).toBe("");
+    expect(getCachedUtcOffset("Not/A_Real_Zone")).toBe("");
+
+    const winter = new Date("2026-01-15T12:00:00Z");
+    const summer = new Date("2026-07-15T12:00:00Z");
+    expect(getCachedUtcOffset("America/Los_Angeles", winter)).toBe("UTC-08:00");
+    expect(getCachedUtcOffset("America/Los_Angeles", summer)).toBe("UTC-07:00");
+    expect(getCachedUtcOffset("Asia/Calcutta", winter)).toBe("UTC+05:30");
+
+    // Repeated default-date calls reuse the 15-minute cache instead of constructing new DateTimeFormat instances.
+    const first = getCachedUtcOffset("Asia/Singapore");
+    expect(first).toBe("UTC+08:00");
+    const dtfSpy = vi.spyOn(Intl, "DateTimeFormat");
+    expect(getCachedUtcOffset("Asia/Singapore")).toBe("UTC+08:00");
+    expect(dtfSpy).not.toHaveBeenCalled();
+  });
+
+  it("reuses cached unpinned base options across different pinned inputs while preserving legacy aliases and overrides", () => {
+    const first = buildTimezoneOptions({
+      localTimezone: "America/Los_Angeles",
+      pinned: ["Asia/Calcutta"],
+    });
+    const second = buildTimezoneOptions({
+      localTimezone: "America/Los_Angeles",
+      pinned: ["Europe/Paris"],
+    });
+
+    // Legacy pinned alias is preserved at the top in the first call.
+    expect(first[0]?.id).toBe("America/Los_Angeles");
+    expect(first[1]?.id).toBe("Asia/Calcutta");
+    expect(first[1]?.pinned).toBe(true);
+    expect(first[1]?.offset).toBe("UTC+05:30");
+
+    // Unpinned entries reuse the exact same object references across calls with different pinned inputs.
+    const firstSingapore = first.find((o) => o.id === "Asia/Singapore");
+    const secondSingapore = second.find((o) => o.id === "Asia/Singapore");
+    expect(firstSingapore).toBeDefined();
+    expect(firstSingapore?.pinned).toBe(false);
+    expect(secondSingapore).toBe(firstSingapore);
+
+    // Explicit date and supportedValues overrides bypass the base cache and compute fresh options.
+    const winter = new Date("2026-01-15T12:00:00Z");
+    const overridden = buildTimezoneOptions({
+      localTimezone: "America/Los_Angeles",
+      date: winter,
+      supportedValues: ["America/Los_Angeles", "Asia/Singapore", "UTC"],
+    });
+    const overriddenSingapore = overridden.find((o) => o.id === "Asia/Singapore");
+    expect(overriddenSingapore).toBeDefined();
+    expect(overriddenSingapore).not.toBe(firstSingapore);
+    expect(overridden.find((o) => o.id === "America/Los_Angeles")?.offset).toBe("UTC-08:00");
+  });
+
+  it("invalidates both offset and base catalog caches together when the 15-minute bucket rolls over", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-15T12:00:00Z"));
+      const winterOptions = buildTimezoneOptions({ localTimezone: "America/Los_Angeles" });
+      const winterLa = winterOptions.find((o) => o.id === "America/Los_Angeles");
+      const winterNy = winterOptions.find((o) => o.id === "America/Mexico_City");
+      expect(winterLa?.offset).toBe("UTC-08:00");
+      expect(winterLa?.searchText).toContain("utc-08:00");
+
+      vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
+      const summerOptions = buildTimezoneOptions({ localTimezone: "America/Los_Angeles" });
+      const summerLa = summerOptions.find((o) => o.id === "America/Los_Angeles");
+      const summerNy = summerOptions.find((o) => o.id === "America/Mexico_City");
+      expect(summerLa?.offset).toBe("UTC-07:00");
+      expect(summerLa?.searchText).toContain("utc-07:00");
+      expect(summerNy).not.toBe(winterNy);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

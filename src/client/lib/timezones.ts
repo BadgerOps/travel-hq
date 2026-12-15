@@ -177,22 +177,76 @@ export function formatTimezoneCity(id: string): string {
   return subregion ? `${city}, ${subregion}` : city;
 }
 
+const OFFSET_CACHE_BUCKET_MS = 15 * 60 * 1000;
 const defaultOffsetCache = new Map<string, string>();
 let defaultOffsetCacheBucket = -1;
 
-function getCachedDefaultOffset(timeZone: string, now: Date): string {
-  // Refresh the cache once per 15-minute window so DST transitions stay current
-  // without recomputing ~600 Intl.DateTimeFormat calls on every render.
-  const bucket = Math.floor(now.getTime() / (15 * 60 * 1000));
+interface BaseTimezoneCatalog {
+  bucket: number;
+  options: readonly TimezoneOption[];
+  byId: ReadonlyMap<string, TimezoneOption>;
+}
+
+const defaultBaseCatalogCache = new Map<string, BaseTimezoneCatalog>();
+
+function syncOffsetCacheBucket(now: Date): number {
+  // Refresh the caches once per 15-minute window so DST transitions stay
+  // current without recomputing ~400+ Intl.DateTimeFormat calls on every render.
+  const bucket = Math.floor(now.getTime() / OFFSET_CACHE_BUCKET_MS);
   if (bucket !== defaultOffsetCacheBucket) {
     defaultOffsetCache.clear();
+    defaultBaseCatalogCache.clear();
     defaultOffsetCacheBucket = bucket;
   }
+  return bucket;
+}
+
+function getCachedDefaultOffset(timeZone: string, now: Date): string {
+  syncOffsetCacheBucket(now);
   const cached = defaultOffsetCache.get(timeZone);
   if (cached !== undefined) return cached;
   const formatted = formatUtcOffset(timeZone, now);
   defaultOffsetCache.set(timeZone, formatted);
   return formatted;
+}
+
+/**
+ * Returns the formatted UTC offset for a single IANA timezone using the
+ * 15-minute default offset cache when `date` is omitted. Returns `""` for
+ * empty or unsupported timezone identifiers.
+ */
+export function getCachedUtcOffset(timeZone: string, date?: Date): string {
+  const trimmed = timeZone.trim();
+  if (!trimmed) return "";
+  if (date !== undefined) {
+    return formatUtcOffset(trimmed, date);
+  }
+  return getCachedDefaultOffset(trimmed, new Date());
+}
+
+function getCachedBaseCatalog(localTimezone: string, now: Date): BaseTimezoneCatalog {
+  const bucket = syncOffsetCacheBucket(now);
+  const cached = defaultBaseCatalogCache.get(localTimezone);
+  if (cached && cached.bucket === bucket) {
+    return cached;
+  }
+
+  const seen = new Set<string>();
+  const options: TimezoneOption[] = [];
+  const byId = new Map<string, TimezoneOption>();
+
+  for (const raw of getAllTimezones()) {
+    const id = raw.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const option = createTimezoneOption(id, localTimezone, false, getCachedDefaultOffset(id, now));
+    options.push(option);
+    byId.set(id, option);
+  }
+
+  const catalog: BaseTimezoneCatalog = { bucket, options, byId };
+  defaultBaseCatalogCache.set(localTimezone, catalog);
+  return catalog;
 }
 
 function createTimezoneOption(
@@ -246,11 +300,56 @@ export function buildTimezoneOptions(params: BuildTimezoneOptionsParams = {}): T
   const localTimezone = params.localTimezone ?? getBrowserTimezone();
   const explicitDate = params.date;
   const referenceDate = explicitDate ?? new Date();
-  const resolveOffset = (tz: string) =>
-    explicitDate ? formatUtcOffset(tz, explicitDate) : getCachedDefaultOffset(tz, referenceDate);
 
   const seen = new Set<string>();
   const options: TimezoneOption[] = [];
+
+  if (explicitDate === undefined && params.supportedValues === undefined) {
+    const baseCatalog = getCachedBaseCatalog(localTimezone, referenceDate);
+
+    const addPinned = (raw: string | null | undefined) => {
+      if (typeof raw !== "string") return;
+      const id = raw.trim();
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const baseOption = baseCatalog.byId.get(id);
+      if (baseOption) {
+        options.push({ ...baseOption, pinned: true });
+      } else {
+        options.push(
+          createTimezoneOption(id, localTimezone, true, getCachedDefaultOffset(id, referenceDate)),
+        );
+      }
+    };
+
+    // 1. Browser local timezone first.
+    addPinned(localTimezone);
+
+    // 2. Stored / trip-scoped / currently selected zones (keeps legacy aliases).
+    if (params.pinned) {
+      for (const tz of params.pinned) {
+        addPinned(tz);
+      }
+    }
+
+    // 3. Curated common zones.
+    for (const tz of COMMON_TIMEZONES) {
+      addPinned(tz);
+    }
+
+    // 4. All remaining runtime-supported IANA zones, reused from the base cache.
+    for (const baseOption of baseCatalog.options) {
+      if (!seen.has(baseOption.id)) {
+        seen.add(baseOption.id);
+        options.push(baseOption);
+      }
+    }
+
+    return options;
+  }
+
+  const resolveOffset = (tz: string) =>
+    explicitDate ? formatUtcOffset(tz, explicitDate) : getCachedDefaultOffset(tz, referenceDate);
 
   const add = (raw: string | null | undefined, pinned: boolean) => {
     if (typeof raw !== "string") return;
