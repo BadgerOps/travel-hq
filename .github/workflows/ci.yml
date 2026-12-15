@@ -35,7 +35,12 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Ephemeral runner on mack.badger.lan, started per job by the Runners
+    # auto-scaler (label travel-hq-ci -> image tfprovider:1). The deploy jobs
+    # stay on GitHub-hosted runners. Fork PRs from outside contributors need
+    # approval before they run (repo setting), so they can't reach the LAN
+    # runner unreviewed.
+    runs-on: [self-hosted, travel-hq-ci]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
