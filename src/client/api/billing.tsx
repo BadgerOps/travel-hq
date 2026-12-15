@@ -16,9 +16,8 @@ import { useIdentity } from "./identity.js";
 import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary.js";
 import type { BillingSummary, ProFeature } from "../../shared/billing.js";
 
-const UpgradeModal = lazy(() =>
-  import("../components/UpgradeModal.js").then((m) => ({ default: m.UpgradeModal })),
-);
+const defaultLoadUpgradeModal = () =>
+  import("../components/UpgradeModal.js").then((m) => ({ default: m.UpgradeModal }));
 
 export type CheckoutReturnStatus = "idle" | "polling" | "activated" | "timeout" | "canceled";
 
@@ -88,6 +87,7 @@ export function BillingProvider({
   navigate,
   pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
   pollTimeoutMs = DEFAULT_POLL_TIMEOUT_MS,
+  loadUpgradeModal = defaultLoadUpgradeModal,
   children,
 }: {
   api?: typeof defaultApi;
@@ -97,12 +97,33 @@ export function BillingProvider({
   pollIntervalMs?: number;
   /** Test seam for post-checkout polling timeout (default 15s). */
   pollTimeoutMs?: number;
+  /** Test seam for overriding the lazy UpgradeModal chunk loader. */
+  loadUpgradeModal?: typeof defaultLoadUpgradeModal;
   children: ReactNode;
 }) {
   const identity = useIdentity();
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalFeature, setModalFeature] = useState<ProFeature | null>(null);
+  const [modalAttempt, setModalAttempt] = useState(0);
+  const modalLoadFailedRef = useRef(false);
+  const loadTrackedUpgradeModal = useCallback(
+    () =>
+      loadUpgradeModal().then(
+        (mod) => {
+          modalLoadFailedRef.current = false;
+          return mod;
+        },
+        (err) => {
+          modalLoadFailedRef.current = true;
+          throw err;
+        },
+      ),
+    [loadUpgradeModal],
+  );
+  const [UpgradeModalComponent, setUpgradeModalComponent] = useState(() =>
+    lazy(loadTrackedUpgradeModal),
+  );
   const [checkoutStatus, setCheckoutStatus] = useState<CheckoutReturnStatus>(() => {
     const param = readSearchParam("billing");
     if (param === "success") return "polling";
@@ -206,10 +227,42 @@ export function BillingProvider({
     }
   }, [summary, identity]);
 
-  const openUpgradeModal = useCallback((feature: ProFeature | null = null) => {
-    setModalFeature(feature);
-    setModalOpen(true);
-  }, []);
+  // Prefetch the UpgradeModal chunk while idle for free-plan households when
+  // billing is enforced so sw.js caches it for offline use without adding it
+  // to the initial boot bundle.
+  useEffect(() => {
+    if (!summary?.billingEnforced || summary.plan === "pro") return;
+    const prefetch = () => {
+      void loadUpgradeModal().catch(() => {});
+    };
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prefetch);
+      return () => {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(id);
+        }
+      };
+    }
+    const timer = setTimeout(prefetch, 2_000);
+    return () => clearTimeout(timer);
+  }, [summary?.billingEnforced, summary?.plan, loadUpgradeModal]);
+
+  const retryUpgradeModal = useCallback(() => {
+    setUpgradeModalComponent(() => lazy(loadTrackedUpgradeModal));
+    setModalAttempt((n) => n + 1);
+  }, [loadTrackedUpgradeModal]);
+
+  const openUpgradeModal = useCallback(
+    (feature: ProFeature | null = null) => {
+      setModalFeature(feature);
+      setModalOpen(true);
+      if (modalLoadFailedRef.current) {
+        setUpgradeModalComponent(() => lazy(loadTrackedUpgradeModal));
+        setModalAttempt((n) => n + 1);
+      }
+    },
+    [loadTrackedUpgradeModal],
+  );
 
   const closeUpgradeModal = useCallback(() => {
     setModalOpen(false);
@@ -303,7 +356,13 @@ export function BillingProvider({
       )}
       {children}
       {modalOpen && (
-        <ChunkErrorBoundary resetKey={modalFeature ?? "upgrade"}>
+        <ChunkErrorBoundary
+          resetKey={`${modalFeature ?? "upgrade"}-${modalAttempt}`}
+          reloadLabel="Try again"
+          onReload={retryUpgradeModal}
+          onDismiss={closeUpgradeModal}
+          modal
+        >
           <Suspense
             fallback={
               <p className="text-muted" role="status">
@@ -311,7 +370,7 @@ export function BillingProvider({
               </p>
             }
           >
-            <UpgradeModal
+            <UpgradeModalComponent
               feature={modalFeature}
               summary={summary}
               api={api}

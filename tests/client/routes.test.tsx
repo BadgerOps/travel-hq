@@ -5,7 +5,10 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { AppRoutes } from "../../src/client/routes.js";
 import { Shell } from "../../src/client/components/Shell.js";
-import { ChunkErrorBoundary } from "../../src/client/components/ChunkErrorBoundary.js";
+import {
+  ChunkErrorBoundary,
+  RetryableChunk,
+} from "../../src/client/components/ChunkErrorBoundary.js";
 import { api } from "../../src/client/api/client.js";
 
 // Every page under AppRoutes fetches on mount. Nothing here asserts on what
@@ -194,6 +197,55 @@ describe("routes", () => {
         </ChunkErrorBoundary>,
       );
       expect(screen.getByText("Recovered view")).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("retries a failed lazy import in place via RetryableChunk without losing in-memory props", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const load = vi
+      .fn<() => Promise<{ default: (props: { token: string }) => React.JSX.Element }>>()
+      .mockRejectedValueOnce(new Error("Chunk network error"))
+      .mockResolvedValueOnce({
+        default: ({ token }) => <p>Signed in with {token}</p>,
+      });
+
+    try {
+      render(
+        <RetryableChunk
+          load={load}
+          render={(Landing) => <Landing token="one-time-secret-token" />}
+        />,
+      );
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      expect(await screen.findByText("Signed in with one-time-secret-token")).toBeInTheDocument();
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("supports dismissing a modal ChunkErrorBoundary via Close button and Escape", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onDismiss = vi.fn();
+
+    try {
+      render(
+        <ChunkErrorBoundary modal onDismiss={onDismiss}>
+          <Boom />
+        </ChunkErrorBoundary>,
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load/i);
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+
+      await userEvent.keyboard("{Escape}");
+      expect(onDismiss).toHaveBeenCalledTimes(2);
     } finally {
       consoleError.mockRestore();
     }

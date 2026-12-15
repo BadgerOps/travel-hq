@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BillingProvider } from "../../../src/client/api/billing.js";
+import { BillingProvider, useOpenUpgradeModal } from "../../../src/client/api/billing.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
 import { BillingCard } from "../../../src/client/settings/BillingCard.js";
 import {
@@ -32,6 +32,25 @@ function GatedProbe({ api }: { api: unknown }) {
   const billing = useBilling(api as never);
   const locked = isFeatureLocked(billing, "email_import");
   return <div data-testid="probe-state">{locked ? "locked" : "unlocked"}</div>;
+}
+
+function FakeUpgradeModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div data-testid="fake-upgrade-modal">
+      <button type="button" onClick={onClose}>
+        Done
+      </button>
+    </div>
+  );
+}
+
+function UpgradeModalTrigger() {
+  const openUpgradeModal = useOpenUpgradeModal();
+  return (
+    <button type="button" onClick={() => openUpgradeModal("email_import")}>
+      Open upgrade
+    </button>
+  );
 }
 
 beforeEach(() => {
@@ -184,5 +203,99 @@ describe("BillingProvider return polling and ?upgrade=1 deep-linking", () => {
     expect(screen.queryByTestId("upgrade-modal")).not.toBeInTheDocument();
     expect(window.location.search).toBe("");
     expect(window.location.hash).toBe("#billing");
+  });
+
+  it("lets the user dismiss or retry UpgradeModal in place when its chunk fails to load", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const api = {
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
+      billing: { get: vi.fn(async () => summaryFor("free")) },
+    };
+
+    const loadUpgradeModal = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Offline chunk failure"))
+      .mockRejectedValueOnce(new Error("Still offline"))
+      .mockResolvedValue({ default: FakeUpgradeModal });
+
+    try {
+      render(
+        <IdentityProvider api={api as never}>
+          <BillingProvider api={api as never} loadUpgradeModal={loadUpgradeModal as never}>
+            <UpgradeModalTrigger />
+          </BillingProvider>
+        </IdentityProvider>,
+      );
+
+      // First open fails -> alert overlay with Close + Try again.
+      await userEvent.click(screen.getByRole("button", { name: "Open upgrade" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+
+      // Dismissing closes the modal instead of leaving it stuck open.
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      // Reopening retries the failed chunk (fails a second time), then Try again succeeds in place.
+      await userEvent.click(screen.getByRole("button", { name: "Open upgrade" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load/i);
+
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByTestId("fake-upgrade-modal")).toBeInTheDocument();
+      expect(loadUpgradeModal).toHaveBeenCalledTimes(3);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("prefetches UpgradeModal while idle for free-plan households with billing enforced", async () => {
+    const idleCallbacks: Array<() => void> = [];
+    const origRequestIdle = window.requestIdleCallback;
+    const origCancelIdle = window.cancelIdleCallback;
+    window.requestIdleCallback = vi.fn((cb: IdleRequestCallback) => {
+      idleCallbacks.push(() => cb({ didTimeout: false, timeRemaining: () => 50 }));
+      return idleCallbacks.length;
+    }) as typeof window.requestIdleCallback;
+    window.cancelIdleCallback = vi.fn();
+
+    const api = {
+      me: vi.fn(async () => ({
+        userId: "u1",
+        email: "o@example.com",
+        householdId: "hh-1",
+        role: "owner",
+      })),
+      billing: { get: vi.fn(async () => summaryFor("free")) },
+    };
+    const loadUpgradeModal = vi.fn(async () => ({
+      default: () => null,
+    }));
+
+    try {
+      const { unmount } = render(
+        <IdentityProvider api={api as never}>
+          <BillingProvider api={api as never} loadUpgradeModal={loadUpgradeModal as never}>
+            <div>Body</div>
+          </BillingProvider>
+        </IdentityProvider>,
+      );
+
+      await waitFor(() => {
+        expect(idleCallbacks).toHaveLength(1);
+      });
+      expect(loadUpgradeModal).not.toHaveBeenCalled();
+
+      idleCallbacks[0]!();
+      expect(loadUpgradeModal).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(window.cancelIdleCallback).toHaveBeenCalledWith(1);
+    } finally {
+      window.requestIdleCallback = origRequestIdle;
+      window.cancelIdleCallback = origCancelIdle;
+    }
   });
 });
