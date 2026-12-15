@@ -74,8 +74,7 @@ describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () 
     const migratedForms = [
       "components/TripForm.tsx",
       "imports/CreateImportedTripDialog.tsx",
-      "trip/ChecklistTab.tsx",
-      "pages/Checklist.tsx",
+      "components/ChecklistTaskDialog.tsx",
       "components/PersonFields.tsx",
       "cards/CardForm.tsx",
       "cards/PerkForm.tsx",

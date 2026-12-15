@@ -6,8 +6,10 @@ import type { ChecklistItem, Person, Trip } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { useCanWrite } from "../api/identity.js";
 import { ChecklistItemRow } from "../components/ChecklistItemRow.js";
-import { Dialog } from "../components/Dialog.js";
+import { ChecklistTaskDialog } from "../components/ChecklistTaskDialog.js";
+import { ChecklistWriteErrorBanner } from "../components/ChecklistWriteErrorBanner.js";
 import { LoadingState } from "../components/StatusMessage.js";
+import { sortChecklistItems, useChecklistMutations } from "../lib/checklist.js";
 import "./checklist.css";
 
 /**
@@ -33,10 +35,10 @@ export function Checklist({
   const [people, setPeople] = useState<Person[]>([]);
   const [items, setItems] = useState<ChecklistItem[] | null>(null);
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
-  const [writeError, setWriteError] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ChecklistItem | null>(null);
   const canWrite = useCanWrite();
+  const { writeError, setWriteError, toggle, remove } = useChecklistMutations(api, setItems);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,35 +64,6 @@ export function Checklist({
       cancelled = true;
     };
   }, [api]);
-
-  async function toggle(item: ChecklistItem) {
-    const done = item.doneAt === null;
-    setWriteError(false);
-    try {
-      await api.checklist.setDone(item.id, done);
-    } catch {
-      // Leave the list exactly as it was -- a transient write failure must
-      // not unmount the page. See ChecklistTab Finding 1.
-      setWriteError(true);
-      return;
-    }
-    setItems((prev) =>
-      (prev ?? []).map((i) =>
-        i.id === item.id ? { ...i, doneAt: done ? new Date().toISOString() : null } : i,
-      ),
-    );
-  }
-
-  async function remove(item: ChecklistItem) {
-    setWriteError(false);
-    try {
-      await api.checklist.remove(item.id);
-    } catch {
-      setWriteError(true);
-      return;
-    }
-    setItems((prev) => (prev ?? []).filter((i) => i.id !== item.id));
-  }
 
   function onCreated(created: ChecklistItem) {
     setItems((prev) => [...(prev ?? []), created]);
@@ -129,17 +102,7 @@ export function Checklist({
       </header>
 
       {writeError && (
-        <div className="card-meta warning" role="alert" style={{ marginBottom: 12 }}>
-          <span>That change didn't save. Try again.</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-icon"
-            aria-label="dismiss"
-            onClick={() => setWriteError(false)}
-          >
-            ×
-          </button>
-        </div>
+        <ChecklistWriteErrorBanner marginBottom={12} onDismiss={() => setWriteError(false)} />
       )}
 
       {loading && <LoadingState />}
@@ -175,7 +138,7 @@ export function Checklist({
       )}
 
       {adding && (
-        <AddTaskDialog
+        <ChecklistTaskDialog
           trips={trips ?? []}
           people={people}
           api={api}
@@ -185,7 +148,7 @@ export function Checklist({
       )}
 
       {editing && (
-        <EditTaskDialog
+        <ChecklistTaskDialog
           item={editing}
           people={people}
           api={api}
@@ -283,16 +246,7 @@ function TripGroup({
   onEdit: (item: ChecklistItem) => void;
   onDelete: (item: ChecklistItem) => void;
 }) {
-  // Incomplete first, then done; within each, soonest due date first and
-  // undated items last.
-  const ordered = items.slice().sort((a, b) => {
-    const aDone = a.doneAt !== null;
-    const bDone = b.doneAt !== null;
-    if (aDone !== bDone) return aDone ? 1 : -1;
-    if (a.dueOn === null) return b.dueOn === null ? 0 : 1;
-    if (b.dueOn === null) return -1;
-    return a.dueOn.localeCompare(b.dueOn);
-  });
+  const ordered = sortChecklistItems(items);
   const doneCount = items.filter((i) => i.doneAt !== null).length;
 
   return (
@@ -327,232 +281,5 @@ function TripGroup({
         })}
       </div>
     </section>
-  );
-}
-
-function AddTaskDialog({
-  trips,
-  people,
-  api,
-  onSaved,
-  onClose,
-}: {
-  trips: Trip[];
-  people: Person[];
-  api: typeof defaultApi;
-  onSaved: (item: ChecklistItem) => void;
-  onClose: () => void;
-}) {
-  const [tripId, setTripId] = useState(trips[0]?.id ?? "");
-  const [label, setLabel] = useState("");
-  const [personId, setPersonId] = useState("");
-  const [dueOn, setDueOn] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (tripId === "") {
-      setError("A trip is required.");
-      return;
-    }
-    if (label.trim() === "") {
-      setError("A label is required.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const created = await api.checklist.create({
-        tripId,
-        label: label.trim(),
-        ...(personId === "" ? {} : { personId }),
-        ...(dueOn === "" ? {} : { dueOn }),
-      });
-      onSaved(created);
-    } catch (err) {
-      // Keep whatever the operator typed -- don't blow away their input on a
-      // rejected write. Same rule TripForm/PersonForm follow.
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog title="Add task" onClose={onClose}>
-      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
-        {error && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>
-            {error}
-          </p>
-        )}
-
-        <div className="field">
-          <label htmlFor="ct-trip">Trip</label>
-          <select
-            id="ct-trip"
-            className="input"
-            value={tripId}
-            onChange={(e) => setTripId(e.target.value)}
-          >
-            {trips.length === 0 && <option value="">No trips</option>}
-            {trips.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="field">
-          <label htmlFor="ct-label">Label</label>
-          <input
-            id="ct-label"
-            className="input"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </div>
-
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="ct-person">Assignee</label>
-            <select
-              id="ct-person"
-              className="input"
-              value={personId}
-              onChange={(e) => setPersonId(e.target.value)}
-            >
-              <option value="">Everyone</option>
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="ct-due">Due on</label>
-            <input
-              id="ct-due"
-              className="input"
-              type="date"
-              value={dueOn}
-              onChange={(e) => setDueOn(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save task
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-function EditTaskDialog({
-  item,
-  people,
-  api,
-  onSaved,
-  onClose,
-}: {
-  item: ChecklistItem;
-  people: Person[];
-  api: typeof defaultApi;
-  onSaved: (item: ChecklistItem) => void;
-  onClose: () => void;
-}) {
-  const [label, setLabel] = useState(item.label);
-  const [personId, setPersonId] = useState(item.personId ?? "");
-  const [dueOn, setDueOn] = useState(item.dueOn ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (label.trim() === "") {
-      setError("A label is required.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await api.checklist.update(item.id, {
-        label: label.trim(),
-        personId: personId === "" ? null : personId,
-        dueOn: dueOn === "" ? null : dueOn,
-      });
-      onSaved(updated);
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog title="Edit task" onClose={onClose}>
-      <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
-        {error && (
-          <p className="warning" role="alert" style={{ margin: 0 }}>
-            {error}
-          </p>
-        )}
-
-        <div className="field">
-          <label htmlFor="ct-edit-label">Label</label>
-          <input
-            id="ct-edit-label"
-            className="input"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </div>
-
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="ct-edit-person">Assignee</label>
-            <select
-              id="ct-edit-person"
-              className="input"
-              value={personId}
-              onChange={(e) => setPersonId(e.target.value)}
-            >
-              <option value="">Everyone</option>
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="ct-edit-due">Due on</label>
-            <input
-              id="ct-edit-due"
-              className="input"
-              type="date"
-              value={dueOn}
-              onChange={(e) => setDueOn(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save task
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
