@@ -114,15 +114,24 @@ describe("HouseholdMembers owner controls", () => {
     expect(api.household.invites.list).not.toHaveBeenCalled();
   });
 
-  it("under Google sign-in, an owner sends an invite and sees the copy-link once", async () => {
+  it("under Google sign-in, an owner sees one unified invite form with multi-method copy and sends a link invite", async () => {
     const api = membersApi();
     asIdentity("owner", "google", <HouseholdMembers api={api as never} />);
-    await userEvent.type(await screen.findByLabelText("Invite link email"), "new@example.com");
+    await userEvent.type(await screen.findByLabelText("Email"), "new@example.com");
+    expect(screen.queryByText("Add someone directly")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Invite$/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name (optional)")).not.toBeInTheDocument();
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent(/Google or a Travel HQ account/i);
+    expect(note).toHaveTextContent(/password, passkey, or email code/i);
+    expect(note).not.toHaveTextContent(/only for someone signing in with Google/i);
+
     await userEvent.click(screen.getByRole("button", { name: /Send invite/ }));
     expect(api.household.invites.create).toHaveBeenCalledWith({
       email: "new@example.com",
       role: "viewer",
     });
+    expect(api.household.members).toHaveBeenCalledTimes(1);
     expect(await screen.findByLabelText("Invite link for new@example.com")).toHaveValue(
       "https://trips.example/invite#abc",
     );
@@ -132,7 +141,51 @@ describe("HouseholdMembers owner controls", () => {
     expect(screen.queryByText(/Cloudflare Access/)).not.toBeInTheDocument();
   });
 
-  it("an owner can revoke a pending invite link", async () => {
+  it("under Google sign-in, checking addToRoster reveals Name (optional) and refreshes the roster on submit", async () => {
+    const api = membersApi();
+    asIdentity("owner", "google", <HouseholdMembers api={api as never} />);
+    await userEvent.type(await screen.findByLabelText("Email"), "jamie@example.com");
+    await userEvent.selectOptions(screen.getByLabelText("Role"), "admin");
+    await userEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Add to household roster now so you can assign them to trips before they sign in/i,
+      }),
+    );
+    const nameInput = screen.getByLabelText("Name (optional)");
+    await userEvent.type(nameInput, "Jamie Rivera");
+    await userEvent.click(screen.getByRole("button", { name: /Send invite/ }));
+
+    expect(api.household.invites.create).toHaveBeenCalledWith({
+      email: "jamie@example.com",
+      role: "admin",
+      addToRoster: true,
+      displayName: "Jamie Rivera",
+    });
+    await waitFor(() => expect(api.household.members).toHaveBeenCalledTimes(2));
+    // Resets checkbox and hides Name (optional) after submit.
+    expect(screen.queryByLabelText("Name (optional)")).not.toBeInTheDocument();
+  });
+
+  it("under Google sign-in, checking addToRoster with blank Name omits displayName", async () => {
+    const api = membersApi();
+    asIdentity("owner", "google", <HouseholdMembers api={api as never} />);
+    await userEvent.type(await screen.findByLabelText("Email"), "jamie@example.com");
+    await userEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Add to household roster now/i,
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Send invite/ }));
+
+    expect(api.household.invites.create).toHaveBeenCalledWith({
+      email: "jamie@example.com",
+      role: "viewer",
+      addToRoster: true,
+    });
+    await waitFor(() => expect(api.household.members).toHaveBeenCalledTimes(2));
+  });
+
+  it("an owner can revoke a pending invite link and refreshes the roster", async () => {
     const api = membersApi();
     api.household.invites.list.mockResolvedValue([
       {
@@ -149,6 +202,7 @@ describe("HouseholdMembers owner controls", () => {
       within(list).getByRole("button", { name: "Revoke invite for late@example.com" }),
     );
     expect(api.household.invites.revoke).toHaveBeenCalledWith("inv-9");
+    await waitFor(() => expect(api.household.members).toHaveBeenCalledTimes(2));
   });
 });
 

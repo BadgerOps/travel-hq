@@ -155,8 +155,17 @@ household.get("/invites", async (c) =>
 );
 
 const createInviteSchema = z
-  .object({ email: z.string().trim().min(1).max(320), role: z.string() })
-  .strict();
+  .object({
+    email: z.string().trim().min(1).max(320),
+    role: z.string(),
+    addToRoster: z.boolean().optional(),
+    displayName: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict()
+  .refine((data) => data.displayName === undefined || data.addToRoster === true, {
+    message: "displayName requires addToRoster to be true",
+    path: ["displayName"],
+  });
 
 household.post("/invites", async (c) => {
   const parsed = createInviteSchema.safeParse(await readJsonBody(c.req.raw));
@@ -166,6 +175,8 @@ household.post("/invites", async (c) => {
   const invite = await new HouseholdInviteRepo(c.get("db"), identity).create({
     email: parsed.data.email,
     role: parsed.data.role as InvitableRole,
+    addToRoster: parsed.data.addToRoster,
+    displayName: parsed.data.displayName,
   });
   const linked = inviteLink(c, invite);
   const [currentHousehold, inviter] = await Promise.all([

@@ -551,7 +551,7 @@ function normalizeEmail(email: string): string {
  * never renders a blank row next to a real role. Purely cosmetic — the owner
  * edits the person afterwards, and nothing keys off this string.
  */
-function displayNameFromEmail(email: string): string {
+export function displayNameFromEmail(email: string): string {
   const words = email
     .split("@")[0]!
     .split(/[._+-]+/)

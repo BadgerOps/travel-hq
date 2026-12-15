@@ -19,6 +19,21 @@ one this file records.
 
 ## Unreleased
 
+- **Unified revocable invite links with optional roster pre-seeding in Settings.**
+  Under Google sign-in, `HouseholdMembers` now renders a single revocable 14-day
+  invite-link form instead of two competing invite forms, removing the
+  direct-add form (`Add someone directly`) for existing accounts in Google
+  sign-in mode so all invitations flow through revocable links, with helper copy
+  documenting both Google and Travel HQ account (password, passkey, email code)
+  sign-in. `POST /api/household/invites` and `HouseholdInviteRepo.create` now
+  accept optional `addToRoster` and `displayName` fields (requiring
+  `addToRoster: true` when `displayName` is supplied) to atomically pre-seed an
+  unlinked `person` row (`user_id = NULL`) and record a `person_created` audit
+  entry without creating `user` or `household_member` rows until redemption;
+  revoking an unaccepted invite cleans up its unlinked, unassigned pre-seeded
+  `person` row. Cloudflare Access mode and `POST /api/household/members` remain
+  unchanged.
+
 ## 0.12.0 — 2026-12-15
 
 - **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**

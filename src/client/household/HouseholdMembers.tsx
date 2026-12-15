@@ -124,6 +124,11 @@ export function HouseholdMembers({
     });
   }
 
+  function reloadMembers() {
+    // Re-read the roster from the server after a removal or pre-seeded invite.
+    void api.household.members().then(setMembers, (err) => setError(errorMessage(err)));
+  }
+
   const membersIntroId = useId();
   return (
     <section
@@ -169,18 +174,18 @@ export function HouseholdMembers({
               isOwner={isOwner}
               googleSignIn={googleSignIn}
               onChanged={upsert}
-              onRemoved={() =>
-                // The person row stays (it is household data) and becomes
-                // unclaimed; only the server knows its new state.
-                void api.household.members().then(setMembers, (err) => setError(errorMessage(err)))
-              }
+              onRemoved={reloadMembers}
             />
           ))}
         </ul>
       )}
 
-      {isOwner && googleSignIn && <InviteLinks api={api} />}
-      {isOwner && <InviteForm api={api} onInvited={upsert} googleSignIn={googleSignIn} />}
+      {isOwner &&
+        (googleSignIn ? (
+          <InviteLinks api={api} onRosterChanged={reloadMembers} />
+        ) : (
+          <InviteForm api={api} onInvited={upsert} />
+        ))}
     </section>
   );
 }
@@ -340,11 +345,9 @@ function MemberRow({
 function InviteForm({
   api,
   onInvited,
-  googleSignIn,
 }: {
   api: typeof defaultApi;
   onInvited: (member: HouseholdMember) => void;
-  googleSignIn: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -365,21 +368,9 @@ function InviteForm({
       });
       onInvited(member);
       const addr = member.email ?? email.trim();
-      if (!googleSignIn) {
-        setInvitedMessage(
-          `${addr} is in the household. Add them to Cloudflare Access so they can sign in.`,
-        );
-      } else if (member.emailDelivery?.status === "sent") {
-        setInvitedMessage(`${addr} is in the household — an invite email has been sent.`);
-      } else if (member.emailDelivery?.status === "failed") {
-        setInvitedMessage(
-          `${addr} is in the household (email could not be sent: ${member.emailDelivery.reason}). They can sign in with Google, or create an account with that email.`,
-        );
-      } else {
-        setInvitedMessage(
-          `${addr} is in the household. They can sign in with Google, or create an account with that email.`,
-        );
-      }
+      setInvitedMessage(
+        `${addr} is in the household. Add them to Cloudflare Access so they can sign in.`,
+      );
       setEmail("");
       setDisplayName("");
     } catch (err) {
@@ -398,25 +389,17 @@ function InviteForm({
     <>
       <div className="hr" />
       <h3 className="section-kicker" style={{ margin: 0 }}>
-        {googleSignIn ? "Add someone directly" : "Invite someone"}
+        Invite someone
       </h3>
 
       {/* THE SENTENCE THIS FORM CANNOT DO WITHOUT.
           Under Cloudflare Access, inviting writes database rows and sends
           nothing: an address Access does not admit reaches a login wall rather
-          than Travel HQ. Under Google sign-in, adding sends a welcome email
-          when outbound mail is configured. */}
-      {googleSignIn ? (
-        <p className="member-invite-note" role="note">
-          Adds them to the household immediately and emails them a sign-in link. They can sign in
-          with Google using this address whenever they like.
-        </p>
-      ) : (
-        <p className="member-invite-note" role="note">
-          This does not send anything. It creates their record here — you still have to add the
-          address to Cloudflare Access yourself, or they will hit a login wall instead of Travel HQ.
-        </p>
-      )}
+          than Travel HQ. */}
+      <p className="member-invite-note" role="note">
+        This does not send anything. It creates their record here — you still have to add the
+        address to Cloudflare Access yourself, or they will hit a login wall instead of Travel HQ.
+      </p>
 
       <div className="member-invite-form">
         <label className="field">
@@ -474,17 +457,25 @@ function InviteForm({
 }
 
 /**
- * Copy-link invites (#85), Google sign-in only. A link is shown exactly once,
- * when it is made -- the server keeps only its hash -- so a lost link is
- * revoked and re-issued, not re-shown. Redeeming it requires signing in with
- * the Google account for the address it was made for, so a forwarded link is
- * useless to whoever it was forwarded to.
+ * Revocable 14-day invite links (#85) with optional roster pre-seeding. A link
+ * is shown exactly once, when it is made -- the server keeps only its hash --
+ * so a lost link is revoked and re-issued, not re-shown. Redeeming it requires
+ * verifying ownership of the invited address (via Google or a Travel HQ
+ * account), so a forwarded link is useless to anyone else.
  */
-function InviteLinks({ api }: { api: typeof defaultApi }) {
+function InviteLinks({
+  api,
+  onRosterChanged,
+}: {
+  api: typeof defaultApi;
+  onRosterChanged: () => void;
+}) {
   const createdHintId = useId();
   const [invites, setInvites] = useState<HouseholdInvite[] | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InvitableRole>("viewer");
+  const [addToRoster, setAddToRoster] = useState(false);
+  const [displayName, setDisplayName] = useState("");
   const [created, setCreated] = useState<CreatedHouseholdInvite | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -509,12 +500,22 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
     setBusy(true);
     setError(null);
     setCopied(false);
+    const preseedRoster = addToRoster;
+    const trimmedName = displayName.trim();
     try {
-      const invite = await api.household.invites.create({ email: email.trim(), role });
+      const invite = await api.household.invites.create({
+        email: email.trim(),
+        role,
+        ...(preseedRoster ? { addToRoster: true } : {}),
+        ...(preseedRoster && trimmedName ? { displayName: trimmedName } : {}),
+      });
       setCreated(invite);
       setEmail("");
+      setDisplayName("");
+      setAddToRoster(false);
       // A re-invite revokes the previous link for that address server-side.
       setInvites(await api.household.invites.list());
+      if (preseedRoster) onRosterChanged();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -528,6 +529,7 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
       const updated = await api.household.invites.revoke(id);
       setInvites((rows) => (rows ?? []).map((row) => (row.id === id ? updated : row)));
       if (created?.id === id) setCreated(null);
+      onRosterChanged();
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -548,11 +550,11 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
     <>
       <div className="hr" />
       <h3 className="section-kicker" style={{ margin: 0 }}>
-        Invite by email &amp; link
+        Invite someone
       </h3>
       <p className="member-invite-note" role="note">
-        Sends a formatted invite email and generates a one-time link valid for 14 days (only for
-        someone signing in with Google as that address).
+        Sends an invite email and creates a revocable 14-day link. Recipients can sign in with
+        Google or a Travel HQ account (password, passkey, or email code) using this address.
       </p>
       <div className="member-invite-form">
         <label className="field">
@@ -561,29 +563,48 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
             type="email"
             value={email}
             placeholder="traveler@example.com"
-            aria-label="Invite link email"
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
         <label className="field">
           <span>Role</span>
-          <select
-            value={role}
-            aria-label="Invite link role"
-            onChange={(event) => setRole(event.target.value as InvitableRole)}
-          >
-            <option value="viewer">Viewer</option>
-            <option value="admin">Admin</option>
+          <select value={role} onChange={(event) => setRole(event.target.value as InvitableRole)}>
+            <option value="viewer">Viewer — sees the household, changes nothing</option>
+            <option value="admin">Admin — edits everyone's records</option>
           </select>
         </label>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy || email.trim() === ""}
-          onClick={() => void create()}
-        >
-          <LinkSimple size={14} /> Send invite
-        </button>
+        <label className="member-invite-check">
+          <input
+            type="checkbox"
+            checked={addToRoster}
+            onChange={(event) => setAddToRoster(event.target.checked)}
+          />
+          <span>
+            Add to household roster now so you can assign them to trips before they sign in
+          </span>
+        </label>
+        {addToRoster && (
+          <label className="field member-invite-name">
+            <span>Name (optional)</span>
+            <input
+              type="text"
+              value={displayName}
+              maxLength={200}
+              placeholder="From the email if left blank"
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          </label>
+        )}
+        <div className="member-invite-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || email.trim() === ""}
+            onClick={() => void create()}
+          >
+            <LinkSimple size={14} /> Send invite
+          </button>
+        </div>
       </div>
 
       {created && (
@@ -620,26 +641,30 @@ function InviteLinks({ api }: { api: typeof defaultApi }) {
       )}
 
       {pending.length > 0 && (
-        <ul className="member-list" aria-label="Pending invite links">
-          {pending.map((invite) => (
-            <li key={invite.id} className="member-row">
-              <span className="member-identity">
-                <span className="member-name">{invite.email}</span>
-                <span className="member-email">
-                  {ROLE_LABEL[invite.role] ?? invite.role} · expires {invite.expiresAt.slice(0, 10)}
+        <div className="member-pending-invites">
+          <h4 className="member-pending-heading">Pending invite links</h4>
+          <ul className="member-list" aria-label="Pending invite links">
+            {pending.map((invite) => (
+              <li key={invite.id} className="member-row">
+                <span className="member-identity">
+                  <span className="member-name">{invite.email}</span>
+                  <span className="member-email">
+                    {ROLE_LABEL[invite.role] ?? invite.role} · expires{" "}
+                    {invite.expiresAt.slice(0, 10)}
+                  </span>
                 </span>
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                aria-label={`Revoke invite for ${invite.email}`}
-                onClick={() => void revoke(invite.id)}
-              >
-                Revoke
-              </button>
-            </li>
-          ))}
-        </ul>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  aria-label={`Revoke invite for ${invite.email}`}
+                  onClick={() => void revoke(invite.id)}
+                >
+                  Revoke
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </>
   );
