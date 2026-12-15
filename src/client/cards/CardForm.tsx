@@ -123,7 +123,7 @@ export function CardForm({
           </p>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <FormField id="cf-name" label="Card name" required error={fieldErrors.name}>
             {(props) => (
               <input
@@ -153,7 +153,7 @@ export function CardForm({
           </FormField>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <FormField id="cf-program" label="Points program">
             {(props) => (
               <input
@@ -186,7 +186,7 @@ export function CardForm({
 
         <fieldset className="card" style={{ display: "grid", gap: 12, padding: 12 }}>
           <legend style={{ padding: "0 6px", fontWeight: 650 }}>Travel protections</legend>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="form-grid">
             <FormField id="cf-cdw" label="Rental car CDW">
               {(props) => (
                 <select
