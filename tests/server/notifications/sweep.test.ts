@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import * as reminders from "../../../src/server/notifications/reminders.js";
 import { env } from "cloudflare:test";
 import { buildDigest, runNotificationSweep } from "../../../src/server/notifications/sweep.js";
 import type { SweepStats } from "../../../src/server/notifications/sweep.js";
@@ -417,6 +418,35 @@ describe("runNotificationSweep — reminders", () => {
       ["u-ava", "retryable"],
       ["u-bo", "sent"],
     ]);
+  });
+
+  it("closes the claim as failed when building or sending a reminder throws, instead of leaving it open", async () => {
+    // Every formatter on this path degrades rather than throws, so this is
+    // the backstop for an unexpected bug: the claim is already taken, so the
+    // ledger must still say what happened rather than sit open forever.
+    const spy = vi.spyOn(reminders, "reminderPayload").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    try {
+      const { fetchImpl, posted } = stubPush();
+      const stats = await sweep({ now: TICK, fetchImpl });
+
+      expect(posted).toEqual([]);
+      expect(stats.remindersSent).toBe(0);
+      expect(stats.remindersFailed).toBe(1);
+      expect(stats.errors).toBe(1);
+      const { results } = await logRows();
+      expect(results).toEqual([
+        expect.objectContaining({
+          user_id: "u-ava",
+          kind: "reminder",
+          sent_at: null,
+          outcome: "error",
+        }),
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("closes the claim with a reason when an account has no device registered at all", async () => {

@@ -538,7 +538,11 @@ export async function runNotificationSweep(
           stats.remindersFailed += 1;
         }
       } catch (err) {
-        // Property 3. One booking's failure is one booking's failure.
+        // Property 3. One booking's failure is one booking's failure. The
+        // claim was already taken (at-most-once), so close it as failed rather
+        // than leaving an open claim with no outcome that nothing will revisit.
+        claimClosures.push({ claim: key, status: "failed", outcome: "error" });
+        stats.remindersFailed += 1;
         stats.errors += 1;
         logger.error("notification_reminder_error", {
           userId: due.userId,
@@ -566,6 +570,9 @@ export async function runNotificationSweep(
           stats.digestsFailed += 1;
         }
       } catch (err) {
+        // Same as reminders: close the already-taken claim with a reason.
+        claimClosures.push({ claim: key, status: "failed", outcome: "error" });
+        stats.digestsFailed += 1;
         stats.errors += 1;
         logger.error("notification_digest_error", {
           userId: due.userId,
