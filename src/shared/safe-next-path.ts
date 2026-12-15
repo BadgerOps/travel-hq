@@ -39,7 +39,14 @@ export function safeNextPath(next: string | null | undefined, baseOrigin?: strin
   const origin = resolveBaseOrigin(baseOrigin);
   try {
     const resolved = new URL(next, origin);
-    if (resolved.origin !== origin) return "/";
+    if (
+      resolved.origin !== origin ||
+      resolved.pathname.startsWith("//") ||
+      resolved.pathname.startsWith("/auth/") ||
+      resolved.pathname.startsWith("/invite/")
+    ) {
+      return "/";
+    }
   } catch {
     return "/";
   }
