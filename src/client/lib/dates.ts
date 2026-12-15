@@ -1,3 +1,5 @@
+import { zonedLocalToUtc } from "../../shared/zoned-time.js";
+
 const MS_PER_DAY = 86_400_000;
 
 /**
@@ -261,38 +263,6 @@ export function formatDualZone(
 }
 
 /**
- * The offset, in milliseconds, that `timeZone` was on at `instant`.
- * Computed by formatting the instant in that zone and reading the result back
- * as if it were UTC; the difference is the offset. This is the portable way —
- * there is no API that hands you a zone's offset for a date directly.
- */
-function offsetAt(instant: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(new Date(instant));
-
-  const read = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? "0");
-
-  const asUtc = Date.UTC(
-    read("year"),
-    read("month") - 1,
-    read("day"),
-    // Some engines render midnight as hour 24 under hour12:false.
-    read("hour") % 24,
-    read("minute"),
-    read("second"),
-  );
-  return asUtc - instant;
-}
-
-/**
  * Convert a wall-clock local time (`"2026-10-09T09:40"`, as produced by
  * `<input type="datetime-local">`) in a named IANA zone into a UTC ISO
  * instant.
@@ -308,25 +278,7 @@ function offsetAt(instant: number, timeZone: string): number {
  * of that trip's day view, with no API route to repair it.
  */
 export function zonedToUtc(localDateTime: string, timeZone: string): string {
-  // Reject the zone first, so a bad zone is never blamed on the date.
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-  } catch {
-    throw new RangeError(`${timeZone} is not a recognised IANA timezone`);
-  }
-
-  // Read the wall clock as though it were UTC; the true instant differs from
-  // this by exactly the zone's offset.
-  const naive = Date.parse(`${localDateTime}:00.000Z`);
-  if (Number.isNaN(naive)) {
-    throw new RangeError(`${localDateTime} is not a parseable local date-time`);
-  }
-
-  // Two passes: the first guess can land on the wrong side of a DST
-  // transition, and re-deriving the offset at the guessed instant settles it.
-  let instant = naive - offsetAt(naive, timeZone);
-  instant = naive - offsetAt(instant, timeZone);
-  return new Date(instant).toISOString();
+  return zonedLocalToUtc(localDateTime, timeZone, { strict: false });
 }
 
 /**
