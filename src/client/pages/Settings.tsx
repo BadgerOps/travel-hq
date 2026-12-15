@@ -140,12 +140,33 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       setUsageError("AI usage is unavailable");
     }
   }, [api]);
+  const copyAddressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyAddressMountedRef = useRef(true);
+
+  useEffect(() => {
+    copyAddressMountedRef.current = true;
+    return () => {
+      copyAddressMountedRef.current = false;
+      if (copyAddressTimerRef.current !== null) {
+        clearTimeout(copyAddressTimerRef.current);
+        copyAddressTimerRef.current = null;
+      }
+    };
+  }, []);
+
   async function copyAddress() {
     if (!forwardAddress) return;
     try {
       await navigator.clipboard.writeText(forwardAddress);
+      if (!copyAddressMountedRef.current) return;
       setCopiedAddress(true);
-      setTimeout(() => setCopiedAddress(false), 2000);
+      if (copyAddressTimerRef.current !== null) {
+        clearTimeout(copyAddressTimerRef.current);
+      }
+      copyAddressTimerRef.current = setTimeout(() => {
+        copyAddressTimerRef.current = null;
+        setCopiedAddress(false);
+      }, 2000);
     } catch {
       /* Clipboard unavailable — input stays selectable */
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Import } from "../../../src/client/pages/Import.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
@@ -177,5 +177,54 @@ describe("Import page", () => {
       "aria-selected",
       "true",
     );
+  });
+
+  it("clears the copy-confirmation timer on repeated clicks and unmount", async () => {
+    const copy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: copy },
+    });
+    const api = {
+      settings: {
+        get: vi.fn(async () => ({ forwardAddress: "trip@ingest.example.com" })),
+      },
+      inboundEmails: { list: vi.fn(async () => []) },
+      imports: {
+        file: vi.fn(),
+        pending: vi.fn(async () => []),
+        accept: vi.fn(),
+        createTrip: vi.fn(),
+        dismiss: vi.fn(),
+      },
+      trips: { list: vi.fn(async () => []) },
+    };
+
+    const { unmount } = asRole("owner", <Import api={api as never} />);
+    const btn = await screen.findByRole("button", {
+      name: /Forward to trip@ingest\.example\.com/i,
+    });
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(btn);
+        await Promise.resolve();
+      });
+      expect(copy).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(1);
+
+      await act(async () => {
+        fireEvent.click(btn);
+        await Promise.resolve();
+      });
+      expect(copy).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
