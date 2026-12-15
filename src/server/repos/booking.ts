@@ -13,6 +13,7 @@ import { householdCipher } from "./household-key.js";
 import type { HouseholdCipher } from "../crypto/envelope.js";
 import { newId } from "../ids.js";
 import { BOOKING_KINDS, parseDetails } from "../schemas/booking-kinds.js";
+import { isValidLatitude, isValidLongitude, resolveBookingAddress } from "../../shared/location.js";
 import {
   assertBookingTiming,
   assertCancelByPaired,
@@ -121,6 +122,9 @@ export type Booking = {
   kind: string;
   title: string;
   location: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  geocodedAt?: string | null;
   startsAt: string | null;
   startsAtTz: string | null;
   endsAt: string | null;
@@ -212,6 +216,8 @@ export type CreateBookingInput = {
   kind: string;
   title: string;
   location?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   startsAt?: string;
   startsAtTz?: string;
   endsAt?: string;
@@ -258,6 +264,8 @@ export type UpdateBookingInput = {
   kind?: string;
   title?: string;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   startsAt?: string | null;
   startsAtTz?: string | null;
   endsAt?: string | null;
@@ -294,6 +302,8 @@ const UPDATE_COLUMNS = {
   kind: "kind",
   title: "title",
   location: "location",
+  latitude: "latitude",
+  longitude: "longitude",
   startsAt: "starts_at",
   startsAtTz: "starts_at_tz",
   endsAt: "ends_at",
@@ -324,6 +334,9 @@ export type BookingRow = {
   kind: string;
   title: string;
   location: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  geocoded_at?: string | null;
   starts_at: string | null;
   starts_at_tz: string | null;
   ends_at: string | null;
@@ -375,6 +388,9 @@ export function toBooking(
     kind: row.kind,
     title: row.title,
     location: row.location,
+    latitude: typeof row.latitude === "number" ? row.latitude : null,
+    longitude: typeof row.longitude === "number" ? row.longitude : null,
+    geocodedAt: row.geocoded_at ?? null,
     startsAt: row.starts_at,
     startsAtTz: row.starts_at_tz,
     endsAt: row.ends_at,
@@ -690,6 +706,7 @@ export class BookingRepo extends BookingAwareRepo {
     assertCancelByPaired(input);
     assertRefundability(input.refundability);
     assertCancellationTerms(input.cancellationTerms);
+    assertCoordinatePair(input.latitude, input.longitude);
     const sharing = normalizeSharing(input);
     if (sharing.visibility === "shared") this.requireSharingAuthority();
 
@@ -742,6 +759,10 @@ export class BookingRepo extends BookingAwareRepo {
         kind: input.kind,
         title: input.title,
         location: input.location ?? null,
+        latitude: input.latitude ?? null,
+        longitude: input.longitude ?? null,
+        geocoded_at:
+          input.latitude !== undefined && input.latitude !== null ? new Date().toISOString() : null,
         starts_at: input.startsAt ?? null,
         starts_at_tz: input.startsAtTz ?? null,
         ends_at: input.endsAt ?? null,
@@ -832,6 +853,10 @@ export class BookingRepo extends BookingAwareRepo {
     });
     assertRefundability(patch.refundability);
     assertCancellationTerms(patch.cancellationTerms);
+    assertCoordinatePair(
+      patch.latitude === undefined ? existing.latitude : patch.latitude,
+      patch.longitude === undefined ? existing.longitude : patch.longitude,
+    );
     await this.requireOwnCard(patch.paidWithCardId);
 
     let details: unknown;
@@ -900,6 +925,30 @@ export class BookingRepo extends BookingAwareRepo {
     if (confirmation !== undefined) {
       sets.push(`confirmation_number = ?${next++}`);
       params.push(confirmation);
+    }
+
+    const explicitCoords = patch.latitude !== undefined || patch.longitude !== undefined;
+    if (explicitCoords) {
+      const hasCoords =
+        (patch.latitude === undefined ? existing.latitude : patch.latitude) !== null;
+      sets.push(`geocoded_at = ?${next++}`);
+      params.push(hasCoords ? new Date().toISOString() : null);
+    } else if (patch.location !== undefined || details !== undefined) {
+      const prevAddr = resolveBookingAddress(existing);
+      const nextAddr = resolveBookingAddress({
+        kind,
+        title: patch.title ?? existing.title,
+        location: patch.location === undefined ? existing.location : patch.location,
+        details: details === undefined ? existing.details : details,
+      });
+      if (prevAddr !== nextAddr) {
+        sets.push(`latitude = ?${next++}`);
+        params.push(null);
+        sets.push(`longitude = ?${next++}`);
+        params.push(null);
+        sets.push(`geocoded_at = ?${next++}`);
+        params.push(null);
+      }
     }
 
     if (sets.length > 0) {
@@ -1279,6 +1328,69 @@ export class BookingRepo extends BookingAwareRepo {
   }
 
   /**
+   * Stores resolved geocoded coordinates for a booking owned by the caller's
+   * household. Used by background geocoding after create/update and by the
+   * on-demand retry endpoint (`POST /api/bookings/:bookingId/geocode`).
+   *
+   * Callers may pass `onlyIfUnmapped` (so a background geocode never overwrites
+   * a manually placed pin or a newer geocode) and `expectedSnapshot` (so a
+   * stale geocode whose address was edited mid-flight cannot write wrong
+   * coordinates).
+   */
+  async setCoordinates(
+    bookingId: string,
+    latitude: number | null,
+    longitude: number | null,
+    options?: {
+      onlyIfUnmapped?: boolean;
+      expectedSnapshot?: {
+        kind: string;
+        title: string;
+        location: string | null;
+        detailsJson: string;
+      };
+    },
+  ): Promise<Booking | undefined> {
+    this.requireWrite();
+    assertCoordinatePair(latitude, longitude);
+    const row = await this.ownedRow(bookingId);
+    const geocodedAt = latitude !== null && longitude !== null ? new Date().toISOString() : null;
+
+    const conditions: string[] = ["{scope}", "id = ?5", "owner_household_id = ?6"];
+    const params: unknown[] = [latitude, longitude, geocodedAt, bookingId, this.callerHouseholdId];
+    let next = 7;
+
+    if (options?.onlyIfUnmapped) {
+      conditions.push("latitude IS NULL", "longitude IS NULL");
+    }
+    if (options?.expectedSnapshot) {
+      conditions.push(
+        `kind = ?${next++}`,
+        `title = ?${next++}`,
+        `location IS ?${next++}`,
+        `details = ?${next++}`,
+      );
+      params.push(
+        options.expectedSnapshot.kind,
+        options.expectedSnapshot.title,
+        options.expectedSnapshot.location,
+        options.expectedSnapshot.detailsJson,
+      );
+    }
+
+    const fence = this.writerFence(row.trip_id, next);
+    const changed = await this.runChanges(
+      `UPDATE booking
+          SET latitude = ?2, longitude = ?3, geocoded_at = ?4
+        WHERE ${conditions.join(" AND ")}${fence.sql}`,
+      ...params,
+      ...fence.params,
+    );
+    if (changed === 0) return undefined;
+    return await this.findById(bookingId);
+  }
+
+  /**
    * I3: viewers may see a masked confirmation number but must not be able to
    * unmask it. I5/#19: an unknown booking, or one under a different trip than
    * `tripId`, is a 404.
@@ -1327,4 +1439,21 @@ function blankToNull(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const trimmed = value.trim();
   return trimmed === "" ? null : trimmed;
+}
+
+function assertCoordinatePair(
+  latitude: number | null | undefined,
+  longitude: number | null | undefined,
+): void {
+  const hasLat = latitude !== undefined && latitude !== null;
+  const hasLng = longitude !== undefined && longitude !== null;
+  if (hasLat !== hasLng) {
+    throw new ValidationError("latitude and longitude must be provided together");
+  }
+  if (hasLat && !isValidLatitude(latitude)) {
+    throw new ValidationError("latitude must be a finite number between -90 and 90");
+  }
+  if (hasLng && !isValidLongitude(longitude)) {
+    throw new ValidationError("longitude must be a finite number between -180 and 180");
+  }
 }

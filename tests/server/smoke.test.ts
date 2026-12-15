@@ -53,6 +53,7 @@ describe("worker smoke", () => {
       theme: null,
       instanceAdmin: false,
       authMode: "dev",
+      geocodingEnabled: false,
     });
   });
 });

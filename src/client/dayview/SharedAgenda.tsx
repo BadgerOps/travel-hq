@@ -11,6 +11,8 @@ import {
 import type { Booking, Person } from "../api/types.js";
 import { formatTimeInZone } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
+import { DirectionsLink } from "../components/DirectionsLink.js";
+import { bookingMapTarget } from "../lib/maps.js";
 
 /**
  * Day view shape 1c — one shared timeline for the whole family, with a person
@@ -105,6 +107,9 @@ export function SharedAgenda({
           </>
         );
 
+        const mapTarget = bookingMapTarget(b);
+        const extra = renderExtra?.(b);
+
         return (
           <Fragment key={b.id}>
             {/* An undated booking keeps an empty gutter cell — the grid
@@ -135,7 +140,12 @@ export function SharedAgenda({
               ) : (
                 <div className={rowClass}>{content}</div>
               )}
-              {renderExtra?.(b)}
+              {mapTarget && (
+                <div className="timeline-lane-actions">
+                  <DirectionsLink target={mapTarget} compact />
+                </div>
+              )}
+              {extra}
             </div>
           </Fragment>
         );

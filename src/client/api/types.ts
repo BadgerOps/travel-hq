@@ -45,6 +45,7 @@ export type Identity = ServerIdentity & {
   theme?: ThemeId | null;
   instanceAdmin?: boolean;
   authMode?: AuthMode;
+  geocodingEnabled?: boolean;
 };
 export type { ChecklistItem, UpdateChecklistInput } from "../../server/repos/checklist.js";
 export type { TripRollup } from "../../server/repos/rollup.js";

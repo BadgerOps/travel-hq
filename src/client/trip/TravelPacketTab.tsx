@@ -9,7 +9,10 @@ import {
 } from "../lib/dates.js";
 import { formatDeadline } from "../lib/cancellation.js";
 import { RefundabilityBadge } from "../components/RefundabilityBadge.js";
+import { DirectionsLink } from "../components/DirectionsLink.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
+import { resolveBookingAddress } from "../../shared/location.js";
+import { bookingMapTarget } from "../lib/maps.js";
 import "./packet.css";
 
 /**
@@ -113,7 +116,16 @@ export function TravelPacketTab({
                         {b.title}{" "}
                         <span className="packet-kind">({KIND_LABELS[b.kind] ?? b.kind})</span>
                       </div>
-                      {address && <div className="packet-address">{address}</div>}
+                      {address && (
+                        <div className="packet-address">
+                          <span>{address}</span>
+                          <DirectionsLink
+                            target={bookingMapTarget(b)}
+                            compact
+                            className="no-print"
+                          />
+                        </div>
+                      )}
                       {logisticsLine(b) && <div className="packet-detail">{logisticsLine(b)}</div>}
                       <div className="packet-detail">
                         {b.confirmationNumberMasked && (
@@ -311,11 +323,7 @@ function text(value: unknown): string | null {
  * location — and the property name alongside an address that lacks it.
  */
 export function addressOf(b: Booking): string | null {
-  const d = asRecord(b.details);
-  const address = text(d.address) ?? text(d.pickupLocation) ?? text(b.location);
-  const name = text(d.propertyName) ?? text(d.venue);
-  if (address && name && !address.includes(name) && name !== b.title) return `${name}, ${address}`;
-  return address ?? (name && name !== b.title ? name : null);
+  return resolveBookingAddress(b);
 }
 
 function logisticsLine(b: Booking): string | null {

@@ -119,6 +119,15 @@ export function useCanWrite(): boolean {
   return identity?.role !== "viewer";
 }
 
+/**
+ * Whether server-side geocoding is configured for this deployment. Fails
+ * closed (hidden while loading or when unset) because geocoding is opt-in and
+ * showing a Retry button when disabled would only return 503.
+ */
+export function useGeocodingEnabled(): boolean {
+  return useIdentity()?.geocodingEnabled === true;
+}
+
 export function TripRoleBoundary({
   role,
   children,

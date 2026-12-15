@@ -19,6 +19,18 @@ one this file records.
 
 ## Unreleased
 
+- **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**
+  Added migration `0033_booking_coordinates.sql` (`latitude`, `longitude`,
+  `geocoded_at` on `booking`), opt-in non-blocking Nominatim-compatible
+  geocoding (`GEOCODING_API_URL`) on booking create, location edit, email
+  import accept, and decision promotion, throttled
+  `POST /api/bookings/:bookingId/geocode` retry support, a lazy-loaded Leaflet
+  `Map` tab in `TripDetail` (with config-only `VITE_MAP_TILE_URL` tiles,
+  day/traveler filters, confirmed vs. planned numbered pins, manual coordinate
+  editing, and offline/unconfigured fallbacks), plus one-tap Google/Apple Maps
+  directions across `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`,
+  `TravelPacketTab` (hidden in print), and `DecisionBoard`, and multi-stop
+  "Open day route in Maps" links in `DayView` and `Map`.
 - **Responsive form grids on narrow mobile screens.** Added a shared `.form-grid`
   responsive CSS utility in `src/client/styles.css` and migrated inline
   two-column grids across trip, import, checklist, profile, card, and perk forms

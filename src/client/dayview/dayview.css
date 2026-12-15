@@ -22,8 +22,19 @@
 .dayview-header h3 {
   margin: 0;
 }
-.date-pager {
+.dayview-header-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+.dayview-route-btn {
+  text-decoration: none;
+}
+.date-pager {
   display: flex;
   align-items: center;
   flex-wrap: wrap;

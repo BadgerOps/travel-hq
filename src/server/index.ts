@@ -38,6 +38,7 @@ import type { Logger } from "./logging.js";
 import { createAnthropicClient } from "./ingest/providers.js";
 import type { AnthropicClientFactory } from "./ingest/providers.js";
 import { WorkersAiModelCatalog } from "./ingest/model-catalog.js";
+import { isGeocodingEnabled } from "./geocoding.js";
 import type { TripScope } from "./trip-authorization.js";
 import {
   authorizeBooking,
@@ -104,6 +105,14 @@ export type AppBindings = {
   STRIPE_PRICE_ID_PRO_ANNUAL?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /**
+   * Opt-in Nominatim-compatible geocoding endpoint & User-Agent header.
+   * Geocoding is disabled unless `GEOCODING_API_URL` is configured.
+   */
+  GEOCODING_API_URL?: string;
+  GEOCODING_USER_AGENT?: string;
+  /** "true" acts as an emergency kill switch even when GEOCODING_API_URL is set. */
+  GEOCODING_DISABLED?: string;
 };
 
 export type AppEnv = {
@@ -125,6 +134,8 @@ export type AppEnv = {
     googleDeps: GoogleDeps;
     /** Undefined in production: the breach check uses global fetch. */
     breachFetch?: typeof globalThis.fetch;
+    /** Undefined in production: booking geocoding uses global fetch. */
+    geocodeFetch?: typeof globalThis.fetch;
     anthropicClientFactory: AnthropicClientFactory;
     modelCatalog: WorkersAiModelCatalog;
     stripe?: StripeClient;
@@ -153,6 +164,8 @@ export type AppOverrides = {
   google?: GoogleDeps;
   /** Fake for the password breach-list lookup (local-auth/password.ts). */
   breachFetch?: typeof globalThis.fetch;
+  /** Fake for external geocoding lookups (geocoding.ts). */
+  geocodeFetch?: typeof globalThis.fetch;
   ring?: Keyring;
   anthropicClientFactory?: AnthropicClientFactory;
   modelCatalog?: WorkersAiModelCatalog;
@@ -414,6 +427,7 @@ export function createApp(overrides: AppOverrides = {}) {
     c.set("anthropicClientFactory", overrides.anthropicClientFactory ?? createAnthropicClient);
     c.set("modelCatalog", overrides.modelCatalog ?? defaultModelCatalog);
     if (overrides.breachFetch) c.set("breachFetch", overrides.breachFetch);
+    if (overrides.geocodeFetch) c.set("geocodeFetch", overrides.geocodeFetch);
     if (overrides.stripe) c.set("stripe", overrides.stripe);
     const req = c.req.raw;
     const accountScoped = isAccountPath(new URL(req.url).pathname);
@@ -478,6 +492,7 @@ export function createApp(overrides: AppOverrides = {}) {
       theme: c.get("identity").theme ?? null,
       instanceAdmin: isInstanceAdmin(c.env, c.get("identity").email),
       authMode: c.get("authMode"),
+      geocodingEnabled: isGeocodingEnabled(c),
     }),
   );
 
