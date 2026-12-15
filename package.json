@@ -26,11 +26,11 @@
     "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.19.0",
+    "@anthropic-ai/sdk": "^1.20.0",
     "@phosphor-icons/react": "^2.1.10",
     "@tesseract.js-data/eng": "^1.0.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "hono": "^5.0.0",
+    "hono": "^5.0.1",
     "jose": "^6.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -45,21 +45,21 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@cloudflare/vitest-plugin": "^1.11.1",
-    "@cloudflare/workers-types": "^5.20261203.1",
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@fontsource/inter": "^5.3.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.14",
-    "@types/node": "^26.6.11",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "husky": "^9.1.7",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.2.0",
     "lint-staged": "^17.7.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.172.1"
+    "wrangler": "^4.173.1"
   },
   "lint-staged": {
     "*.{ts,tsx,mts,cts}": [
