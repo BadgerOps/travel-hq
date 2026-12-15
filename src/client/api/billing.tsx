@@ -1,5 +1,7 @@
 import {
+  Suspense,
   createContext,
+  lazy,
   useCallback,
   useContext,
   useEffect,
@@ -11,8 +13,12 @@ import {
 import { ArrowsClockwise, CheckCircle, X } from "@phosphor-icons/react";
 import { api as defaultApi } from "./client.js";
 import { useIdentity } from "./identity.js";
-import { UpgradeModal } from "../components/UpgradeModal.js";
+import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary.js";
 import type { BillingSummary, ProFeature } from "../../shared/billing.js";
+
+const UpgradeModal = lazy(() =>
+  import("../components/UpgradeModal.js").then((m) => ({ default: m.UpgradeModal })),
+);
 
 export type CheckoutReturnStatus = "idle" | "polling" | "activated" | "timeout" | "canceled";
 
@@ -297,13 +303,23 @@ export function BillingProvider({
       )}
       {children}
       {modalOpen && (
-        <UpgradeModal
-          feature={modalFeature}
-          summary={summary}
-          api={api}
-          navigate={navigate}
-          onClose={closeUpgradeModal}
-        />
+        <ChunkErrorBoundary resetKey={modalFeature ?? "upgrade"}>
+          <Suspense
+            fallback={
+              <p className="text-muted" role="status">
+                Loading…
+              </p>
+            }
+          >
+            <UpgradeModal
+              feature={modalFeature}
+              summary={summary}
+              api={api}
+              navigate={navigate}
+              onClose={closeUpgradeModal}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
     </BillingContext.Provider>
   );
