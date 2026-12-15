@@ -161,7 +161,11 @@ const createInviteSchema = z
     addToRoster: z.boolean().optional(),
     displayName: z.string().trim().min(1).max(200).optional(),
   })
-  .strict();
+  .strict()
+  .refine((data) => data.displayName === undefined || data.addToRoster === true, {
+    message: "displayName requires addToRoster to be true",
+    path: ["displayName"],
+  });
 
 household.post("/invites", async (c) => {
   const parsed = createInviteSchema.safeParse(await readJsonBody(c.req.raw));

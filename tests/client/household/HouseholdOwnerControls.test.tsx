@@ -185,7 +185,7 @@ describe("HouseholdMembers owner controls", () => {
     await waitFor(() => expect(api.household.members).toHaveBeenCalledTimes(2));
   });
 
-  it("an owner can revoke a pending invite link", async () => {
+  it("an owner can revoke a pending invite link and refreshes the roster", async () => {
     const api = membersApi();
     api.household.invites.list.mockResolvedValue([
       {
@@ -202,6 +202,7 @@ describe("HouseholdMembers owner controls", () => {
       within(list).getByRole("button", { name: "Revoke invite for late@example.com" }),
     );
     expect(api.household.invites.revoke).toHaveBeenCalledWith("inv-9");
+    await waitFor(() => expect(api.household.members).toHaveBeenCalledTimes(2));
   });
 });
 

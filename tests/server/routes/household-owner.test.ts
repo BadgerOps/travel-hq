@@ -189,6 +189,33 @@ describe("owner-only household administration (role matrix)", () => {
     ).toEqual({ n: 0 });
   });
 
+  it("invites reject displayName when addToRoster is not true", async () => {
+    for (const payload of [
+      { email: "no-roster@example.com", role: "viewer", displayName: "Jamie" },
+      { email: "no-roster@example.com", role: "viewer", addToRoster: false, displayName: "Jamie" },
+    ]) {
+      const res = await call(owner, "/api/household/invites", "POST", payload);
+      expect(res.status).toBe(400);
+    }
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM invite").first()).toEqual({ n: 0 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM person").first()).toEqual({ n: 0 });
+  });
+
+  it("admin and viewer sending addToRoster: true get 403 and nothing is written", async () => {
+    for (const who of forbiddenFor) {
+      const res = await call(who, "/api/household/invites", "POST", {
+        email: "blocked@example.com",
+        role: "viewer",
+        addToRoster: true,
+        displayName: "Blocked",
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM invite").first()).toEqual({ n: 0 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM person").first()).toEqual({ n: 0 });
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM audit_log").first()).toEqual({ n: 0 });
+  });
+
   it("invites cannot grant owner, and cannot target someone already a member", async () => {
     expect(
       (

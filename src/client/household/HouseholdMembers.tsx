@@ -529,6 +529,7 @@ function InviteLinks({
       const updated = await api.household.invites.revoke(id);
       setInvites((rows) => (rows ?? []).map((row) => (row.id === id ? updated : row)));
       if (created?.id === id) setCreated(null);
+      onRosterChanged();
     } catch (err) {
       setError(errorMessage(err));
     }
