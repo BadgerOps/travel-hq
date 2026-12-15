@@ -19,7 +19,6 @@ import {
   exchangeCode,
   newOidcState,
   readState,
-  safeNextPath,
   signState,
   stateMatches,
   stateSigningKey,
@@ -27,7 +26,9 @@ import {
 } from "../oidc/google.js";
 import { signInWithGoogle } from "../oidc/sign-in.js";
 import { sha256Hex } from "../oidc/tokens.js";
-import type { SignInRefusal } from "../oidc/sign-in.js";
+import type { OidcState } from "../oidc/google.js";
+import type { AuthErrorCode } from "../../shared/auth-errors.js";
+import { safeNextPath } from "../../shared/safe-next-path.js";
 
 /**
  * App-native Google sign-in (#85). Mounted at the app root (not under /api)
@@ -42,75 +43,67 @@ import type { SignInRefusal } from "../oidc/sign-in.js";
  */
 export const authRoutes = new Hono<AppEnv>();
 
-const INTERACTIVE_DEMO_URL = "https://thetravelhq.app/demo.html";
-const CONTACT_EMAIL = "hello@thetravelhq.app";
-
-const REFUSALS: Record<
-  SignInRefusal,
-  {
-    title: string;
-    body: string;
-    extraLinks?: ReadonlyArray<{ href: string; label: string }>;
-    contactGuidance?: string;
-  }
-> = {
-  invite_only: {
-    title: "Invite only",
-    body: "Travel HQ is currently in invite-only early access. Ask a household owner to send you an invite link, then open it and sign in with the same Google account it was sent to.",
-    extraLinks: [{ href: INTERACTIVE_DEMO_URL, label: "Try the interactive demo" }],
-    contactGuidance: "Looking for early access or have questions? Email",
-  },
-  invite_invalid: {
-    title: "Invite link no longer valid",
-    body: "This invite link has expired, been revoked, or already been used. Ask whoever sent it for a new one.",
-  },
-  email_mismatch: {
-    title: "Wrong Google account",
-    body: "This invite was sent to a different email address. Sign in with the Google account the invite was addressed to.",
-  },
-  email_not_authoritative: {
-    title: "Can't confirm this email address",
-    body: "Google can't confirm that this Google account still owns its email address, so it can't be used to accept an invite or link an existing account. Use a Gmail address or a Google Workspace account for the invited address.",
-  },
-  subject_mismatch: {
-    title: "Account already linked",
-    body: "This email address is already linked to a different Google account. Sign in with that account, or ask the operator for help.",
-  },
-};
-
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
-/** A tiny self-contained page. Only fixed strings from this file are interpolated. */
-function page(
-  c: Context<AppEnv>,
-  status: 400 | 401 | 403 | 404,
-  title: string,
-  body: string,
-  opts?: {
-    extraLinks?: ReadonlyArray<{ href: string; label: string }>;
-    contactGuidance?: string;
-  },
-): Response {
+/** Minimal 400 response when a caller puts a raw ?invite= token on GET /auth/google/start. */
+function invalidStartPage(c: Context<AppEnv>, title: string, body: string): Response {
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
-  const linksHtml = [
-    `<a href="/auth/google/start">Try a different account</a>`,
-    ...(opts?.extraLinks ?? []).map(
-      (link) => `<a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a>`,
-    ),
-  ].join(" &middot; ");
-  const contactHtml = opts?.contactGuidance
-    ? `<p>${escapeHtml(opts.contactGuidance)} <a href="mailto:${escapeHtml(CONTACT_EMAIL)}">${escapeHtml(CONTACT_EMAIL)}</a>.</p>`
-    : "";
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>${escapeHtml(title)} · Travel HQ</title>` +
       `<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5}a{color:inherit}</style>` +
       `</head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p>` +
-      `<p>${linksHtml}</p>${contactHtml}</body></html>`,
-    status,
+      `<p><a href="/">Back to Travel HQ</a></p></body></html>`,
+    400,
   );
+}
+
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Percent-encodes non-ASCII characters as UTF-8 so HTTP `Location` headers
+ * only contain ASCII ByteString values without double-encoding existing `%XX`
+ * sequences or throwing on lone surrogates.
+ */
+function encodeRedirectLocation(path: string): string {
+  return path.replace(/[^\u0020-\u007e]+/g, (segment) =>
+    Array.from(
+      utf8Encoder.encode(segment),
+      (byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`,
+    ).join(""),
+  );
+}
+
+function appendAuthErrorParam(base: string, code: AuthErrorCode): string {
+  const hashIdx = base.indexOf("#");
+  const withoutHash = hashIdx === -1 ? base : base.slice(0, hashIdx);
+  const hash = hashIdx === -1 ? "" : base.slice(hashIdx);
+  const sep =
+    withoutHash.endsWith("?") || withoutHash.endsWith("&")
+      ? ""
+      : withoutHash.includes("?")
+        ? "&"
+        : "?";
+  const candidate = `${withoutHash}${sep}auth_error=${code}${hash}`;
+  return safeNextPath(candidate) === candidate ? candidate : `/?auth_error=${code}`;
+}
+
+/**
+ * Clears the OIDC state cookie and redirects back to the React SPA with a
+ * coarse `auth_error` query parameter. When the verified state cookie carried
+ * an `inviteHash`, returns to `/invite`; otherwise returns to
+ * `safeNextPath(state?.next)`.
+ */
+function redirectAuthError(
+  c: Context<AppEnv>,
+  code: AuthErrorCode,
+  state?: Pick<OidcState, "inviteHash" | "next">,
+): Response {
+  c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
+  const base = state?.inviteHash ? "/invite" : safeNextPath(state?.next);
+  return c.redirect(encodeRedirectLocation(appendAuthErrorParam(base, code)), 302);
 }
 
 function requireGoogle(c: Context<AppEnv>): { clientId: string; clientSecret: string } | null {
@@ -153,9 +146,8 @@ authRoutes.get("/auth/google/start", async (c) => {
   const google = requireGoogle(c);
   if (!google) return c.notFound();
   if (c.req.query("invite") !== undefined) {
-    return page(
+    return invalidStartPage(
       c,
-      400,
       "Open the invite link itself",
       "Invite links must be opened exactly as they were sent, so Travel HQ can read the invite without putting it in a web address. Open the link again, or ask for a new one.",
     );
@@ -205,26 +197,16 @@ authRoutes.get("/auth/google/callback", async (c) => {
       await stateSigningKey(google.clientSecret),
     );
   } catch {
-    return page(
-      c,
-      400,
-      "Sign-in expired",
-      "That sign-in attempt expired or did not start here. Start again.",
-    );
+    return redirectAuthError(c, "expired");
   }
   if (c.req.query("error")) {
-    return page(c, 401, "Sign-in cancelled", "Google did not complete the sign-in.");
+    return redirectAuthError(c, "cancelled", state);
   }
   if (!stateMatches(state.state, c.req.query("state"))) {
-    return page(
-      c,
-      400,
-      "Sign-in expired",
-      "That sign-in attempt expired or did not start here. Start again.",
-    );
+    return redirectAuthError(c, "expired", state);
   }
   const code = c.req.query("code");
-  if (!code) return page(c, 400, "Sign-in failed", "Google returned no authorization code.");
+  if (!code) return redirectAuthError(c, "failed", state);
 
   const deps = c.get("googleDeps");
   let identity: Awaited<ReturnType<typeof verifyIdToken>>;
@@ -247,12 +229,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
   } catch (err) {
     if (err instanceof OidcError) {
       c.get("logger").info("oidc_rejected", { errorClass: "OidcError" });
-      return page(
-        c,
-        401,
-        "Sign-in failed",
-        "Google sign-in could not be verified. Make sure your Google account's email is verified, then try again.",
-      );
+      return redirectAuthError(c, "failed", state);
     }
     throw err;
   }
@@ -266,11 +243,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
   });
   if (!result.ok) {
     c.get("logger").info("sign_in_refused", { reason: result.reason });
-    const refusal = REFUSALS[result.reason];
-    return page(c, 403, refusal.title, refusal.body, {
-      ...(refusal.extraLinks ? { extraLinks: refusal.extraLinks } : {}),
-      ...(refusal.contactGuidance ? { contactGuidance: refusal.contactGuidance } : {}),
-    });
+    return redirectAuthError(c, result.reason, state);
   }
 
   const session = await new SessionStore(c.get("db")).create(
@@ -286,7 +259,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
   c.header("Set-Cookie", setCookie(SESSION_COOKIE, session.token, SESSION_TTL_MS / 1000), {
     append: true,
   });
-  return c.redirect(safeNextPath(state.next), 302);
+  return c.redirect(encodeRedirectLocation(safeNextPath(state.next)), 302);
 });
 
 /**

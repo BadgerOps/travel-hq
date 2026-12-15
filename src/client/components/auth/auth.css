@@ -311,6 +311,43 @@
   background: var(--color-danger-bg);
   border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
 }
+.auth-error-banner {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  padding: 11px 14px;
+}
+.auth-error-text {
+  margin: 0;
+}
+.auth-error-links {
+  margin: 6px 0 0;
+}
+.auth-error-banner .auth-link {
+  color: inherit;
+  font-weight: 500;
+}
+.auth-invite-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-divider);
+  text-align: center;
+}
+.auth-invite-status {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: color-mix(in srgb, var(--color-text) 56%, transparent);
+}
+.auth-link-muted {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--color-text) 72%, transparent);
+}
+.auth-link-muted:hover {
+  color: var(--color-text);
+}
 .auth-alert--warn {
   display: flex;
   align-items: flex-start;

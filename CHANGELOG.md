@@ -31,6 +31,17 @@ one this file records.
   directions across `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`,
   `TravelPacketTab` (hidden in print), and `DecisionBoard`, and multi-stop
   "Open day route in Maps" links in `DayView` and `Map`.
+- **Google OIDC error redirects into the sign-in SPA with tab-scoped invite recovery.**
+  `GET /auth/google/callback` now clears `OIDC_STATE_COOKIE` and returns a `302`
+  redirect to `/invite?auth_error=<code>` (when the verified state cookie
+  carries `inviteHash`) or `safeNextPath(state.next)` with `?auth_error=<code>`
+  instead of rendering an unstyled server HTML error page. `InviteLanding`
+  persists the `#<token>` invite in tab-scoped `sessionStorage` (30-minute TTL,
+  never in URLs or `localStorage`), strips `auth_error` on mount, shows a themed
+  `role="alert"` recovery banner on both `InviteLanding` and `SignInScreen`,
+  clears stale tokens on `invite_invalid`, successful sign-in, or dismissal, and
+  lets invited users retry Google with another account or switch to email,
+  one-time code, or passkey without losing invite redemption.
 - **Batched notification sweep D1 queries and parallel multi-device test push fan-out.**
   `runNotificationSweep` now discovers due reminders and digests in parallel, prefetches push
   subscriptions once per sweep with in-memory pruning of 404/410 endpoints, reads digest
