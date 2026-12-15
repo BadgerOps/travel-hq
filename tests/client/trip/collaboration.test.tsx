@@ -1,12 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   BookingSharingControl,
   SharingSlider,
 } from "../../../src/client/components/SharingSlider.js";
 import { TripAccessDialog } from "../../../src/client/trip/TripAccessDialog.js";
+import { LiveAnnouncerProvider } from "../../../src/client/components/LiveAnnouncer.js";
+import { markOffline, resetConnectivityForTests } from "../../../src/client/lib/connectivity.js";
 import {
   PENDING_TRIP_INVITE_KEY,
   PENDING_TRIP_INVITE_TTL_MS,
@@ -257,6 +259,11 @@ function accessApi() {
 }
 
 describe("TripAccessDialog households", () => {
+  afterEach(() => {
+    resetConnectivityForTests(true, null);
+    vi.useRealTimers();
+  });
+
   it("lists collaborating households and pending invites next to individual guests", async () => {
     const api = accessApi();
     render(<TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />);
@@ -278,16 +285,470 @@ describe("TripAccessDialog households", () => {
     );
   });
 
-  it("re-roles, removes households and revokes invites", async () => {
+  it("re-roles, removes households and revokes invites behind two-step inline confirmation", async () => {
     const api = accessApi();
     render(<TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />);
     await screen.findByText("Bravo");
+    const householdsRegion = screen.getByRole("region", { name: "Collaborating households" });
+
+    // Arm Bravo removal, verify no API call yet and consequence copy is shown, then cancel.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    expect(api.trips.removeCollaborator).not.toHaveBeenCalled();
+    expect(
+      within(householdsRegion).getByText(
+        /Resets their shared bookings and decision options to private and re-seals confirmation numbers\./,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Cancel" }));
+    expect(api.trips.removeCollaborator).not.toHaveBeenCalled();
+    expect(
+      within(householdsRegion).queryByText(/re-seals confirmation numbers/i),
+    ).not.toBeInTheDocument();
+
+    // Arm Bravo again, then change role -> armed state clears without calling removeCollaborator.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    expect(within(householdsRegion).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Access for Bravo"), "viewer");
     expect(api.trips.setCollaboratorRole).toHaveBeenCalledWith("t-a", "hh-b", "viewer");
-    await userEvent.click(screen.getByRole("button", { name: "Remove Bravo" }));
+    expect(api.trips.removeCollaborator).not.toHaveBeenCalled();
+    expect(
+      within(householdsRegion).queryByRole("button", { name: "Cancel" }),
+    ).not.toBeInTheDocument();
+
+    // Arm pending invite revocation, verify single-row exclusivity & cancel, then confirm.
+    await userEvent.click(
+      within(householdsRegion).getByRole("button", { name: "Revoke Can view shared invite" }),
+    );
+    expect(api.trips.revokeCollaboratorInvite).not.toHaveBeenCalled();
+    expect(
+      within(householdsRegion).getByText(/This invite link stops working immediately\./),
+    ).toBeInTheDocument();
+    // Arming Bravo disarms the pending invite row.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    expect(
+      within(householdsRegion).queryByText(/This invite link stops working immediately\./),
+    ).not.toBeInTheDocument();
+    expect(within(householdsRegion).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+
+    // Confirm Bravo removal on second click.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    expect(api.trips.removeCollaborator).toHaveBeenCalledTimes(1);
     expect(api.trips.removeCollaborator).toHaveBeenCalledWith("t-a", "hh-b");
-    await userEvent.click(screen.getByRole("button", { name: "Revoke Can view shared invite" }));
+    await waitFor(() =>
+      expect(
+        within(householdsRegion).queryByRole("button", { name: "Cancel" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    // Arm and cancel pending invite, then arm and confirm.
+    await userEvent.click(
+      within(householdsRegion).getByRole("button", { name: "Revoke Can view shared invite" }),
+    );
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Cancel" }));
+    expect(api.trips.revokeCollaboratorInvite).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      within(householdsRegion).getByRole("button", { name: "Revoke Can view shared invite" }),
+    );
+    expect(api.trips.revokeCollaboratorInvite).not.toHaveBeenCalled();
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Revoke invite" }));
+    expect(api.trips.revokeCollaboratorInvite).toHaveBeenCalledTimes(1);
     expect(api.trips.revokeCollaboratorInvite).toHaveBeenCalledWith("t-a", "inv-1");
+  });
+
+  it("requires two-step inline confirmation to remove an individual guest and supports cancel", async () => {
+    const api = accessApi();
+    api.trips.members = vi.fn(async () => [
+      { userId: "u-1", email: "alex@example.com", role: "viewer" as const },
+      { userId: "u-2", email: "pat@example.com", role: "editor" as const },
+    ]) as never;
+    api.trips.removeMember = vi.fn(async () => undefined);
+    render(<TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />);
+
+    const guestsRegion = screen.getByRole("region", { name: "Individual guests" });
+    await within(guestsRegion).findByText("alex@example.com");
+
+    // First click arms Alex without calling removeMember.
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    );
+    expect(api.trips.removeMember).not.toHaveBeenCalled();
+    expect(
+      within(guestsRegion).getByText(
+        /Removes trip access and deletes notification subscriptions for this trip\./,
+      ),
+    ).toBeInTheDocument();
+
+    // Arming Pat disarms Alex (only one row armed at a time).
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove pat@example.com" }),
+    );
+    expect(within(guestsRegion).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+    expect(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    ).toBeInTheDocument();
+
+    // Cancel disarms Pat with zero API calls.
+    await userEvent.click(within(guestsRegion).getByRole("button", { name: "Cancel" }));
+    expect(api.trips.removeMember).not.toHaveBeenCalled();
+    expect(within(guestsRegion).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+    // Arm Alex and confirm removal.
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    );
+    expect(api.trips.removeMember).not.toHaveBeenCalled();
+    const confirmGuestBtn = within(guestsRegion).getByRole("button", {
+      name: "Remove alex@example.com",
+    });
+    expect(confirmGuestBtn).toHaveAccessibleDescription(
+      "Removes trip access and deletes notification subscriptions for this trip.",
+    );
+    await userEvent.click(confirmGuestBtn);
+    expect(api.trips.removeMember).toHaveBeenCalledTimes(1);
+    expect(api.trips.removeMember).toHaveBeenCalledWith("t-a", "u-1");
+    await waitFor(() =>
+      expect(within(guestsRegion).queryByText("alex@example.com")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("handles Escape on inline confirm groups without closing Dialog and restores focus", async () => {
+    const api = accessApi();
+    api.trips.members = vi.fn(async () => [
+      { userId: "u-1", email: "alex@example.com", role: "viewer" as const },
+    ]) as never;
+    const onClose = vi.fn();
+    render(<TripAccessDialog trip={trip} api={api as never} onClose={onClose} />);
+    await screen.findByText("alex@example.com");
+    await screen.findByText("Bravo");
+
+    const dialog = screen.getByRole("dialog");
+    const guestsRegion = screen.getByRole("region", { name: "Individual guests" });
+    const householdsRegion = screen.getByRole("region", { name: "Collaborating households" });
+
+    // Mirror native <dialog> behavior: an un-prevented Escape dispatches `cancel`.
+    const dispatchEscape = (target: HTMLElement) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        fireEvent(target, event);
+        if (!event.defaultPrevented) {
+          dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        }
+      });
+      return event;
+    };
+
+    // 1. Guest confirm group: Escape closes confirm, keeps dialog open, refocuses trash button.
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    );
+    const guestCancel = within(guestsRegion).getByRole("button", { name: "Cancel" });
+    expect(guestCancel).toHaveFocus();
+    const guestEsc = dispatchEscape(guestCancel);
+    expect(guestEsc.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(guestsRegion).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    expect(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    ).toHaveFocus();
+
+    // 2. Pending invite confirm group: Escape closes confirm and refocuses Revoke button.
+    await userEvent.click(
+      within(householdsRegion).getByRole("button", { name: "Revoke Can view shared invite" }),
+    );
+    const inviteCancel = within(householdsRegion).getByRole("button", { name: "Cancel" });
+    expect(inviteCancel).toHaveFocus();
+    const inviteEsc = dispatchEscape(inviteCancel);
+    expect(inviteEsc.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      within(householdsRegion).getByRole("button", { name: "Revoke Can view shared invite" }),
+    ).toHaveFocus();
+
+    // 3. Collaborating household confirm group: Escape closes confirm and refocuses trash button.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    const householdCancel = within(householdsRegion).getByRole("button", { name: "Cancel" });
+    expect(householdCancel).toHaveFocus();
+    const householdEsc = dispatchEscape(householdCancel);
+    expect(householdEsc.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    const bravoArmBtn = within(householdsRegion).getByRole("button", { name: "Remove Bravo" });
+    expect(bravoArmBtn).toHaveFocus();
+
+    // Once no confirm is open, Escape is not prevented and closes the dialog.
+    const closeEsc = dispatchEscape(bravoArmBtn);
+    expect(closeEsc.defaultPrevented).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("manages focus on arm, cancel, and removal and announces removals via LiveAnnouncer", async () => {
+    let householdsData = [
+      {
+        householdId: "hh-b",
+        householdName: "Bravo",
+        role: "contributor" as const,
+        createdAt: "x",
+      },
+      {
+        householdId: "hh-c",
+        householdName: "Charlie",
+        role: "viewer" as const,
+        createdAt: "y",
+      },
+    ];
+    let invitesData = [
+      {
+        id: "inv-1",
+        tripId: "t-a",
+        role: "viewer" as const,
+        expiresAt: "2026-12-09T00:00:00.000Z",
+        acceptedAt: null,
+        acceptedByHouseholdId: null,
+        revokedAt: null,
+        createdAt: "x",
+        status: "pending" as const,
+      },
+    ];
+    const api = accessApi();
+    api.trips.members = vi.fn(async () => [
+      { userId: "u-1", email: "alex@example.com", role: "viewer" as const },
+      { userId: "u-2", email: "pat@example.com", role: "editor" as const },
+    ]) as never;
+    api.trips.removeMember = vi.fn(async () => undefined);
+    api.trips.collaborators = vi.fn(async () => ({
+      households: householdsData,
+      invites: invitesData,
+    })) as never;
+    api.trips.removeCollaborator = vi.fn(async (_tripId: string, hhId: string) => {
+      householdsData = householdsData.filter((h) => h.householdId !== hhId);
+    }) as never;
+    api.trips.revokeCollaboratorInvite = vi.fn(async (_tripId: string, inviteId: string) => {
+      invitesData = invitesData.filter((i) => i.id !== inviteId);
+      return {} as never;
+    }) as never;
+
+    render(
+      <LiveAnnouncerProvider>
+        <TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />
+      </LiveAnnouncerProvider>,
+    );
+
+    const guestsRegion = screen.getByRole("region", { name: "Individual guests" });
+    const householdsRegion = screen.getByRole("region", { name: "Collaborating households" });
+    await within(guestsRegion).findByText("alex@example.com");
+    await within(householdsRegion).findByText("Bravo");
+
+    const politeRegion = () => {
+      const statuses = screen.getAllByRole("status");
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toHaveClass("sr-only");
+      return statuses[0]!;
+    };
+
+    // Guest: arm -> Cancel focused; Cancel -> arm button refocused.
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    );
+    expect(within(guestsRegion).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.click(within(guestsRegion).getByRole("button", { name: "Cancel" }));
+    expect(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    ).toHaveFocus();
+
+    // Guest: remove first row -> focuses next row's arm button and announces removal.
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    );
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove alex@example.com" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(guestsRegion).getByRole("button", { name: "Remove pat@example.com" }),
+      ).toHaveFocus(),
+    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Removed alex@example.com."));
+
+    // Guest: remove last row -> focuses section heading "People with access".
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove pat@example.com" }),
+    );
+    await userEvent.click(
+      within(guestsRegion).getByRole("button", { name: "Remove pat@example.com" }),
+    );
+    await waitFor(() => expect(within(guestsRegion).getByText("People with access")).toHaveFocus());
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Removed pat@example.com."));
+
+    // Collaborating household: remove Bravo -> focuses Charlie's arm button and announces removal.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    expect(within(householdsRegion).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    await waitFor(() =>
+      expect(
+        within(householdsRegion).getByRole("button", { name: "Remove Charlie" }),
+      ).toHaveFocus(),
+    );
+    await waitFor(() => expect(politeRegion()).toHaveTextContent("Removed Bravo."));
+
+    // Collaborating household: remove last household -> focuses "Households on this trip" heading.
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Charlie" }));
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Charlie" }));
+    await waitFor(() =>
+      expect(within(householdsRegion).getByText("Households on this trip")).toHaveFocus(),
+    );
+
+    // Pending invite: revoke last invite -> focuses "Collaborating households" heading and announces.
+    await userEvent.click(
+      within(householdsRegion).getByRole("button", { name: "Revoke Can view shared invite" }),
+    );
+    expect(within(householdsRegion).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Revoke invite" }));
+    await waitFor(() =>
+      expect(within(householdsRegion).getByText("Collaborating households")).toHaveFocus(),
+    );
+    await waitFor(() =>
+      expect(politeRegion()).toHaveTextContent("Removed can view shared invite."),
+    );
+  });
+
+  it("clears armed confirm state even if reload() fails after a successful removal", async () => {
+    const api = accessApi();
+    let calls = 0;
+    api.trips.collaborators = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          households: [
+            {
+              householdId: "hh-b",
+              householdName: "Bravo",
+              role: "contributor" as const,
+              createdAt: "x",
+            },
+          ],
+          invites: [],
+        };
+      }
+      throw new ApiError("reload failed", 500);
+    }) as never;
+
+    render(<TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />);
+    const householdsRegion = screen.getByRole("region", { name: "Collaborating households" });
+    await within(householdsRegion).findByText("Bravo");
+
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+    await userEvent.click(within(householdsRegion).getByRole("button", { name: "Remove Bravo" }));
+
+    expect(api.trips.removeCollaborator).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(within(householdsRegion).getByRole("alert")).toHaveTextContent(
+        /Something went wrong reaching Travel HQ/i,
+      ),
+    );
+    expect(
+      within(householdsRegion).queryByRole("button", { name: "Cancel" }),
+    ).not.toBeInTheDocument();
+    expect(within(householdsRegion).queryByText("Bravo")).not.toBeInTheDocument();
+  });
+
+  it("resets Copy feedback to Copy after 2 seconds and clears timers on unmount", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const api = accessApi();
+    const { unmount } = render(
+      <TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />,
+    );
+    await screen.findByText("Bravo");
+
+    // Mint a household invite link first (while real timers are active for async userEvent).
+    const createBtn = screen.getByRole("button", { name: /Create invite link/ });
+    await userEvent.click(createBtn);
+    await screen.findByLabelText("Household invite link");
+    await waitFor(() => expect(createBtn).toBeEnabled());
+
+    vi.useFakeTimers();
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    const guestCopyBtn = within(
+      screen.getByRole("region", { name: "Individual guests" }),
+    ).getByRole("button", { name: /Copy/ });
+    const householdCopyBtn = within(
+      screen.getByRole("region", { name: "Collaborating households" }),
+    ).getByRole("button", { name: /Copy/ });
+
+    await act(async () => {
+      fireEvent.click(guestCopyBtn);
+      fireEvent.click(householdCopyBtn);
+      await Promise.resolve();
+    });
+    expect(guestCopyBtn).toHaveTextContent("Copied");
+    expect(householdCopyBtn).toHaveTextContent("Copied");
+
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
+    expect(guestCopyBtn).toHaveTextContent("Copied");
+    expect(householdCopyBtn).toHaveTextContent("Copied");
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(guestCopyBtn).toHaveTextContent("Copy");
+    expect(householdCopyBtn).toHaveTextContent("Copy");
+
+    // Re-trigger and unmount before timer fires: both copy timers must be cleared.
+    clearSpy.mockClear();
+    await act(async () => {
+      fireEvent.click(guestCopyBtn);
+      fireEvent.click(householdCopyBtn);
+      await Promise.resolve();
+    });
+    unmount();
+    expect(clearSpy).toHaveBeenCalledTimes(2);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    clearSpy.mockRestore();
+  });
+
+  it("disables mutation controls and announces the offline notice via LiveAnnouncer without extra role='status'", async () => {
+    const api = accessApi();
+    api.trips.members = vi.fn(async () => [
+      { userId: "u-1", email: "alex@example.com", role: "viewer" as const },
+    ]) as never;
+    render(
+      <LiveAnnouncerProvider>
+        <TripAccessDialog trip={trip} api={api as never} onClose={() => {}} />
+      </LiveAnnouncerProvider>,
+    );
+    await screen.findByText("alex@example.com");
+    await screen.findByText("Bravo");
+
+    act(() => {
+      markOffline();
+    });
+
+    const visibleNotice = screen.getByText(/You are offline\. Reconnect to invite/i);
+    expect(visibleNotice).toBeInTheDocument();
+    expect(visibleNotice).not.toHaveAttribute("role");
+
+    const statusRegions = screen.getAllByRole("status");
+    expect(statusRegions).toHaveLength(1);
+    expect(statusRegions[0]).toHaveClass("sr-only");
+    await waitFor(() => expect(statusRegions[0]).toHaveTextContent(/You are offline/i));
+
+    expect(screen.getByRole("button", { name: /Invite/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove alex@example.com" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Create invite link/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke Can view shared invite" })).toBeDisabled();
+    expect(screen.getByLabelText("Access for Bravo")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove Bravo" })).toBeDisabled();
   });
 
   it("on a trip another household owns, offers only Leave -- behind a second click", async () => {

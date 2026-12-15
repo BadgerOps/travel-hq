@@ -465,6 +465,46 @@ button.checklist-row:hover {
   gap: 8px;
   align-items: end;
 }
+.trip-access-offline {
+  margin: 0 0 12px;
+}
+.trip-access-row {
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+.trip-access-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.trip-access-row-label {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trip-access-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.trip-access-confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.trip-access-confirm-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
 @media (max-width: 640px) {
   .trip-access-link {
     align-items: stretch;
