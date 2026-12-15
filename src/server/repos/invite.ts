@@ -46,6 +46,24 @@ export type Invite = {
 /** An invite as returned the one time its token exists: at creation. */
 export type CreatedInvite = Invite & { token: string };
 
+/**
+ * Safe summary returned to an authenticated user whose email matches a
+ * pending invite, before they choose to accept it.
+ */
+export type AccountInvitePreview = {
+  kind: InviteKind;
+  email: string;
+  householdName: string | null;
+  role: Role;
+  inviterName: string | null;
+  expiresAt: string;
+};
+
+type InvitePreviewRow = InviteRow & {
+  target_household_name: string | null;
+  inviter_display_name: string | null;
+};
+
 type InviteRow = {
   id: string;
   email: string;
@@ -278,6 +296,53 @@ export class InviteStore {
   async findByToken(token: string): Promise<Invite | undefined> {
     if (token === "" || token.length > 256) return undefined;
     return this.findByTokenHash(await sha256Hex(token));
+  }
+
+  /**
+   * Previews a pending invite for an authenticated caller, verifying that
+   * `invite.email === verifiedEmail` before revealing household or inviter
+   * details. Throws `InviteRedemptionError("invalid")` for unknown, expired,
+   * revoked, or already-used tokens (or a deleted target household), and
+   * `InviteRedemptionError("email_mismatch")` when the token belongs to a
+   * different email address.
+   */
+  async previewForEmail(
+    token: string,
+    verifiedEmail: string,
+    now: Date = new Date(),
+  ): Promise<AccountInvitePreview> {
+    if (token === "" || token.length > 256) throw new InviteRedemptionError("invalid");
+    const tokenHash = await sha256Hex(token);
+    const row = await this.db
+      .prepare(
+        `SELECT i.id, i.email, i.kind, i.household_id, i.household_name, i.role,
+                i.invited_by_user_id, i.expires_at, i.accepted_at, i.revoked_at, i.created_at,
+                h.name AS target_household_name,
+                u.display_name AS inviter_display_name
+           FROM invite i
+           LEFT JOIN household h ON h.id = i.household_id
+           LEFT JOIN user u ON u.id = i.invited_by_user_id
+          WHERE i.token_hash = ?`,
+      )
+      .bind(tokenHash)
+      .first<InvitePreviewRow>();
+    if (!row) throw new InviteRedemptionError("invalid");
+    const invite = toInvite(row, now);
+    if (invite.status !== "pending") throw new InviteRedemptionError("invalid");
+    if (invite.kind === "join_household" && (!invite.householdId || !row.target_household_name)) {
+      throw new InviteRedemptionError("invalid");
+    }
+    const email = normalizeEmail(verifiedEmail);
+    if (invite.email !== email) throw new InviteRedemptionError("email_mismatch");
+    return {
+      kind: invite.kind,
+      email: invite.email,
+      householdName:
+        invite.kind === "join_household" ? row.target_household_name : invite.householdName,
+      role: invite.role,
+      inviterName: row.inviter_display_name ?? null,
+      expiresAt: invite.expiresAt,
+    };
   }
 
   /** Lookup by the stored SHA-256 hex, as carried in the OIDC state cookie. */
