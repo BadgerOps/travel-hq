@@ -387,6 +387,60 @@ describe("/auth/google/callback", () => {
     expect(res.headers.get("location")).toBe("/trips/t1");
   });
 
+  it("percent-encodes non-ASCII next paths on both error and success redirects without double-encoding", async () => {
+    await seedHousehold("hh-a");
+    await seedUser("u1", "ava@example.com");
+    await seedMember("hh-a", "u1", "owner");
+    const bindings = oidcEnv();
+    const app = oidcApp(fake);
+
+    // Non-ASCII characters above U+00FF on the error path return 302 instead of 500
+    const unicodeNext = "/trips/東京?tab=予定#メモ";
+    const startErr = await app.request(
+      `/auth/google/start?next=${encodeURIComponent(unicodeNext)}`,
+      {},
+      bindings,
+    );
+    const errCookie = cookieFrom(startErr, "__Host-thq_oidc");
+    const errLocation = startErr.headers.get("location");
+    expect(errLocation).toBeTruthy();
+    const errState = new URL(errLocation ?? "").searchParams.get("state") ?? "";
+    const cancelled = await app.request(
+      `/auth/google/callback?error=access_denied&state=${encodeURIComponent(errState)}`,
+      { headers: { cookie: `__Host-thq_oidc=${errCookie}` } },
+      bindings,
+    );
+    expect(cancelled.status).toBe(302);
+    expect(cancelled.headers.get("location")).toBe(
+      "/trips/%E6%9D%B1%E4%BA%AC?tab=%E4%BA%88%E5%AE%9A&auth_error=cancelled#%E3%83%A1%E3%83%A2",
+    );
+
+    // Non-ASCII characters above U+00FF on the success path also return 302
+    const ok = await signIn(
+      app,
+      bindings,
+      fake,
+      { sub: "g1", email: "ava@example.com" },
+      { startPath: `/auth/google/start?next=${encodeURIComponent(unicodeNext)}` },
+    );
+    expect(ok.res.status).toBe(302);
+    expect(ok.res.headers.get("location")).toBe(
+      "/trips/%E6%9D%B1%E4%BA%AC?tab=%E4%BA%88%E5%AE%9A#%E3%83%A1%E3%83%A2",
+    );
+
+    // Already percent-encoded paths are not double-encoded
+    const encodedNext = "/trips/%E6%9D%B1%E4%BA%AC?tab=days";
+    const okEncoded = await signIn(
+      app,
+      bindings,
+      fake,
+      { sub: "g1", email: "ava@example.com" },
+      { startPath: `/auth/google/start?next=${encodeURIComponent(encodedNext)}` },
+    );
+    expect(okEncoded.res.status).toBe(302);
+    expect(okEncoded.res.headers.get("location")).toBe(encodedNext);
+  });
+
   it("under SIGNUP_MODE=open, a stranger founds a household atomically: user, household, owner membership, person and DEK", async () => {
     const bindings = oidcEnv({ SIGNUP_MODE: "open" } as Partial<AppBindings>);
     const app = oidcApp(fake);

@@ -60,6 +60,22 @@ function invalidStartPage(c: Context<AppEnv>, title: string, body: string): Resp
   );
 }
 
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Percent-encodes non-ASCII characters as UTF-8 so HTTP `Location` headers
+ * only contain ASCII ByteString values without double-encoding existing `%XX`
+ * sequences or throwing on lone surrogates.
+ */
+function encodeRedirectLocation(path: string): string {
+  return path.replace(/[^\u0020-\u007e]+/g, (segment) =>
+    Array.from(
+      utf8Encoder.encode(segment),
+      (byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`,
+    ).join(""),
+  );
+}
+
 function appendAuthErrorParam(base: string, code: AuthErrorCode): string {
   const hashIdx = base.indexOf("#");
   const withoutHash = hashIdx === -1 ? base : base.slice(0, hashIdx);
@@ -87,7 +103,7 @@ function redirectAuthError(
 ): Response {
   c.header("Set-Cookie", clearCookie(OIDC_STATE_COOKIE), { append: true });
   const base = state?.inviteHash ? "/invite" : safeNextPath(state?.next);
-  return c.redirect(appendAuthErrorParam(base, code), 302);
+  return c.redirect(encodeRedirectLocation(appendAuthErrorParam(base, code)), 302);
 }
 
 function requireGoogle(c: Context<AppEnv>): { clientId: string; clientSecret: string } | null {
@@ -243,7 +259,7 @@ authRoutes.get("/auth/google/callback", async (c) => {
   c.header("Set-Cookie", setCookie(SESSION_COOKIE, session.token, SESSION_TTL_MS / 1000), {
     append: true,
   });
-  return c.redirect(safeNextPath(state.next), 302);
+  return c.redirect(encodeRedirectLocation(safeNextPath(state.next)), 302);
 });
 
 /**
