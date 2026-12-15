@@ -42,8 +42,8 @@ export default defineConfig({
     // suites are fine serial, and it keeps the run stable everywhere.
     fileParallelism: false,
     // Routine D1 setup hooks and server tests can exceed Vitest's 5s test /
-    // 10s hook defaults under CPU contention on self-hosted CI runners.
-    testTimeout: 15_000,
-    hookTimeout: 30_000,
+    // 10s hook defaults under CPU contention on self-hosted CI runners. Gate
+    // on CI so hung tests still fail fast locally.
+    ...(process.env.CI ? { testTimeout: 15_000, hookTimeout: 30_000 } : {}),
   },
 });
