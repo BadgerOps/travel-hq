@@ -116,6 +116,31 @@ describe("SignInScreen", () => {
     expect(navigate).toHaveBeenCalledWith("/");
   });
 
+  it("offers a Sign in instead escape action on the signup verification card", async () => {
+    const signup = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const login = vi.fn(async () => ({ ok: true as const, next: "/" }));
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        initialView="signup"
+        invite="inv-tok-1"
+        api={{ auth: { signup, login } } as never}
+        navigate={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in instead" }));
+
+    // Switched directly to Sign in with the email preserved and invite still threaded.
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("jordan@example.com");
+  });
+
   it("marks the length rule met as the password grows", async () => {
     render(
       <SignInScreen
