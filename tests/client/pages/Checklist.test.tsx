@@ -57,6 +57,15 @@ function makeApi(over: Record<string, unknown> = {}) {
         dueOn: input.dueOn ?? null,
         doneAt: null,
       })),
+      update: vi.fn(async (id: string, input: Record<string, unknown>) =>
+        item({
+          id,
+          label: input.label,
+          personId: input.personId ?? null,
+          dueOn: input.dueOn ?? null,
+        }),
+      ),
+      remove: vi.fn(async () => undefined),
       setDone: vi.fn(async () => undefined),
     },
     ...over,
@@ -237,5 +246,87 @@ describe("Checklist page", () => {
         textDecoration: "line-through",
       });
     });
+  });
+
+  it("edits a task without showing the trip selector and clears nullable fields to null", async () => {
+    const api = makeApi({
+      checklist: {
+        list: vi.fn(async () => [item({ personId: "p1", dueOn: "2026-10-08" })]),
+        create: vi.fn(),
+        update: vi.fn(async (id: string, input: Record<string, unknown>) => item({ id, ...input })),
+        remove: vi.fn(),
+        setDone: vi.fn(),
+      },
+    });
+    renderChecklist(api);
+    await screen.findByText("Pack passports");
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit task" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByLabelText(/trip/i)).not.toBeInTheDocument();
+
+    const labelInput = within(dialog).getByLabelText("Label");
+    await userEvent.clear(labelInput);
+    await userEvent.type(labelInput, "Pack passports & visas");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Assignee"), "");
+    await userEvent.clear(within(dialog).getByLabelText("Due on"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save task" }));
+
+    expect(api.checklist.update).toHaveBeenCalledWith("c1", {
+      label: "Pack passports & visas",
+      personId: null,
+      dueOn: null,
+    });
+    expect(await screen.findByText("Pack passports & visas")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("deletes a task and preserves list state when deletion fails", async () => {
+    let shouldFail = true;
+    const api = makeApi({
+      checklist: {
+        list: vi.fn(async () => [item()]),
+        create: vi.fn(),
+        update: vi.fn(),
+        remove: vi.fn(async () => {
+          if (shouldFail) throw new Error("500");
+        }),
+        setDone: vi.fn(),
+      },
+    });
+    renderChecklist(api);
+    await screen.findByText("Pack passports");
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText("Pack passports")).toBeInTheDocument();
+
+    shouldFail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
+    expect(api.checklist.remove).toHaveBeenCalledWith("c1");
+    await vi.waitFor(() => {
+      expect(screen.queryByText("Pack passports")).not.toBeInTheDocument();
+    });
+  });
+
+  it("dismisses the write-error banner when the dismiss button is clicked", async () => {
+    const api = makeApi({
+      checklist: {
+        list: vi.fn(async () => [item()]),
+        create: vi.fn(),
+        update: vi.fn(),
+        remove: vi.fn(),
+        setDone: vi.fn(async () => {
+          throw new Error("500");
+        }),
+      },
+    });
+    renderChecklist(api);
+    const row = await screen.findByRole("button", { name: /Pack passports/ });
+    await userEvent.click(row);
+
+    const alert = await screen.findByRole("alert");
+    await userEvent.click(within(alert).getByRole("button", { name: "dismiss" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

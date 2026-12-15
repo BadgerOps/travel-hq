@@ -6,6 +6,7 @@ import {
   PencilSimple,
   Plus,
   Trash,
+  Warning,
 } from "@phosphor-icons/react";
 import { Link } from "wouter";
 import { api as defaultApi, ApiError } from "../api/client.js";
@@ -44,9 +45,15 @@ type SourceGroup = {
 export function ImportReviewQueue({
   api = defaultApi,
   refreshToken = 0,
+  rejectedCount = 0,
+  onViewRejectedEmails,
 }: {
   api?: typeof defaultApi;
   refreshToken?: number;
+  /** Number of rejected inbound emails that may explain why no drafts arrived. */
+  rejectedCount?: number;
+  /** Switches to Email extractions filtered to Rejected. */
+  onViewRejectedEmails?: () => void;
 }) {
   const [drafts, setDrafts] = useState<PendingImportDraft[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -246,21 +253,47 @@ export function ImportReviewQueue({
         // A failed load renders the alert above instead — never this empty
         // state, so an outage can't masquerade as "nothing to review".
         error ? null : (
-          <div className="import-queue-empty">
-            <EnvelopeOpen size={18} aria-hidden="true" />
-            <div>
-              <strong>All caught up</strong>
-              {/*
-                Says how mail gets here AND points at the one place it can be
-                set up. An empty state that only reports emptiness leaves a
-                household that has never configured forwarding waiting for
-                something that will never arrive.
-              */}
-              <p>
-                Forward a confirmation to your household address, or upload a PDF or EML above, and
-                it will appear here as a draft.{" "}
-                <Link href="/settings">Set up email forwarding in Settings</Link>.
-              </p>
+          <div className="import-queue-empty-stack">
+            {rejectedCount > 0 && (
+              <div className="import-rejected-callout" role="status">
+                <Warning size={18} aria-hidden="true" className="import-rejected-callout-icon" />
+                <div className="import-rejected-callout-body">
+                  <strong>
+                    {rejectedCount === 1
+                      ? "1 forwarded email was rejected"
+                      : `${rejectedCount} forwarded emails were rejected`}
+                  </strong>
+                  <p>
+                    Blocked senders are stopped before extraction and do not appear as drafts here.
+                  </p>
+                </div>
+                {onViewRejectedEmails && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={onViewRejectedEmails}
+                  >
+                    View rejected emails
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="import-queue-empty">
+              <EnvelopeOpen size={18} aria-hidden="true" />
+              <div>
+                <strong>All caught up</strong>
+                {/*
+                  Says how mail gets here AND points at the one place it can be
+                  set up. An empty state that only reports emptiness leaves a
+                  household that has never configured forwarding waiting for
+                  something that will never arrive.
+                */}
+                <p>
+                  Forward a confirmation to your household address, or upload a PDF or EML above,
+                  and it will appear here as a draft.{" "}
+                  <Link href="/settings">Set up email forwarding in Settings</Link>.
+                </p>
+              </div>
             </div>
           </div>
         )

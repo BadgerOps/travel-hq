@@ -667,4 +667,27 @@ describe("Settings — Nocturne cards (calendar feeds, AI quota)", () => {
       within(quota).getByRole("progressbar", { name: /this month/ }).firstElementChild,
     ).toHaveClass("is-ok");
   });
+
+  it("renders rejected ingest activity chips with tag-warn styling", async () => {
+    const api = {
+      ...makeApi(),
+      inboundEmails: {
+        list: vi.fn(async () => [
+          {
+            id: "ie-rej-settings",
+            from: "unlisted@example.com",
+            to: "trips@example.foo",
+            subject: "Blocked confirmation",
+            status: "rejected" as const,
+            error: "sender is not on the household allowlist",
+            receivedAt: "2026-12-12T12:00:00.000Z",
+          },
+        ]),
+        get: vi.fn(),
+      },
+    };
+    renderSettings(api);
+    const chip = await screen.findByText("rejected");
+    expect(chip).toHaveClass("tag-warn");
+  });
 });
