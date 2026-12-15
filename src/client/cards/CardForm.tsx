@@ -3,7 +3,7 @@ import { api as defaultApi } from "../api/client.js";
 import type { Card, CreateCardInput, RentalCdw, UpdateCardInput } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
-import { focusFirstInvalid, FormField } from "../components/FormField.js";
+import { FormField, useFieldErrors } from "../components/FormField.js";
 
 /**
  * Create when `card` is absent, edit when present. Nothing here is sensitive
@@ -44,17 +44,8 @@ export function CardForm({
 
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const { fieldErrors, clearFieldError, applyFieldErrors } = useFieldErrors();
   const [busy, setBusy] = useState(false);
-
-  function clearFieldError(field: string) {
-    setFieldErrors((prev) => {
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -70,16 +61,13 @@ export function CardForm({
     if (benefitsPhone.trim() !== "" && !/^[+0-9()\-.\s]{3,40}$/.test(benefitsPhone.trim())) {
       nextErrors.benefitsPhone = "Benefits phone must be a phone number.";
     }
-    const invalidFields = Object.keys(nextErrors);
-    if (invalidFields.length > 0) {
-      setFieldErrors(nextErrors);
-      setError(nextErrors[invalidFields[0]!]!);
-      focusFirstInvalid(formRef.current, invalidFields);
+    const firstError = applyFieldErrors(nextErrors, formRef.current);
+    if (firstError !== null) {
+      setError(firstError);
       return;
     }
     setBusy(true);
     setError(null);
-    setFieldErrors({});
     const blank = (value: string) => (value.trim() === "" ? null : value.trim());
     try {
       const saved = editing

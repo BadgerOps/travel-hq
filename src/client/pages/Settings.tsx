@@ -25,7 +25,7 @@ import type {
 import { errorMessage } from "../lib/errors.js";
 import { useCanWrite, useIdentity } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
-import { focusFirstInvalid, FormField } from "../components/FormField.js";
+import { FormField, useFieldErrors } from "../components/FormField.js";
 import { HouseholdMembers } from "../household/HouseholdMembers.js";
 import { HouseholdAdmin } from "../household/HouseholdAdmin.js";
 import { InstanceInvitesCard } from "../household/InstanceInvitesCard.js";
@@ -80,17 +80,8 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
   const formRef = useRef<HTMLFormElement>(null);
   const regenerateHintId = useId();
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const { fieldErrors, clearFieldError, resetFieldErrors, applyFieldErrors } = useFieldErrors();
   const [saved, setSaved] = useState(false);
-
-  function clearFieldError(field: string) {
-    setFieldErrors((prev) => {
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testSubject, setTestSubject] = useState("");
@@ -274,11 +265,9 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
     ) {
       nextErrors.anthropicApiKey = "Configure an Anthropic API key before selecting Anthropic.";
     }
-    const invalidFields = Object.keys(nextErrors);
-    if (invalidFields.length > 0) {
-      setFieldErrors(nextErrors);
-      setSaveError(nextErrors[invalidFields[0]!]!);
-      focusFirstInvalid(formRef.current, invalidFields);
+    const firstError = applyFieldErrors(nextErrors, formRef.current);
+    if (firstError !== null) {
+      setSaveError(firstError);
       return;
     }
 
@@ -298,7 +287,6 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
 
     setBusy(true);
     setSaveError(null);
-    setFieldErrors({});
     try {
       const next = await api.settings.update(input);
       setSettings(next);
@@ -523,7 +511,7 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
                     value={aiProvider}
                     onChange={(e) => {
                       setAiProvider(e.target.value as AiProvider);
-                      setFieldErrors({});
+                      resetFieldErrors();
                     }}
                     disabled={!canWrite}
                   >

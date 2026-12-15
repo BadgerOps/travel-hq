@@ -20,7 +20,7 @@ import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { utcToZonedLocal, zonedToUtc } from "../lib/dates.js";
 import { errorMessage } from "../lib/errors.js";
 import { Dialog } from "../components/Dialog.js";
-import { FieldGroup, focusFirstInvalid, FormField } from "../components/FormField.js";
+import { FieldGroup, FormField, useFieldErrors } from "../components/FormField.js";
 import { TravelerToggles } from "../components/TravelerToggles.js";
 import { SharingSlider } from "../components/SharingSlider.js";
 import { TimezonePicker } from "../components/TimezonePicker.js";
@@ -324,17 +324,8 @@ export function BookingDialog({
   const formRef = useRef<HTMLFormElement>(null);
   const statusLabelId = useId();
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const { fieldErrors, clearFieldError, resetFieldErrors, applyFieldErrors } = useFieldErrors();
   const [busy, setBusy] = useState(false);
-
-  function clearFieldError(field: string) {
-    setFieldErrors((prev) => {
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }
 
   const pinnedZones = [seed?.startsAtTz, seed?.endsAtTz, seed?.cancelByTz];
   const recommendation = recommendCard(kind, cards);
@@ -525,11 +516,9 @@ export function BookingDialog({
       recordError("cancelTz", "Pick a timezone for the cancellation deadline.");
     }
 
-    const invalidFields = Object.keys(nextErrors);
-    if (invalidFields.length > 0 || cents === null) {
-      setFieldErrors(nextErrors);
+    const firstError = applyFieldErrors(nextErrors, formRef.current);
+    if (firstError !== null || cents === null) {
       setError(topMessage);
-      focusFirstInvalid(formRef.current, invalidFields);
       return;
     }
 
@@ -551,7 +540,6 @@ export function BookingDialog({
 
     setBusy(true);
     setError(null);
-    setFieldErrors({});
     try {
       // MODE DIFFERENCE 3 of 3: where the typed values go.
       const cancellation = {
@@ -753,7 +741,7 @@ export function BookingDialog({
                 checked={kind === id}
                 onChange={() => {
                   setKind(id);
-                  setFieldErrors({});
+                  resetFieldErrors();
                 }}
               />
               <Icon size={14} /> {label}
