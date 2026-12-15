@@ -12,6 +12,10 @@ const MAX_THROTTLE_ENTRIES = 2_000;
 /**
  * Best-effort per-isolate cooldown for manual `POST /api/bookings/:id/geocode`
  * retries, keyed by `${householdId}:${bookingId}`.
+ *
+ * Because this is an in-memory Map scoped to a single Worker isolate, it does
+ * not coordinate across isolates and resets on isolate eviction. Move to KV or
+ * D1 if strict global rate limiting is needed later.
  */
 const geocodeRetryTimestamps = new Map<string, number>();
 
@@ -159,12 +163,12 @@ export async function geocodeAndPersistBooking(
   if (!coords) return booking;
 
   const repo = new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring"));
-  return (
-    (await repo.setCoordinates(booking.id, coords.latitude, coords.longitude, {
-      onlyIfUnmapped: options.onlyIfUnmapped,
-      expectedSnapshot,
-    })) ?? booking
-  );
+  const updated = await repo.setCoordinates(booking.id, coords.latitude, coords.longitude, {
+    onlyIfUnmapped: options.onlyIfUnmapped,
+    expectedSnapshot,
+  });
+  if (updated) return updated;
+  return (await repo.findById(booking.id)) ?? booking;
 }
 
 /**

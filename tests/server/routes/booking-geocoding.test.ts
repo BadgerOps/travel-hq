@@ -204,6 +204,18 @@ describe("booking coordinates & geocoding", () => {
     );
     expect(retryRes.status).toBe(503);
     expect(fetchCalls).toBe(0);
+
+    // /api/me reports geocodingEnabled accurately based on configuration
+    const meOff = (await (
+      await send(app, "/api/me", "GET", undefined, unconfiguredEnv)
+    ).json()) as {
+      geocodingEnabled?: boolean;
+    };
+    expect(meOff.geocodingEnabled).toBe(false);
+    const meOn = (await (await send(app, "/api/me", "GET", undefined, configuredEnv)).json()) as {
+      geocodingEnabled?: boolean;
+    };
+    expect(meOn.geocodingEnabled).toBe(true);
   });
 
   it("geocodes on demand via POST /api/bookings/:bookingId/geocode with custom User-Agent and throttles rapid retries", async () => {
@@ -251,17 +263,148 @@ describe("booking coordinates & geocoding", () => {
     expect(calls[0]?.url).toContain("Nishikikoji-dori");
     expect(calls[0]?.userAgent).toContain("TravelHQ");
 
-    // Immediate second retry on the same booking is throttled with 429 + Retry-After
-    const throttledRes = await send(
+    // Immediate second retry on the now-mapped booking is rejected with 409 without calling fetch
+    const alreadyMappedRes = await send(
       geoApp,
       `/api/bookings/${booking.id}/geocode`,
       "POST",
       undefined,
       configuredEnv,
     );
+    expect(alreadyMappedRes.status).toBe(409);
+    expect(calls).toHaveLength(1);
+
+    // Rapid retries on an unmapped booking whose first lookup failed are throttled with 429 + Retry-After
+    const unmappedBooking = (await (
+      await send(plainApp, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "activity",
+        title: "Unknown Shrine",
+        location: "Nowhere Specific, Kyoto",
+        details: {},
+      })
+    ).json()) as Booking;
+    let emptyCalls = 0;
+    const emptyFetch: typeof globalThis.fetch = async () => {
+      emptyCalls++;
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const emptyApp = appAs(owner, emptyFetch);
+    const firstEmpty = await send(
+      emptyApp,
+      `/api/bookings/${unmappedBooking.id}/geocode`,
+      "POST",
+      undefined,
+      configuredEnv,
+    );
+    expect(firstEmpty.status).toBe(200);
+    expect(emptyCalls).toBe(1);
+
+    const throttledRes = await send(
+      emptyApp,
+      `/api/bookings/${unmappedBooking.id}/geocode`,
+      "POST",
+      undefined,
+      configuredEnv,
+    );
     expect(throttledRes.status).toBe(429);
     expect(Number(throttledRes.headers.get("Retry-After"))).toBeGreaterThan(0);
-    expect(calls).toHaveLength(1);
+    expect(emptyCalls).toBe(1);
+  });
+
+  it("never overwrites a manual pin via POST /api/bookings/:bookingId/geocode (rejects mapped bookings with 409 and guards in-flight retries)", async () => {
+    let fetchCalls = 0;
+    let notifyFetchStarted!: () => void;
+    const fetchStarted = new Promise<void>((resolve) => {
+      notifyFetchStarted = resolve;
+    });
+    let resolveInFlight!: (res: Response) => void;
+    const controlledFetch: typeof globalThis.fetch = async () => {
+      fetchCalls++;
+      notifyFetchStarted();
+      return await new Promise<Response>((resolve) => {
+        resolveInFlight = resolve;
+      });
+    };
+
+    const plainApp = appAs(owner);
+    const trip = (await (
+      await send(plainApp, "/api/trips", "POST", { title: "Manual Pin Guard" })
+    ).json()) as { id: string };
+
+    // Case 1: User sets a manual pin first, then clicks Retry -> 409 and fetch is never called
+    const pinned = (await (
+      await send(plainApp, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "activity",
+        title: "Pinned Cafe",
+        location: "Gion, Kyoto",
+        latitude: 35.0037,
+        longitude: 135.7785,
+        details: {},
+      })
+    ).json()) as Booking;
+
+    const geoApp = appAs(owner, controlledFetch);
+    const conflictRes = await send(
+      geoApp,
+      `/api/bookings/${pinned.id}/geocode`,
+      "POST",
+      undefined,
+      configuredEnv,
+    );
+    expect(conflictRes.status).toBe(409);
+    expect(fetchCalls).toBe(0);
+
+    // Case 2: Retry is already in flight when the user saves a manual pin -> manual pin wins
+    const unmapped = (await (
+      await send(plainApp, `/api/trips/${trip.id}/bookings`, "POST", {
+        kind: "activity",
+        title: "In-Flight Retry Target",
+        location: "Arashiyama, Kyoto",
+        details: {},
+      })
+    ).json()) as Booking;
+
+    const inFlightRetry = send(
+      geoApp,
+      `/api/bookings/${unmapped.id}/geocode`,
+      "POST",
+      undefined,
+      configuredEnv,
+    );
+    await fetchStarted;
+    expect(fetchCalls).toBe(1);
+
+    // User saves a manual pin while the Retry request is still awaiting the geocoder
+    const manualSave = await send(plainApp, `/api/bookings/${unmapped.id}`, "PUT", {
+      latitude: 35.0168,
+      longitude: 135.6762,
+    });
+    expect(manualSave.status).toBe(200);
+
+    // Now the in-flight geocode responds with different coordinates
+    resolveInFlight(
+      new Response(JSON.stringify([{ lat: "35.9999", lon: "135.9999" }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const retryRes = await inFlightRetry;
+    expect(retryRes.status).toBe(200);
+    const retryBody = (await retryRes.json()) as Booking;
+    expect(retryBody.latitude).toBeCloseTo(35.0168, 4);
+    expect(retryBody.longitude).toBeCloseTo(135.6762, 4);
+
+    // Confirm D1 still holds the manual pin
+    const allBookings = (await (
+      await send(plainApp, `/api/trips/${trip.id}/bookings`, "GET")
+    ).json()) as Booking[];
+    const stored = allBookings.find((b) => b.id === unmapped.id);
+    expect(stored?.latitude).toBeCloseTo(35.0168, 4);
+    expect(stored?.longitude).toBeCloseTo(135.6762, 4);
   });
 
   it("degrades cleanly when geocoding fails and enforces household (404) & viewer (403) authorization", async () => {

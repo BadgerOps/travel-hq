@@ -24,7 +24,7 @@ import {
   isGeocodingEnabled,
   scheduleBookingGeocode,
 } from "../geocoding.js";
-import { resolveGeocodableQuery } from "../../shared/location.js";
+import { hasValidCoordinates, resolveGeocodableQuery } from "../../shared/location.js";
 
 /** The Private <-> Shared slider (#96). Strict: nothing else rides along. */
 const sharingSchema = z
@@ -284,11 +284,14 @@ bookings.post("/:bookingId/geocode", async (c) => {
   if (!isGeocodingEnabled(c)) {
     return c.json({ error: "Geocoding is not configured for this deployment" }, 503);
   }
+  if (hasValidCoordinates(booking)) {
+    return c.json({ error: "Booking already has coordinates." }, 409);
+  }
   const retryAfterSec = claimGeocodeRetrySlot(identity.householdId, booking.id);
   if (retryAfterSec > 0) {
     c.header("Retry-After", String(retryAfterSec));
     return c.json({ error: "Please wait before retrying geocoding for this booking." }, 429);
   }
-  const updated = await geocodeAndPersistBooking(c, booking);
+  const updated = await geocodeAndPersistBooking(c, booking, { onlyIfUnmapped: true });
   return c.json(updated);
 });

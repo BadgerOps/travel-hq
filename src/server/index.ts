@@ -38,6 +38,7 @@ import type { Logger } from "./logging.js";
 import { createAnthropicClient } from "./ingest/providers.js";
 import type { AnthropicClientFactory } from "./ingest/providers.js";
 import { WorkersAiModelCatalog } from "./ingest/model-catalog.js";
+import { isGeocodingEnabled } from "./geocoding.js";
 import type { TripScope } from "./trip-authorization.js";
 import {
   authorizeBooking,
@@ -491,6 +492,7 @@ export function createApp(overrides: AppOverrides = {}) {
       theme: c.get("identity").theme ?? null,
       instanceAdmin: isInstanceAdmin(c.env, c.get("identity").email),
       authMode: c.get("authMode"),
+      geocodingEnabled: isGeocodingEnabled(c),
     }),
   );
 

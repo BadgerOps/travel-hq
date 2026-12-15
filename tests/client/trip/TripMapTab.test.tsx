@@ -35,8 +35,10 @@ vi.mock("leaflet", () => {
   return { default: L, ...L };
 });
 
+const geocodingEnabledState = { value: true };
 vi.mock("../../../src/client/api/identity.js", () => ({
   useCanWrite: () => true,
+  useGeocodingEnabled: () => geocodingEnabledState.value,
 }));
 
 const offlineState = { value: false };
@@ -166,6 +168,7 @@ function makeApi(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   offlineState.value = false;
+  geocodingEnabledState.value = true;
   resetMapProviderForTests("google");
   vi.stubEnv("VITE_MAP_TILE_URL", "https://tiles.example/{z}/{x}/{y}.png");
   vi.clearAllMocks();
@@ -312,9 +315,24 @@ describe("TripMapTab", () => {
     );
 
     expect(await screen.findByTestId("map-tiles-unconfigured")).toBeInTheDocument();
-    expect(screen.getByText("Map tiles not configured")).toBeInTheDocument();
+    expect(screen.getByText("Map unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/VITE_MAP_TILE_URL/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("leaflet-map-container")).not.toBeInTheDocument();
     expect(L.tileLayer).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /Hotel The Mitsui Kyoto/i })).toBeInTheDocument();
+  });
+
+  it("hides the Retry button when server-side geocoding is disabled", async () => {
+    geocodingEnabledState.value = false;
+    const api = makeApi();
+
+    render(<TripMapTab trip={trip} bookings={[unmappedCafe]} people={people} api={api as never} />);
+
+    const unmapped = await screen.findByTestId("unmapped-stops");
+    const cafeItem = within(unmapped).getByText("Kissa Master Kyoto").closest("li") as HTMLElement;
+    expect(cafeItem).not.toBeNull();
+    expect(within(unmapped).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+    expect(within(cafeItem).getByRole("button", { name: "Set pin" })).toBeInTheDocument();
+    expect(within(cafeItem).getByRole("link", { name: /Directions/i })).toBeInTheDocument();
   });
 });

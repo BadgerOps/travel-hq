@@ -11,7 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import type { api as defaultApi } from "../api/client.js";
 import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
-import { useCanWrite } from "../api/identity.js";
+import { useCanWrite, useGeocodingEnabled } from "../api/identity.js";
 import { useIsOffline } from "../lib/connectivity.js";
 import { formatTimeInZone } from "../lib/dates.js";
 import { errorMessage, isOfflineError } from "../lib/errors.js";
@@ -59,6 +59,7 @@ export function TripMapTab({
   reloadKey?: number;
 }) {
   const canWrite = useCanWrite();
+  const geocodingEnabled = useGeocodingEnabled();
   const offline = useIsOffline();
   const [provider, setProvider] = useMapProvider();
 
@@ -534,7 +535,7 @@ export function TripMapTab({
                         </span>
                         <div className="trip-map-unmapped-actions">
                           {stop.target && <DirectionsLink target={stop.target} compact />}
-                          {canWrite && !offline && canGeocode && (
+                          {geocodingEnabled && canWrite && !offline && canGeocode && (
                             <button
                               type="button"
                               className="btn btn-ghost"
@@ -642,11 +643,10 @@ export function TripMapTab({
               <div className="trip-map-offline" data-testid="map-tiles-unconfigured">
                 <div className="trip-map-offline-card" role="status">
                   <MapPin size={28} aria-hidden="true" />
-                  <h3>Map tiles not configured</h3>
+                  <h3>Map unavailable</h3>
                   <p>
-                    Set <code>VITE_MAP_TILE_URL</code> to enable interactive map tiles. Your stops,
-                    addresses, and one-tap Directions links remain available in the stop list beside
-                    this panel.
+                    The interactive map isn't enabled for this workspace. Your stops, addresses, and
+                    one-tap Directions links remain available in the stop list beside this panel.
                   </p>
                 </div>
               </div>

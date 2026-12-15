@@ -367,6 +367,7 @@ describe("API", () => {
       theme: null,
       instanceAdmin: false,
       authMode: "access",
+      geocodingEnabled: false,
     });
   });
 
