@@ -67,6 +67,21 @@ describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () 
     expect(printBlock).toMatch(/\.table-scroll\s*\{\s*overflow:\s*visible;\s*\}/);
   });
 
+  it("resets .auth-hero min-height and flex growth under @media (max-width: 860px) in auth.css", () => {
+    const authCss = readFileSync(join(CLIENT_ROOT, "components/auth/auth.css"), "utf8");
+    const mobileBlockIndex = authCss.indexOf("@media (max-width: 860px)");
+    expect(mobileBlockIndex).toBeGreaterThan(-1);
+    const mobileBlock = authCss.slice(mobileBlockIndex);
+    const heroMatch = mobileBlock.match(/\.auth-hero\s*\{([^}]*)\}/);
+    expect(heroMatch).not.toBeNull();
+    const heroRules = heroMatch?.[1] ?? "";
+    expect(heroRules).toMatch(/min-height:\s*(?:0|auto)\s*;/);
+    expect(heroRules).toMatch(/flex:\s*(?:0\s+0\s+auto|none)\s*;/);
+    const mainHeroMatch = mobileBlock.match(/\.auth-main--hero\s*\{([^}]*)\}/);
+    expect(mainHeroMatch).not.toBeNull();
+    expect(mainHeroMatch?.[1] ?? "").toMatch(/justify-content:\s*flex-start\s*;/);
+  });
+
   it("defines shared responsive .form-grid rules and eliminates inline 1fr 1fr form grids", () => {
     const stylesCss = readFileSync(join(CLIENT_ROOT, "styles.css"), "utf8");
     expect(stylesCss).toMatch(

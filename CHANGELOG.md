@@ -19,6 +19,12 @@ one this file records.
 
 ## Unreleased
 
+- **Compact mobile sign-in hero.** Reset `.auth-hero` `min-height: 0` and
+  `flex: 0 0 auto` (and top-aligned `.auth-main--hero` with a `16px` gap) inside
+  `@media (max-width: 860px)` in `src/client/components/auth/auth.css` so
+  `SignInCard`, sign-in buttons, and `AuthErrorBanner` appear above the fold on
+  mobile viewports instead of below a 560px hero box.
+
 ## 0.12.0 — 2026-12-15
 
 - **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**
