@@ -285,6 +285,11 @@ export function SignInScreen({
           resentMessage="We sent a new code. Use the newest email."
           backLabel="Change email"
           backView="signup"
+          altAction={{
+            prompt: "Already have an account?",
+            label: "Sign in instead",
+            view: "signin",
+          }}
           footnote="Next: you join the household from your invite, or create one if this Travel HQ allows it."
           onVerify={(code) => api.auth.verifySignup({ email, code, next })}
           onResend={() => api.auth.resendSignup(email)}
@@ -1089,6 +1094,7 @@ function CodeVerifyCard({
   resentMessage,
   backLabel,
   backView,
+  altAction,
   footnote,
   onVerify,
   onResend,
@@ -1107,6 +1113,7 @@ function CodeVerifyCard({
   resentMessage: string;
   backLabel: string;
   backView: AuthView;
+  altAction?: { prompt?: string; label: string; view: AuthView };
   footnote: string;
   onVerify: (code: string) => Promise<{ next: string }>;
   onResend: () => Promise<unknown>;
@@ -1170,6 +1177,14 @@ function CodeVerifyCard({
           {backLabel}
         </button>
       </div>
+      {altAction && (
+        <p className="auth-foot">
+          {altAction.prompt ? `${altAction.prompt} ` : null}
+          <button type="button" className="auth-link" onClick={() => go(altAction.view)}>
+            {altAction.label}
+          </button>
+        </p>
+      )}
       <p className="auth-small">{footnote}</p>
     </section>
   );

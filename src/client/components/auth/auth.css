@@ -340,6 +340,46 @@
   margin: 0;
 }
 
+.invite-column {
+  max-width: 500px;
+}
+.invite-signed-in-as {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.invite-signed-in-as strong {
+  color: var(--color-text);
+  font-weight: 500;
+}
+.invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+.invite-actions > .btn {
+  flex: 1 1 160px;
+  min-height: 44px;
+  justify-content: center;
+}
+.invite-switch-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 16px;
+  margin-top: 8px;
+  border-top: 1px solid var(--color-divider);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.invite-loading-card {
+  align-items: center;
+  text-align: center;
+  padding: 36px 28px;
+}
+
 .trip-invite-recovery-wrap {
   display: flex;
   justify-content: center;
