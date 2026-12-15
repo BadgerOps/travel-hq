@@ -30,6 +30,10 @@ one this file records.
   clears stale tokens on `invite_invalid`, successful sign-in, or dismissal, and
   lets invited users retry Google with another account or switch to email,
   one-time code, or passkey without losing invite redemption.
+- Scoped morning digest checklist queries for `trip_member` guests to the
+  trip-owning household's checklist items so private checklist items created by
+  collaborating households on shared trips are never included in another
+  household's guest digests.
 
 ## 0.11.1 — 2026-12-13
 
