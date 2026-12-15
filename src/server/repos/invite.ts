@@ -3,7 +3,7 @@ import type { Keyring } from "../crypto/envelope.js";
 import { isPlausibleEmail, normalizeEmail, randomToken, sha256Hex } from "../oidc/tokens.js";
 import { NotFoundError, TenantRepo, ValidationError } from "./base.js";
 import type { HouseholdContext, Role } from "./base.js";
-import { INVITABLE_ROLES } from "./household-member.js";
+import { INVITABLE_ROLES, displayNameFromEmail } from "./household-member.js";
 import type { InvitableRole } from "./household-member.js";
 import { initialHouseholdKeyStatement } from "./household-key.js";
 import { initialHouseholdSettingsStatement } from "./household-settings.js";
@@ -142,7 +142,12 @@ export class HouseholdInviteRepo extends TenantRepo {
   }
 
   async create(
-    input: { email: string; role: InvitableRole },
+    input: {
+      email: string;
+      role: InvitableRole;
+      addToRoster?: boolean;
+      displayName?: string;
+    },
     now: Date = new Date(),
   ): Promise<CreatedInvite> {
     this.requireOwner("Only household owners may manage invites");
@@ -166,34 +171,60 @@ export class HouseholdInviteRepo extends TenantRepo {
     const expiresAt = new Date(now.getTime() + INVITE_TTL_MS).toISOString();
     // One live link per address: a re-invite supersedes the old link rather
     // than leaving two bearer tokens for the same seat in circulation. The
-    // revoke and the insert are ONE batch, so concurrent re-invites
-    // serialize and exactly one link survives; idx_invite_one_pending is the
-    // schema-level backstop.
+    // revoke, the insert, and (when requested) the unlinked roster person row
+    // are ONE atomic batch, so concurrent re-invites serialize and exactly one
+    // link survives; idx_invite_one_pending is the schema-level backstop.
+    const statements: { sql: string; params: unknown[] }[] = [
+      {
+        sql: `UPDATE invite SET revoked_at = ?
+               WHERE household_id = ? AND kind = 'join_household' AND email = ?
+                 AND accepted_at IS NULL AND revoked_at IS NULL`,
+        params: [at, this.ctx.householdId, email],
+      },
+      {
+        sql: `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
+                                  invited_by_user_id, expires_at, created_at)
+              VALUES (?, ?, 'join_household', ?, NULL, ?, ?, ?, ?, ?)`,
+        params: [
+          id,
+          email,
+          this.ctx.householdId,
+          input.role,
+          await sha256Hex(token),
+          this.ctx.userId,
+          expiresAt,
+          at,
+        ],
+      },
+    ];
+    if (input.addToRoster) {
+      // Pre-seed an unclaimed traveler row (`user_id = NULL`) so the owner can
+      // assign them to trips immediately without creating a `user` or
+      // `household_member` row before redemption. InviteStore.redeem reuses
+      // this row by matching `lower(trim(email))`, and revoking the invite
+      // leaves no account or membership behind.
+      const displayName = input.displayName?.trim() || displayNameFromEmail(email);
+      statements.push({
+        sql: `INSERT INTO person (id, household_id, user_id, display_name, email, created_at)
+              SELECT ?, ?, NULL, ?, ?, ?
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM person
+                  WHERE household_id = ? AND lower(trim(email)) = ?
+               )`,
+        params: [
+          newId(),
+          this.ctx.householdId,
+          displayName,
+          email,
+          at,
+          this.ctx.householdId,
+          email,
+        ],
+      });
+    }
     await this.unscopedBatchRun(
-      "invite carries household_id but the revoke+insert pair must be one atomic batch; both statements are pinned to the caller's household explicitly",
-      [
-        {
-          sql: `UPDATE invite SET revoked_at = ?
-                 WHERE household_id = ? AND kind = 'join_household' AND email = ?
-                   AND accepted_at IS NULL AND revoked_at IS NULL`,
-          params: [at, this.ctx.householdId, email],
-        },
-        {
-          sql: `INSERT INTO invite (id, email, kind, household_id, household_name, role, token_hash,
-                                    invited_by_user_id, expires_at, created_at)
-                VALUES (?, ?, 'join_household', ?, NULL, ?, ?, ?, ?, ?)`,
-          params: [
-            id,
-            email,
-            this.ctx.householdId,
-            input.role,
-            await sha256Hex(token),
-            this.ctx.userId,
-            expiresAt,
-            at,
-          ],
-        },
-      ],
+      "invite and optional pre-seeded person carry household_id and must land in one atomic batch; every statement is pinned to the caller's household explicitly",
+      statements,
     );
     const row = await this.get<InviteRow>(
       `SELECT ${INVITE_COLUMNS} FROM invite WHERE {scope} AND id = ?2`,

@@ -114,14 +114,52 @@
 .member-invite-form .btn {
   justify-self: start;
 }
+.member-invite-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+.member-invite-check input[type="checkbox"] {
+  accent-color: var(--color-accent);
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex: none;
+}
+.member-invite-actions {
+  display: flex;
+  align-items: center;
+}
+.member-pending-invites {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-divider);
+}
+.member-pending-heading {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
 
 @media (min-width: 620px) {
   .member-invite-form {
     grid-template-columns: 1fr 1fr;
   }
-  /* Role and the button share the second row; the role select is the wide one
-     because its options are sentences. */
+  /* Role and the button share the second row in Access mode; the role select
+     is the wide one because its options are sentences. */
   .member-invite-form > .field:nth-child(3) {
+    grid-column: 1;
+  }
+  .member-invite-check,
+  .member-invite-actions {
+    grid-column: 1 / -1;
+  }
+  .member-invite-name {
     grid-column: 1;
   }
 }

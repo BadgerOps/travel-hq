@@ -120,6 +120,75 @@ describe("owner-only household administration (role matrix)", () => {
     expect((await call(owner, `/api/household/invites/${invite.id}`, "DELETE")).status).toBe(200);
   });
 
+  it("invites with addToRoster pre-seed an unclaimed person row without creating user or membership", async () => {
+    const res = await call(owner, "/api/household/invites", "POST", {
+      email: "  Jamie.Rivera@Example.com ",
+      role: "viewer",
+      addToRoster: true,
+      displayName: "  Jamie Rivera  ",
+    });
+    expect(res.status).toBe(201);
+    const invite = (await res.json()) as { id: string; email: string; url: string; status: string };
+    expect(invite).toMatchObject({ email: "jamie.rivera@example.com", status: "pending" });
+    expect(invite.url).toMatch(/^http:\/\/localhost\/invite#[A-Za-z0-9_-]{43}$/);
+
+    // No user or household_member row is created before redemption.
+    expect(
+      await env.DB.prepare("SELECT count(*) AS n FROM user WHERE lower(email) = ?")
+        .bind("jamie.rivera@example.com")
+        .first(),
+    ).toEqual({ n: 0 });
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) AS n FROM household_member WHERE household_id = 'hh-a'",
+      ).first(),
+    ).toEqual({ n: 3 });
+
+    // The pre-seeded traveler appears immediately in GET /api/household/members as unclaimed.
+    const roster = (await (await call(owner, "/api/household/members")).json()) as Array<{
+      displayName: string | null;
+      email: string | null;
+      userId: string | null;
+      status: string;
+    }>;
+    expect(roster.find((m) => m.email === "jamie.rivera@example.com")).toMatchObject({
+      displayName: "Jamie Rivera",
+      email: "jamie.rivera@example.com",
+      userId: null,
+      status: "unclaimed",
+    });
+
+    // Re-inviting with addToRoster does not duplicate the person row.
+    const repeat = await call(owner, "/api/household/invites", "POST", {
+      email: "jamie.rivera@example.com",
+      role: "admin",
+      addToRoster: true,
+    });
+    expect(repeat.status).toBe(201);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) AS n FROM person WHERE household_id = 'hh-a' AND lower(trim(email)) = ?",
+      )
+        .bind("jamie.rivera@example.com")
+        .first(),
+    ).toEqual({ n: 1 });
+  });
+
+  it("invites without addToRoster do not insert a person row", async () => {
+    const res = await call(owner, "/api/household/invites", "POST", {
+      email: "taylor@example.com",
+      role: "viewer",
+    });
+    expect(res.status).toBe(201);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) AS n FROM person WHERE household_id = 'hh-a' AND lower(trim(email)) = ?",
+      )
+        .bind("taylor@example.com")
+        .first(),
+    ).toEqual({ n: 0 });
+  });
+
   it("invites cannot grant owner, and cannot target someone already a member", async () => {
     expect(
       (

@@ -1,7 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
-import { InviteRedemptionError, InviteStore } from "../../../src/server/repos/invite.js";
-import { countRows, resetAccounts, ring, seedHousehold, seedUser } from "../helpers/google-oidc.js";
+import {
+  HouseholdInviteRepo,
+  InviteRedemptionError,
+  InviteStore,
+} from "../../../src/server/repos/invite.js";
+import { admitVerifiedEmail } from "../../../src/server/oidc/sign-in.js";
+import {
+  countRows,
+  resetAccounts,
+  ring,
+  seedHousehold,
+  seedMember,
+  seedUser,
+} from "../helpers/google-oidc.js";
 
 const newUser = { email: "founder@example.com", authSubject: "sub-f", displayName: "Founder" };
 
@@ -117,5 +129,131 @@ describe("InviteStore.redeem atomicity", () => {
         .bind(now, now)
         .run(),
     ).rejects.toThrow();
+  });
+});
+
+describe("HouseholdInviteRepo.create optional roster pre-seeding", () => {
+  it("pre-seeds an unclaimed person row that InviteStore.redeem reuses without duplicating", async () => {
+    await seedHousehold("hh-a");
+    await seedUser("u-owner", "owner@example.com");
+    await seedMember("hh-a", "u-owner", "owner");
+
+    const repo = new HouseholdInviteRepo(env.DB, {
+      householdId: "hh-a",
+      userId: "u-owner",
+      role: "owner",
+    });
+    const created = await repo.create({
+      email: "jamie.rivera@example.com",
+      role: "viewer",
+      addToRoster: true,
+      displayName: "Jamie Rivera",
+    });
+
+    // Invite created + unlinked person created; no new user or household_member yet.
+    expect(await countRows("user")).toBe(1);
+    expect(await countRows("household_member")).toBe(1);
+    const seeded = await env.DB.prepare(
+      "SELECT id, user_id, display_name, email FROM person WHERE household_id = 'hh-a'",
+    ).all<{ id: string; user_id: string | null; display_name: string; email: string }>();
+    expect(seeded.results).toEqual([
+      {
+        id: expect.any(String),
+        user_id: null,
+        display_name: "Jamie Rivera",
+        email: "jamie.rivera@example.com",
+      },
+    ]);
+
+    // Redeeming the invite creates the user and membership and reuses the pre-seeded person row.
+    const store = new InviteStore(env.DB);
+    const invite = (await store.findByToken(created.token))!;
+    const redeemed = await store.redeem(
+      invite,
+      {
+        newUser: {
+          email: "jamie.rivera@example.com",
+          authSubject: "sub-jamie",
+          displayName: "Jamie R.",
+        },
+      },
+      "jamie.rivera@example.com",
+      ring,
+    );
+    expect(redeemed.householdId).toBe("hh-a");
+    expect(await countRows("user")).toBe(2);
+    expect(await countRows("household_member")).toBe(2);
+    const afterRedeem = await env.DB.prepare(
+      "SELECT id, display_name, email FROM person WHERE household_id = 'hh-a'",
+    ).all<{ id: string; display_name: string; email: string }>();
+    expect(afterRedeem.results).toEqual([
+      {
+        id: seeded.results[0]!.id,
+        display_name: "Jamie Rivera",
+        email: "jamie.rivera@example.com",
+      },
+    ]);
+  });
+
+  it("derives displayName from email when addToRoster is true and displayName is omitted", async () => {
+    await seedHousehold("hh-a");
+    await seedUser("u-owner", "owner@example.com");
+    await seedMember("hh-a", "u-owner", "owner");
+
+    const repo = new HouseholdInviteRepo(env.DB, {
+      householdId: "hh-a",
+      userId: "u-owner",
+      role: "owner",
+    });
+    await repo.create({
+      email: "sam.rivera@example.com",
+      role: "admin",
+      addToRoster: true,
+    });
+
+    const row = await env.DB.prepare(
+      "SELECT display_name, user_id, email FROM person WHERE household_id = 'hh-a'",
+    ).first<{ display_name: string; user_id: string | null; email: string }>();
+    expect(row).toEqual({
+      display_name: "Sam Rivera",
+      user_id: null,
+      email: "sam.rivera@example.com",
+    });
+  });
+
+  it("revoking a pre-seeded invite leaves the recipient refused under SIGNUP_MODE=invite_only with zero writes", async () => {
+    await seedHousehold("hh-a");
+    await seedUser("u-owner", "owner@example.com");
+    await seedMember("hh-a", "u-owner", "owner");
+
+    const repo = new HouseholdInviteRepo(env.DB, {
+      householdId: "hh-a",
+      userId: "u-owner",
+      role: "owner",
+    });
+    const created = await repo.create({
+      email: "revoked@example.com",
+      role: "viewer",
+      addToRoster: true,
+      displayName: "Revoked Guest",
+    });
+    await repo.revoke(created.id);
+
+    const before = await totals();
+    expect(before.user).toBe(1);
+    expect(before.household_member).toBe(1);
+    expect(before.person).toBe(1);
+
+    const result = await admitVerifiedEmail({
+      db: env.DB,
+      ring,
+      env: { SIGNUP_MODE: "invite_only" },
+      email: "revoked@example.com",
+      emailAuthoritative: true,
+      user: undefined,
+      newUser: { email: "revoked@example.com", authSubject: "sub-rev", displayName: "Revoked" },
+    });
+    expect(result).toEqual({ ok: false, reason: "invite_only" });
+    expect(await totals()).toEqual(before);
   });
 });

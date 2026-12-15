@@ -963,8 +963,12 @@ export function createApi(config: ApiConfig = {}) {
       /** Owner-only copy-link invites (#85). */
       invites: {
         list: () => request<HouseholdInvite[]>("/api/household/invites"),
-        create: (input: { email: string; role: "admin" | "viewer" }) =>
-          request<CreatedHouseholdInvite>("/api/household/invites", jsonBody("POST", input)),
+        create: (input: {
+          email: string;
+          role: "admin" | "viewer";
+          addToRoster?: boolean;
+          displayName?: string;
+        }) => request<CreatedHouseholdInvite>("/api/household/invites", jsonBody("POST", input)),
         revoke: (inviteId: string) =>
           request<HouseholdInvite>(`/api/household/invites/${seg(inviteId)}`, { method: "DELETE" }),
       },
