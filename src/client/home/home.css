@@ -49,12 +49,25 @@
   flex: none;
 }
 
-/* Rest-of-today list: relative time gutter (styles.css) + icon + label + chips. */
-.hero-rest {
+/* Rest-of-today list: relative time gutter (styles.css) + icon + label + chips + chevron. */
+.hero-rest-section {
   display: grid;
   gap: 8px;
-  font-size: var(--text-sm);
-  color: var(--color-neutral-300);
+}
+.hero-rest-kicker {
+  margin: 0;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.hero-rest {
+  display: grid;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-divider);
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  overflow: hidden;
 }
 .hero-rest-row {
   display: flex;
@@ -62,20 +75,144 @@
   flex-wrap: wrap;
   gap: 10px;
   min-width: 0;
+  padding: 10px 12px;
+  color: var(--color-text);
+  text-decoration: none;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+.hero-rest-row + .hero-rest-row {
+  border-top: 1px solid var(--color-divider);
+}
+.hero-rest-row:hover {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+.hero-rest-row:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 .hero-rest-row > svg {
   flex: none;
+}
+.hero-rest-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  min-width: 0;
 }
 .hero-rest-row .hero-rest-chips {
   margin-left: auto;
   flex: none;
 }
+.hero-rest-chevron {
+  flex: none;
+  color: var(--color-text-muted);
+  transition: color 0.14s ease;
+}
+.hero-rest-row:hover .hero-rest-chevron,
+.hero-rest-row:focus-visible .hero-rest-chevron {
+  color: var(--color-text);
+}
+
+/* Inline itinerary load error inside ActiveTripHero. */
+.hero-itinerary-alert {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface));
+  color: var(--color-text);
+  display: grid;
+  gap: 4px;
+}
+.hero-itinerary-alert-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-danger);
+}
+.hero-itinerary-alert-detail {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+/* Today dashboard: Upcoming trips section header and compact footer link. */
+.home-upcoming-section {
+  display: grid;
+  gap: 16px;
+}
+.home-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.home-section-title {
+  margin: 0;
+}
+.home-section-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+.home-section-meta {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.home-view-all-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-accent);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  padding: 2px 4px;
+  margin: -2px -4px;
+  transition: color 0.14s ease;
+}
+.home-view-all-link:hover {
+  text-decoration: underline;
+}
+.home-view-all-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.home-trips-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
 
 .hero-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
   margin-top: 18px;
   flex-wrap: wrap;
+}
+.hero-booking-counts {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.hero-focus-heading:focus {
+  outline: none;
+}
+.hero-focus-heading:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 /* Idle hero (no trip today): same bones, muted kicker, dates + meta lines. */

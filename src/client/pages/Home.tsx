@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight } from "@phosphor-icons/react";
 import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
 import { useCanWrite } from "../api/identity.js";
@@ -84,7 +85,19 @@ export function Home({
   const [people, setPeople] = useState<Person[]>([]);
   const [bookingsByTrip, setBookingsByTrip] = useState<Record<string, BookingSummary[]>>({});
   const [days, setDays] = useState<ItineraryDay[]>([]);
+  const [itineraryError, setItineraryError] = useState<string | null>(null);
+  const [retryingItinerary, setRetryingItinerary] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const itineraryRequestRef = useRef(0);
+  const activeTripIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // The one resolver decides everything on this screen: which trip is the
   // hero, what the grid shows, and in what order. A cancelled trip is not
@@ -97,7 +110,13 @@ export function Home({
     .sort((a, b) => compareTrips(a, b, today));
 
   useEffect(() => {
+    activeTripIdRef.current = active?.id ?? null;
+  }, [active?.id]);
+
+  useEffect(() => {
     let cancelled = false;
+    const reqId = ++itineraryRequestRef.current;
+    setRetryingItinerary(false);
     (async () => {
       try {
         const [{ trips: t, bookingsByTrip: b }, p] = await Promise.all([
@@ -116,10 +135,21 @@ export function Home({
         // day-grouped in each booking's own timezone and drives the active
         // hero's "next up" — fetched only when a trip is active today.
         if (current) {
-          const d = await api.trips.itinerary(current.id).catch(() => [] as ItineraryDay[]);
-          if (!cancelled) setDays(d);
-        } else {
+          try {
+            const d = await api.trips.itinerary(current.id);
+            if (!cancelled && itineraryRequestRef.current === reqId) {
+              setDays(d);
+              setItineraryError(null);
+            }
+          } catch (err) {
+            if (!cancelled && itineraryRequestRef.current === reqId) {
+              setDays([]);
+              setItineraryError(errorMessage(err));
+            }
+          }
+        } else if (itineraryRequestRef.current === reqId) {
           setDays([]);
+          setItineraryError(null);
         }
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
@@ -127,6 +157,7 @@ export function Home({
     })();
     return () => {
       cancelled = true;
+      itineraryRequestRef.current += 1;
     };
   }, [api, today]);
 
@@ -215,6 +246,56 @@ export function Home({
   const heroTrip = active ?? upcoming[0] ?? ordered[0]!;
   const todayDay = days.find((d) => d.date === today);
 
+  async function retryItinerary() {
+    if (!active || retryingItinerary) return;
+    const tripId = active.id;
+    const reqId = ++itineraryRequestRef.current;
+    setRetryingItinerary(true);
+    try {
+      const d = await api.trips.itinerary(tripId);
+      if (
+        mountedRef.current &&
+        itineraryRequestRef.current === reqId &&
+        activeTripIdRef.current === tripId
+      ) {
+        setDays(d);
+        setItineraryError(null);
+      }
+    } catch (err) {
+      if (
+        mountedRef.current &&
+        itineraryRequestRef.current === reqId &&
+        activeTripIdRef.current === tripId
+      ) {
+        setItineraryError(errorMessage(err));
+      }
+    } finally {
+      if (mountedRef.current && itineraryRequestRef.current === reqId) {
+        setRetryingItinerary(false);
+      }
+    }
+  }
+
+  // Today stays focused on active and upcoming trips (capped at 4 cards below
+  // the hero, never repeating `heroTrip`). Past and completed trips live on
+  // /trips, linked from the section header or compact footer below.
+  const otherUpcoming = ordered.filter((t) => {
+    if (t.id === heroTrip.id) return false;
+    const state = resolveTripState(t, today);
+    return state === "active" || state === "upcoming";
+  });
+  const visibleUpcoming = otherUpcoming.slice(0, 4);
+  const hiddenUpcomingCount = Math.max(0, otherUpcoming.length - visibleUpcoming.length);
+  const otherPastCount = visible.filter((t) => {
+    if (t.id === heroTrip.id) return false;
+    const state = resolveTripState(t, today);
+    return state === "past" || state === "complete";
+  }).length;
+  const extraParts: string[] = [];
+  if (hiddenUpcomingCount > 0) extraParts.push(`${hiddenUpcomingCount} more upcoming`);
+  if (otherPastCount > 0) extraParts.push(`${otherPastCount} past`);
+  const extraSummary = extraParts.join(" · ");
+
   return (
     <>
       <header className="page-header">
@@ -257,7 +338,11 @@ export function Home({
             trip={active}
             day={todayDay}
             people={people}
+            bookings={bookingsByTrip[active.id] ?? []}
             now={now}
+            itineraryError={itineraryError}
+            onRetry={retryItinerary}
+            retrying={retryingItinerary}
             onReveal={async (bookingId) =>
               (await api.trips.revealConfirmation(active.id, bookingId)).value
             }
@@ -272,19 +357,42 @@ export function Home({
         )}
       </div>
 
-      <hr className="hr" />
-
-      <div className="grid-cards">
-        {ordered.map((t) => (
-          <TripCard
-            key={t.id}
-            trip={t}
-            bookings={bookingsByTrip[t.id] ?? []}
-            people={people}
-            today={today}
-          />
-        ))}
-      </div>
+      {visibleUpcoming.length > 0 ? (
+        <>
+          <hr className="hr" />
+          <section className="home-upcoming-section" aria-labelledby="home-upcoming-heading">
+            <div className="home-section-head">
+              <h2 id="home-upcoming-heading" className="heading-subsection home-section-title">
+                Other trips
+              </h2>
+              <div className="home-section-actions">
+                {extraSummary && <span className="home-section-meta">{extraSummary}</span>}
+                <Link href="/trips" className="home-view-all-link">
+                  View all trips <ArrowRight size={14} aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+            <div className="grid-cards">
+              {visibleUpcoming.map((t) => (
+                <TripCard
+                  key={t.id}
+                  trip={t}
+                  bookings={bookingsByTrip[t.id] ?? []}
+                  people={people}
+                  today={today}
+                />
+              ))}
+            </div>
+          </section>
+        </>
+      ) : (
+        <div className="home-trips-footer">
+          {extraSummary && <span className="home-section-meta">{extraSummary}</span>}
+          <Link href="/trips" className="home-view-all-link">
+            View all trips <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
     </>
   );
 }
