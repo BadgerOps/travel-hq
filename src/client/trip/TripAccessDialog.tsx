@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, LinkSimple, SignOut, Trash, UserPlus } from "@phosphor-icons/react";
 import { api as defaultApi } from "../api/client.js";
 import type {
@@ -12,6 +12,7 @@ import type {
 import { Dialog } from "../components/Dialog.js";
 import { FormField } from "../components/FormField.js";
 import { LoadingState } from "../components/StatusMessage.js";
+import { useIsOffline } from "../lib/connectivity.js";
 import { errorMessage } from "../lib/errors.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
@@ -20,6 +21,11 @@ const COLLABORATOR_LABELS: Record<CollaboratorRole, string> = {
   contributor: "Can add their own",
   viewer: "Can view shared",
 };
+
+const COPY_FEEDBACK_MS = 2000;
+const OFFLINE_ACTION_TITLE = "Unavailable while offline";
+
+type ArmedHouseholdTarget = { kind: "invite"; id: string } | { kind: "household"; id: string };
 
 /**
  * Trip access (#96). Two different kinds of access live here:
@@ -43,29 +49,61 @@ export function TripAccessDialog({
   /** After this household leaves a shared trip; the trip is gone for it. */
   onLeft?: () => void;
 }) {
+  const offline = useIsOffline();
+
   if (trip.isSharedTrip) {
-    return <SharedTripAccess trip={trip} api={api} onClose={onClose} onLeft={onLeft} />;
+    return (
+      <SharedTripAccess trip={trip} api={api} offline={offline} onClose={onClose} onLeft={onLeft} />
+    );
   }
   return (
     <Dialog title={`Share ${trip.title}`} onClose={onClose}>
-      <GuestAccess trip={trip} api={api} />
+      {offline && (
+        <p className="warning trip-access-offline" role="status">
+          You are offline. Reconnect to invite, change access, or remove people and households.
+        </p>
+      )}
+      <GuestAccess trip={trip} api={api} offline={offline} />
       <hr className="hr" />
-      <HouseholdAccess trip={trip} api={api} />
+      <HouseholdAccess trip={trip} api={api} offline={offline} />
     </Dialog>
   );
 }
 
-function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
+function GuestAccess({
+  trip,
+  api,
+  offline,
+}: {
+  trip: Trip;
+  api: typeof defaultApi;
+  offline: boolean;
+}) {
   const [members, setMembers] = useState<TripMember[] | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<TripMemberRole>("viewer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [armedUserId, setArmedUserId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
   const link = `${window.location.origin}/trips/${encodeURIComponent(trip.id)}`;
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
+    setArmedUserId(null);
     api.trips.members(trip.id).then(
       (result) => {
         if (!cancelled) setMembers(result);
@@ -80,6 +118,7 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
   }, [api, trip.id]);
 
   async function invite() {
+    setArmedUserId(null);
     setBusy(true);
     setError(null);
     try {
@@ -103,6 +142,7 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
     try {
       await api.trips.removeMember(trip.id, member.userId);
       setMembers((current) => current?.filter((item) => item.userId !== member.userId) ?? []);
+      setArmedUserId(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -113,8 +153,17 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(link);
+      if (!mountedRef.current) return;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopied(true);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, COPY_FEEDBACK_MS);
     } catch {
+      if (!mountedRef.current) return;
       setError("Couldn't copy the link. Select and copy it manually.");
     }
   }
@@ -144,12 +193,23 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
             type="email"
             value={email}
             placeholder="traveler@example.com"
-            onChange={(event) => setEmail(event.target.value)}
+            disabled={offline}
+            onChange={(event) => {
+              setArmedUserId(null);
+              setEmail(event.target.value);
+            }}
           />
         </label>
         <label className="field">
           <span>Access</span>
-          <select value={role} onChange={(event) => setRole(event.target.value as TripMemberRole)}>
+          <select
+            value={role}
+            disabled={offline}
+            onChange={(event) => {
+              setArmedUserId(null);
+              setRole(event.target.value as TripMemberRole);
+            }}
+          >
             <option value="viewer">Can view</option>
             <option value="editor">Can edit</option>
           </select>
@@ -157,7 +217,8 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={busy || email.trim() === ""}
+          disabled={busy || offline || email.trim() === ""}
+          title={offline ? OFFLINE_ACTION_TITLE : undefined}
           onClick={() => void invite()}
         >
           <UserPlus size={14} /> Invite
@@ -176,27 +237,61 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
         {members?.length === 0 && (
           <span className="text-muted">Only household owners have access.</span>
         )}
-        {members?.map((member) => (
-          <div
-            key={member.userId}
-            className="card"
-            style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}
-          >
-            <span style={{ flex: 1 }}>{member.email}</span>
-            <span className="tag tag-neutral">
-              {member.role === "editor" ? "Can edit" : "Can view"}
-            </span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label={`Remove ${member.email}`}
-              disabled={busy}
-              onClick={() => void remove(member)}
-            >
-              <Trash size={15} />
-            </button>
-          </div>
-        ))}
+        {members?.map((member) => {
+          const isArmed = armedUserId === member.userId;
+          return (
+            <div key={member.userId} className="card trip-access-row">
+              <div className="trip-access-row-main">
+                <span className="trip-access-row-label">{member.email}</span>
+                <div className="trip-access-row-actions">
+                  <span className="tag tag-neutral">
+                    {member.role === "editor" ? "Can edit" : "Can view"}
+                  </span>
+                  {isArmed ? (
+                    <>
+                      <button
+                        key="confirm-remove-guest"
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        disabled={busy || offline}
+                        title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                        onClick={() => void remove(member)}
+                      >
+                        Remove
+                      </button>
+                      <button
+                        key="cancel-remove-guest"
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy}
+                        onClick={() => setArmedUserId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      key="arm-remove-guest"
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label={`Remove ${member.email}`}
+                      disabled={busy || offline}
+                      title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                      onClick={() => setArmedUserId(member.userId)}
+                    >
+                      <Trash size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {isArmed && (
+                <p className="text-muted trip-access-confirm-note">
+                  Removes trip access and deletes notification subscriptions for this trip.
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <p className="text-muted" style={{ margin: 0 }}>
@@ -206,16 +301,38 @@ function GuestAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
   );
 }
 
-function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) {
+function HouseholdAccess({
+  trip,
+  api,
+  offline,
+}: {
+  trip: Trip;
+  api: typeof defaultApi;
+  offline: boolean;
+}) {
   const [households, setHouseholds] = useState<TripCollaboratorHousehold[] | null>(null);
   const [invites, setInvites] = useState<TripCollaboratorInvite[]>([]);
   const [role, setRole] = useState<CollaboratorRole>("contributor");
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [armed, setArmed] = useState<ArmedHouseholdTarget | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
   const billing = useBilling(api);
   const hostingLocked = isFeatureLocked(billing, "trip_collaboration_host");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   async function reload() {
     const result = await api.trips.collaborators(trip.id);
@@ -225,6 +342,7 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
 
   useEffect(() => {
     let cancelled = false;
+    setArmed(null);
     api.trips.collaborators(trip.id).then(
       (result) => {
         if (cancelled) return;
@@ -246,6 +364,7 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
     try {
       await action();
       await reload();
+      setArmed(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -254,8 +373,13 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
   }
 
   async function createLink() {
+    setArmed(null);
     await run(async () => {
       const created = await api.trips.createCollaboratorInvite(trip.id, role);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
       setLink(created.url);
       setCopied(false);
     });
@@ -265,8 +389,17 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
+      if (!mountedRef.current) return;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopied(true);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, COPY_FEEDBACK_MS);
     } catch {
+      if (!mountedRef.current) return;
       setError("Couldn't copy the link. Select and copy it manually.");
     }
   }
@@ -295,7 +428,11 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
             <select
               aria-label="Household access"
               value={role}
-              onChange={(event) => setRole(event.target.value as CollaboratorRole)}
+              disabled={busy || offline}
+              onChange={(event) => {
+                setArmed(null);
+                setRole(event.target.value as CollaboratorRole);
+              }}
             >
               <option value="contributor">{COLLABORATOR_LABELS.contributor}</option>
               <option value="viewer">{COLLABORATOR_LABELS.viewer}</option>
@@ -304,7 +441,8 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy}
+            disabled={busy || offline}
+            title={offline ? OFFLINE_ACTION_TITLE : undefined}
             onClick={() => void createLink()}
           >
             <LinkSimple size={14} /> Create invite link
@@ -337,29 +475,63 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
       {invites.length > 0 && (
         <div style={{ display: "grid", gap: 6 }}>
           <strong style={{ fontSize: 13 }}>Pending household invites</strong>
-          {invites.map((invite) => (
-            <div
-              key={invite.id}
-              className="card"
-              style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}
-            >
-              <span style={{ flex: 1 }}>
-                {COLLABORATOR_LABELS[invite.role]} · expires{" "}
-                {new Date(invite.expiresAt).toLocaleDateString()}
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy}
-                aria-label={`Revoke ${COLLABORATOR_LABELS[invite.role]} invite`}
-                onClick={() =>
-                  void run(() => api.trips.revokeCollaboratorInvite(trip.id, invite.id))
-                }
-              >
-                Revoke
-              </button>
-            </div>
-          ))}
+          {invites.map((invite) => {
+            const isArmed = armed?.kind === "invite" && armed.id === invite.id;
+            return (
+              <div key={invite.id} className="card trip-access-row">
+                <div className="trip-access-row-main">
+                  <span className="trip-access-row-label">
+                    {COLLABORATOR_LABELS[invite.role]} · expires{" "}
+                    {new Date(invite.expiresAt).toLocaleDateString()}
+                  </span>
+                  <div className="trip-access-row-actions">
+                    {isArmed ? (
+                      <>
+                        <button
+                          key="confirm-revoke-invite"
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          disabled={busy || offline}
+                          title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                          onClick={() =>
+                            void run(() => api.trips.revokeCollaboratorInvite(trip.id, invite.id))
+                          }
+                        >
+                          Revoke invite
+                        </button>
+                        <button
+                          key="cancel-revoke-invite"
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={busy}
+                          onClick={() => setArmed(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        key="arm-revoke-invite"
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy || offline}
+                        title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                        aria-label={`Revoke ${COLLABORATOR_LABELS[invite.role]} invite`}
+                        onClick={() => setArmed({ kind: "invite", id: invite.id })}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {isArmed && (
+                  <p className="text-muted trip-access-confirm-note">
+                    This invite link stops working immediately.
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -367,43 +539,82 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
         <strong style={{ fontSize: 13 }}>Households on this trip</strong>
         {households === null && !error && <LoadingState as="span" />}
         {households?.length === 0 && <span className="text-muted">No other households yet.</span>}
-        {households?.map((household) => (
-          <div
-            key={household.householdId}
-            className="card"
-            style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}
-          >
-            <span style={{ flex: 1 }}>{household.householdName}</span>
-            <select
-              aria-label={`Access for ${household.householdName}`}
-              value={household.role}
-              disabled={busy}
-              onChange={(event) =>
-                void run(() =>
-                  api.trips.setCollaboratorRole(
-                    trip.id,
-                    household.householdId,
-                    event.target.value as CollaboratorRole,
-                  ),
-                )
-              }
-            >
-              <option value="contributor">{COLLABORATOR_LABELS.contributor}</option>
-              <option value="viewer">{COLLABORATOR_LABELS.viewer}</option>
-            </select>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label={`Remove ${household.householdName}`}
-              disabled={busy}
-              onClick={() =>
-                void run(() => api.trips.removeCollaborator(trip.id, household.householdId))
-              }
-            >
-              <Trash size={15} />
-            </button>
-          </div>
-        ))}
+        {households?.map((household) => {
+          const isArmed = armed?.kind === "household" && armed.id === household.householdId;
+          return (
+            <div key={household.householdId} className="card trip-access-row">
+              <div className="trip-access-row-main">
+                <span className="trip-access-row-label">{household.householdName}</span>
+                <div className="trip-access-row-actions">
+                  <select
+                    aria-label={`Access for ${household.householdName}`}
+                    value={household.role}
+                    disabled={busy || offline}
+                    title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                    onChange={(event) => {
+                      setArmed(null);
+                      void run(() =>
+                        api.trips.setCollaboratorRole(
+                          trip.id,
+                          household.householdId,
+                          event.target.value as CollaboratorRole,
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="contributor">{COLLABORATOR_LABELS.contributor}</option>
+                    <option value="viewer">{COLLABORATOR_LABELS.viewer}</option>
+                  </select>
+                  {isArmed ? (
+                    <>
+                      <button
+                        key="confirm-remove-household"
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        disabled={busy || offline}
+                        title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                        onClick={() =>
+                          void run(() =>
+                            api.trips.removeCollaborator(trip.id, household.householdId),
+                          )
+                        }
+                      >
+                        Remove {household.householdName}
+                      </button>
+                      <button
+                        key="cancel-remove-household"
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy}
+                        onClick={() => setArmed(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      key="arm-remove-household"
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label={`Remove ${household.householdName}`}
+                      disabled={busy || offline}
+                      title={offline ? OFFLINE_ACTION_TITLE : undefined}
+                      onClick={() => setArmed({ kind: "household", id: household.householdId })}
+                    >
+                      <Trash size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {isArmed && (
+                <p className="text-muted trip-access-confirm-note">
+                  Resets their shared bookings and decision options to private and re-seals
+                  confirmation numbers.
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -412,11 +623,13 @@ function HouseholdAccess({ trip, api }: { trip: Trip; api: typeof defaultApi }) 
 function SharedTripAccess({
   trip,
   api,
+  offline,
   onClose,
   onLeft,
 }: {
   trip: Trip;
   api: typeof defaultApi;
+  offline: boolean;
   onClose: () => void;
   onLeft?: () => void;
 }) {
@@ -440,6 +653,11 @@ function SharedTripAccess({
 
   return (
     <Dialog title={`Shared trip: ${trip.title}`} onClose={onClose}>
+      {offline && (
+        <p className="warning trip-access-offline" role="status">
+          You are offline. Reconnect to leave this shared trip.
+        </p>
+      )}
       <p style={{ marginTop: 0 }}>
         {trip.ownerHouseholdName ?? "Another household"} shared this trip with{" "}
         {trip.viewerHouseholdName ?? "your household"} ({COLLABORATOR_LABELS[role].toLowerCase()}).
@@ -461,13 +679,20 @@ function SharedTripAccess({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy}
+            disabled={busy || offline}
+            title={offline ? OFFLINE_ACTION_TITLE : undefined}
             onClick={() => void leave()}
           >
             <SignOut size={14} /> Yes, leave shared trip
           </button>
         ) : (
-          <button type="button" className="btn btn-primary" onClick={() => setArmed(true)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={offline}
+            title={offline ? OFFLINE_ACTION_TITLE : undefined}
+            onClick={() => setArmed(true)}
+          >
             <SignOut size={14} /> Leave shared trip
           </button>
         )}

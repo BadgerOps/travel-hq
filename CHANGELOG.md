@@ -19,6 +19,16 @@ one this file records.
 
 ## Unreleased
 
+- **Inline two-step confirmation for trip access revocations and offline awareness in `TripAccessDialog`.**
+  Removing individual guests, revoking pending household invites, and removing
+  collaborating households now require a second inline confirmation click with
+  plain consequence text (including that collaborating household shared bookings
+  and decision options reset to private and confirmation numbers re-seal, and
+  guest notification subscriptions are deleted). Copy-link buttons now reset from
+  `Copied` back to `Copy` after 2 seconds with timer cleanup on unmount, and
+  `TripAccessDialog` subscribes to `useIsOffline()` to disable mutation controls
+  with an inline offline notice when connectivity drops.
+
 ## 0.12.0 — 2026-12-15
 
 - **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**
