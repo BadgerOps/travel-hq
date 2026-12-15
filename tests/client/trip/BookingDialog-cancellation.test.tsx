@@ -117,7 +117,10 @@ describe("BookingDialog — cancellation and payment card", () => {
     await userEvent.type(screen.getByLabelText("Rental company"), "Hertz");
     setField("Start date", "2026-10-09");
     setField("Start time", "10:00");
-    fireEvent.change(screen.getByLabelText("Timezone"), { target: { value: "America/Denver" } });
+    const tzInput = screen.getByLabelText("Timezone");
+    await userEvent.click(tzInput);
+    await userEvent.type(tzInput, "Denver");
+    await userEvent.click(screen.getByRole("option", { name: /America\/Denver/ }));
 
     await userEvent.click(screen.getByRole("radio", { name: "Refundable" }));
     setField("Free cancellation until", "2026-10-07");
