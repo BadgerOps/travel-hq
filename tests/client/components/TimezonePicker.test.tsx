@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Dialog } from "../../../src/client/components/Dialog.js";
 import { FormField, focusFirstInvalid } from "../../../src/client/components/FormField.js";
+import { LiveAnnouncerProvider } from "../../../src/client/components/LiveAnnouncer.js";
 import { TimezonePicker } from "../../../src/client/components/TimezonePicker.js";
 import * as timezonesLib from "../../../src/client/lib/timezones.js";
 
@@ -180,12 +181,19 @@ describe("TimezonePicker", () => {
     const onChange = vi.fn();
     const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
     render(
-      <form onSubmit={onSubmit}>
-        <ControlledPicker initial="Europe/Paris" onChangeSpy={onChange} />
-      </form>,
+      <LiveAnnouncerProvider>
+        <form onSubmit={onSubmit}>
+          <ControlledPicker initial="Europe/Paris" onChangeSpy={onChange} />
+        </form>
+      </LiveAnnouncerProvider>,
     );
 
     const input = screen.getByRole("combobox", { name: "Timezone" });
+    // The app's single persistent polite region (from LiveAnnouncerProvider).
+    const liveStatus = screen.getByRole("status");
+    expect(liveStatus).toHaveAttribute("aria-live", "polite");
+    expect(liveStatus).toHaveTextContent("");
+
     await userEvent.click(input);
     await userEvent.clear(input);
     await userEvent.type(input, "Nonexistent_City_XYZ");
@@ -193,11 +201,13 @@ describe("TimezonePicker", () => {
     const listbox = screen.getByRole("listbox");
     expect(within(listbox).getByText("No matching timezones")).toBeInTheDocument();
     // Empty matching state must not render an empty role="group" inside the listbox,
-    // and must announce via a polite live region instead.
+    // and must announce via the app's persistent polite region, which lives
+    // outside the listbox (a listbox may own only options and groups).
     expect(within(listbox).queryByRole("group", { name: "Matching timezones" })).toBeNull();
-    const liveStatus = screen.getByRole("status");
-    expect(liveStatus).toHaveAttribute("aria-live", "polite");
-    expect(liveStatus).toHaveTextContent("No matching timezones");
+    expect(within(listbox).queryByRole("status")).toBeNull();
+    expect(listbox.contains(liveStatus)).toBe(false);
+    expect(screen.getByRole("status")).toBe(liveStatus);
+    await waitFor(() => expect(liveStatus).toHaveTextContent("No matching timezones"));
     // Pinned & common fallback options are still shown, but none should be active.
     expect(input).not.toHaveAttribute("aria-activedescendant");
     for (const opt of within(listbox).getAllByRole("option")) {

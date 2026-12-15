@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { CaretDown, MagnifyingGlass, X } from "@phosphor-icons/react";
+import { useAnnounce } from "./LiveAnnouncer.js";
 import {
   buildTimezoneOptions,
   filterTimezoneOptions,
@@ -142,6 +143,14 @@ export function TimezonePicker({
     }
     return { sections: nextSections, flatOptions: flat, hasMatches: matchesFound };
   }, [allOptions, trimmedQuery]);
+
+  // Announce the empty-search state once each time a search turns up nothing,
+  // through the app-wide polite region (a no-op outside LiveAnnouncerProvider).
+  const announce = useAnnounce();
+  const noMatches = open && trimmedQuery !== "" && !hasMatches;
+  useEffect(() => {
+    if (noMatches) announce("No matching timezones");
+  }, [noMatches, announce]);
 
   // Clamp activeIndex whenever the filtered option list changes. When
   // activeIndex is null (after typing a new query), default to 0 if there are
@@ -396,17 +405,14 @@ export function TimezonePicker({
           {sections.map((section) => {
             const isEmptyMatch = section.key === "matching" && section.items.length === 0;
             if (isEmptyMatch) {
+              // Visual only. A listbox may own nothing but options and groups
+              // (so no role="status" in here), and a live region mounted
+              // together with its text is not reliably announced. Screen
+              // readers hear it through the app's persistent LiveAnnouncer.
               return (
-                <div key={section.key} className="tz-picker-section">
+                <div key={section.key} className="tz-picker-section" aria-hidden="true">
                   <div className="tz-picker-group-label">{section.label}</div>
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
-                    className="tz-picker-empty"
-                  >
-                    No matching timezones
-                  </div>
+                  <div className="tz-picker-empty">No matching timezones</div>
                 </div>
               );
             }
