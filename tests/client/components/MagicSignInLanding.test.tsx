@@ -24,16 +24,78 @@ describe("MagicSignInLanding", () => {
     expect(replaceState).toHaveBeenCalledWith(null, "", MAGIC_SIGNIN_PATH);
   });
 
-  it("rejects open-redirect next values like //evil.example", () => {
+  it("preserves safe query strings and fragments on relative next paths", () => {
     const replaceState = vi.fn();
     const loc = {
       pathname: MAGIC_SIGNIN_PATH,
-      search: "?next=//evil.example",
+      search: "?next=%2Ftrips%2Fabc%3Ftab%3Dflights%23day1",
       hash: "#tok",
     } as Location;
     const hist = { state: null, replaceState } as unknown as History;
 
-    expect(takeMagicSignInToken(loc, hist)).toEqual({ token: "tok", next: "/" });
+    expect(takeMagicSignInToken(loc, hist)).toEqual({
+      token: "tok",
+      next: "/trips/abc?tab=flights#day1",
+    });
+  });
+
+  it("rejects open-redirect and unsafe next values in takeMagicSignInToken and Back to sign in href", () => {
+    const APP_ORIGIN = "https://app.thetravelhq.app";
+    const unsafeSearches = [
+      "?next=//evil.example",
+      "?next=/%5Cexample.com",
+      "?next=/%09/example.com",
+      "?next=/%0a/example.com",
+      "?next=/auth/logout",
+      "?next=/invite/abc",
+      `?next=/${"a".repeat(512)}`,
+    ];
+
+    for (const search of unsafeSearches) {
+      const replaceState = vi.fn();
+      const hist = { state: null, replaceState } as unknown as History;
+      const taken = takeMagicSignInToken(
+        { pathname: MAGIC_SIGNIN_PATH, search, hash: "#tok" } as Location,
+        hist,
+      );
+      expect(taken).toEqual({ token: "tok", next: "/" });
+
+      const takenMissingToken = takeMagicSignInToken(
+        { pathname: MAGIC_SIGNIN_PATH, search, hash: "" } as Location,
+        hist,
+      );
+      const { unmount } = render(
+        <MagicSignInLanding
+          token={takenMissingToken.token}
+          next={takenMissingToken.next}
+          navigate={vi.fn()}
+        />,
+      );
+      const link = screen.getByRole("link", { name: "Back to sign in" });
+      expect(link).toHaveAttribute("href", "/");
+      const href = link.getAttribute("href") ?? "/";
+      expect(new URL(href, APP_ORIGIN).origin).toBe(APP_ORIGIN);
+      unmount();
+    }
+
+    for (const unsafeProp of [
+      "//evil.example",
+      "/\\example.com",
+      "/\t/example.com",
+      "/\n/example.com",
+      "/auth/logout",
+      "/invite/abc",
+      `/${"a".repeat(512)}`,
+    ]) {
+      const { unmount } = render(
+        <MagicSignInLanding token={null} next={unsafeProp} navigate={vi.fn()} />,
+      );
+      const link = screen.getByRole("link", { name: "Back to sign in" });
+      expect(link).toHaveAttribute("href", "/");
+      const href = link.getAttribute("href") ?? "/";
+      expect(new URL(href, APP_ORIGIN).origin).toBe(APP_ORIGIN);
+      unmount();
+    }
   });
 
   it("exchanges the token automatically and navigates to the server's next path", async () => {

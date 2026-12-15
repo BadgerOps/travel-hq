@@ -271,9 +271,9 @@ function makeKeyring(id = "test-kek"): Keyring {
 describe("TripKeyStore caching", () => {
   const K = 6;
 
-  it("coalesces K concurrent byVersion(1) calls into 1 trip_key query and 3 WebCrypto operations", async () => {
+  it("coalesces K concurrent byVersion(1) calls into 1 trip_key query and 2 WebCrypto operations on a warm keyring", async () => {
     const ring = makeKeyring();
-    // Provision the trip_key row using a separate store instance.
+    // Provision the trip_key row using a separate store instance (warms ring's KEK cache).
     await new TripKeyStore(env.DB, "t1", ring).active();
 
     const store = new TripKeyStore(env.DB, "t1", ring);
@@ -292,8 +292,8 @@ describe("TripKeyStore caching", () => {
         /FROM\s+trip_key\b/i.test(sql),
       );
       expect(tripKeyQueries).toHaveLength(1);
-      expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
-      expect(importSpy).toHaveBeenCalledTimes(2);
+      expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(2);
+      expect(importSpy).toHaveBeenCalledTimes(1);
       expect(decryptSpy).toHaveBeenCalledTimes(1);
     } finally {
       prepareSpy.mockRestore();
@@ -321,7 +321,7 @@ describe("TripKeyStore caching", () => {
           /FROM\s+trip_key\b/i.test(sql),
         );
         expect(tripKeyQueries).toHaveLength(1);
-        expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
+        expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(2);
       } finally {
         prepareSpy.mockRestore();
         importSpy.mockRestore();
@@ -344,7 +344,7 @@ describe("TripKeyStore caching", () => {
           /FROM\s+trip_key\b/i.test(sql),
         );
         expect(tripKeyQueries).toHaveLength(1);
-        expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(3);
+        expect(importSpy.mock.calls.length + decryptSpy.mock.calls.length).toBe(2);
       } finally {
         prepareSpy.mockRestore();
         importSpy.mockRestore();
