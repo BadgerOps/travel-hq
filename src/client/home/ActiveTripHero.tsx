@@ -1,9 +1,18 @@
 import { Link } from "wouter";
-import { AirplaneTakeoff, ArrowRight, Bed, Car, Confetti, Ticket } from "@phosphor-icons/react";
+import {
+  AirplaneTakeoff,
+  ArrowRight,
+  Bed,
+  Car,
+  CaretRight,
+  Confetti,
+  Ticket,
+} from "@phosphor-icons/react";
 import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
 import { formatTimeInZone } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
+import { StatusMessage } from "../components/StatusMessage.js";
 
 const KIND_ICON = {
   flight: AirplaneTakeoff,
@@ -54,6 +63,9 @@ export function ActiveTripHero({
   people,
   now,
   onReveal,
+  itineraryError = null,
+  onRetry,
+  retrying = false,
 }: {
   trip: Trip;
   /**
@@ -66,7 +78,37 @@ export function ActiveTripHero({
   people: Pick<Person, "id" | "displayName">[];
   now: Date;
   onReveal: (bookingId: string) => Promise<string | null>;
+  itineraryError?: string | null;
+  onRetry?: () => void;
+  retrying?: boolean;
 }) {
+  if (itineraryError) {
+    return (
+      <div className="hero-active hero-main">
+        <h2 className="heading-kicker" style={{ color: "var(--color-accent-300)" }}>
+          {trip.title}
+        </h2>
+        <StatusMessage variant="alert" as="div" className="hero-itinerary-alert">
+          <p className="hero-itinerary-alert-title">Could not load today&apos;s schedule.</p>
+          <p className="hero-itinerary-alert-detail">{itineraryError}</p>
+        </StatusMessage>
+        <div className="hero-actions">
+          {onRetry && (
+            <button type="button" className="btn btn-primary" onClick={onRetry} disabled={retrying}>
+              {retrying ? "Retrying…" : "Retry"}
+            </button>
+          )}
+          <Link href={`/trips/${trip.id}#days`} className="btn btn-secondary">
+            Open day view <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+          <Link href={`/trips/${trip.id}`} className="btn btn-secondary">
+            Trip details
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   // The only client-side filter, and it needs no timezone reasoning: both
   // sides are absolute instants. Everything still ahead of us today, in
   // order; the server's ORDER BY starts_at is preserved.
@@ -93,6 +135,7 @@ export function ActiveTripHero({
 
   const NextIcon = iconFor(next.kind);
   const peopleOn = (b: Booking) => people.filter((p) => b.personIds.includes(p.id));
+  const restHref = day ? `/trips/${trip.id}#days:${day.date}` : `/trips/${trip.id}#days`;
 
   return (
     <div className="hero-active hero-main">
@@ -104,7 +147,7 @@ export function ActiveTripHero({
       </div>
 
       <div className="hero-next">
-        <NextIcon size={30} color="var(--color-accent)" />
+        <NextIcon size={30} color="var(--color-accent)" aria-hidden="true" />
         <div className="hero-next-main">
           <div className="hero-next-title">{next.title}</div>
           <div className="hero-next-sub">
@@ -125,27 +168,35 @@ export function ActiveTripHero({
         </div>
       </div>
 
-      <hr className="hr" />
+      {rest.length > 0 && (
+        <>
+          <hr className="hr" />
 
-      {/* The rest of TODAY, not the rest of the trip: `rest` is what remains
-          of `upcoming`, which was already scoped to today's ItineraryDay. */}
-      <div className="hero-rest">
-        {rest.slice(0, 3).map((b) => {
-          const Icon = iconFor(b.kind);
-          return (
-            <div key={b.id} className="hero-rest-row">
-              <span className="time-gutter">
-                {formatTimeInZone(b.startsAt!, b.startsAtTz ?? "UTC")}
-              </span>
-              <Icon size={16} color="var(--color-accent)" />
-              <span style={{ fontSize: 13 }}>{b.title}</span>
-              <span className="hero-rest-chips">
-                <PersonChips people={peopleOn(b)} />
-              </span>
+          {/* The rest of TODAY, not the rest of the trip: `rest` is what remains
+              of `upcoming`, which was already scoped to today's ItineraryDay. */}
+          <div className="hero-rest-section">
+            <h3 className="hero-rest-kicker">Rest of today</h3>
+            <div className="hero-rest">
+              {rest.slice(0, 3).map((b) => {
+                const Icon = iconFor(b.kind);
+                return (
+                  <Link key={b.id} href={restHref} className="hero-rest-row">
+                    <span className="time-gutter">
+                      {formatTimeInZone(b.startsAt!, b.startsAtTz ?? "UTC")}
+                    </span>
+                    <Icon size={16} color="var(--color-accent)" aria-hidden="true" />
+                    <span className="hero-rest-title">{b.title}</span>
+                    <span className="hero-rest-chips">
+                      <PersonChips people={peopleOn(b)} />
+                    </span>
+                    <CaretRight size={14} className="hero-rest-chevron" aria-hidden="true" />
+                  </Link>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
+          </div>
+        </>
+      )}
 
       <HeroActions tripId={trip.id} />
     </div>

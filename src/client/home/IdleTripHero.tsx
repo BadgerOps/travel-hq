@@ -1,11 +1,13 @@
 import { Link } from "wouter";
 import type { BookingSummary, Person, Trip } from "../api/types.js";
-import { daysUntil, formatDateRange } from "../lib/dates.js";
+import { daysUntil, formatDateRange, resolveTripState } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
 
-function kickerText(startsOn: string | null, today: string): string {
-  if (!startsOn) return "Next trip";
-  const days = daysUntil(startsOn, today);
+function kickerText(trip: Trip, today: string): string {
+  const state = resolveTripState(trip, today);
+  if (state === "past" || state === "complete") return "Recent trip";
+  if (!trip.startsOn) return "Upcoming trip";
+  const days = daysUntil(trip.startsOn, today);
   if (days <= 0) return "Next trip";
   if (days === 1) return "Next trip · tomorrow";
   return `Next trip · in ${days} days`;
@@ -40,7 +42,7 @@ export function IdleTripHero({
   return (
     <div className="hero-idle hero-main">
       <div className="hero-kicker-row">
-        <h2 className="heading-kicker text-muted">{kickerText(trip.startsOn, today)}</h2>
+        <h2 className="heading-kicker text-muted">{kickerText(trip, today)}</h2>
       </div>
       <div className="hero-trip-title">{trip.title}</div>
       {meta && <p className="hero-trip-meta">{meta}</p>}
