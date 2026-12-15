@@ -14,7 +14,12 @@ import { createRoot } from "react-dom/client";
 import { IconContext } from "@phosphor-icons/react";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
-import { INVITE_PATH, InviteLanding, takeInviteToken } from "./components/InviteLanding.js";
+import {
+  INVITE_PATH,
+  InviteLanding,
+  clearPendingInvite,
+  takeInviteToken,
+} from "./components/InviteLanding.js";
 import {
   MAGIC_SIGNIN_PATH,
   MagicSignInLanding,
@@ -28,6 +33,9 @@ import { api } from "./api/client.js";
 import { createTimezoneReporter, ensureServiceWorker } from "./lib/push.js";
 
 function ShellWithIdentity({ children }: { children: React.ReactNode }) {
+  React.useEffect(() => {
+    clearPendingInvite();
+  }, []);
   return <Shell identity={useIdentity()}>{children}</Shell>;
 }
 
