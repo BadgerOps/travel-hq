@@ -7,8 +7,9 @@ name: CI & Deploy
 # SECURITY: this is a PUBLIC repo. `CLOUDFLARE_API_TOKEN` /
 # `CLOUDFLARE_ACCOUNT_ID` are referenced ONLY in step-level `env` on the
 # Wrangler steps inside the deploy-testing and deploy-production jobs below --
-# never in the `test` job, and never at workflow or job level. A pull_request
-# from a fork always runs `test` only:
+# never in the verification or `test` gate jobs, and never at workflow or job
+# level. A pull_request from a fork always runs verification and the `test`
+# gate only:
 # the `if:` on deploy-testing requires
 # `github.event.pull_request.head.repo.full_name == github.repository`,
 # which is false for a fork, so the job (and the secrets it references) is
@@ -34,14 +35,20 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    # Ephemeral runner on mack.badger.lan, started per job by the Runners
-    # auto-scaler (label travel-hq-ci -> image tfprovider:1). The deploy jobs
-    # stay on GitHub-hosted runners. Fork PRs from outside contributors need
-    # approval before they run (repo setting), so they can't reach the LAN
-    # runner unreviewed.
+  # Verification runs as THREE jobs on ephemeral runners on mack.badger.lan,
+  # started per job by the Runners auto-scaler (label travel-hq-ci -> image
+  # tfprovider:1): one static-checks+client job and a 2-shard server matrix.
+  # The pool is small (max 4 runners on one 8-core host, shared by every open
+  # PR), so each extra job costs a checkout, an `npm ci` and a runner slot, and
+  # over-splitting made runs slower and starved CPU-heavy tests into timeouts.
+  # Keep the split coarse. The `test` gate and the deploy jobs run on
+  # GitHub-hosted runners (`ubuntu-latest`) and never occupy a mack slot. Fork
+  # PRs from outside contributors need approval before they run (repo
+  # setting), so they can't reach the LAN runner unreviewed.
+  static-checks:
+    name: Static checks, build & client tests
     runs-on: [self-hosted, travel-hq-ci]
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,21 +82,72 @@ jobs:
 
       - run: npm run typecheck
 
-      # Server suite on @cloudflare/vitest-plugin: workerd is
-      # downloaded as a package dependency and runs fine on a stock
-      # ubuntu-latest runner -- no extra setup (no Docker, no additional
-      # runner permissions) is required beyond `npm ci`.
-      - run: npm test
-
       # The architecture test (raw-SQL confinement) runs under its own node
       # config, so `npm test` (the workers pool) does not include it. Run it
       # explicitly here: it is the guard that keeps a future route from
       # bypassing the adversarially-reviewed tenancy layer, and must gate CI.
       - run: npx vitest run -c vitest.arch.config.ts
 
+      # The client suite (Vitest + jsdom) takes about a minute -- less than
+      # the checkout + `npm ci` a separate job would cost -- so it shares
+      # this job instead of taking another runner slot.
       - run: npm run test:client
 
       - run: npm run build
+
+  server-tests:
+    name: Server tests (${{ matrix.shard }}/2)
+    runs-on: [self-hosted, travel-hq-ci]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Server suite on @cloudflare/vitest-plugin: workerd is downloaded as a
+      # package dependency and runs fine on the ephemeral Linux runner -- no
+      # extra setup (no Docker, no additional runner permissions) is required
+      # beyond `npm ci`. Each shard keeps `fileParallelism: false` so workerd
+      # stays deadlock-free while shards execute in parallel across runners.
+      - name: Run server tests (shard ${{ matrix.shard }}/2)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npm test -- --shard="${SHARD}/2"
+
+  # Gate job preserving the exact `test` status check name required by the
+  # `Protect master` ruleset and `needs: test` on the deploy jobs below. It
+  # only reads `needs.*.result` -- no checkout, no secrets, no repo code -- so
+  # it runs on a GitHub-hosted runner rather than holding a mack slot.
+  test:
+    needs: [static-checks, server-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all CI jobs succeeded
+        env:
+          STATIC_CHECKS_RESULT: ${{ needs.static-checks.result }}
+          SERVER_TESTS_RESULT: ${{ needs.server-tests.result }}
+        run: |
+          set -euo pipefail
+          echo "static-checks: ${STATIC_CHECKS_RESULT}"
+          echo "server-tests: ${SERVER_TESTS_RESULT}"
+          if [ "${STATIC_CHECKS_RESULT}" != "success" ] || \
+             [ "${SERVER_TESTS_RESULT}" != "success" ]; then
+            echo "ERROR: One or more required verification jobs did not succeed." >&2
+            exit 1
+          fi
 
   deploy-testing:
     needs: test
