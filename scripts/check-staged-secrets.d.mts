@@ -31,18 +31,10 @@ export function isEmailAllowlistedPath(filePath: string): boolean;
 export function checkForbiddenPaths(stagedPaths: string[]): SecretViolation[];
 export function scanStagedDiff(diffText: string): SecretViolation[];
 export function parseRangeSpec(rangeSpec: string): ParsedRangeSpec;
-export function resolveEffectiveRange(
-  rangeSpec: string,
-  options?: GitCheckOptions,
-): ResolvedRange;
+export function resolveEffectiveRange(rangeSpec: string, options?: GitCheckOptions): ResolvedRange;
 export function runRangeSecretCheck(
   rangeSpec: string,
   options?: GitCheckOptions,
 ): SecretViolation[];
-export function runStagedSecretCheck(
-  options?: GitCheckOptions,
-): SecretViolation[];
-export function parseCliArgs(
-  argv: string[],
-  env?: NodeJS.ProcessEnv,
-): ParsedCliArgs;
+export function runStagedSecretCheck(options?: GitCheckOptions): SecretViolation[];
+export function parseCliArgs(argv: string[], env?: NodeJS.ProcessEnv): ParsedCliArgs;

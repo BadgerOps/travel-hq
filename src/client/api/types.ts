@@ -27,6 +27,7 @@ export type {
   TripCollaborators,
   TripInvitePreview,
 } from "../../server/repos/collaborative-trip.js";
+export type { AccountInvitePreview } from "../../server/repos/invite.js";
 export type { Refundability } from "../../server/schemas/cancellation.js";
 export type { ItineraryDay } from "../../server/repos/itinerary.js";
 export type { TripDuplicateGroup } from "../../server/repos/duplicates.js";

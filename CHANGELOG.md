@@ -26,6 +26,18 @@ one this file records.
   `Intl.supportedValuesOf("timeZone")` (with fallback to curated common zones).
   Travelers can search by region, city, or UTC offset while keeping their local,
   stored, and common timezones pinned at the top.
+- **Session-aware invite flow with tab-scoped storage and one-click redemption.**
+  `/invite#<token>` now persists the token in tab-scoped `sessionStorage` for
+  30 minutes after erasing the URL fragment so reloads and browser Back from
+  Google OIDC keep the invite active. Added authenticated, JSON-only account
+  endpoints `POST /api/account/invites/preview` and
+  `POST /api/account/invites/redeem` so already signed-in users can preview and
+  accept matching invites in one click or sign out and switch accounts without
+  losing the invite. Signed-out `/invite` now defaults to Sign in (surfacing
+  passkeys, Google, and email code alongside Create an account), shows a
+  loading state instead of a blank screen, renders branded recovery chrome on
+  missing tokens, and adds a `Sign in instead` escape action on the signup
+  verification screen.
 - Scoped morning digest checklist queries for `trip_member` guests to the
   trip-owning household's checklist items so private checklist items created by
   collaborating households on shared trips are never included in another
