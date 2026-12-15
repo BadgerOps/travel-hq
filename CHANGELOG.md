@@ -26,6 +26,10 @@ one this file records.
   collapsible **Cancelled** disclosure that starts closed on `All` and expands
   when searching or filtering by `Cancelled`. Historical and cancelled trip cards
   use a muted card treatment, and cancelled badges use `tag-danger`.
+- Scoped morning digest checklist queries for `trip_member` guests to the
+  trip-owning household's checklist items so private checklist items created by
+  collaborating households on shared trips are never included in another
+  household's guest digests.
 
 ## 0.11.1 — 2026-12-13
 
