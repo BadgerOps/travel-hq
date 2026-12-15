@@ -24,7 +24,7 @@ export default defineConfig({
     setupFiles: ["./tests/client/setup.ts"],
     // Multi-field userEvent.type/click jsdom tests (e.g. BookingDialog) take
     // ~1-2s on fast local CPUs and can exceed Vitest's 5s default under CI
-    // runner contention.
-    testTimeout: 15_000,
+    // runner contention. Gate on CI so hung tests still fail fast locally.
+    ...(process.env.CI ? { testTimeout: 15_000 } : {}),
   },
 });
