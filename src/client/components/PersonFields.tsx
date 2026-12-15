@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { CreatePersonInput, DocumentField, Person, UpdatePersonInput } from "../api/types.js";
 import { MaskedValue } from "./MaskedValue.js";
 import { DocumentReader } from "./DocumentReader.js";
-import { FormField } from "./FormField.js";
+import { FormField, useFieldErrors } from "./FormField.js";
 
 /**
  * The encrypted document columns, in the order they appear on the form. Keyed by
@@ -100,16 +100,12 @@ export function usePersonFields(person?: Person) {
     knownTravelerNumber: false,
     redressNumber: false,
   });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  function clearError(field: string) {
-    setErrors((prev) => {
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }
+  const {
+    fieldErrors: errors,
+    setFieldError,
+    clearFieldError: clearError,
+    resetFieldErrors,
+  } = useFieldErrors();
 
   function updateDisplayName(value: string) {
     setDisplayName(value);
@@ -181,10 +177,10 @@ export function usePersonFields(person?: Person) {
     validate(): string | null {
       if (displayName.trim() === "") {
         const message = "A name is required.";
-        setErrors({ displayName: message });
+        setFieldError("displayName", message);
         return message;
       }
-      setErrors({});
+      resetFieldErrors();
       return null;
     },
 

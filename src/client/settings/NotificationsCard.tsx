@@ -9,7 +9,7 @@ import type {
 import { currentEndpoint, disablePush, enablePush, pushAvailability } from "../lib/push.js";
 import type { PushAvailability } from "../lib/push.js";
 import { errorMessage } from "../lib/errors.js";
-import { FormField } from "../components/FormField.js";
+import { FormField, useFieldErrors } from "../components/FormField.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { useAnnounce } from "../components/LiveAnnouncer.js";
 import { LoadingState } from "../components/StatusMessage.js";
@@ -57,21 +57,12 @@ export const NotificationsCard = memo(function NotificationsCard({
   const [timezoneDraft, setTimezoneDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const { fieldErrors, setFieldError, clearFieldError } = useFieldErrors();
   const [notice, setNotice] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<TestNotificationResult[] | null>(null);
   const testButtonHintId = useId();
   const leadInputRef = useRef<HTMLInputElement>(null);
   const timezoneInputRef = useRef<HTMLInputElement>(null);
-
-  function clearFieldError(field: string) {
-    setFieldErrors((prev) => {
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }
 
   const group = api.notifications;
   const billing = useBilling(api);
@@ -175,7 +166,7 @@ export const NotificationsCard = memo(function NotificationsCard({
       const message = `Reminder lead time must be a whole number of minutes from 0 to ${MAX_REMINDER_LEAD}.`;
       setNotice(null);
       setError(message);
-      setFieldErrors((prev) => ({ ...prev, leadMinutes: message }));
+      setFieldError("leadMinutes", message);
       leadInputRef.current?.focus();
       return;
     }
@@ -201,7 +192,7 @@ export const NotificationsCard = memo(function NotificationsCard({
       const message = "Enter a timezone name such as America/Los_Angeles.";
       setNotice(null);
       setError(message);
-      setFieldErrors((prev) => ({ ...prev, timezone: message }));
+      setFieldError("timezone", message);
       timezoneInputRef.current?.focus();
       return Promise.resolve();
     }

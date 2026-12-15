@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useCallback, useId, useState } from "react";
 
 export interface FormFieldControlProps {
   id: string;
@@ -150,4 +150,68 @@ export function focusFirstInvalid(
       return;
     }
   }
+}
+
+export interface UseFieldErrorsResult {
+  fieldErrors: Record<string, string>;
+  setFieldError: (field: string, message: string) => void;
+  clearFieldError: (field: string) => void;
+  resetFieldErrors: () => void;
+  applyFieldErrors: (
+    nextErrors: Record<string, string>,
+    container?: HTMLElement | null,
+  ) => string | null;
+}
+
+/**
+ * Shared client form field-error state helper.
+ *
+ * Manages a `Record<string, string>` error map keyed by control `name`,
+ * preserving object reference stability on no-op clears/resets and pairing
+ * submit-time error application with `focusFirstInvalid`.
+ */
+export function useFieldErrors(): UseFieldErrorsResult {
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const setFieldError = useCallback((field: string, message: string) => {
+    setFieldErrors((prev) => (prev[field] === message ? prev : { ...prev, [field]: message }));
+  }, []);
+
+  const clearFieldError = useCallback((field: string) => {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
+  const resetFieldErrors = useCallback(() => {
+    setFieldErrors((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+  }, []);
+
+  const applyFieldErrors = useCallback(
+    (nextErrors: Record<string, string>, container?: HTMLElement | null): string | null => {
+      const invalidFields = Object.keys(nextErrors);
+      const firstField = invalidFields[0];
+      if (firstField === undefined) {
+        setFieldErrors((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+        return null;
+      }
+      setFieldErrors(nextErrors);
+      if (container) {
+        focusFirstInvalid(container, invalidFields);
+      }
+      return nextErrors[firstField] ?? null;
+    },
+    [],
+  );
+
+  return {
+    fieldErrors,
+    setFieldError,
+    clearFieldError,
+    resetFieldErrors,
+    applyFieldErrors,
+  };
 }

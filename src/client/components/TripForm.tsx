@@ -5,7 +5,7 @@ import { errorMessage, isUpgradeRequiredError } from "../lib/errors.js";
 import { useOpenUpgradeModal } from "../api/billing.js";
 import { PRO_FEATURES, type ProFeature } from "../../shared/billing.js";
 import { Dialog } from "./Dialog.js";
-import { FieldGroup, focusFirstInvalid, FormField } from "./FormField.js";
+import { FieldGroup, FormField, useFieldErrors } from "./FormField.js";
 import { TravelerToggles } from "./TravelerToggles.js";
 
 function toProFeature(value: string | undefined, fallback: ProFeature): ProFeature {
@@ -84,17 +84,8 @@ export function TripForm({
   const statusLabelId = useId();
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const { fieldErrors, setFieldError, clearFieldError, applyFieldErrors } = useFieldErrors();
   const [busy, setBusy] = useState(false);
-
-  function clearFieldError(field: string) {
-    setFieldErrors((prev) => {
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }
 
   function toggle(personId: string) {
     setSelected((prev) =>
@@ -111,16 +102,13 @@ export function TripForm({
     if (startsOn !== "" && endsOn !== "" && endsOn < startsOn) {
       nextErrors.endsOn = "The end date cannot be before the start date.";
     }
-    const invalidFields = Object.keys(nextErrors);
-    if (invalidFields.length > 0) {
-      setFieldErrors(nextErrors);
-      setError(nextErrors[invalidFields[0]!]!);
-      focusFirstInvalid(formRef.current, invalidFields);
+    const firstError = applyFieldErrors(nextErrors, formRef.current);
+    if (firstError !== null) {
+      setError(firstError);
       return;
     }
     setBusy(true);
     setError(null);
-    setFieldErrors({});
 
     if (editing) {
       try {
@@ -297,7 +285,7 @@ export function TripForm({
                   const message = "Cover photos must be 10 MB or smaller.";
                   setPhotoFile(null);
                   setError(message);
-                  setFieldErrors((prev) => ({ ...prev, photoFile: message }));
+                  setFieldError("photoFile", message);
                   event.currentTarget.value = "";
                   return;
                 }
