@@ -24,9 +24,29 @@ export function sortChecklistItems(items: readonly ChecklistItem[]): ChecklistIt
  * (`ChecklistItem[]`) item state and exposes `setWriteError` for callers with
  * additional write flows (such as packing templates).
  */
-export function useChecklistMutations<T extends ChecklistItem[] | null>(
+export function useChecklistMutations(
   api: typeof defaultApi,
-  setItems: Dispatch<SetStateAction<T>>,
+  setItems: Dispatch<SetStateAction<ChecklistItem[]>>,
+): {
+  writeError: boolean;
+  setWriteError: Dispatch<SetStateAction<boolean>>;
+  toggle: (item: ChecklistItem) => Promise<void>;
+  remove: (item: ChecklistItem) => Promise<void>;
+};
+export function useChecklistMutations(
+  api: typeof defaultApi,
+  setItems: Dispatch<SetStateAction<ChecklistItem[] | null>>,
+): {
+  writeError: boolean;
+  setWriteError: Dispatch<SetStateAction<boolean>>;
+  toggle: (item: ChecklistItem) => Promise<void>;
+  remove: (item: ChecklistItem) => Promise<void>;
+};
+export function useChecklistMutations(
+  api: typeof defaultApi,
+  setItems:
+    | Dispatch<SetStateAction<ChecklistItem[]>>
+    | Dispatch<SetStateAction<ChecklistItem[] | null>>,
 ) {
   const [writeError, setWriteError] = useState(false);
 
@@ -41,11 +61,10 @@ export function useChecklistMutations<T extends ChecklistItem[] | null>(
       setWriteError(true);
       return;
     }
-    setItems(
-      (prev) =>
-        (prev ?? []).map((i) =>
-          i.id === item.id ? { ...i, doneAt: done ? new Date().toISOString() : null } : i,
-        ) as T,
+    setItems((prev: ChecklistItem[] | null) =>
+      (prev ?? []).map((i) =>
+        i.id === item.id ? { ...i, doneAt: done ? new Date().toISOString() : null } : i,
+      ),
     );
   }
 
@@ -57,7 +76,7 @@ export function useChecklistMutations<T extends ChecklistItem[] | null>(
       setWriteError(true);
       return;
     }
-    setItems((prev) => (prev ?? []).filter((i) => i.id !== item.id) as T);
+    setItems((prev: ChecklistItem[] | null) => (prev ?? []).filter((i) => i.id !== item.id));
   }
 
   return { writeError, setWriteError, toggle, remove };

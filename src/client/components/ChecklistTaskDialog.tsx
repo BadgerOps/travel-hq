@@ -13,7 +13,7 @@ type ChecklistTaskDialogBaseProps = {
 
 export type ChecklistTaskDialogProps = ChecklistTaskDialogBaseProps &
   (
-    | { item: ChecklistItem; tripId?: string; trips?: never }
+    | { item: ChecklistItem; tripId?: never; trips?: never }
     | { item?: undefined; tripId: string; trips?: never }
     | { item?: undefined; trips: Trip[]; tripId?: never }
   );

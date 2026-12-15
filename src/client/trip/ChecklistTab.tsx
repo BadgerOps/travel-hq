@@ -210,7 +210,6 @@ export function ChecklistTab({
 
       {editing && (
         <ChecklistTaskDialog
-          tripId={tripId}
           item={editing}
           people={people}
           api={api}
