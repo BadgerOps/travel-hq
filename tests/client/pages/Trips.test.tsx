@@ -224,4 +224,196 @@ describe("Trips", () => {
     expect(await screen.findByText("Kauai")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(/travellers/i);
   });
+
+  describe("search, status filters, and grouped sections", () => {
+    const MIXED_TRIPS = [
+      {
+        ...TRIP,
+        id: "t-active",
+        title: "Boise Summer Stay",
+        destination: "Boise, ID",
+        startsOn: "2026-07-20",
+        endsOn: "2026-07-23",
+        status: "planning" as const,
+      },
+      {
+        ...TRIP,
+        id: "t-upcoming",
+        title: "Mary & Winter Wedding",
+        destination: "Guerneville, CA",
+        startsOn: "2026-10-09",
+        endsOn: "2026-10-11",
+        status: "planning" as const,
+      },
+      {
+        ...TRIP,
+        id: "t-past",
+        title: "Portland Weekend",
+        destination: "Portland, OR",
+        startsOn: "2026-05-14",
+        endsOn: "2026-05-16",
+        status: "planning" as const,
+      },
+      {
+        ...TRIP,
+        id: "t-complete",
+        title: "Banff Summer",
+        destination: "Banff, AB",
+        startsOn: "2026-07-04",
+        endsOn: "2026-07-09",
+        status: "complete" as const,
+      },
+      {
+        ...TRIP,
+        id: "t-cancelled",
+        title: "Austin Tech Summit",
+        destination: "Austin, TX",
+        startsOn: "2026-11-02",
+        endsOn: "2026-11-05",
+        status: "cancelled" as const,
+      },
+    ];
+
+    it("groups trips under Active & upcoming, Past & completed, and default-collapsed Cancelled", async () => {
+      renderTrips(makeApi(MIXED_TRIPS as never));
+      await screen.findByText("Boise Summer Stay");
+
+      expect(screen.getByRole("heading", { name: "Active & upcoming" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Past & completed" })).toBeInTheDocument();
+
+      expect(screen.getByRole("button", { name: "All (5)" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getByRole("button", { name: "Upcoming (2)" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(screen.getByRole("button", { name: "Past (2)" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(screen.getByRole("button", { name: "Cancelled (1)" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+
+      const cancelledSummary = screen
+        .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+        .closest("summary");
+      expect(cancelledSummary).not.toBeNull();
+      expect(cancelledSummary).toHaveTextContent("Cancelled1Show");
+      expect(cancelledSummary).not.toHaveTextContent(/click/i);
+      const cancelledDetails = cancelledSummary?.closest("details");
+      expect(cancelledDetails).not.toBeNull();
+      expect(cancelledDetails).not.toHaveAttribute("open");
+    });
+
+    it("sorts Past & completed most-recent-first across past planning and completed trips", async () => {
+      renderTrips(makeApi(MIXED_TRIPS as never));
+      await screen.findByText("Boise Summer Stay");
+
+      const pastSection = screen
+        .getByRole("heading", { name: "Past & completed" })
+        .closest("section");
+      expect(pastSection).not.toBeNull();
+      const cardTitles = Array.from(pastSection?.querySelectorAll("a .card-title") ?? []).map(
+        (el) => el.textContent,
+      );
+      // Banff Summer (2026-07-04, complete) is more recent than Portland Weekend (2026-05-14, past).
+      expect(cardTitles).toEqual(["Banff Summer", "Portland Weekend"]);
+    });
+
+    it("filters case-insensitively by title and destination and clears with the clear button", async () => {
+      renderTrips(makeApi(MIXED_TRIPS as never));
+      await screen.findByText("Boise Summer Stay");
+
+      const search = screen.getByRole("searchbox", { name: "Search trips" });
+      await userEvent.type(search, "guerneville");
+
+      expect(screen.getByText("Mary & Winter Wedding")).toBeInTheDocument();
+      expect(screen.queryByText("Boise Summer Stay")).not.toBeInTheDocument();
+      expect(screen.queryByText("Portland Weekend")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(search).toHaveValue("");
+      expect(search).toHaveFocus();
+      expect(screen.getByText("Boise Summer Stay")).toBeInTheDocument();
+      expect(screen.getByText("Portland Weekend")).toBeInTheDocument();
+
+      await userEvent.type(search, "BANFF");
+      expect(screen.getByText("Banff Summer")).toBeInTheDocument();
+      expect(screen.queryByText("Mary & Winter Wedding")).not.toBeInTheDocument();
+    });
+
+    it("filters by status chips and auto-expands Cancelled when searching or filtering by Cancelled", async () => {
+      renderTrips(makeApi(MIXED_TRIPS as never));
+      await screen.findByText("Boise Summer Stay");
+
+      await userEvent.click(screen.getByRole("button", { name: "Past (2)" }));
+      expect(screen.getByRole("heading", { name: "Past & completed" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Active & upcoming" })).not.toBeInTheDocument();
+      expect(screen.getByText("Portland Weekend")).toBeInTheDocument();
+      expect(screen.getByText("Banff Summer")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Cancelled (1)" }));
+      const cancelledSummary = screen
+        .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+        .closest("summary");
+      expect(cancelledSummary).toHaveTextContent("Cancelled1Hide");
+      const cancelledDetails = cancelledSummary?.closest("details");
+      expect(cancelledDetails).toHaveAttribute("open");
+      expect(screen.getByText("Austin Tech Summit")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "All (5)" }));
+      expect(
+        screen
+          .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+          .closest("details"),
+      ).not.toHaveAttribute("open");
+
+      const search = screen.getByRole("searchbox", { name: "Search trips" });
+      await userEvent.type(search, "austin");
+      expect(
+        screen
+          .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+          .closest("details"),
+      ).toHaveAttribute("open");
+      expect(screen.getByText("Austin Tech Summit")).toBeInTheDocument();
+    });
+
+    it("shows a filtered empty state with Clear filters button when no trips match", async () => {
+      renderTrips(makeApi(MIXED_TRIPS as never));
+      await screen.findByText("Boise Summer Stay");
+
+      const search = screen.getByRole("searchbox", { name: "Search trips" });
+      await userEvent.type(search, "antarctica");
+
+      expect(screen.getByText("No matching trips")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+      expect(search).toHaveValue("");
+      expect(screen.getByText("Boise Summer Stay")).toBeInTheDocument();
+      expect(screen.getByText("Portland Weekend")).toBeInTheDocument();
+    });
+
+    it("resets active filters when a new trip is created so the new trip appears immediately", async () => {
+      const api = makeApi(MIXED_TRIPS as never);
+      renderTrips(api);
+      await screen.findByText("Boise Summer Stay");
+
+      await userEvent.click(screen.getByRole("button", { name: "Cancelled (1)" }));
+      expect(screen.queryByText("Kauai")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /new trip/i }));
+      await userEvent.type(screen.getByLabelText("Title"), "Kauai");
+      await userEvent.click(screen.getByRole("button", { name: /save trip/i }));
+
+      expect(await screen.findByText("Kauai")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "All (6)" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+  });
 });

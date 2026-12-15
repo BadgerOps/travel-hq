@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, Copy, EnvelopeSimple, FileArrowUp, UploadSimple } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
@@ -71,10 +71,23 @@ export function Import({
   const [extractionsFilter, setExtractionsFilter] = useState<ExtractionStatusFilter>(
     initialExtractionFilterFromSearch,
   );
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
   const attentionCount = failedCount + rejectedCount;
   const attentionLabel =
     rejectedCount > 0 ? `${attentionCount} needs attention` : `${failedCount} failed`;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (initialTab) setTab(initialTab);
@@ -131,9 +144,16 @@ export function Import({
     if (!forwardAddress) return;
     try {
       await navigator.clipboard.writeText(forwardAddress);
+      if (!mountedRef.current) return;
       setCopied(true);
       announce("Forwarding address copied.");
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     } catch {
       /* clipboard unavailable — the address is still visible to copy by hand */
     }
