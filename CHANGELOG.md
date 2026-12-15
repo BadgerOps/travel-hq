@@ -19,6 +19,8 @@ one this file records.
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-15
+
 - **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**
   Added migration `0033_booking_coordinates.sql` (`latitude`, `longitude`,
   `geocoded_at` on `booking`), opt-in non-blocking Nominatim-compatible
@@ -93,6 +95,39 @@ one this file records.
   trip-owning household's checklist items so private checklist items created by
   collaborating households on shared trips are never included in another
   household's guest digests.
+
+- Magic-link sign-in now validates `next` with the same same-origin rules as
+  the server (`safeNextPath`), so a crafted link can no longer bounce the
+  browser to another site after sign-in (#179). OIDC error and success
+  redirects also reject dot-segment and protocol-relative `next` paths and
+  percent-encode non-ASCII characters instead of failing with a 500 (#185).
+
+- The notification sweep closes a claim as failed (`outcome = 'error'`) when
+  building or sending a reminder or digest throws, instead of leaving it open
+  forever with no outcome.
+
+- Parsed keyrings, imported CryptoKeys, and VAPID JWTs are cached per Worker
+  isolate, cutting repeated key imports and signing on hot paths (#181).
+
+- Zoned date/time conversion lives in one shared module
+  (`src/shared/zoned-time.ts`); client forms now also accept times with
+  seconds (#186).
+
+- The timezone picker announces "No matching timezones" through the app's
+  live announcer instead of a status region inside the listbox (#191).
+
+- Internal: shared checklist task dialog and mutation hook (#192), extracted
+  local-auth admission/challenge helpers (#189), Biome now lints and formats
+  `scripts/**` (#187), and an a11y guard against inline fixed-fraction grids
+  in any client component (#194).
+
+- CI: verification runs on the self-hosted runner pool (#184) as three jobs —
+  static checks, build and client tests together, plus a 2-shard server
+  matrix — with the required `test` gate on a GitHub-hosted runner (#183).
+
+- Dependencies: @anthropic-ai/sdk 1.20.0, hono 5.0.1, wrangler 4.173.1,
+  jsdom 31.2.0, @cloudflare/vitest-plugin 1.11.3, and other patch/minor
+  bumps (#195).
 
 ## 0.11.1 — 2026-12-13
 
