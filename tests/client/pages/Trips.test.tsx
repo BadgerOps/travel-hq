@@ -298,11 +298,30 @@ describe("Trips", () => {
         "false",
       );
 
-      const cancelledDetails = screen
-        .getByText("Cancelled (1)", { selector: "summary *" })
-        .closest("details");
+      const cancelledSummary = screen
+        .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+        .closest("summary");
+      expect(cancelledSummary).not.toBeNull();
+      expect(cancelledSummary).toHaveTextContent("Cancelled1Show");
+      expect(cancelledSummary).not.toHaveTextContent(/click/i);
+      const cancelledDetails = cancelledSummary?.closest("details");
       expect(cancelledDetails).not.toBeNull();
       expect(cancelledDetails).not.toHaveAttribute("open");
+    });
+
+    it("sorts Past & completed most-recent-first across past planning and completed trips", async () => {
+      renderTrips(makeApi(MIXED_TRIPS as never));
+      await screen.findByText("Boise Summer Stay");
+
+      const pastSection = screen
+        .getByRole("heading", { name: "Past & completed" })
+        .closest("section");
+      expect(pastSection).not.toBeNull();
+      const cardTitles = Array.from(pastSection?.querySelectorAll("a .card-title") ?? []).map(
+        (el) => el.textContent,
+      );
+      // Banff Summer (2026-07-04, complete) is more recent than Portland Weekend (2026-05-14, past).
+      expect(cardTitles).toEqual(["Banff Summer", "Portland Weekend"]);
     });
 
     it("filters case-insensitively by title and destination and clears with the clear button", async () => {
@@ -318,6 +337,7 @@ describe("Trips", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
       expect(search).toHaveValue("");
+      expect(search).toHaveFocus();
       expect(screen.getByText("Boise Summer Stay")).toBeInTheDocument();
       expect(screen.getByText("Portland Weekend")).toBeInTheDocument();
 
@@ -337,21 +357,27 @@ describe("Trips", () => {
       expect(screen.getByText("Banff Summer")).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole("button", { name: "Cancelled (1)" }));
-      const cancelledDetails = screen
-        .getByText("Cancelled (1)", { selector: "summary *" })
-        .closest("details");
+      const cancelledSummary = screen
+        .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+        .closest("summary");
+      expect(cancelledSummary).toHaveTextContent("Cancelled1Hide");
+      const cancelledDetails = cancelledSummary?.closest("details");
       expect(cancelledDetails).toHaveAttribute("open");
       expect(screen.getByText("Austin Tech Summit")).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole("button", { name: "All (5)" }));
       expect(
-        screen.getByText("Cancelled (1)", { selector: "summary *" }).closest("details"),
+        screen
+          .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+          .closest("details"),
       ).not.toHaveAttribute("open");
 
       const search = screen.getByRole("searchbox", { name: "Search trips" });
       await userEvent.type(search, "austin");
       expect(
-        screen.getByText("Cancelled (1)", { selector: "summary *" }).closest("details"),
+        screen
+          .getByText("Cancelled", { selector: "summary .trips-cancelled-title" })
+          .closest("details"),
       ).toHaveAttribute("open");
       expect(screen.getByText("Austin Tech Summit")).toBeInTheDocument();
     });

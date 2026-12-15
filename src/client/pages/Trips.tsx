@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CaretRight, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { Link } from "wouter";
 import { api as defaultApi } from "../api/client.js";
@@ -33,6 +33,7 @@ export function Trips({
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [cancelledOpen, setCancelledOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const canWrite = useCanWrite();
   const offline = useIsOffline();
   const billing = useBilling(api);
@@ -126,6 +127,18 @@ export function Trips({
     else if (bucket === "past") pastTrips.push(trip);
     else cancelledTrips.push(trip);
   }
+
+  // "Past & completed" merges date-past and explicitly completed trips into one
+  // chronological history, so sort by startsOn descending (undated last) rather
+  // than keeping compareTrips's past-before-complete rank split.
+  pastTrips.sort((a, b) => {
+    if (a.startsOn === null || b.startsOn === null) {
+      if (a.startsOn === b.startsOn) return compareTrips(a, b, today);
+      return a.startsOn === null ? 1 : -1;
+    }
+    const byDate = b.startsOn.localeCompare(a.startsOn);
+    return byDate !== 0 ? byDate : compareTrips(a, b, today);
+  });
 
   const totalMatches = upcomingTrips.length + pastTrips.length + cancelledTrips.length;
   const filterOptions: { value: StatusFilter; label: string; count: number }[] = [
@@ -227,6 +240,7 @@ export function Trips({
             <div className="trips-search">
               <MagnifyingGlass size={15} className="trips-search-icon" aria-hidden="true" />
               <input
+                ref={searchInputRef}
                 type="search"
                 className="input trips-search-input"
                 value={query}
@@ -239,7 +253,10 @@ export function Trips({
                   type="button"
                   className="trips-search-clear"
                   aria-label="Clear search"
-                  onClick={() => handleQueryChange("")}
+                  onClick={() => {
+                    handleQueryChange("");
+                    searchInputRef.current?.focus();
+                  }}
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -325,14 +342,10 @@ export function Trips({
                         className="trips-cancelled-chevron"
                         aria-hidden="true"
                       />
-                      <span className="section-kicker trips-cancelled-title">
-                        Cancelled ({cancelledTrips.length})
-                      </span>
+                      <span className="section-kicker trips-cancelled-title">Cancelled</span>
                       <span className="tag tag-danger tag-sm">{cancelledTrips.length}</span>
                     </span>
-                    <span className="trips-cancelled-hint">
-                      {cancelledOpen ? "Click to hide" : "Click to show"}
-                    </span>
+                    <span className="trips-cancelled-hint">{cancelledOpen ? "Hide" : "Show"}</span>
                   </summary>
                   <div className="grid-cards trips-cancelled-grid">
                     {cancelledTrips.map((t) => (
