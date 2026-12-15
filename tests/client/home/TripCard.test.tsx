@@ -137,4 +137,23 @@ describe("TripCard", () => {
     renderCard([]);
     expect(screen.getByRole("link")).toHaveAttribute("href", "/trips/t1");
   });
+
+  it("styles cancelled trips with tag-danger and muted card chrome", () => {
+    renderCard([], { ...TRIP, status: "cancelled" });
+    expect(screen.getByText("Cancelled")).toHaveClass("tag-danger");
+    expect(screen.getByRole("link")).toHaveClass("photo-card--muted");
+  });
+
+  it("applies muted card chrome to past and complete trips, but not upcoming or active trips", () => {
+    const { unmount } = renderCard([], { ...TRIP, startsOn: "2026-05-01", endsOn: "2026-05-03" });
+    expect(screen.getByRole("link")).toHaveClass("photo-card--muted");
+    unmount();
+
+    const { unmount: unmountComplete } = renderCard([], { ...TRIP, status: "complete" });
+    expect(screen.getByRole("link")).toHaveClass("photo-card--muted");
+    unmountComplete();
+
+    renderCard([], TRIP);
+    expect(screen.getByRole("link")).not.toHaveClass("photo-card--muted");
+  });
 });
