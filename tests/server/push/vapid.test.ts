@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { decodeJwt, decodeProtectedHeader, jwtVerify } from "jose";
 import {
   createVapidAuthorization,
@@ -312,5 +312,246 @@ describe("createVapidAuthorization", () => {
     await expect(createVapidAuthorization("https://example.com/x", cfg)).rejects.toThrow(
       /not an allowed push service/,
     );
+  });
+
+  describe("key and token caching", () => {
+    it("reuses both the imported CryptoKey and signed JWT for the same origin within the refresh window", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const signSpy = vi.spyOn(crypto.subtle, "sign");
+      try {
+        const first = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/device-1",
+          cfg,
+          { nowMs },
+        );
+        // Same origin, different subscription path, 30 minutes later -> cache hit.
+        const second = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/device-2",
+          cfg,
+          { nowMs: nowMs + 30 * 60 * 1000 },
+        );
+        // Exactly at the 1-hour refresh margin boundary (11 hours elapsed) -> still valid.
+        const atBoundary = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/device-3",
+          cfg,
+          { nowMs: nowMs + 11 * 60 * 60 * 1000 },
+        );
+
+        expect(second).toBe(first);
+        expect(atBoundary).toBe(first);
+        expect(importSpy).toHaveBeenCalledTimes(1);
+        expect(signSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        importSpy.mockRestore();
+        signSpy.mockRestore();
+      }
+    });
+
+    it("signs a new JWT when the clock advances past the refresh margin while reusing the imported key", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const signSpy = vi.spyOn(crypto.subtle, "sign");
+      try {
+        const first = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/device-1",
+          cfg,
+          { nowMs },
+        );
+        // 11 hours + 1 second elapsed -> less than 1 hour left -> refresh.
+        const refreshedNowMs = nowMs + (11 * 60 * 60 + 1) * 1000;
+        const refreshed = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/device-1",
+          cfg,
+          { nowMs: refreshedNowMs },
+        );
+
+        expect(refreshed).not.toBe(first);
+        expect(decodeJwt(splitHeader(refreshed).t).exp).toBe(
+          Math.floor(refreshedNowMs / 1000) + 12 * 60 * 60,
+        );
+        expect(importSpy).toHaveBeenCalledTimes(1);
+        expect(signSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        importSpy.mockRestore();
+        signSpy.mockRestore();
+      }
+    });
+
+    it("signs a new JWT when nowMs moves backwards past MAX_VAPID_EXPIRY_SECONDS", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 2, 12, 0, 0);
+      const first = await createVapidAuthorization(
+        "https://fcm.googleapis.com/fcm/send/device-1",
+        cfg,
+        { nowMs },
+      );
+      // 13 hours earlier -> cached exp would be 25 hours ahead (> 24h ceiling).
+      const earlierNowMs = nowMs - 13 * 60 * 60 * 1000;
+      const reissued = await createVapidAuthorization(
+        "https://fcm.googleapis.com/fcm/send/device-1",
+        cfg,
+        { nowMs: earlierNowMs },
+      );
+
+      expect(reissued).not.toBe(first);
+      expect(decodeJwt(splitHeader(reissued).t).exp).toBe(
+        Math.floor(earlierNowMs / 1000) + 12 * 60 * 60,
+      );
+    });
+
+    it("signs distinct JWTs per push origin while sharing one ECDSA key import", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const signSpy = vi.spyOn(crypto.subtle, "sign");
+      try {
+        const fcm = await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, {
+          nowMs,
+        });
+        const apple = await createVapidAuthorization("https://web.push.apple.com/QF1/1", cfg, {
+          nowMs,
+        });
+        const fcmAgain = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/2",
+          cfg,
+          { nowMs },
+        );
+
+        expect(apple).not.toBe(fcm);
+        expect(fcmAgain).toBe(fcm);
+        expect(decodeJwt(splitHeader(apple).t).aud).toBe("https://web.push.apple.com");
+        expect(importSpy).toHaveBeenCalledTimes(1);
+        expect(signSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        importSpy.mockRestore();
+        signSpy.mockRestore();
+      }
+    });
+
+    it("signs a fresh JWT when custom expiresInSeconds is passed without polluting the default cache", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const signSpy = vi.spyOn(crypto.subtle, "sign");
+      try {
+        const cachedDefault = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/1",
+          cfg,
+          { nowMs },
+        );
+        const custom = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/1",
+          cfg,
+          { nowMs, expiresInSeconds: 120 },
+        );
+        const afterCustom = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/2",
+          cfg,
+          { nowMs },
+        );
+
+        expect(custom).not.toBe(cachedDefault);
+        expect(decodeJwt(splitHeader(custom).t).exp).toBe(Math.floor(nowMs / 1000) + 120);
+        expect(afterCustom).toBe(cachedDefault);
+        expect(importSpy).toHaveBeenCalledTimes(1);
+        expect(signSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        importSpy.mockRestore();
+        signSpy.mockRestore();
+      }
+    });
+
+    it("misses the cache when subject or VAPID keys change", async () => {
+      const cfg1 = await config();
+      const cfg2 = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+
+      const h1 = await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg1, {
+        nowMs,
+      });
+      const hDifferentSubject = await createVapidAuthorization(
+        "https://fcm.googleapis.com/fcm/send/1",
+        { ...cfg1, subject: "https://travel-hq.example/contact" },
+        { nowMs },
+      );
+      const hRotatedKey = await createVapidAuthorization(
+        "https://fcm.googleapis.com/fcm/send/1",
+        cfg2,
+        { nowMs },
+      );
+
+      expect(hDifferentSubject).not.toBe(h1);
+      expect(hRotatedKey).not.toBe(h1);
+    });
+
+    it("still rejects invalid subjects and endpoints after the cache is warm", async () => {
+      const cfg = await config();
+      await createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg);
+
+      await expect(
+        createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", {
+          ...cfg,
+          subject: "invalid-subject",
+        }),
+      ).rejects.toMatchObject({ code: "invalid_vapid_key" });
+
+      await expect(
+        createVapidAuthorization("https://example.com/push/1", cfg),
+      ).rejects.toMatchObject({ code: "invalid_subscription" });
+    });
+
+    it("evicts a rejected importVapidPrivateKey promise so subsequent imports retry", async () => {
+      const keys = await generateVapidKeys();
+      const importSpy = vi
+        .spyOn(crypto.subtle, "importKey")
+        .mockRejectedValueOnce(new Error("transient import failure"));
+      try {
+        await expect(importVapidPrivateKey(keys)).rejects.toMatchObject({
+          code: "invalid_vapid_key",
+        });
+
+        const key = await importVapidPrivateKey(keys);
+        expect(key.extractable).toBe(false);
+        expect(importSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        importSpy.mockRestore();
+      }
+    });
+
+    it("evicts a rejected token signing promise so subsequent calls retry and cache the result", async () => {
+      const cfg = await config();
+      const nowMs = Date.UTC(2026, 3, 1, 0, 0, 0);
+      const importSpy = vi.spyOn(crypto.subtle, "importKey");
+      const signSpy = vi
+        .spyOn(crypto.subtle, "sign")
+        .mockRejectedValueOnce(new Error("transient sign failure"));
+      try {
+        await expect(
+          createVapidAuthorization("https://fcm.googleapis.com/fcm/send/1", cfg, { nowMs }),
+        ).rejects.toThrow("transient sign failure");
+
+        const header = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/1",
+          cfg,
+          { nowMs },
+        );
+        const cached = await createVapidAuthorization(
+          "https://fcm.googleapis.com/fcm/send/2",
+          cfg,
+          { nowMs },
+        );
+
+        expect(cached).toBe(header);
+        expect(decodeJwt(splitHeader(header).t).aud).toBe("https://fcm.googleapis.com");
+        expect(importSpy).toHaveBeenCalledTimes(1);
+        expect(signSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        importSpy.mockRestore();
+        signSpy.mockRestore();
+      }
+    });
   });
 });

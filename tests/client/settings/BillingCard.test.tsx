@@ -118,7 +118,9 @@ describe("BillingCard", () => {
 
     renderCard(makeSummary({ plan: "free" }));
     expect(await screen.findByText("Plan & Billing")).toBeInTheDocument();
-    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    await vi.waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    });
   });
 
   it("shows an early-access Family Pro status notice and scrolls into view on /settings?upgrade=1#billing when billingEnforced is false", async () => {
@@ -132,7 +134,9 @@ describe("BillingCard", () => {
     expect(card).toHaveTextContent(
       /All Family Pro features are already included for your household at no cost during early access/i,
     );
-    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    await vi.waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    });
   });
 
   it("shows the early-access status notice on /settings#billing when billingEnforced is false", async () => {
