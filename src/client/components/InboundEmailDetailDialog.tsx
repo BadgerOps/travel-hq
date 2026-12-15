@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowClockwise } from "@phosphor-icons/react";
-import { api as defaultApi } from "../api/client.js";
+import { ArrowClockwise, Check, Warning } from "@phosphor-icons/react";
+import { api as defaultApi, ApiError } from "../api/client.js";
+import { useCanWrite } from "../api/identity.js";
 import type {
   DraftBooking,
   FileImportResult,
@@ -9,8 +10,15 @@ import type {
 } from "../api/types.js";
 import { errorMessage } from "../lib/errors.js";
 import { formatMoney } from "../lib/money.js";
+import {
+  allowSenderViaSettings,
+  describeRejection,
+  isSenderInAllowlist,
+  normalizeSenderAddress,
+} from "../lib/rejectedEmail.js";
 import { Dialog } from "./Dialog.js";
 import { StructuredDetails } from "./StructuredDetails.js";
+import "../pages/import.css";
 
 /**
  * Click-through from the Email extractions view or Settings ingest feed: what
@@ -20,19 +28,31 @@ import { StructuredDetails } from "./StructuredDetails.js";
 export function InboundEmailDetailDialog({
   email,
   api = defaultApi,
+  senderAllowlist,
+  onAllowlistUpdated,
   onClose,
   onReextracted,
 }: {
   email: InboundEmailMetadata;
   api?: typeof defaultApi;
+  /** Optional household allowlist passed from parent; loaded on demand if omitted. */
+  senderAllowlist?: string[] | null;
+  /** Called after one-click Allow sender updates the household allowlist. */
+  onAllowlistUpdated?: (allowlist: string[]) => void;
   onClose: () => void;
   onReextracted?: (result: FileImportResult) => void;
 }) {
+  const canWrite = useCanWrite();
   const [detail, setDetail] = useState<InboundEmailDetail | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retryNotice, setRetryNotice] = useState<string | null>(null);
+  const [localAllowlist, setLocalAllowlist] = useState<string[] | null>(null);
+  const [settingsForbidden, setSettingsForbidden] = useState(false);
+  const [allowing, setAllowing] = useState(false);
+  const [allowError, setAllowError] = useState<string | null>(null);
+  const [allowNotice, setAllowNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,6 +60,8 @@ export function InboundEmailDetailDialog({
     setFetchError(null);
     setRetryError(null);
     setRetryNotice(null);
+    setAllowError(null);
+    setAllowNotice(null);
     api.inboundEmails.get(email.id).then(
       (result) => {
         if (!cancelled) setDetail(result);
@@ -54,11 +76,88 @@ export function InboundEmailDetailDialog({
   }, [api, email.id]);
 
   const shown = detail ?? email;
+  const isRejected = shown.status === "rejected";
+  const effectiveAllowlist = senderAllowlist !== undefined ? senderAllowlist : localAllowlist;
+
+  useEffect(() => {
+    if (
+      !isRejected ||
+      senderAllowlist !== undefined ||
+      !canWrite ||
+      typeof api.settings?.get !== "function"
+    ) {
+      return;
+    }
+    let cancelled = false;
+    api.settings.get().then(
+      (settings) => {
+        if (!cancelled) {
+          setLocalAllowlist(settings.senderAllowlist);
+          setSettingsForbidden(false);
+        }
+      },
+      (err) => {
+        if (!cancelled && err instanceof ApiError && err.status === 403) {
+          setSettingsForbidden(true);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, canWrite, isRejected, senderAllowlist]);
+
   const canRetry =
     detail !== null &&
     detail.rawState === "retained" &&
     (shown.status === "failed" || shown.status === "received") &&
     typeof api.imports?.reextract === "function";
+
+  const rejection = isRejected ? describeRejection(shown.from, shown.error) : null;
+  const normalizedFrom = isRejected ? normalizeSenderAddress(shown.from) : null;
+  const alreadyAllowed =
+    isRejected &&
+    rejection !== null &&
+    rejection.canAllowSender &&
+    effectiveAllowlist !== null &&
+    isSenderInAllowlist(shown.from, effectiveAllowlist, rejection.requireExactMatch);
+  const canManageAllowlistApi =
+    typeof api.settings?.get === "function" && typeof api.settings?.update === "function";
+  const canAllowSender =
+    isRejected &&
+    rejection !== null &&
+    rejection.canAllowSender &&
+    normalizedFrom !== null &&
+    canWrite &&
+    !settingsForbidden &&
+    canManageAllowlistApi &&
+    !alreadyAllowed;
+
+  async function allowSender() {
+    if (typeof api.settings?.get !== "function" || typeof api.settings?.update !== "function") {
+      return;
+    }
+    setAllowing(true);
+    setAllowError(null);
+    setAllowNotice(null);
+    try {
+      const result = await allowSenderViaSettings({ settings: api.settings }, shown.from);
+      setLocalAllowlist(result.settings.senderAllowlist);
+      onAllowlistUpdated?.(result.settings.senderAllowlist);
+      setAllowNotice(
+        result.alreadyAllowed
+          ? `${result.address} is already on your household allowlist. Re-forward the confirmation so Travel HQ can extract it.`
+          : `Allowed ${result.address}. Re-forward the confirmation so Travel HQ can extract it.`,
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setSettingsForbidden(true);
+      }
+      setAllowError(errorMessage(err));
+    } finally {
+      setAllowing(false);
+    }
+  }
 
   async function retryExtraction() {
     if (!api.imports?.reextract) return;
@@ -97,9 +196,28 @@ export function InboundEmailDetailDialog({
             flexWrap: "wrap",
           }}
         >
-          <span className={`tag ${shown.status === "extracted" ? "tag-accent" : "tag-neutral"}`}>
+          <span
+            className={`tag ${
+              shown.status === "extracted"
+                ? "tag-accent"
+                : shown.status === "failed" || shown.status === "rejected"
+                  ? "tag-warn"
+                  : "tag-neutral"
+            }`}
+          >
             {shown.status}
           </span>
+          {canAllowSender && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={allowing}
+              onClick={() => void allowSender()}
+            >
+              <Check size={14} aria-hidden="true" />
+              {allowing ? "Allowing…" : "Allow sender"}
+            </button>
+          )}
           {canRetry && (
             <button
               type="button"
@@ -129,10 +247,44 @@ export function InboundEmailDetailDialog({
             {retryError}
           </p>
         )}
-        {shown.error && shown.error !== retryError && (
-          <p className="warning" style={{ margin: 0 }}>
-            {shown.error}
+        {allowError && (
+          <p className="warning" role="alert" style={{ margin: 0 }}>
+            {allowError}
           </p>
+        )}
+        {allowNotice && (
+          <div className="extraction-card-success" role="status">
+            <span>{allowNotice}</span>
+          </div>
+        )}
+        {alreadyAllowed && !allowNotice && normalizedFrom && (
+          <div className="extraction-card-success" role="status">
+            <span>
+              {normalizedFrom} is already on your household allowlist. Re-forward the confirmation
+              so Travel HQ can extract it.
+            </span>
+          </div>
+        )}
+        {isRejected && rejection ? (
+          <div className="extraction-rejection-notice">
+            <Warning size={18} aria-hidden="true" className="extraction-rejection-notice-icon" />
+            <div className="extraction-rejection-notice-body">
+              <p>{rejection.summary}</p>
+              {rejection.rawError && (
+                <details className="extraction-raw-error">
+                  <summary>Technical details</summary>
+                  <code>{rejection.rawError}</code>
+                </details>
+              )}
+            </div>
+          </div>
+        ) : (
+          shown.error &&
+          shown.error !== retryError && (
+            <p className="warning" style={{ margin: 0 }}>
+              {shown.error}
+            </p>
+          )
         )}
 
         <hr className="hr" style={{ margin: "4px 0" }} />
@@ -284,7 +436,7 @@ function noDraftsMessage(status: InboundEmailMetadata["status"]): string {
     case "received":
       return "This email is still queued — nothing has been extracted yet.";
     case "rejected":
-      return "This email was rejected before extraction, so there is no parsed data.";
+      return "This email was rejected before extraction, so there is no parsed data. Travel HQ discards rejected email bodies for security — after allowing the sender, re-forward the confirmation to extract it.";
     case "failed":
       return "Extraction failed for this email, so there is no parsed data.";
     default:

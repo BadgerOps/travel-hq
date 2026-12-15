@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "../../../src/client/api/client.js";
+import { IdentityProvider } from "../../../src/client/api/identity.js";
 import { InboundEmailDetailDialog } from "../../../src/client/components/InboundEmailDetailDialog.js";
-import type { InboundEmailDetail, InboundEmailMetadata } from "../../../src/client/api/types.js";
+import type {
+  HouseholdSettings,
+  Identity,
+  InboundEmailDetail,
+  InboundEmailMetadata,
+} from "../../../src/client/api/types.js";
 
 const metadata: InboundEmailMetadata = {
   id: "ie-1",
@@ -241,5 +248,182 @@ describe("InboundEmailDetailDialog", () => {
     render(<InboundEmailDetailDialog email={failedMeta} api={api as never} onClose={vi.fn()} />);
     expect(await screen.findByText(/no longer retained/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry extraction/i })).not.toBeInTheDocument();
+  });
+
+  it("styles rejected status with tag-warn, explains security body discard, and allows one-click allowlisting", async () => {
+    const rejected: InboundEmailMetadata = {
+      ...metadata,
+      id: "ie-rej-allow",
+      from: "Traveler@Example.COM",
+      status: "rejected",
+      error: "sender is not on the household allowlist",
+    };
+    const settingsBase: HouseholdSettings = {
+      forwardAddress: "trips@example.com",
+      senderAllowlist: ["existing@example.com"],
+      aiModel: "@cf/meta/llama-3.1-8b-instruct",
+      aiMaxTokens: 4096,
+      aiProvider: "workers-ai",
+      anthropicModel: "claude-sonnet-4-5",
+      anthropicKeyConfigured: false,
+      extractionInstructions: "",
+    };
+    const settingsGet = vi.fn(async () => ({
+      ...settingsBase,
+      senderAllowlist: [...settingsBase.senderAllowlist],
+    }));
+    const settingsUpdate = vi.fn(async (input: { senderAllowlist?: string[] }) => ({
+      ...settingsBase,
+      senderAllowlist: input.senderAllowlist ?? settingsBase.senderAllowlist,
+    }));
+    const onAllowlistUpdated = vi.fn();
+    const api = {
+      inboundEmails: {
+        get: vi.fn(async () => ({
+          ...rejected,
+          textBody: null,
+          calendars: [],
+          drafts: [],
+          rawState: "never-stored" as const,
+          rawExpiresAt: null,
+          rawUnavailableReason: "No copy of the forwarded message was stored for this email.",
+        })),
+      },
+      settings: { get: settingsGet, update: settingsUpdate },
+    };
+
+    const renderAsRole = (role: Identity["role"], ui: ReactNode) =>
+      render(
+        <IdentityProvider
+          api={
+            {
+              me: async () => ({
+                userId: "u1",
+                email: "owner@example.com",
+                householdId: "hh-1",
+                role,
+              }),
+            } as never
+          }
+        >
+          {ui}
+        </IdentityProvider>,
+      );
+
+    renderAsRole(
+      "owner",
+      <InboundEmailDetailDialog
+        email={rejected}
+        api={api as never}
+        onAllowlistUpdated={onAllowlistUpdated}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const statusTag = await screen.findByText("rejected");
+    expect(statusTag).toHaveClass("tag-warn");
+    expect(screen.getByText(/discards rejected email bodies for security/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/traveler@example\.com is not on your household allowlist/i),
+    ).toBeInTheDocument();
+
+    const allowBtn = await screen.findByRole("button", { name: /allow sender/i });
+    await userEvent.click(allowBtn);
+
+    expect(settingsUpdate).toHaveBeenCalledWith({
+      senderAllowlist: ["existing@example.com", "traveler@example.com"],
+    });
+    expect(onAllowlistUpdated).toHaveBeenCalledWith([
+      "existing@example.com",
+      "traveler@example.com",
+    ]);
+    expect(
+      await screen.findByText(/allowed traveler@example\.com\. re-forward/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /allow sender/i })).not.toBeInTheDocument();
+  });
+
+  it("omits Allow sender for DMARC/DKIM-only rejections, already-allowed senders, and viewers", async () => {
+    const dmarcRejected: InboundEmailMetadata = {
+      ...metadata,
+      id: "ie-dmarc",
+      from: "traveler@example.com",
+      status: "rejected",
+      error: "sender did not pass DMARC/SPF authentication",
+    };
+    const api = {
+      inboundEmails: {
+        get: vi.fn(async () => ({
+          ...dmarcRejected,
+          textBody: null,
+          calendars: [],
+          drafts: [],
+          rawState: "never-stored" as const,
+          rawExpiresAt: null,
+          rawUnavailableReason: "No copy of the forwarded message was stored for this email.",
+        })),
+      },
+      settings: {
+        get: vi.fn(async () => ({
+          forwardAddress: "trips@example.com",
+          senderAllowlist: ["traveler@example.com"],
+          aiModel: "@cf/meta/llama-3.1-8b-instruct",
+          aiMaxTokens: 4096,
+          aiProvider: "workers-ai" as const,
+          anthropicModel: "claude-sonnet-4-5",
+          anthropicKeyConfigured: false,
+          extractionInstructions: "",
+        })),
+        update: vi.fn(),
+      },
+    };
+
+    const { unmount } = render(
+      <InboundEmailDetailDialog
+        email={dmarcRejected}
+        api={api as never}
+        senderAllowlist={["traveler@example.com"]}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      await screen.findByText(/failed DMARC or SPF email authentication/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /allow sender/i })).not.toBeInTheDocument();
+    unmount();
+
+    // Viewer cannot see Allow sender even on an unallowlisted rejection.
+    const unallowlisted: InboundEmailMetadata = {
+      ...metadata,
+      id: "ie-viewer",
+      from: "unlisted@example.com",
+      status: "rejected",
+      error: "sender is not on the household allowlist",
+    };
+    render(
+      <IdentityProvider
+        api={
+          {
+            me: async () => ({
+              userId: "u2",
+              email: "viewer@example.com",
+              householdId: "hh-1",
+              role: "viewer" as const,
+            }),
+          } as never
+        }
+      >
+        <InboundEmailDetailDialog
+          email={unallowlisted}
+          api={api as never}
+          senderAllowlist={[]}
+          onClose={vi.fn()}
+        />
+      </IdentityProvider>,
+    );
+    expect(
+      await screen.findByText(/unlisted@example\.com is not on your household/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /allow sender/i })).not.toBeInTheDocument();
   });
 });
