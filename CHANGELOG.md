@@ -31,6 +31,10 @@ one this file records.
   loading state instead of a blank screen, renders branded recovery chrome on
   missing tokens, and adds a `Sign in instead` escape action on the signup
   verification screen.
+- Scoped morning digest checklist queries for `trip_member` guests to the
+  trip-owning household's checklist items so private checklist items created by
+  collaborating households on shared trips are never included in another
+  household's guest digests.
 
 ## 0.11.1 — 2026-12-13
 
