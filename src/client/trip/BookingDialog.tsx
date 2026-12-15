@@ -23,6 +23,7 @@ import { Dialog } from "../components/Dialog.js";
 import { FieldGroup, focusFirstInvalid, FormField } from "../components/FormField.js";
 import { TravelerToggles } from "../components/TravelerToggles.js";
 import { SharingSlider } from "../components/SharingSlider.js";
+import { TimezonePicker } from "../components/TimezonePicker.js";
 
 /**
  * Exploration 1g: one dialog, a kind segmented control that morphs the middle
@@ -86,26 +87,6 @@ const MAX_REMINDER_LEAD = 7 * 24 * 60;
 const EXCURSION_KINDS = new Set<Kind>(["activity", "other"]);
 
 /**
- * A short, curated zone list rather than `Intl.supportedValuesOf("timeZone")`
- * — that returns ~600 entries, which is an unusable <select>, and it is not
- * available on every runtime (the server code avoids it for the same reason).
- * The viewer's own zone is prepended so the common case is one click.
- */
-const COMMON_ZONES = [
-  "America/Los_Angeles",
-  "America/Denver",
-  "America/Boise",
-  "America/Chicago",
-  "America/New_York",
-  "Europe/London",
-  "Europe/Paris",
-  "Asia/Tokyo",
-  "Australia/Sydney",
-  "Pacific/Honolulu",
-  "UTC",
-];
-
-/**
  * Everything this form seeds itself from, whether that is a stored booking or
  * a pending import. Both shapes already carry these fields under these names —
  * `Booking` because it is the row, `PendingImportDraft` because the queue was
@@ -135,19 +116,6 @@ const REFUNDABILITY_CHOICES: Array<{ id: Refundability | ""; label: string }> = 
   { id: "credit_only", label: REFUNDABILITY_LABELS.credit_only },
   { id: "non_refundable", label: REFUNDABILITY_LABELS.non_refundable },
 ];
-
-/**
- * The viewer's zone, then the curated list, then whatever zones this booking
- * is actually stored in — an imported booking can carry a zone that is on
- * neither list, and a <select> without its own value silently reassigns it.
- */
-function zoneOptions(seed?: BookingSeed): string[] {
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const stored = [seed?.startsAtTz, seed?.endsAtTz, seed?.cancelByTz].filter(
-    (zone): zone is string => typeof zone === "string" && zone !== "",
-  );
-  return [...new Set([local, ...COMMON_ZONES, ...stored])];
-}
 
 /** "684.30" -> 68430. Returns undefined for blank, null for unparseable. */
 function toCents(raw: string): number | null | undefined {
@@ -368,7 +336,7 @@ export function BookingDialog({
     });
   }
 
-  const zones = zoneOptions(seed);
+  const pinnedZones = [seed?.startsAtTz, seed?.endsAtTz, seed?.cancelByTz];
   const recommendation = recommendCard(kind, cards);
   const showExcursion = EXCURSION_KINDS.has(kind);
   const showPickup = showExcursion || kind === "car";
@@ -1141,50 +1109,40 @@ export function BookingDialog({
           </div>
           <FormField id="bd-starts-tz" label="Timezone" error={fieldErrors.startsAtTz}>
             {(props) => (
-              <select
+              <TimezonePicker
                 {...props}
                 name="startsAtTz"
-                className="input"
                 value={startsAtTz}
-                onChange={(e) => {
-                  setStartsAtTz(e.target.value);
+                pinnedZones={pinnedZones}
+                placeholder="Pick a timezone…"
+                allowClear
+                onChange={(next) => {
+                  setStartsAtTz(next);
                   clearFieldError("startsAtTz");
                   clearFieldError("cancelTz");
                   if (kind !== "flight") {
-                    setEndsAtTz(e.target.value);
+                    setEndsAtTz(next);
                     clearFieldError("endsAtTz");
                   }
                 }}
-              >
-                <option value="">Pick a timezone…</option>
-                {zones.map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
+              />
             )}
           </FormField>
           {kind === "flight" && (
             <FormField id="bd-ends-tz" label="Arrives timezone" error={fieldErrors.endsAtTz}>
               {(props) => (
-                <select
+                <TimezonePicker
                   {...props}
                   name="endsAtTz"
-                  className="input"
                   value={endsAtTz}
-                  onChange={(e) => {
-                    setEndsAtTz(e.target.value);
+                  pinnedZones={pinnedZones}
+                  placeholder="Pick a timezone…"
+                  allowClear
+                  onChange={(next) => {
+                    setEndsAtTz(next);
                     clearFieldError("endsAtTz");
                   }}
-                >
-                  <option value="">Pick a timezone…</option>
-                  {zones.map((z) => (
-                    <option key={z} value={z}>
-                      {z}
-                    </option>
-                  ))}
-                </select>
+                />
               )}
             </FormField>
           )}
@@ -1254,23 +1212,18 @@ export function BookingDialog({
           {cancelDate !== "" && (
             <FormField id="bd-cancel-tz" label="Deadline timezone" error={fieldErrors.cancelTz}>
               {(props) => (
-                <select
+                <TimezonePicker
                   {...props}
                   name="cancelTz"
-                  className="input"
                   value={cancelTz || startsAtTz}
-                  onChange={(e) => {
-                    setCancelTz(e.target.value);
+                  pinnedZones={pinnedZones}
+                  placeholder="Pick a timezone…"
+                  allowClear
+                  onChange={(next) => {
+                    setCancelTz(next);
                     clearFieldError("cancelTz");
                   }}
-                >
-                  <option value="">Pick a timezone…</option>
-                  {zones.map((z) => (
-                    <option key={z} value={z}>
-                      {z}
-                    </option>
-                  ))}
-                </select>
+                />
               )}
             </FormField>
           )}

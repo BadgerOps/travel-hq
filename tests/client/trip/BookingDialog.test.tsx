@@ -93,7 +93,10 @@ describe("BookingDialog", () => {
     await userEvent.type(screen.getByLabelText("To"), "STS");
     setField("Start date", "2026-10-09");
     setField("Start time", "09:40");
-    await userEvent.selectOptions(screen.getByLabelText("Timezone"), "America/Boise");
+    const tzInput = screen.getByLabelText("Timezone");
+    await userEvent.click(tzInput);
+    await userEvent.type(tzInput, "Boise");
+    await userEvent.click(screen.getByRole("option", { name: /America\/Boise/ }));
     await userEvent.click(screen.getByRole("button", { name: /save booking/i }));
 
     expect(api.trips.createBooking).toHaveBeenCalledWith(
@@ -102,6 +105,41 @@ describe("BookingDialog", () => {
         kind: "flight",
         startsAt: "2026-10-09T15:40:00.000Z",
         startsAtTz: "America/Boise",
+      }),
+    );
+  });
+
+  it("allows searching and selecting international IANA timezones like Asia/Singapore", async () => {
+    const { api } = renderDialog();
+    await userEvent.type(screen.getByLabelText("Title"), "SQ31 SFO → SIN");
+    await userEvent.type(screen.getByLabelText(/Airline/), "Singapore Airlines");
+    await userEvent.type(screen.getByLabelText(/Flight number/), "31");
+    await userEvent.type(screen.getByLabelText("From"), "SFO");
+    await userEvent.type(screen.getByLabelText("To"), "SIN");
+    setField("Start date", "2026-10-14");
+    setField("Start time", "09:40");
+    const startTz = screen.getByLabelText("Timezone");
+    await userEvent.click(startTz);
+    await userEvent.type(startTz, "Los Angeles");
+    await userEvent.keyboard("{Enter}");
+
+    setField("End date", "2026-10-15");
+    setField("End time", "18:15");
+    const endTz = screen.getByLabelText("Arrives timezone");
+    await userEvent.click(endTz);
+    await userEvent.type(endTz, "Sing");
+    await userEvent.click(screen.getByRole("option", { name: /Asia\/Singapore/ }));
+
+    await userEvent.click(screen.getByRole("button", { name: /save booking/i }));
+
+    expect(api.trips.createBooking).toHaveBeenCalledWith(
+      "t1",
+      expect.objectContaining({
+        kind: "flight",
+        startsAt: "2026-10-14T16:40:00.000Z",
+        startsAtTz: "America/Los_Angeles",
+        endsAt: "2026-10-15T10:15:00.000Z",
+        endsAtTz: "Asia/Singapore",
       }),
     );
   });
@@ -118,7 +156,7 @@ describe("BookingDialog", () => {
     await userEvent.type(screen.getByLabelText("To"), "STS");
     setField("Start date", "2026-10-09");
     setField("Start time", "09:40");
-    await userEvent.selectOptions(screen.getByLabelText("Timezone"), "");
+    expect(screen.getByLabelText("Timezone")).toHaveValue("");
     await userEvent.click(screen.getByRole("button", { name: /save booking/i }));
     expect(api.trips.createBooking).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(/timezone/i);
