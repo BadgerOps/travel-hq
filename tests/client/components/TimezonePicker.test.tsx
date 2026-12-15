@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Dialog } from "../../../src/client/components/Dialog.js";
 import { FormField, focusFirstInvalid } from "../../../src/client/components/FormField.js";
 import { TimezonePicker } from "../../../src/client/components/TimezonePicker.js";
+import * as timezonesLib from "../../../src/client/lib/timezones.js";
 
 function ControlledPicker({
   initial = "",
@@ -191,6 +192,12 @@ describe("TimezonePicker", () => {
 
     const listbox = screen.getByRole("listbox");
     expect(within(listbox).getByText("No matching timezones")).toBeInTheDocument();
+    // Empty matching state must not render an empty role="group" inside the listbox,
+    // and must announce via a polite live region instead.
+    expect(within(listbox).queryByRole("group", { name: "Matching timezones" })).toBeNull();
+    const liveStatus = screen.getByRole("status");
+    expect(liveStatus).toHaveAttribute("aria-live", "polite");
+    expect(liveStatus).toHaveTextContent("No matching timezones");
     // Pinned & common fallback options are still shown, but none should be active.
     expect(input).not.toHaveAttribute("aria-activedescendant");
     for (const opt of within(listbox).getAllByRole("option")) {
@@ -201,6 +208,23 @@ describe("TimezonePicker", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(input).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("filters timezone options once per keystroke", async () => {
+    const filterSpy = vi.spyOn(timezonesLib, "filterTimezoneOptions");
+    try {
+      render(<ControlledPicker initial="Europe/Paris" />);
+
+      const input = screen.getByRole("combobox", { name: "Timezone" });
+      await userEvent.click(input);
+      await userEvent.clear(input);
+      filterSpy.mockClear();
+
+      await userEvent.type(input, "Tok");
+      expect(filterSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      filterSpy.mockRestore();
+    }
   });
 
   it("renders valid ARIA listbox groups without list roles or aria-hidden group labels", async () => {
