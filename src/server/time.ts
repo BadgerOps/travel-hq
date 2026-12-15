@@ -1,3 +1,5 @@
+import { isValidTimezone, zonedLocalToUtc } from "../shared/zoned-time.js";
+
 /**
  * The single definition of "a valid timestamp" and "a valid IANA timezone"
  * for this codebase. Previously copy-pasted in three places --
@@ -87,14 +89,7 @@ export function isValidInstant(value: string): boolean {
  */
 export const isValidTimestamp = isValidInstant;
 
-export function isValidTimezone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
+export { isValidTimezone };
 
 /**
  * Converts an extracted local wall-clock timestamp to a canonical UTC
@@ -103,82 +98,7 @@ export function isValidTimezone(value: string): boolean {
  * timezone arithmetic proved less reliable than doing it deterministically.
  */
 export function zonedTimestampToUtc(localDateTime: string, timeZone: string): string {
-  if (!isValidTimezone(timeZone)) {
-    throw new RangeError(`${timeZone} is not a recognised IANA timezone`);
-  }
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(localDateTime)) {
-    throw new RangeError(`${localDateTime} is not a local ISO date-time`);
-  }
-
-  const completed = localDateTime.length === 16 ? `${localDateTime}:00.000` : localDateTime;
-  const naive = Date.parse(`${completed}Z`);
-  if (Number.isNaN(naive)) {
-    throw new RangeError(`${localDateTime} is not a parseable local date-time`);
-  }
-
-  let instant = naive - offsetAt(naive, timeZone);
-  instant = naive - offsetAt(instant, timeZone);
-  const normalized = new Date(instant).toISOString();
-  const expected = completed
-    .match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/)!
-    .slice(1)
-    .join("-");
-
-  // Date.parse normalizes impossible dates such as February 30. Round-trip
-  // the result through the requested zone so impossible/nonexistent local
-  // wall times are rejected instead of silently moved.
-  if (localDateTimeParts(normalized, timeZone) !== expected) {
-    throw new RangeError(`${localDateTime} does not exist in ${timeZone}`);
-  }
-  return normalized;
-}
-
-function offsetAt(instant: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(new Date(instant));
-  const read = (type: string): number =>
-    Number(parts.find((part) => part.type === type)?.value ?? "0");
-  return (
-    Date.UTC(
-      read("year"),
-      read("month") - 1,
-      read("day"),
-      read("hour") % 24,
-      read("minute"),
-      read("second"),
-    ) - instant
-  );
-}
-
-function localDateTimeParts(instant: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(new Date(instant));
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return [
-    value("year"),
-    value("month"),
-    value("day"),
-    String(Number(value("hour")) % 24).padStart(2, "0"),
-    value("minute"),
-    value("second"),
-  ].join("-");
+  return zonedLocalToUtc(localDateTime, timeZone, { strict: true });
 }
 
 /**

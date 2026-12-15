@@ -1,17 +1,18 @@
 export const INVITE_PATH = "/invite";
 
 /**
- * A household invite token held in tab-scoped sessionStorage across OAuth
- * redirects. When Google sign-in fails (e.g. wrong Google account selected)
- * and redirects back to `/invite?auth_error=...`, the `#<token>` fragment has
- * already been wiped from the address bar; keeping a short-lived copy in
+ * An account or household invite token held in tab-scoped sessionStorage across
+ * OAuth redirects, reloads, and account switches. When Google sign-in fails
+ * (redirecting back to `/invite?auth_error=...`), the user clicks Back from
+ * Google OIDC, switches accounts, or reloads the tab, the `#<token>` fragment
+ * has already been wiped from the address bar; keeping a short-lived copy in
  * sessionStorage lets the user retry Google or switch to email/passkey in the
  * same tab without reopening the invite link.
  *
- * TAB-SCOPED sessionStorage only: never localStorage (which outlives the tab
- * and leaks across tabs), never query parameters, never cookies, never logs.
- * Cleared on redemption, `invite_invalid`, or navigating back to standard
- * sign-in.
+ * TAB-SCOPED sessionStorage only: never localStorage (it would outlive the
+ * tab and leak to every other tab), never query parameters, never cookies,
+ * never logs. Short-lived (30 minutes), and cleared explicitly when the invite
+ * is redeemed, found invalid (`invite_invalid`), or abandoned.
  */
 export const PENDING_INVITE_KEY = "travelhq.pendingInvite";
 export const PENDING_INVITE_TTL_MS = 30 * 60 * 1000;
@@ -71,8 +72,9 @@ export function clearPendingInvite(storage: Storage | null = sessionStore()): vo
  * the server only in the JSON body InviteLanding posts.
  *
  * Preserves any query string (such as `?auth_error=...`) so `InviteLanding`
- * can read and strip it on mount. With no fragment (e.g. returning from an
- * OIDC error redirect), falls back to the tab's pending invite if still fresh.
+ * can read and strip it on mount. With no fragment (a reload, browser Back
+ * from Google OIDC, an account switch, or returning from an OIDC error
+ * redirect), falls back to the tab's pending invite if still fresh.
  */
 export function takeInviteToken(
   loc: Pick<Location, "pathname" | "hash"> & { search?: string } = window.location,
