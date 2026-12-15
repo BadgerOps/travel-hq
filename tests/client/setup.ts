@@ -1,4 +1,10 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+// React.lazy dynamic imports (e.g. TripDetail tabs/dialogs) are transformed on
+// demand by Vite's single main-thread server; under parallel worker contention
+// in CI, first-load chunks can exceed RTL's 1000ms default asyncUtilTimeout.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom does not implement HTMLDialogElement.prototype.showModal() or close().
 // Shim them so native <dialog> elements toggle their `open` attribute and work

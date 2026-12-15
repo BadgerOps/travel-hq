@@ -881,6 +881,7 @@ describe("NotificationRepo.findDueDigests", () => {
       {
         userId: "u-ava",
         timezone: "America/Boise",
+        timezoneUpdatedAt: expect.any(String),
         localDate: "2026-08-02",
         sendTime: "08:00",
         sendAt: "2026-08-02T14:00:00.000Z",

@@ -140,12 +140,33 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
       setUsageError("AI usage is unavailable");
     }
   }, [api]);
+  const copyAddressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyAddressMountedRef = useRef(true);
+
+  useEffect(() => {
+    copyAddressMountedRef.current = true;
+    return () => {
+      copyAddressMountedRef.current = false;
+      if (copyAddressTimerRef.current !== null) {
+        clearTimeout(copyAddressTimerRef.current);
+        copyAddressTimerRef.current = null;
+      }
+    };
+  }, []);
+
   async function copyAddress() {
     if (!forwardAddress) return;
     try {
       await navigator.clipboard.writeText(forwardAddress);
+      if (!copyAddressMountedRef.current) return;
       setCopiedAddress(true);
-      setTimeout(() => setCopiedAddress(false), 2000);
+      if (copyAddressTimerRef.current !== null) {
+        clearTimeout(copyAddressTimerRef.current);
+      }
+      copyAddressTimerRef.current = setTimeout(() => {
+        copyAddressTimerRef.current = null;
+        setCopiedAddress(false);
+      }, 2000);
     } catch {
       /* Clipboard unavailable — input stays selectable */
     }
@@ -833,6 +854,11 @@ export function Settings({ api = defaultApi }: { api?: typeof defaultApi }) {
         <InboundEmailDetailDialog
           email={viewingEmail}
           api={api}
+          senderAllowlist={settings?.senderAllowlist ?? null}
+          onAllowlistUpdated={(nextAllowlist) => {
+            setSettings((prev) => (prev ? { ...prev, senderAllowlist: nextAllowlist } : prev));
+            setAllowlistText(nextAllowlist.join("\n"));
+          }}
           onClose={() => setViewingEmail(null)}
           onReextracted={() => {
             void refreshActivity();
@@ -957,11 +983,13 @@ function AboutBuild() {
 function StatusChip({ status }: { status: InboundEmailMetadata["status"] }) {
   // .ingest-status keeps the pill its natural size next to a multi-line
   // subject; the row's top line pins it with align-items: flex-start.
-  return (
-    <span className={`tag ingest-status ${status === "extracted" ? "tag-accent" : "tag-neutral"}`}>
-      {status}
-    </span>
-  );
+  const cls =
+    status === "extracted"
+      ? "tag-accent"
+      : status === "failed" || status === "rejected"
+        ? "tag-warn"
+        : "tag-neutral";
+  return <span className={`tag ingest-status ${cls}`}>{status}</span>;
 }
 
 function SettingsHeader() {

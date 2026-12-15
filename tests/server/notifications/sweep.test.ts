@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import * as reminders from "../../../src/server/notifications/reminders.js";
 import { env } from "cloudflare:test";
 import { buildDigest, runNotificationSweep } from "../../../src/server/notifications/sweep.js";
 import type { SweepStats } from "../../../src/server/notifications/sweep.js";
@@ -164,6 +165,7 @@ beforeEach(async () => {
     "booking_person",
     "trip_person",
     "trip_member",
+    "trip_collaborator_household",
     "booking",
     "person",
     "trip",
@@ -416,6 +418,35 @@ describe("runNotificationSweep — reminders", () => {
       ["u-ava", "retryable"],
       ["u-bo", "sent"],
     ]);
+  });
+
+  it("closes the claim as failed when building or sending a reminder throws, instead of leaving it open", async () => {
+    // Every formatter on this path degrades rather than throws, so this is
+    // the backstop for an unexpected bug: the claim is already taken, so the
+    // ledger must still say what happened rather than sit open forever.
+    const spy = vi.spyOn(reminders, "reminderPayload").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    try {
+      const { fetchImpl, posted } = stubPush();
+      const stats = await sweep({ now: TICK, fetchImpl });
+
+      expect(posted).toEqual([]);
+      expect(stats.remindersSent).toBe(0);
+      expect(stats.remindersFailed).toBe(1);
+      expect(stats.errors).toBe(1);
+      const { results } = await logRows();
+      expect(results).toEqual([
+        expect.objectContaining({
+          user_id: "u-ava",
+          kind: "reminder",
+          sent_at: null,
+          outcome: "error",
+        }),
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("closes the claim with a reason when an account has no device registered at all", async () => {
@@ -947,5 +978,666 @@ describe("household role checks and revoked trip guest subscription pruning", ()
     await sweep({ now: TICK, fetchImpl });
     expect(posted.sort()).toEqual([AVA_PHONE, BO_PHONE].sort());
     expect(posted).not.toContain(VIEWER_PHONE);
+  });
+
+  it("scopes trip_member checklist digest items to the trip-owning household", async () => {
+    const created = "2026-09-01T00:00:00.000Z";
+    const ring = new Keyring("server-v1", {
+      "server-v1": crypto.getRandomValues(new Uint8Array(32)),
+    });
+    const appEnv = { DB: env.DB } as unknown as AppBindings;
+    const appAs = (identity: Identity) => createApp({ verify: async () => identity, ring });
+
+    // Seed trip_member viewer u-guest on Household A's trip t1, linked to a Household A person.
+    await env.DB.prepare(
+      "INSERT INTO user (id,email,created_at) VALUES ('u-guest','guest-scope@example.com',?)",
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO household_member (household_id,user_id,role) VALUES ('hh-a','u-guest','viewer')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES ('p-guest','hh-a','Guest','u-guest',?)",
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO trip_member (trip_id,user_id,role,invited_by_user_id,created_at) VALUES ('t1','u-guest','viewer','u-ava',?)",
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO notification_subscription (id,user_id,booking_id,trip_id,subscribed,created_at)
+       VALUES ('ns-guest-t1','u-guest',NULL,'t1',1,?)`,
+    )
+      .bind(created)
+      .run();
+    await enableDigest("u-guest", "07:00");
+    await setTimezone("u-guest", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    // Seed collaborating Household B as a contributor on t1.
+    await env.DB.prepare(
+      `INSERT INTO trip_collaborator_household (trip_id,household_id,role,invited_by_user_id,created_at)
+       VALUES ('t1','hh-b','contributor','u-ava',?)`,
+    )
+      .bind(created)
+      .run();
+
+    // Collaborating Household B creates a private unassigned due checklist item on t1 via POST /api/checklist.
+    const collabOwnerApp = appAs({
+      userId: "u-zed",
+      email: "zed@example.com",
+      householdId: "hh-b",
+      role: "owner",
+    });
+    const collabRes = await collabOwnerApp.request(
+      "/api/checklist",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tripId: "t1",
+          label: "MARKER-PRIVATE-HH-B",
+          dueOn: "2026-10-08",
+        }),
+      },
+      appEnv,
+    );
+    expect(collabRes.status).toBe(201);
+
+    // u-guest must not see Household B's private checklist item in findChecklistItems or buildDigest.
+    const itemsBeforeOwnerTask = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      "u-guest",
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(itemsBeforeOwnerTask).toEqual([]);
+
+    const digestBeforeOwnerTask = await buildDigest(env.DB, {
+      userId: "u-guest",
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: DIGEST_AT.toISOString(),
+    });
+    expect(digestBeforeOwnerTask).not.toBeNull();
+    expect(digestBeforeOwnerTask?.checklistCount).toBe(0);
+    expect(digestBeforeOwnerTask?.payload.body).not.toContain("task due");
+
+    // Collaborating household owner (u-zed) still matches their own household's item via the household_member branch.
+    const collabOwnerItems = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      "u-zed",
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(collabOwnerItems.map((item) => item.label)).toEqual(["MARKER-PRIVATE-HH-B"]);
+
+    // Household A adds an unassigned due item and an item assigned to u-guest's person_id on t1.
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-hh-a-unassigned','hh-a','t1',NULL,'Household A family task','2026-10-08',NULL,?)`,
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-hh-a-guest','hh-a','t1','p-guest','Guest assigned task','2026-10-08',NULL,?)`,
+    )
+      .bind(created)
+      .run();
+
+    // u-guest sees both Household A items and still never Household B's private item.
+    const itemsAfterOwnerTask = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      "u-guest",
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(itemsAfterOwnerTask.map((item) => item.label)).toEqual([
+      "Guest assigned task",
+      "Household A family task",
+    ]);
+
+    const digestAfterOwnerTask = await buildDigest(env.DB, {
+      userId: "u-guest",
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: DIGEST_AT.toISOString(),
+    });
+    expect(digestAfterOwnerTask?.checklistCount).toBe(2);
+    expect(digestAfterOwnerTask?.payload.body).toContain("2 tasks due");
+  });
+});
+
+describe("batched sweep D1 efficiency and in-memory subscription cache", () => {
+  function countPrepareCalls(db: D1Database) {
+    const queries: string[] = [];
+    const wrapped = {
+      prepare(sql: string) {
+        queries.push(sql);
+        return db.prepare(sql);
+      },
+      batch: db.batch.bind(db),
+      exec: db.exec.bind(db),
+      dump: db.dump.bind(db),
+      withSession: db.withSession?.bind(db),
+    } as unknown as D1Database;
+    return { db: wrapped, queries };
+  }
+
+  it("drops a 50-digest, 2-device sweep from 402 D1 prepare calls to 15 or fewer", async () => {
+    const DIGEST_AT = new Date("2026-10-07T22:00:00Z");
+    const created = "2026-09-01T00:00:00.000Z";
+    const keys = await subscriptionKeys();
+
+    // Seed 50 independent users, each with their own trip, booking, checklist
+    // item, morning digest due in the window, and 2 push devices (100 devices).
+    const setupStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < 50; i++) {
+      const uid = `u-bench-${i}`;
+      const hid = `hh-bench-${i}`;
+      const tid = `t-bench-${i}`;
+      const pid = `p-bench-${i}`;
+      const bid = `b-bench-${i}`;
+      const cid = `c-bench-${i}`;
+      setupStmts.push(
+        env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(
+          hid,
+          `HH ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO user (id,email,timezone,timezone_source,timezone_updated_at,created_at) VALUES (?,?,?,?,?,?)",
+        ).bind(
+          uid,
+          `bench-${i}@example.com`,
+          "Asia/Tokyo",
+          "manual",
+          "2026-10-06T00:00:00.000Z",
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)",
+        ).bind(hid, uid, "owner"),
+        env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind(
+          tid,
+          hid,
+          `Trip ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES (?,?,?,?,?)",
+        ).bind(pid, hid, `Traveller ${i}`, uid, created),
+        env.DB.prepare(
+          `INSERT INTO booking (id,household_id,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
+           VALUES (?,?,?,'flight',?,'Narita',?,'Asia/Tokyo','booked',?)`,
+        ).bind(bid, hid, tid, `Flight ${i}`, DEPARTURE, created),
+        env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES (?,?)").bind(
+          bid,
+          pid,
+        ),
+        env.DB.prepare(
+          `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+           VALUES (?,?,?,NULL,?,'2026-10-08',NULL,?)`,
+        ).bind(cid, hid, tid, `Task ${i}`, created),
+        env.DB.prepare(
+          `INSERT INTO notification_preference
+             (user_id,digest_enabled,digest_send_time,reminders_enabled,reminder_lead_minutes,created_at,updated_at)
+           VALUES (?,1,'07:00',1,60,?,?)`,
+        ).bind(uid, created, created),
+        env.DB.prepare(
+          `INSERT INTO push_subscription (id,user_id,endpoint,p256dh,auth,created_at,failure_count)
+           VALUES (?,?,?,?,?,?,0)`,
+        ).bind(
+          `s-bench-${i}-a`,
+          uid,
+          `https://updates.push.services.mozilla.com/wpush/v2/bench-${i}-a`,
+          keys.p256dh,
+          keys.auth,
+          created,
+        ),
+        env.DB.prepare(
+          `INSERT INTO push_subscription (id,user_id,endpoint,p256dh,auth,created_at,failure_count)
+           VALUES (?,?,?,?,?,?,0)`,
+        ).bind(
+          `s-bench-${i}-b`,
+          uid,
+          `https://updates.push.services.mozilla.com/wpush/v2/bench-${i}-b`,
+          keys.p256dh,
+          keys.auth,
+          created,
+        ),
+      );
+    }
+    await env.DB.batch(setupStmts);
+
+    const { db, queries } = countPrepareCalls(env.DB);
+    const { fetchImpl, posted } = stubPush();
+
+    const stats = await runNotificationSweep(
+      { DB: db },
+      { now: new Date(DIGEST_AT.getTime() + 60_000), fetchImpl, vapid },
+    );
+
+    expect(stats.digestsDue).toBe(50);
+    expect(stats.digestsSent).toBe(50);
+    expect(stats.pushesSent).toBe(100);
+    expect(stats.errors).toBe(0);
+    expect(posted).toHaveLength(100);
+
+    // Baseline per-item waterfall ran 2 + 50 * (6 + 2) = 402 D1 queries.
+    // Batched sweep must stay at or below 15 D1 prepare calls.
+    expect(queries.length).toBeLessThanOrEqual(15);
+
+    const { results } = await logRows();
+    const sentDigests = results.filter((r) => r.kind === "digest" && r.outcome === "sent");
+    expect(sentDigests).toHaveLength(50);
+  });
+
+  it("prefetches subscriptions once when a user has both a due reminder and a due digest, and skips endpoints pruned by the first push", async () => {
+    // 09:00 Asia/Tokyo = 00:00 UTC, matching DUE_AT so both reminder and digest
+    // are fresh in the same TICK (00:02 UTC).
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+    await addSubscription("s-ava-laptop", "u-ava", AVA_LAPTOP);
+
+    const { db, queries } = countPrepareCalls(env.DB);
+    const { fetchImpl, posted } = stubPush({
+      [AVA_PHONE]: 410,
+      [AVA_LAPTOP]: 201,
+    });
+
+    const stats = await runNotificationSweep({ DB: db }, { now: TICK, fetchImpl, vapid });
+
+    expect(stats.remindersDue).toBe(1);
+    expect(stats.remindersSent).toBe(1);
+    expect(stats.digestsDue).toBe(1);
+    expect(stats.digestsSent).toBe(1);
+    expect(stats.pushesPruned).toBe(1);
+    expect(stats.pushesSent).toBe(2);
+
+    // Only one SELECT against push_subscription across the whole sweep.
+    const subSelects = queries.filter((sql) => /SELECT[\s\S]*FROM\s+push_subscription/i.test(sql));
+    expect(subSelects).toHaveLength(1);
+
+    // Dead phone endpoint was hit once (by reminder) and skipped by digest;
+    // live laptop endpoint received both notifications.
+    expect(posted.filter((url) => url === AVA_PHONE)).toHaveLength(1);
+    expect(posted.filter((url) => url === AVA_LAPTOP)).toHaveLength(2);
+
+    const remaining = await env.DB.prepare("SELECT endpoint FROM push_subscription").all<{
+      endpoint: string;
+    }>();
+    expect(remaining.results).toEqual([{ endpoint: AVA_LAPTOP }]);
+  });
+
+  it("skips userContext in buildDigest when timezoneUpdatedAt is supplied, and falls back when omitted", async () => {
+    await enableDigest("u-ava", "07:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const withField = countPrepareCalls(env.DB);
+    const digestWithField = await buildDigest(withField.db, {
+      userId: "u-ava",
+      timezone: "Asia/Tokyo",
+      timezoneUpdatedAt: "2026-10-06T00:00:00.000Z",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: "2026-10-07T22:00:00.000Z",
+    });
+    expect(digestWithField?.todayCount).toBe(1);
+    expect(withField.queries.filter((sql) => /FROM\s+user\b/i.test(sql))).toHaveLength(0);
+
+    const withoutField = countPrepareCalls(env.DB);
+    const digestWithoutField = await buildDigest(withoutField.db, {
+      userId: "u-ava",
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: "2026-10-07T22:00:00.000Z",
+    });
+    expect(digestWithoutField?.todayCount).toBe(1);
+    expect(withoutField.queries.filter((sql) => /FROM\s+user\b/i.test(sql))).toHaveLength(1);
+  });
+
+  function wrapDbWithFault(
+    db: D1Database,
+    opts: {
+      failPrepareIf?: (sql: string) => boolean;
+      failBatchIf?: (sqls: string[]) => boolean;
+    },
+  ): D1Database {
+    const stmtSql = new WeakMap<object, string>();
+    return {
+      prepare(sql: string) {
+        const stmt = db.prepare(sql);
+        const fail = opts.failPrepareIf?.(sql) ?? false;
+        const wrapStmt = (target: D1PreparedStatement): D1PreparedStatement => {
+          stmtSql.set(target, sql);
+          const proxy = new Proxy(target, {
+            get(obj, prop, receiver) {
+              if (prop === "bind") {
+                return (...values: unknown[]) => wrapStmt(obj.bind(...values));
+              }
+              if (
+                fail &&
+                (prop === "all" || prop === "first" || prop === "run" || prop === "raw")
+              ) {
+                return async () => {
+                  throw new Error(`Injected D1 read failure for: ${sql.slice(0, 60)}`);
+                };
+              }
+              const value = Reflect.get(obj, prop, receiver);
+              return typeof value === "function" ? value.bind(obj) : value;
+            },
+          });
+          stmtSql.set(proxy, sql);
+          return proxy;
+        };
+        return wrapStmt(stmt);
+      },
+      async batch(stmts: D1PreparedStatement[]) {
+        const sqls = stmts.map((s) => stmtSql.get(s) ?? "");
+        if (opts.failBatchIf?.(sqls)) {
+          throw new Error(`Injected D1 batch failure for: ${sqls[0]?.slice(0, 60) ?? "unknown"}`);
+        }
+        return db.batch(stmts);
+      },
+      exec: db.exec.bind(db),
+      dump: db.dump.bind(db),
+      withSession: db.withSession?.bind(db),
+    } as unknown as D1Database;
+  }
+
+  it("delivers reminders and leaves digests unclaimed for retry when findEntriesForUsers fails", async () => {
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const faultyDb = wrapDbWithFault(env.DB, {
+      failPrepareIf: (sql) =>
+        !/notification_log/i.test(sql) &&
+        /FROM\s+booking\s+b[\s\S]*JOIN\s+user\s+u\s+ON\s+u\.id\s+IN\s*\(\?3/i.test(sql),
+    });
+    const firstPush = stubPush();
+    const first = await runNotificationSweep(
+      { DB: faultyDb },
+      { now: TICK, fetchImpl: firstPush.fetchImpl, vapid },
+    );
+
+    expect(first.remindersSent).toBe(1);
+    expect(first.digestsSent).toBe(0);
+    expect(first.errors).toBe(1);
+    expect(firstPush.posted).toEqual([AVA_PHONE]);
+
+    // Only the reminder was claimed; the digest was NOT claimed and can retry.
+    const afterFirst = await logRows();
+    expect(afterFirst.results).toEqual([
+      expect.objectContaining({ kind: "reminder", outcome: "sent" }),
+    ]);
+
+    // Next tick with healthy D1 delivers the digest without re-sending the reminder.
+    const secondPush = stubPush();
+    const second = await sweep({
+      now: new Date(TICK.getTime() + 60_000),
+      fetchImpl: secondPush.fetchImpl,
+    });
+    expect(second.remindersSent).toBe(0);
+    expect(second.digestsSent).toBe(1);
+    expect(second.errors).toBe(0);
+    expect(secondPush.posted).toEqual([AVA_PHONE]);
+  });
+
+  it("delivers reminders and leaves affected digests unclaimed for retry when findChecklistItemsForUsers fails", async () => {
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-retry','hh-a','t1',NULL,'Pack passport','2026-10-08',NULL,'2026-09-01T00:00:00.000Z')`,
+    ).run();
+
+    const faultyDb = wrapDbWithFault(env.DB, {
+      failPrepareIf: (sql) =>
+        /FROM\s+checklist_item\s+ci[\s\S]*JOIN\s+user\s+u\s+ON\s+u\.id\s+IN/i.test(sql),
+    });
+    const firstPush = stubPush();
+    const first = await runNotificationSweep(
+      { DB: faultyDb },
+      { now: TICK, fetchImpl: firstPush.fetchImpl, vapid },
+    );
+
+    expect(first.remindersSent).toBe(1);
+    expect(first.digestsSent).toBe(0);
+    expect(first.errors).toBe(1);
+    expect(firstPush.posted).toEqual([AVA_PHONE]);
+
+    const afterFirst = await logRows();
+    expect(afterFirst.results).toEqual([
+      expect.objectContaining({ kind: "reminder", outcome: "sent" }),
+    ]);
+
+    const secondPush = stubPush();
+    const second = await sweep({
+      now: new Date(TICK.getTime() + 60_000),
+      fetchImpl: secondPush.fetchImpl,
+    });
+    expect(second.remindersSent).toBe(0);
+    expect(second.digestsSent).toBe(1);
+    expect(second.errors).toBe(0);
+    expect(secondPush.posted).toEqual([AVA_PHONE]);
+  });
+
+  it("leaves reminders and digests unclaimed for retry when listPushSubscriptionsForUsers fails", async () => {
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const faultyDb = wrapDbWithFault(env.DB, {
+      failPrepareIf: (sql) => /SELECT[\s\S]*FROM\s+push_subscription/i.test(sql),
+    });
+    const firstPush = stubPush();
+    const first = await runNotificationSweep(
+      { DB: faultyDb },
+      { now: TICK, fetchImpl: firstPush.fetchImpl, vapid },
+    );
+
+    expect(first.remindersSent).toBe(0);
+    expect(first.digestsSent).toBe(0);
+    expect(first.errors).toBe(1);
+    expect(firstPush.posted).toEqual([]);
+    expect((await logRows()).results).toEqual([]);
+
+    const secondPush = stubPush();
+    const second = await sweep({
+      now: new Date(TICK.getTime() + 60_000),
+      fetchImpl: secondPush.fetchImpl,
+    });
+    expect(second.remindersSent).toBe(1);
+    expect(second.digestsSent).toBe(1);
+    expect(second.errors).toBe(0);
+    expect(secondPush.posted).toEqual([AVA_PHONE, AVA_PHONE]);
+  });
+
+  it("flushes claim closures even when recordPushOutcomesBatch fails, and prunes endpoints even when closeClaimsBatch fails", async () => {
+    // 1. recordPushOutcomesBatch fails; closeClaimsBatch must still succeed via Promise.allSettled.
+    const failPushOutcomesDb = wrapDbWithFault(env.DB, {
+      failBatchIf: (sqls) => sqls.some((sql) => /push_subscription/i.test(sql)),
+    });
+    const firstPush = stubPush();
+    const first = await runNotificationSweep(
+      { DB: failPushOutcomesDb },
+      { now: TICK, fetchImpl: firstPush.fetchImpl, vapid },
+    );
+
+    expect(first.remindersSent).toBe(1);
+    expect(first.errors).toBe(1);
+    expect((await logRows()).results).toEqual([
+      expect.objectContaining({ kind: "reminder", outcome: "sent", sent_at: expect.any(String) }),
+    ]);
+
+    // 2. closeClaimsBatch fails; recordPushOutcomesBatch must still prune the 410 endpoint.
+    await env.DB.exec("DELETE FROM notification_log");
+    const failCloseClaimsDb = wrapDbWithFault(env.DB, {
+      failBatchIf: (sqls) => sqls.some((sql) => /UPDATE\s+notification_log/i.test(sql)),
+    });
+    const secondPush = stubPush({ [AVA_PHONE]: 410 });
+    const second = await runNotificationSweep(
+      { DB: failCloseClaimsDb },
+      { now: TICK, fetchImpl: secondPush.fetchImpl, vapid },
+    );
+
+    expect(second.pushesPruned).toBe(1);
+    expect(second.errors).toBe(1);
+    const remainingSubs = await env.DB.prepare("SELECT id FROM push_subscription").all();
+    expect(remainingSubs.results).toEqual([]);
+  });
+
+  it("scopes trip_member checklist items to the trip-owning household in findChecklistItemsForUsers across mixed-access users in one chunk", async () => {
+    const created = "2026-09-01T00:00:00.000Z";
+    await env.DB.prepare(
+      "INSERT INTO user (id,email,created_at) VALUES ('u-guest','guest-chunk@example.com',?)",
+    )
+      .bind(created)
+      .run();
+    // Both u-zed (owner of hh-b) and u-guest (no household owner/admin role) are trip_members on t1 (owned by hh-a).
+    await env.DB.prepare(
+      "INSERT INTO trip_member (trip_id,user_id,role,created_at) VALUES ('t1','u-zed','viewer',?), ('t1','u-guest','viewer',?)",
+    )
+      .bind(created, created)
+      .run();
+    // One checklist item owned by trip's household hh-a, and one owned by hh-b on the same trip_id t1.
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('ci-owner','hh-a','t1',NULL,'Owner household task','2026-10-08',NULL,?),
+              ('ci-other-hh','hh-b','t1',NULL,'Other household private task','2026-10-08',NULL,?)`,
+    )
+      .bind(created, created)
+      .run();
+
+    const byUser = await NotificationDigestRepo.findChecklistItemsForUsers(env.DB, [
+      { userId: "u-ava", tripIds: ["t1"], dueOnOrBefore: "2026-10-08" },
+      { userId: "u-zed", tripIds: ["t1"], dueOnOrBefore: "2026-10-08" },
+      { userId: "u-guest", tripIds: ["t1"], dueOnOrBefore: "2026-10-08" },
+    ]);
+
+    expect((byUser.get("u-ava") ?? []).map((item) => item.id)).toEqual(["ci-owner"]);
+    expect((byUser.get("u-zed") ?? []).map((item) => item.id).sort()).toEqual([
+      "ci-other-hh",
+      "ci-owner",
+    ]);
+    expect((byUser.get("u-guest") ?? []).map((item) => item.id)).toEqual(["ci-owner"]);
+  });
+
+  it("handles a sweep with more than 90 users across multi-chunk bulk reads and writes", async () => {
+    const DIGEST_AT = new Date("2026-10-07T22:00:00Z");
+    const created = "2026-09-01T00:00:00.000Z";
+    const keys = await subscriptionKeys();
+    const userCount = 95;
+
+    // Seed 95 independent users (> 90 chunk limit) so listPushSubscriptionsForUsers,
+    // findEntriesForUsers, findChecklistItemsForUsers, claimBatch, closeClaimsBatch,
+    // and recordPushOutcomesBatch all execute across multiple chunks.
+    const setupStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < userCount; i++) {
+      const uid = `u-chunk-${i}`;
+      const hid = `hh-chunk-${i}`;
+      const tid = `t-chunk-${i}`;
+      const pid = `p-chunk-${i}`;
+      const bid = `b-chunk-${i}`;
+      const cid = `c-chunk-${i}`;
+      setupStmts.push(
+        env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(
+          hid,
+          `HH Chunk ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO user (id,email,timezone,timezone_source,timezone_updated_at,created_at) VALUES (?,?,?,?,?,?)",
+        ).bind(
+          uid,
+          `chunk-${i}@example.com`,
+          "Asia/Tokyo",
+          "manual",
+          "2026-10-06T00:00:00.000Z",
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)",
+        ).bind(hid, uid, "owner"),
+        env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind(
+          tid,
+          hid,
+          `Trip Chunk ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES (?,?,?,?,?)",
+        ).bind(pid, hid, `Traveller Chunk ${i}`, uid, created),
+        env.DB.prepare(
+          `INSERT INTO booking (id,household_id,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
+           VALUES (?,?,?,'flight',?,'Narita',?,'Asia/Tokyo','booked',?)`,
+        ).bind(bid, hid, tid, `Flight Chunk ${i}`, DEPARTURE, created),
+        env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES (?,?)").bind(
+          bid,
+          pid,
+        ),
+        env.DB.prepare(
+          `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+           VALUES (?,?,?,NULL,?,'2026-10-08',NULL,?)`,
+        ).bind(cid, hid, tid, `Task Chunk ${i}`, created),
+        env.DB.prepare(
+          `INSERT INTO notification_preference
+             (user_id,digest_enabled,digest_send_time,reminders_enabled,reminder_lead_minutes,created_at,updated_at)
+           VALUES (?,1,'07:00',1,60,?,?)`,
+        ).bind(uid, created, created),
+        env.DB.prepare(
+          `INSERT INTO push_subscription (id,user_id,endpoint,p256dh,auth,created_at,failure_count)
+           VALUES (?,?,?,?,?,?,0)`,
+        ).bind(
+          `s-chunk-${i}`,
+          uid,
+          `https://updates.push.services.mozilla.com/wpush/v2/chunk-${i}`,
+          keys.p256dh,
+          keys.auth,
+          created,
+        ),
+      );
+    }
+    await env.DB.batch(setupStmts);
+
+    const { fetchImpl, posted } = stubPush();
+    const stats = await runNotificationSweep(
+      { DB: env.DB },
+      { now: new Date(DIGEST_AT.getTime() + 60_000), fetchImpl, vapid },
+    );
+
+    expect(stats.digestsDue).toBe(userCount);
+    expect(stats.digestsSent).toBe(userCount);
+    expect(stats.pushesSent).toBe(userCount);
+    expect(stats.errors).toBe(0);
+    expect(posted).toHaveLength(userCount);
+
+    const { results } = await logRows();
+    const sentDigests = results.filter((r) => r.kind === "digest" && r.outcome === "sent");
+    expect(sentDigests).toHaveLength(userCount);
+  });
+
+  it("propagates claimBatch failure without sending any push notifications", async () => {
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const faultyDb = wrapDbWithFault(env.DB, {
+      failBatchIf: (sqls) => sqls.some((sql) => /INSERT INTO notification_log/i.test(sql)),
+    });
+    const { fetchImpl, posted } = stubPush();
+
+    await expect(
+      runNotificationSweep({ DB: faultyDb }, { now: TICK, fetchImpl, vapid }),
+    ).rejects.toThrow(/Injected D1 batch failure/);
+
+    // Property 2: no push is ever sent when claiming fails.
+    expect(posted).toEqual([]);
+    expect((await logRows()).results).toEqual([]);
   });
 });

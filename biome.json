@@ -9,6 +9,7 @@
     "includes": [
       "src/**",
       "tests/**",
+      "scripts/**",
       "public/sw.js",
       "vite.config.ts",
       "vitest.config.ts",

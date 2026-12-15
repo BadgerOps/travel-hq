@@ -207,4 +207,15 @@ describe("BookingDialog in edit mode", () => {
     );
     expect(api.bookings.update).not.toHaveBeenCalled();
   });
+
+  it("preserves a legacy IANA timezone alias such as Asia/Calcutta when editing", async () => {
+    const { api } = renderEdit({
+      ...TOUR,
+      startsAt: "2026-10-09T08:00:00.000Z",
+      startsAtTz: "Asia/Calcutta",
+    });
+    expect(screen.getByLabelText("Timezone")).toHaveValue("Asia/Calcutta");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(patchOf(api).startsAtTz).toBe("Asia/Calcutta");
+  });
 });

@@ -66,10 +66,18 @@ export function TripCard({
   // trips get neither: "0 booked" is not a blocker on a trip that happened.
   const showBlockers = rows.length === 0 && bookings.length === 0 && state === "upcoming";
 
+  const isMuted = state === "past" || state === "complete" || state === "cancelled";
+  const badgeTone =
+    badge === "Today" || badge === "Active"
+      ? "tag-accent"
+      : state === "cancelled"
+        ? "tag-danger"
+        : "tag-neutral";
+
   return (
     <Link
       href={`/trips/${trip.id}`}
-      className="card photo-card"
+      className={isMuted ? "card photo-card photo-card--muted" : "card photo-card"}
       style={{ color: "inherit", textDecoration: "none" }}
     >
       <div className="cover">
@@ -79,13 +87,7 @@ export function TripCard({
           destination={trip.destination}
           title={trip.title}
         />
-        <span
-          className={`cover-tag tag ${
-            badge === "Today" || badge === "Active" ? "tag-accent" : "tag-neutral"
-          }`}
-        >
-          {badge}
-        </span>
+        <span className={`cover-tag tag ${badgeTone}`}>{badge}</span>
       </div>
 
       <div className="photo-card-body">

@@ -1,11 +1,14 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, Copy, EnvelopeSimple, FileArrowUp, UploadSimple } from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
 import type { FileImportResult } from "../api/types.js";
 import { useCanWrite } from "../api/identity.js";
 import { DraftBookingCard } from "../components/DraftBookingCard.js";
-import { EmailExtractionsView } from "../imports/EmailExtractionsView.js";
+import {
+  EmailExtractionsView,
+  type ExtractionStatusFilter,
+} from "../imports/EmailExtractionsView.js";
 import { ImportReviewQueue } from "../imports/ImportReviewQueue.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "../components/UpgradePrompt.js";
 import { useAnnounce } from "../components/LiveAnnouncer.js";
@@ -22,6 +25,22 @@ function toProFeature(value: string | undefined, fallback: ProFeature): ProFeatu
 }
 
 export type ImportTab = "upload" | "extractions";
+
+const VALID_EXTRACTION_FILTERS: readonly ExtractionStatusFilter[] = [
+  "all",
+  "failed",
+  "extracted",
+  "received",
+  "rejected",
+];
+
+function initialExtractionFilterFromSearch(): ExtractionStatusFilter {
+  if (typeof window === "undefined") return "all";
+  const status = new URLSearchParams(window.location.search).get("status");
+  return status && (VALID_EXTRACTION_FILTERS as readonly string[]).includes(status)
+    ? (status as ExtractionStatusFilter)
+    : "all";
+}
 
 export function Import({
   api = defaultApi,
@@ -48,6 +67,27 @@ export function Import({
   const [forwardAddress, setForwardAddress] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [failedCount, setFailedCount] = useState(0);
+  const [rejectedCount, setRejectedCount] = useState(0);
+  const [extractionsFilter, setExtractionsFilter] = useState<ExtractionStatusFilter>(
+    initialExtractionFilterFromSearch,
+  );
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  const attentionCount = failedCount + rejectedCount;
+  const attentionLabel =
+    rejectedCount > 0 ? `${attentionCount} needs attention` : `${failedCount} failed`;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (initialTab) setTab(initialTab);
@@ -70,6 +110,7 @@ export function Import({
       (rows) => {
         if (!cancelled) {
           setFailedCount(rows.filter((row) => row.status === "failed").length);
+          setRejectedCount(rows.filter((row) => row.status === "rejected").length);
         }
       },
       () => {},
@@ -79,10 +120,15 @@ export function Import({
     };
   }, [api, canWrite, queueRefresh]);
 
-  function selectTab(next: ImportTab) {
+  function selectTab(next: ImportTab, statusFilter?: ExtractionStatusFilter) {
+    if (statusFilter) setExtractionsFilter(statusFilter);
     setTab(next);
     if (next === "extractions" && location === "/import") {
-      setLocation("/extractions", { replace: true });
+      const target =
+        statusFilter && statusFilter !== "all"
+          ? `/extractions?status=${statusFilter}`
+          : "/extractions";
+      setLocation(target, { replace: true });
     } else if (next === "upload" && location === "/extractions") {
       setLocation("/import", { replace: true });
     }
@@ -98,9 +144,16 @@ export function Import({
     if (!forwardAddress) return;
     try {
       await navigator.clipboard.writeText(forwardAddress);
+      if (!mountedRef.current) return;
       setCopied(true);
       announce("Forwarding address copied.");
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     } catch {
       /* clipboard unavailable — the address is still visible to copy by hand */
     }
@@ -203,13 +256,9 @@ export function Import({
             <Tab value="upload">Upload &amp; review</Tab>
             <Tab value="extractions">
               Email extractions
-              {failedCount > 0 && (
-                <span
-                  className="import-tab-badge"
-                  role="status"
-                  aria-label={`${failedCount} failed`}
-                >
-                  {failedCount} failed
+              {attentionCount > 0 && (
+                <span className="import-tab-badge" role="status" aria-label={attentionLabel}>
+                  {attentionLabel}
                 </span>
               )}
             </Tab>
@@ -218,6 +267,12 @@ export function Import({
           <TabPanel value="extractions">
             <EmailExtractionsView
               api={api}
+              filter={extractionsFilter}
+              onFilterChange={setExtractionsFilter}
+              onEmailsLoaded={(rows) => {
+                setFailedCount(rows.filter((row) => row.status === "failed").length);
+                setRejectedCount(rows.filter((row) => row.status === "rejected").length);
+              }}
               onExtracted={() => setQueueRefresh((value) => value + 1)}
               onReviewDrafts={() => selectTab("upload")}
             />
@@ -343,7 +398,12 @@ export function Import({
                   </p>
                 )}
 
-                <ImportReviewQueue api={api} refreshToken={queueRefresh} />
+                <ImportReviewQueue
+                  api={api}
+                  refreshToken={queueRefresh}
+                  rejectedCount={rejectedCount}
+                  onViewRejectedEmails={() => selectTab("extractions", "rejected")}
+                />
               </section>
             </div>
           </TabPanel>

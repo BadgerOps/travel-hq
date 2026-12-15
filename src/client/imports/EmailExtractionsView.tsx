@@ -1,15 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
-import { ArrowClockwise, EnvelopeSimple, Eye, GearSix, Robot } from "@phosphor-icons/react";
+import {
+  ArrowClockwise,
+  Check,
+  EnvelopeSimple,
+  Eye,
+  GearSix,
+  Robot,
+  Warning,
+} from "@phosphor-icons/react";
 import { api as defaultApi, ApiError } from "../api/client.js";
+import { useCanWrite } from "../api/identity.js";
 import type { FileImportResult, InboundEmailMetadata } from "../api/types.js";
 import { InboundEmailDetailDialog } from "../components/InboundEmailDetailDialog.js";
 import { SrOnly } from "../components/SrOnly.js";
 import { errorMessage } from "../lib/errors.js";
+import {
+  allowSenderViaSettings,
+  describeRejection,
+  isSenderInAllowlist,
+  normalizeSenderAddress,
+} from "../lib/rejectedEmail.js";
 
-type StatusFilter = "all" | InboundEmailMetadata["status"];
+export type ExtractionStatusFilter = "all" | InboundEmailMetadata["status"];
 
-const FILTERS: ReadonlyArray<{ id: StatusFilter; label: string }> = [
+const FILTERS: ReadonlyArray<{ id: ExtractionStatusFilter; label: string }> = [
   { id: "all", label: "All" },
   { id: "failed", label: "Failed" },
   { id: "extracted", label: "Extracted" },
@@ -19,6 +34,7 @@ const FILTERS: ReadonlyArray<{ id: StatusFilter; label: string }> = [
 
 type RowFeedback =
   | { kind: "success"; message: string; bookingsCount: number }
+  | { kind: "allowed"; message: string }
   | { kind: "error"; message: string };
 
 /**
@@ -29,22 +45,40 @@ type RowFeedback =
  */
 export function EmailExtractionsView({
   api = defaultApi,
+  filter: controlledFilter,
+  onFilterChange,
+  onEmailsLoaded,
   onExtracted,
   onReviewDrafts,
 }: {
   api?: typeof defaultApi;
+  /** Optional controlled status filter (e.g. jumping straight to Rejected from the empty queue). */
+  filter?: ExtractionStatusFilter;
+  onFilterChange?: (next: ExtractionStatusFilter) => void;
+  /** Notifies parent when the inbound emails list refreshes so tab badges stay in sync. */
+  onEmailsLoaded?: (rows: InboundEmailMetadata[]) => void;
   /** Called whenever a retry succeeds so sibling tabs (e.g. pending drafts) can refresh. */
   onExtracted?: (result: FileImportResult) => void;
   /** Optional shortcut to jump straight to the draft review tab after a retry produces drafts. */
   onReviewDrafts?: () => void;
 }) {
+  const canWrite = useCanWrite();
   const [emails, setEmails] = useState<InboundEmailMetadata[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [uncontrolledFilter, setUncontrolledFilter] = useState<ExtractionStatusFilter>("all");
   const [viewing, setViewing] = useState<InboundEmailMetadata | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [allowingId, setAllowingId] = useState<string | null>(null);
+  const [senderAllowlist, setSenderAllowlist] = useState<string[] | null>(null);
+  const [settingsForbidden, setSettingsForbidden] = useState(false);
   const [feedback, setFeedback] = useState<Record<string, RowFeedback>>({});
+
+  const filter = controlledFilter ?? uncontrolledFilter;
+  function setFilter(next: ExtractionStatusFilter) {
+    setUncontrolledFilter(next);
+    onFilterChange?.(next);
+  }
 
   const load = useCallback(async () => {
     const listFn = api.inboundEmails?.list;
@@ -57,6 +91,7 @@ export function EmailExtractionsView({
     try {
       const rows = await listFn();
       setEmails(rows);
+      onEmailsLoaded?.(rows);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 403)) {
         setLoadError(errorMessage(err));
@@ -64,11 +99,67 @@ export function EmailExtractionsView({
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, onEmailsLoaded]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!canWrite || typeof api.settings?.get !== "function") return;
+    let cancelled = false;
+    api.settings.get().then(
+      (settings) => {
+        if (!cancelled) {
+          setSenderAllowlist(settings.senderAllowlist);
+          setSettingsForbidden(false);
+        }
+      },
+      (err) => {
+        if (!cancelled && err instanceof ApiError && err.status === 403) {
+          setSettingsForbidden(true);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, canWrite]);
+
+  async function allowSender(email: InboundEmailMetadata) {
+    if (typeof api.settings?.get !== "function" || typeof api.settings?.update !== "function") {
+      return;
+    }
+    setAllowingId(email.id);
+    setFeedback((prev) => {
+      const next = { ...prev };
+      delete next[email.id];
+      return next;
+    });
+    try {
+      const result = await allowSenderViaSettings({ settings: api.settings }, email.from);
+      setSenderAllowlist(result.settings.senderAllowlist);
+      setFeedback((prev) => ({
+        ...prev,
+        [email.id]: {
+          kind: "allowed",
+          message: result.alreadyAllowed
+            ? `${result.address} is already on your household allowlist. Re-forward the confirmation so Travel HQ can extract it.`
+            : `Allowed ${result.address}. Re-forward the confirmation so Travel HQ can extract it.`,
+        },
+      }));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setSettingsForbidden(true);
+      }
+      setFeedback((prev) => ({
+        ...prev,
+        [email.id]: { kind: "error", message: errorMessage(err) },
+      }));
+    } finally {
+      setAllowingId(null);
+    }
+  }
 
   async function retryRow(email: InboundEmailMetadata) {
     if (!api.imports?.reextract) return;
@@ -111,7 +202,7 @@ export function EmailExtractionsView({
     }
   }
 
-  const counts: Record<StatusFilter, number> = {
+  const counts: Record<ExtractionStatusFilter, number> = {
     all: emails.length,
     failed: emails.filter((e) => e.status === "failed").length,
     extracted: emails.filter((e) => e.status === "extracted").length,
@@ -121,6 +212,8 @@ export function EmailExtractionsView({
 
   const visible = filter === "all" ? emails : emails.filter((e) => e.status === filter);
   const canRetryApi = typeof api.imports?.reextract === "function";
+  const canManageAllowlistApi =
+    typeof api.settings?.get === "function" && typeof api.settings?.update === "function";
 
   return (
     <section className="extractions-view" aria-label="Email extractions">
@@ -198,6 +291,25 @@ export function EmailExtractionsView({
             const isRetryable =
               canRetryApi && (email.status === "failed" || email.status === "received");
             const isRetrying = retryingId === email.id;
+            const isRejected = email.status === "rejected";
+            const rejection = isRejected ? describeRejection(email.from, email.error) : null;
+            const normalizedFrom = isRejected ? normalizeSenderAddress(email.from) : null;
+            const alreadyAllowed =
+              isRejected &&
+              rejection !== null &&
+              rejection.canAllowSender &&
+              senderAllowlist !== null &&
+              isSenderInAllowlist(email.from, senderAllowlist, rejection.requireExactMatch);
+            const canAllowSender =
+              isRejected &&
+              rejection !== null &&
+              rejection.canAllowSender &&
+              normalizedFrom !== null &&
+              canWrite &&
+              !settingsForbidden &&
+              canManageAllowlistApi &&
+              !alreadyAllowed;
+            const isAllowing = allowingId === email.id;
 
             return (
               <article className="card extraction-card" key={email.id}>
@@ -223,14 +335,49 @@ export function EmailExtractionsView({
                   <time dateTime={email.receivedAt}>{formatWhen(email.receivedAt)}</time>
                 </div>
 
-                {email.error && rowFeedback?.kind !== "error" && (
-                  <p className="warning extraction-card-msg">{email.error}</p>
+                {isRejected && rejection ? (
+                  <div className="extraction-rejection-notice">
+                    <Warning
+                      size={18}
+                      aria-hidden="true"
+                      className="extraction-rejection-notice-icon"
+                    />
+                    <div className="extraction-rejection-notice-body">
+                      <p>{rejection.summary}</p>
+                      {rejection.rawError && (
+                        <details className="extraction-raw-error">
+                          <summary>Technical details</summary>
+                          <code>{rejection.rawError}</code>
+                        </details>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  email.error &&
+                  rowFeedback?.kind !== "error" && (
+                    <p className="warning extraction-card-msg">{email.error}</p>
+                  )
                 )}
 
                 {rowFeedback?.kind === "error" && (
                   <p className="warning extraction-card-msg" role="alert">
                     {rowFeedback.message}
                   </p>
+                )}
+
+                {rowFeedback?.kind === "allowed" && (
+                  <div className="extraction-card-success" role="status">
+                    <span>{rowFeedback.message}</span>
+                  </div>
+                )}
+
+                {alreadyAllowed && rowFeedback?.kind !== "allowed" && normalizedFrom && (
+                  <div className="extraction-card-success" role="status">
+                    <span>
+                      {normalizedFrom} is already on your household allowlist. Re-forward the
+                      confirmation so Travel HQ can extract it.
+                    </span>
+                  </div>
                 )}
 
                 {rowFeedback?.kind === "success" && (
@@ -253,6 +400,17 @@ export function EmailExtractionsView({
                     <Eye size={14} aria-hidden="true" />
                     View details <SrOnly>for {email.subject || "(no subject)"}</SrOnly>
                   </button>
+                  {canAllowSender && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={isAllowing || allowingId !== null}
+                      onClick={() => void allowSender(email)}
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      {isAllowing ? "Allowing…" : "Allow sender"}
+                    </button>
+                  )}
                   {isRetryable && (
                     <button
                       type="button"
@@ -275,6 +433,8 @@ export function EmailExtractionsView({
         <InboundEmailDetailDialog
           email={viewing}
           api={api}
+          senderAllowlist={senderAllowlist}
+          onAllowlistUpdated={setSenderAllowlist}
           onClose={() => setViewing(null)}
           onReextracted={(result) => {
             void load();
@@ -291,7 +451,7 @@ function StatusBadge({ status }: { status: InboundEmailMetadata["status"] }) {
   const cls =
     status === "extracted"
       ? "tag tag-accent"
-      : status === "failed"
+      : status === "failed" || status === "rejected"
         ? "tag tag-warn"
         : "tag tag-neutral";
   return <span className={`${cls} extraction-status-pill`}>{label}</span>;

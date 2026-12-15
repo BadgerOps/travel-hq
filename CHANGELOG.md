@@ -19,6 +19,69 @@ one this file records.
 
 ## Unreleased
 
+- **Responsive form grids on narrow mobile screens.** Added a shared `.form-grid`
+  responsive CSS utility in `src/client/styles.css` and migrated inline
+  two-column grids across trip, import, checklist, profile, card, and perk forms
+  so paired date inputs and select controls stack full-width on narrow viewports
+  while keeping two columns on desktop.
+- **Searchable IANA timezone combobox in booking and decision option forms.**
+  Replaced the hardcoded timezone `<select>` lists in `BookingDialog` (start,
+  arrival, and cancellation deadline timezones) and `DecisionBoard` (pre-booking
+  option timezone) with a shared accessible `TimezonePicker` combobox backed by
+  `Intl.supportedValuesOf("timeZone")` (with fallback to curated common zones).
+  Travelers can search by region, city, or UTC offset while keeping their local,
+  stored, and common timezones pinned at the top.
+- **Google OIDC error redirects into the sign-in SPA with tab-scoped invite recovery.**
+  `GET /auth/google/callback` now clears `OIDC_STATE_COOKIE` and returns a `302`
+  redirect to `/invite?auth_error=<code>` (when the verified state cookie
+  carries `inviteHash`) or `safeNextPath(state.next)` with `?auth_error=<code>`
+  instead of rendering an unstyled server HTML error page. `InviteLanding`
+  persists the `#<token>` invite in tab-scoped `sessionStorage` (30-minute TTL,
+  never in URLs or `localStorage`), strips `auth_error` on mount, shows a themed
+  `role="alert"` recovery banner on both `InviteLanding` and `SignInScreen`,
+  clears stale tokens on `invite_invalid`, successful sign-in, or dismissal, and
+  lets invited users retry Google with another account or switch to email,
+  one-time code, or passkey without losing invite redemption.
+- **Batched notification sweep D1 queries and parallel multi-device test push fan-out.**
+  `runNotificationSweep` now discovers due reminders and digests in parallel, prefetches push
+  subscriptions once per sweep with in-memory pruning of 404/410 endpoints, reads digest
+  entries and checklist items in chunked bulk queries under D1's 100-bind limit, and flushes
+  claims, claim closures, and push delivery outcomes via `db.batch()`. `POST /api/notifications/test`
+  now fans out device pushes concurrently (bounded by `DEFAULT_CONCURRENCY`), preserves device
+  result order, and records prune/success updates in a single `db.batch()` call.
+- **Search, status filter chips, and grouped sections on Trips.** `/trips` now
+  includes a client-side search input (matching trip title and destination),
+  status filter chips (`All`, `Upcoming`, `Past`, `Cancelled`) with counts, and
+  grouped sections for **Active & upcoming**, **Past & completed**, and a
+  collapsible **Cancelled** disclosure that starts closed on `All` and expands
+  when searching or filtering by `Cancelled`. Historical and cancelled trip cards
+  use a muted card treatment, and cancelled badges use `tag-danger`.
+- **Rejected email visibility and inline one-click allowlist recovery.** The
+  `Email extractions` tab badge now counts both `failed` and `rejected` emails,
+  and an empty `Upload & review` queue shows a warning callout linking directly
+  to the `Rejected` filter when blocked forwards exist. Rejected status pills
+  use `tag-warn` across `Email extractions`, `InboundEmailDetailDialog`, and
+  `Settings`. Raw `verifySender` / DKIM rejection strings are mapped to
+  plain-language guidance (with expandable technical details), and owners and
+  admins can allowlist unallowlisted senders in one click via `GET`/`PUT /api/settings`
+  without duplicates before re-forwarding the confirmation.
+- **Session-aware invite flow with tab-scoped storage and one-click redemption.**
+  `/invite#<token>` now persists the token in tab-scoped `sessionStorage` for
+  30 minutes after erasing the URL fragment so reloads and browser Back from
+  Google OIDC keep the invite active. Added authenticated, JSON-only account
+  endpoints `POST /api/account/invites/preview` and
+  `POST /api/account/invites/redeem` so already signed-in users can preview and
+  accept matching invites in one click or sign out and switch accounts without
+  losing the invite. Signed-out `/invite` now defaults to Sign in (surfacing
+  passkeys, Google, and email code alongside Create an account), shows a
+  loading state instead of a blank screen, renders branded recovery chrome on
+  missing tokens, and adds a `Sign in instead` escape action on the signup
+  verification screen.
+- Scoped morning digest checklist queries for `trip_member` guests to the
+  trip-owning household's checklist items so private checklist items created by
+  collaborating households on shared trips are never included in another
+  household's guest digests.
+
 ## 0.11.1 — 2026-12-13
 
 - **Inline trip checklists, preset packing templates, and shared-trip private checklists.**

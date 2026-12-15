@@ -90,8 +90,8 @@ describe("[1] Google email authority (hd / gmail)", () => {
         email: "ava@corp.example",
         hd,
       });
-      expect(res.status).toBe(403);
-      expect(await res.text()).toContain("confirm this email");
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/?auth_error=email_not_authoritative");
       expect(session).toBeUndefined();
       expect(await snapshot()).toEqual(before);
       expect(await env.DB.prepare("SELECT auth_subject FROM user WHERE id = 'u1'").first()).toEqual(
@@ -115,7 +115,8 @@ describe("[1] Google email authority (hd / gmail)", () => {
           invite: invite.token,
         },
       );
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/invite?auth_error=email_not_authoritative");
       expect(await snapshot()).toEqual(before);
       expect((await new InviteStore(env.DB).findByToken(invite.token))!.status).toBe("pending");
     });
@@ -131,7 +132,8 @@ describe("[1] Google email authority (hd / gmail)", () => {
         email: "founder@corp.example",
         hd,
       });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/?auth_error=email_not_authoritative");
       expect(await snapshot()).toEqual(before);
     });
 
@@ -145,7 +147,8 @@ describe("[1] Google email authority (hd / gmail)", () => {
         email: "ops@corp.example",
         hd,
       });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/?auth_error=email_not_authoritative");
       expect(await snapshot()).toEqual(before);
     });
   }
@@ -163,8 +166,10 @@ describe("[1] Google email authority (hd / gmail)", () => {
           email,
           hd,
         });
-        expect(res.status, `${email} hd=${hd}`).toBe(403);
-        expect(await res.text()).toContain("confirm this email");
+        expect(res.status, `${email} hd=${hd}`).toBe(302);
+        expect(res.headers.get("location"), `${email} hd=${hd}`).toBe(
+          "/?auth_error=email_not_authoritative",
+        );
         expect(session, email).toBeUndefined();
         expect(
           res.headers
@@ -374,7 +379,8 @@ describe("[3] removal revokes outstanding invites", () => {
         invite: invite.token,
       },
     );
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/invite?auth_error=invite_invalid");
     expect(session).toBeUndefined();
     expect(
       await env.DB.prepare("SELECT count(*) AS n FROM household_member WHERE user_id = ?")

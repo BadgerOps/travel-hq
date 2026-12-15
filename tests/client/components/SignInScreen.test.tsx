@@ -24,6 +24,12 @@ describe("routing helpers", () => {
     expect(returnPath({ pathname: "/trips/t1", search: "?a=1", hash: "#x" })).toBe(
       "/trips/t1?a=1#x",
     );
+    expect(
+      returnPath({ pathname: "/trips/t1", search: "?a=1&auth_error=cancelled", hash: "#x" }),
+    ).toBe("/trips/t1?a=1#x");
+    expect(returnPath({ pathname: "/trips/t1", search: "?auth_error=expired", hash: "" })).toBe(
+      "/trips/t1",
+    );
   });
 });
 
@@ -114,6 +120,31 @@ describe("SignInScreen", () => {
       next: "/",
     });
     expect(navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("offers a Sign in instead escape action on the signup verification card", async () => {
+    const signup = vi.fn(async () => ({ ok: true as const, email: "jordan@example.com" }));
+    const login = vi.fn(async () => ({ ok: true as const, next: "/" }));
+    render(
+      <SignInScreen
+        methods={both}
+        next="/"
+        initialView="signup"
+        invite="inv-tok-1"
+        api={{ auth: { signup, login } } as never}
+        navigate={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Email"), "jordan@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), PASSPHRASE);
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in instead" }));
+
+    // Switched directly to Sign in with the email preserved and invite still threaded.
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("jordan@example.com");
   });
 
   it("marks the length rule met as the password grows", async () => {
@@ -577,5 +608,32 @@ describe("SignInScreen", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Sign up" }));
     expect(screen.getByRole("heading", { name: "Create your account" })).toBeInTheDocument();
+  });
+
+  it("reads and strips auth_error on mount and renders an accessible alert banner for every error code", () => {
+    const cases = [
+      ["invite_only", /Invite only/],
+      ["invite_invalid", /Invite link no longer valid/],
+      ["email_mismatch", /Wrong Google account/],
+      ["email_not_authoritative", /Can't confirm this email address/],
+      ["subject_mismatch", /Account already linked/],
+      ["cancelled", /Sign-in cancelled/],
+      ["expired", /Sign-in expired/],
+      ["failed", /Sign-in failed/],
+    ] as const;
+
+    for (const [code, pattern] of cases) {
+      window.history.pushState(null, "", `/trips/t1?tab=days&auth_error=${code}#s`);
+      const { unmount } = render(
+        <SignInScreen methods={both} next="/trips/t1?tab=days#s" api={{ auth: {} } as never} />,
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent(pattern);
+      expect(window.location.pathname).toBe("/trips/t1");
+      expect(window.location.search).toBe("?tab=days");
+      expect(window.location.hash).toBe("#s");
+      unmount();
+    }
+    window.history.pushState(null, "", "/");
   });
 });

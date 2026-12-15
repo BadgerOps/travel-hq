@@ -7,10 +7,12 @@ import {
 } from "../repos/notification.js";
 import type {
   NotificationPreferences,
+  PushOutcomeUpdate,
   PushSubscriptionRecord,
   UpdateNotificationPreferencesInput,
   UserTimezone,
 } from "../repos/notification.js";
+import { DEFAULT_CONCURRENCY, mapWithConcurrency } from "../notifications/concurrency.js";
 import { sendPush, validatePushEndpoint } from "../push/index.js";
 import type { PushResult } from "../push/index.js";
 import { BillingRepo } from "../repos/billing.js";
@@ -340,8 +342,12 @@ notifications.post("/test", async (c) => {
   }
 
   const logger = c.get("logger");
-  const results: TestNotificationResult[] = [];
-  for (const device of devices) {
+  const results = new Array<TestNotificationResult>(devices.length);
+  const outcomes: PushOutcomeUpdate[] = [];
+  const goneIndices: { index: number; endpoint: string }[] = [];
+  const indexedDevices = devices.map((device, index) => ({ device, index }));
+
+  await mapWithConcurrency(indexedDevices, DEFAULT_CONCURRENCY, async ({ device, index }) => {
     const result = await sendPush({
       subscription: {
         endpoint: device.endpoint,
@@ -364,20 +370,38 @@ notifications.post("/test", async (c) => {
       logFields: { subscriptionId: device.id },
     });
 
-    let pruned = false;
     if (result.outcome === "gone") {
-      pruned = await NotificationRepo.pruneEndpoint(c.get("db"), device.endpoint);
+      outcomes.push({ kind: "prune", endpoint: device.endpoint });
+      goneIndices.push({ index, endpoint: device.endpoint });
     } else if (result.outcome === "sent") {
-      await NotificationRepo.recordPushSuccess(c.get("db"), device.endpoint);
+      outcomes.push({ kind: "success", endpoint: device.endpoint });
     }
-    results.push({
+
+    results[index] = {
       id: device.id,
       host: hostOf(device.endpoint),
       outcome: result.outcome,
       status: "status" in result ? result.status : null,
       reason: safeTestNotificationReason(result),
-      pruned,
-    });
+      pruned: false,
+    };
+  });
+
+  if (outcomes.length > 0) {
+    try {
+      const { prunedEndpoints } = await NotificationRepo.recordPushOutcomesBatch(
+        c.get("db"),
+        outcomes,
+      );
+      for (const { index, endpoint } of goneIndices) {
+        results[index]!.pruned = prunedEndpoints.has(endpoint);
+      }
+    } catch (err) {
+      logger.error("test_push_outcomes_write_error", {
+        count: outcomes.length,
+        reason: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      });
+    }
   }
   return c.json({ results });
 });
