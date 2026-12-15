@@ -178,4 +178,206 @@ describe("Import page", () => {
       "true",
     );
   });
+
+  it("surfaces rejected emails with an attention badge, empty-queue callout, tag-warn pill, and one-click Allow sender", async () => {
+    const rejectedEmail = {
+      id: "ie-rej-1",
+      from: "Alex.Personal@Example.com",
+      to: "amber-otter@ingest.example.com",
+      subject: "Flight Confirmation: SFO to NRT (JL 057)",
+      status: "rejected" as const,
+      error:
+        "sender is not on the household allowlist; Cloudflare authentication verdict unavailable",
+      receivedAt: "2026-12-12T20:15:00.000Z",
+    };
+    const extractedEmail = {
+      id: "ie-ext-1",
+      from: "airline@example.com",
+      to: "amber-otter@ingest.example.com",
+      subject: "Hotel Confirmation",
+      status: "extracted" as const,
+      error: null,
+      receivedAt: "2026-12-11T18:00:00.000Z",
+    };
+    let currentAllowlist = ["airline@example.com"];
+    const settingsGet = vi.fn(async () => ({
+      forwardAddress: "amber-otter@ingest.example.com",
+      senderAllowlist: [...currentAllowlist],
+      aiModel: "@cf/meta/llama-3.1-8b-instruct",
+      aiMaxTokens: 4096,
+      aiProvider: "workers-ai" as const,
+      anthropicModel: "claude-sonnet-4-5",
+      anthropicKeyConfigured: false,
+      extractionInstructions: "",
+    }));
+    const settingsUpdate = vi.fn(async (input: { senderAllowlist?: string[] }) => {
+      currentAllowlist = input.senderAllowlist ?? currentAllowlist;
+      return {
+        forwardAddress: "amber-otter@ingest.example.com",
+        senderAllowlist: [...currentAllowlist],
+        aiModel: "@cf/meta/llama-3.1-8b-instruct",
+        aiMaxTokens: 4096,
+        aiProvider: "workers-ai" as const,
+        anthropicModel: "claude-sonnet-4-5",
+        anthropicKeyConfigured: false,
+        extractionInstructions: "",
+      };
+    });
+
+    const api = {
+      imports: {
+        file: vi.fn(),
+        pending: vi.fn(async () => []),
+        accept: vi.fn(),
+        createTrip: vi.fn(),
+        dismiss: vi.fn(),
+      },
+      inboundEmails: {
+        list: vi.fn(async () => [rejectedEmail, extractedEmail]),
+        get: vi.fn(),
+      },
+      settings: {
+        get: settingsGet,
+        update: settingsUpdate,
+      },
+      trips: { list: vi.fn(async () => []) },
+    };
+
+    asRole("owner", <Import api={api as never} />);
+
+    // Attention badge counts rejected emails.
+    expect(await screen.findByLabelText("1 needs attention")).toBeInTheDocument();
+
+    // Empty review queue shows the rejected callout and jumps directly to the Rejected filter.
+    expect(await screen.findByText(/1 forwarded email was rejected/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /view rejected emails/i }));
+
+    expect(screen.getByRole("tab", { name: /email extractions/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await screen.findByRole("button", { name: /rejected/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText("Flight Confirmation: SFO to NRT (JL 057)")).toBeInTheDocument();
+    expect(screen.queryByText("Hotel Confirmation")).not.toBeInTheDocument();
+
+    // Rejected status pill uses tag-warn.
+    const pill = screen.getByText("rejected");
+    expect(pill).toHaveClass("tag-warn");
+
+    // Plain-language guidance is shown, with raw message in expandable technical details.
+    expect(
+      screen.getByText(/alex\.personal@example\.com is not on your household allowlist/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Technical details")).toBeInTheDocument();
+
+    // One-click Allow sender appends the normalized exact address and shows confirmation.
+    const allowButton = screen.getByRole("button", { name: /allow sender/i });
+    await userEvent.click(allowButton);
+
+    expect(settingsUpdate).toHaveBeenCalledWith({
+      senderAllowlist: ["airline@example.com", "alex.personal@example.com"],
+    });
+    expect(
+      await screen.findByText(/allowed alex\.personal@example\.com\. re-forward the confirmation/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /allow sender/i })).not.toBeInTheDocument();
+  });
+
+  it("allows admins to allowlist senders, shows already-allowed note, and omits button on DMARC/DKIM failures", async () => {
+    const emails = [
+      {
+        id: "ie-admin-1",
+        from: "new.sender@example.com",
+        to: "amber-otter@ingest.example.com",
+        subject: "Admin allowlist test",
+        status: "rejected" as const,
+        error: "sender is not on the household allowlist",
+        receivedAt: "2026-12-12T20:15:00.000Z",
+      },
+      {
+        id: "ie-already-1",
+        from: "already@example.com",
+        to: "amber-otter@ingest.example.com",
+        subject: "Already allowed sender",
+        status: "rejected" as const,
+        error: "sender is not on the household allowlist",
+        receivedAt: "2026-12-12T19:15:00.000Z",
+      },
+      {
+        id: "ie-dmarc-1",
+        from: "authfail@example.com",
+        to: "amber-otter@ingest.example.com",
+        subject: "DMARC failure",
+        status: "rejected" as const,
+        error: "sender did not pass DMARC/SPF authentication",
+        receivedAt: "2026-12-12T18:15:00.000Z",
+      },
+    ];
+    let currentAllowlist = ["already@example.com"];
+    const settingsUpdate = vi.fn(async (input: { senderAllowlist?: string[] }) => {
+      currentAllowlist = input.senderAllowlist ?? currentAllowlist;
+      return {
+        forwardAddress: "amber-otter@ingest.example.com",
+        senderAllowlist: [...currentAllowlist],
+        aiModel: "@cf/meta/llama-3.1-8b-instruct",
+        aiMaxTokens: 4096,
+        aiProvider: "workers-ai" as const,
+        anthropicModel: "claude-sonnet-4-5",
+        anthropicKeyConfigured: false,
+        extractionInstructions: "",
+      };
+    });
+    const api = {
+      imports: {
+        file: vi.fn(),
+        pending: vi.fn(async () => []),
+        accept: vi.fn(),
+        createTrip: vi.fn(),
+        dismiss: vi.fn(),
+      },
+      inboundEmails: {
+        list: vi.fn(async () => emails),
+        get: vi.fn(),
+      },
+      settings: {
+        get: vi.fn(async () => ({
+          forwardAddress: "amber-otter@ingest.example.com",
+          senderAllowlist: [...currentAllowlist],
+          aiModel: "@cf/meta/llama-3.1-8b-instruct",
+          aiMaxTokens: 4096,
+          aiProvider: "workers-ai" as const,
+          anthropicModel: "claude-sonnet-4-5",
+          anthropicKeyConfigured: false,
+          extractionInstructions: "",
+        })),
+        update: settingsUpdate,
+      },
+      trips: { list: vi.fn(async () => []) },
+    };
+
+    asRole("admin", <Import api={api as never} initialTab="extractions" />);
+
+    expect(await screen.findByText("Admin allowlist test")).toBeInTheDocument();
+    // Only the unallowlisted sender gets an Allow sender button.
+    const allowButtons = screen.getAllByRole("button", { name: /allow sender/i });
+    expect(allowButtons).toHaveLength(1);
+
+    // Already-allowed sender shows re-forward note.
+    expect(
+      screen.getByText(/already@example\.com is already on your household allowlist/i),
+    ).toBeInTheDocument();
+
+    // DMARC failure shows plain-language authentication guidance.
+    expect(
+      screen.getByText(/authfail@example\.com failed DMARC or SPF email authentication/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(allowButtons[0]!);
+    expect(settingsUpdate).toHaveBeenCalledWith({
+      senderAllowlist: ["already@example.com", "new.sender@example.com"],
+    });
+  });
 });
