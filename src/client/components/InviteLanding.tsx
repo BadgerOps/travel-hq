@@ -3,6 +3,12 @@ import { Moon, PaperPlaneTilt, Sun } from "@phosphor-icons/react";
 import { ApiError, api as defaultApi, setActiveHousehold } from "../api/client.js";
 import type { SignInMethods } from "../api/client.js";
 import type { AccountInvitePreview, Role } from "../api/types.js";
+import {
+  AUTH_ERROR_COPY,
+  readAuthError,
+  stripAuthError,
+  type AuthErrorCode,
+} from "../lib/auth-error.js";
 import { errorMessage } from "../lib/errors.js";
 import {
   clearPendingInvite,
@@ -14,7 +20,7 @@ import {
 import { applyTheme, useTheme } from "../lib/theme.js";
 import { usePageTitle } from "../lib/usePageTitle.js";
 import { LoadingState } from "./StatusMessage.js";
-import { SignInScreen } from "./auth/SignInScreen.js";
+import { AuthErrorBanner, SignInScreen } from "./auth/SignInScreen.js";
 import "./auth/auth.css";
 
 export {
@@ -118,24 +124,38 @@ function InviteChrome({
  * screens. Signed-in matching users accept in one click; mismatched users can
  * sign out and switch accounts without losing their tab-scoped invite token;
  * signed-out users see sign-in first (passkey, Google, password, email code)
- * alongside a clear Create an account option.
+ * alongside a clear Create an account option, with inline OIDC error recovery
+ * when redirected back from `/auth/google/callback?auth_error=...`.
  */
 export function InviteLanding({
   token,
+  initialAuthError,
   api = defaultApi,
   navigate = (url: string) => window.location.assign(url),
 }: {
   token: string | null;
+  initialAuthError?: AuthErrorCode | null;
   api?: InviteApi;
   navigate?: (url: string) => void;
 }) {
+  const [authError] = useState<AuthErrorCode | null>(() =>
+    initialAuthError !== undefined ? initialAuthError : readAuthError(),
+  );
+  const activeToken = authError === "invite_invalid" ? null : token;
   const [state, setState] = useState<InviteViewState>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!token || attempt < 0) return;
+    stripAuthError();
+    if (authError === "invite_invalid") {
+      clearPendingInvite();
+    }
+  }, [authError]);
+
+  useEffect(() => {
+    if (!activeToken || attempt < 0) return;
     let cancelled = false;
     setState({ kind: "loading" });
     setActionError(null);
@@ -148,7 +168,7 @@ export function InviteLanding({
         return;
       }
       try {
-        const preview = await previewInvite(token);
+        const preview = await previewInvite(activeToken);
         if (!cancelled) setState({ kind: "preview", preview });
       } catch (err) {
         if (cancelled) return;
@@ -189,10 +209,12 @@ export function InviteLanding({
     return () => {
       cancelled = true;
     };
-  }, [api, token, attempt]);
+  }, [api, activeToken, attempt]);
 
-  const pageTitle = !token
-    ? "Invite link incomplete"
+  const pageTitle = !activeToken
+    ? authError
+      ? AUTH_ERROR_COPY[authError].title
+      : "Invite link incomplete"
     : state.kind === "preview"
       ? state.preview.kind === "join_household"
         ? `Join ${state.preview.householdName ?? "household"}`
@@ -205,11 +227,11 @@ export function InviteLanding({
   usePageTitle(pageTitle);
 
   async function acceptInvite() {
-    if (!token || !api.account?.invites?.redeem) return;
+    if (!activeToken || !api.account?.invites?.redeem) return;
     setBusy(true);
     setActionError(null);
     try {
-      const { householdId } = await api.account.invites.redeem(token);
+      const { householdId } = await api.account.invites.redeem(activeToken);
       setActiveHousehold(householdId);
       clearPendingInvite();
       navigate("/");
@@ -249,7 +271,36 @@ export function InviteLanding({
     }
   }
 
-  if (!token) {
+  if (!activeToken && authError) {
+    return (
+      <InviteChrome>
+        <section className="card auth-card" aria-labelledby="invite-error-h">
+          <h1 id="invite-error-h" className="auth-card-title">
+            {AUTH_ERROR_COPY[authError].title}
+          </h1>
+          <AuthErrorBanner code={authError} />
+          {authError !== "invite_invalid" && (
+            <p className="text-muted auth-sub">
+              Reopen your invite link in this browser to try again with the invited account.
+            </p>
+          )}
+          <a
+            className="btn btn-primary auth-wide"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              clearPendingInvite();
+              navigate("/");
+            }}
+          >
+            Back to standard sign-in
+          </a>
+        </section>
+      </InviteChrome>
+    );
+  }
+
+  if (!activeToken) {
     return (
       <InviteChrome showThemeToggle={false}>
         <section className="card auth-card" aria-labelledby="invite-missing-h">
@@ -453,7 +504,12 @@ export function InviteLanding({
       methods={state.methods}
       next="/"
       initialView="signin"
-      invite={token}
+      invite={activeToken}
+      authError={authError}
+      onDismissInvite={() => {
+        clearPendingInvite();
+        navigate("/");
+      }}
       api={api}
       navigate={(url) => {
         if (url.startsWith("/")) {
