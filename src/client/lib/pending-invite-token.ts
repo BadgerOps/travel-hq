@@ -35,12 +35,18 @@ function sessionStore(): Storage | null {
 /**
  * Creates a tab-scoped pending invite token store that reads a `#<token>`
  * fragment from `path`, immediately erases the fragment from the address bar
- * and history (preserving any query string), and keeps a short-lived copy in
- * `sessionStorage` so OAuth redirects, reloads, and account switches in the
- * same tab can recover the token without reopening the link.
+ * and history (preserving any query string such as `?auth_error=...`), and
+ * keeps a short-lived copy in `sessionStorage`. Signing in or retrying auth
+ * leaves or reloads the page (Google OAuth redirects, Cloudflare Access
+ * reloads, clicking Back, or switching accounts) after the `#fragment` has
+ * already been wiped from the address bar, so without this the invite link
+ * would silently do nothing unless reopened.
  *
- * TAB-SCOPED `sessionStorage` only: never `localStorage`, never URLs, never
- * cookies, never logs.
+ * TAB-SCOPED `sessionStorage` only: never `localStorage` (it would outlive
+ * the tab and leak to every other tab), never URLs or query parameters (the
+ * sign-in `next=` carries just `path`, e.g. `/invite` or `/trip-invite`),
+ * never cookies, never logs. Short-lived (30 minutes by default), and cleared
+ * explicitly when the invite is redeemed, found invalid, or abandoned.
  */
 export function createPendingInviteTokenStore({
   path,

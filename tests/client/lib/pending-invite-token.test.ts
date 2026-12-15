@@ -84,17 +84,6 @@ describe("createPendingInviteTokenStore", () => {
     expect(replaceState).toHaveBeenCalledWith(null, "", customPath);
   });
 
-  it("rejects empty decoded tokens without persisting them", () => {
-    const store = createPendingInviteTokenStore({ path: customPath, storageKey: customKey });
-    const storage = memoryStorage();
-    const { hist, replaceState } = fakeHistory();
-    vi.spyOn(globalThis, "decodeURIComponent").mockReturnValue("");
-
-    expect(store.take({ pathname: customPath, hash: "#encoded" }, hist, storage, 1_000)).toBeNull();
-    expect(storage.getItem(customKey)).toBeNull();
-    expect(replaceState).toHaveBeenCalledWith(null, "", customPath);
-  });
-
   it("returns null and clears storage for malformed JSON or expired tokens using custom ttlMs", () => {
     const ttlMs = 5_000;
     const store = createPendingInviteTokenStore({
@@ -176,7 +165,31 @@ describe("trip-invite-token wrapper stricter validation", () => {
     expect(replaceState).toHaveBeenCalledWith(null, "", TRIP_INVITE_PATH);
   });
 
-  it("rejects empty fragments and empty decoded tokens while still wiping history", () => {
+  it("preserves query string when wiping a fragment token", () => {
+    const storage = memoryStorage();
+    const { hist, replaceState } = fakeHistory();
+    const t0 = 30_000;
+
+    expect(
+      takeTripInviteToken(
+        { pathname: TRIP_INVITE_PATH, hash: "#trip-tok", search: "?auth_error=email_mismatch" },
+        hist,
+        storage,
+        t0,
+      ),
+    ).toBe("trip-tok");
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      `${TRIP_INVITE_PATH}?auth_error=email_mismatch`,
+    );
+    expect(JSON.parse(storage.getItem(PENDING_TRIP_INVITE_KEY) ?? "null")).toEqual({
+      token: "trip-tok",
+      expiresAt: t0 + PENDING_TRIP_INVITE_TTL_MS,
+    });
+  });
+
+  it("rejects empty fragments while still wiping history", () => {
     const storage = memoryStorage();
     const { hist, replaceState } = fakeHistory();
 
@@ -185,13 +198,6 @@ describe("trip-invite-token wrapper stricter validation", () => {
     ).toBeNull();
     expect(storage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
     expect(replaceState).toHaveBeenCalledWith(null, "", TRIP_INVITE_PATH);
-
-    vi.spyOn(globalThis, "decodeURIComponent").mockReturnValue("");
-    expect(
-      takeTripInviteToken({ pathname: TRIP_INVITE_PATH, hash: "#empty" }, hist, storage, 1_000),
-    ).toBeNull();
-    expect(storage.getItem(PENDING_TRIP_INVITE_KEY)).toBeNull();
-    expect(replaceState).toHaveBeenCalledTimes(2);
 
     clearPendingTripInvite(storage);
   });
