@@ -4,17 +4,21 @@ import { join, relative } from "node:path";
 
 const CLIENT_ROOT = join(process.cwd(), "src/client");
 
-function collectCssFiles(dir: string): string[] {
+function collectFiles(dir: string, ext: string): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
-      results.push(...collectCssFiles(full));
-    } else if (entry.endsWith(".css")) {
+      results.push(...collectFiles(full, ext));
+    } else if (entry.endsWith(ext)) {
       results.push(full);
     }
   }
   return results.sort();
+}
+
+function collectCssFiles(dir: string): string[] {
+  return collectFiles(dir, ".css");
 }
 
 describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () => {
@@ -61,5 +65,41 @@ describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () 
     expect(printBlockIndex).toBeGreaterThan(-1);
     const printBlock = packetCss.slice(printBlockIndex);
     expect(printBlock).toMatch(/\.table-scroll\s*\{\s*overflow:\s*visible;\s*\}/);
+  });
+
+  it("defines shared responsive .form-grid rules and eliminates inline 1fr 1fr form grids", () => {
+    const stylesCss = readFileSync(join(CLIENT_ROOT, "styles.css"), "utf8");
+    expect(stylesCss).toMatch(
+      /\.form-grid[\s\S]*?grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*12rem\),\s*1fr\)\);[\s\S]*?gap:\s*12px;/,
+    );
+    expect(stylesCss).toMatch(/\.form-grid\s*>\s*\*[\s\S]*?min-width:\s*0;/);
+    expect(stylesCss).toMatch(/\.booking-fields--datetime/);
+
+    const migratedForms = [
+      "components/TripForm.tsx",
+      "imports/CreateImportedTripDialog.tsx",
+      "components/ChecklistTaskDialog.tsx",
+      "components/PersonFields.tsx",
+      "cards/CardForm.tsx",
+      "cards/PerkForm.tsx",
+    ];
+    for (const relPath of migratedForms) {
+      const source = readFileSync(join(CLIENT_ROOT, relPath), "utf8");
+      expect(source, `${relPath} should not hardcode inline 1fr 1fr grids`).not.toMatch(
+        /gridTemplateColumns:\s*["']1fr 1fr["']/,
+      );
+      expect(source, `${relPath} should use .form-grid`).toContain('className="form-grid"');
+    }
+  });
+
+  it("has no inline fixed-fraction grid columns anywhere in client components", () => {
+    // A hardcoded "1fr 1fr" (or "2fr 1fr", "1fr 1fr 1fr", ...) never collapses
+    // on narrow screens or at 200% zoom. Responsive patterns (repeat(auto-fit,
+    // minmax(...)), minmax(...), auto) are fine; use .form-grid for forms.
+    const fixedFractions = /gridTemplateColumns:\s*["'`](?:\s*\d*\.?\d+fr){2,}\s*["'`]/;
+    const offenders = collectFiles(CLIENT_ROOT, ".tsx")
+      .filter((file) => fixedFractions.test(readFileSync(file, "utf8")))
+      .map((file) => relative(CLIENT_ROOT, file));
+    expect(offenders).toEqual([]);
   });
 });

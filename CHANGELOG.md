@@ -31,6 +31,11 @@ one this file records.
   directions across `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`,
   `TravelPacketTab` (hidden in print), and `DecisionBoard`, and multi-stop
   "Open day route in Maps" links in `DayView` and `Map`.
+- **Responsive form grids on narrow mobile screens.** Added a shared `.form-grid`
+  responsive CSS utility in `src/client/styles.css` and migrated inline
+  two-column grids across trip, import, checklist, profile, card, and perk forms
+  so paired date inputs and select controls stack full-width on narrow viewports
+  while keeping two columns on desktop.
 - **Searchable IANA timezone combobox in booking and decision option forms.**
   Replaced the hardcoded timezone `<select>` lists in `BookingDialog` (start,
   arrival, and cancellation deadline timezones) and `DecisionBoard` (pre-booking

@@ -233,7 +233,7 @@ export function TripForm({
           )}
         </FormField>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <FormField id="tf-starts" label="Starts on">
             {(props) => (
               <input

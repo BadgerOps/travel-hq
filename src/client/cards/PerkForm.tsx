@@ -140,7 +140,7 @@ export function PerkForm({
           </p>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="form-grid">
           <div className="field">
             <label htmlFor="kf-name">Perk name</label>
             <input
@@ -169,7 +169,7 @@ export function PerkForm({
         </div>
 
         {isMultiplier ? (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="form-grid">
             <div className="field">
               <label htmlFor="kf-multiplier">Multiplier</label>
               <input
@@ -193,7 +193,7 @@ export function PerkForm({
             </div>
           </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="form-grid">
             <div className="field">
               <label htmlFor="kf-value">Value ($)</label>
               <input
