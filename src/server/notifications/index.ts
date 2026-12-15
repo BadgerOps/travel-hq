@@ -14,13 +14,9 @@
 export { runScheduledTasks } from "./cron.js";
 export type { CronEnv, CronOptions, CronResult } from "./cron.js";
 
-export {
-  buildDigest,
-  DEFAULT_CONCURRENCY,
-  mapWithConcurrency,
-  resolveVapid,
-  runNotificationSweep,
-} from "./sweep.js";
+export { DEFAULT_CONCURRENCY, mapWithConcurrency } from "./concurrency.js";
+
+export { buildDigest, resolveVapid, runNotificationSweep } from "./sweep.js";
 export type { BuiltDigest, DeliveryOutcome, SweepEnv, SweepOptions, SweepStats } from "./sweep.js";
 
 export {

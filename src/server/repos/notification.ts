@@ -89,6 +89,16 @@ const REMINDER_CANDIDATE_WINDOW_MINUTES = MAX_REMINDER_LEAD_MINUTES;
 /** 'HH:MM', 24-hour, zero-padded — a wall clock, never an instant. */
 const SEND_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+/**
+ * Chunk sizes for bulk D1 statements in the cron seam. D1 enforces a 100-bind
+ * parameter limit per SQL statement (see audit.ts for the same pattern).
+ */
+const D1_IN_CHUNK_SIZE = 90;
+/** 1 shared claimed_at + 18 rows × 5 bound values = 91 params (< 100). */
+const CLAIM_BATCH_CHUNK_SIZE = 18;
+/** 2 shared (sent_at, outcome) + 22 claims × 4 key columns = 90 params (< 100). */
+const CLOSE_CLAIM_CHUNK_SIZE = 22;
+
 export type NotificationPreferences = {
   /** Opt-in. A daily unprompted push is a bigger ask than a flight reminder. */
   digestEnabled: boolean;
@@ -194,6 +204,8 @@ export type DueDigest = {
   userId: string;
   /** The user's stored IANA zone; a digest is impossible without one. */
   timezone: string;
+  /** ISO 8601, UTC — when `timezone` was last confirmed. Omitted by legacy test callers. */
+  timezoneUpdatedAt?: string | null;
   /** The local calendar date the digest covers, YYYY-MM-DD. */
   localDate: string;
   /** The local wall clock it was scheduled for, 'HH:MM'. */
@@ -211,6 +223,15 @@ export type NotificationClaim = {
   /** starts_at for a reminder; the local calendar date for a digest. */
   eventInstant: string;
 };
+
+export type NotificationClaimUpdate =
+  | { claim: NotificationClaim; status: "sent"; at?: Date }
+  | { claim: NotificationClaim; status: "failed"; outcome: string };
+
+export type PushOutcomeUpdate =
+  | { kind: "success"; endpoint: string; at?: Date }
+  | { kind: "prune"; endpoint: string }
+  | { kind: "failure"; endpoint: string };
 
 type PreferenceRow = {
   digest_enabled: number;
@@ -261,7 +282,15 @@ type DueReminderRow = {
 type DigestCandidateRow = {
   user_id: string;
   timezone: string;
+  timezone_updated_at: string | null;
   digest_send_time: string;
+};
+
+type ClaimKeyRow = {
+  user_id: string;
+  kind: NotificationKind;
+  subject_id: string;
+  event_instant: string;
 };
 
 /**
@@ -976,7 +1005,10 @@ export class NotificationRepo extends TenantRepo {
   static async findDueDigests(db: D1Database, from: Date, to: Date): Promise<DueDigest[]> {
     const { results } = await db
       .prepare(
-        `SELECT u.id AS user_id, u.timezone AS timezone, np.digest_send_time AS digest_send_time
+        `SELECT u.id AS user_id,
+                u.timezone AS timezone,
+                u.timezone_updated_at AS timezone_updated_at,
+                np.digest_send_time AS digest_send_time
            FROM notification_preference np
            JOIN user u ON u.id = np.user_id
           WHERE np.digest_enabled = 1
@@ -1001,6 +1033,7 @@ export class NotificationRepo extends TenantRepo {
         due.push({
           userId: row.user_id,
           timezone: row.timezone,
+          timezoneUpdatedAt: row.timezone_updated_at,
           localDate,
           sendTime: row.digest_send_time,
           sendAt,
@@ -1119,6 +1152,321 @@ export class NotificationRepo extends TenantRepo {
       .run();
   }
 
+  /**
+   * Bulk counterpart to `claim`: inserts all claims before any push is sent,
+   * using `ON CONFLICT(user_id, kind, subject_id, event_instant) DO NOTHING
+   * RETURNING ...` inside one `db.batch()` call. Returns a boolean array
+   * aligned with `claims` where `true` means this caller won the claim.
+   */
+  static async claimBatch(
+    db: D1Database,
+    claims: readonly NotificationClaim[],
+    at?: Date,
+  ): Promise<boolean[]> {
+    if (claims.length === 0) return [];
+    const keys = claims.map(assertClaim);
+    const claimedAt = (at ?? new Date()).toISOString();
+
+    const statements: D1PreparedStatement[] = [];
+    for (let i = 0; i < keys.length; i += CLAIM_BATCH_CHUNK_SIZE) {
+      const chunk = keys.slice(i, i + CLAIM_BATCH_CHUNK_SIZE);
+      const valueClauses: string[] = [];
+      const params: string[] = [claimedAt];
+      for (const key of chunk) {
+        const base = params.length + 1;
+        valueClauses.push(`(?${base}, ?${base + 1}, ?${base + 2}, ?${base + 3}, ?${base + 4}, ?1)`);
+        params.push(newId(), key.userId, key.kind, key.subjectId, key.eventInstant);
+      }
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO notification_log
+               (id, user_id, kind, subject_id, event_instant, claimed_at)
+             VALUES ${valueClauses.join(", ")}
+             ON CONFLICT(user_id, kind, subject_id, event_instant) DO NOTHING
+             RETURNING user_id, kind, subject_id, event_instant`,
+          )
+          .bind(...params),
+      );
+    }
+
+    const batchResults = await db.batch<ClaimKeyRow>(statements);
+    const won = new Set<string>();
+    for (const res of batchResults) {
+      for (const row of res.results ?? []) {
+        won.add(claimCompositeKey(row.user_id, row.kind, row.subject_id, row.event_instant));
+      }
+    }
+
+    return keys.map((key) => {
+      const composite = claimCompositeKey(key.userId, key.kind, key.subjectId, key.eventInstant);
+      if (!won.has(composite)) return false;
+      // Only the first occurrence of a duplicate key in `claims` owns the win.
+      won.delete(composite);
+      return true;
+    });
+  }
+
+  /**
+   * Bulk counterpart to `markSent` / `markFailed`: groups closures by
+   * `(sentAt, outcome)` and writes them in one `db.batch()` call, chunking
+   * under D1's 100-parameter limit.
+   */
+  static async closeClaimsBatch(
+    db: D1Database,
+    updates: readonly NotificationClaimUpdate[],
+  ): Promise<void> {
+    if (updates.length === 0) return;
+
+    const groups = new Map<
+      string,
+      { sentAt: string | null; outcome: string; claims: NotificationClaim[] }
+    >();
+    const defaultSentAt = new Date().toISOString();
+
+    for (const update of updates) {
+      const key = assertClaim(update.claim);
+      const sentAt =
+        update.status === "sent" ? (update.at ? update.at.toISOString() : defaultSentAt) : null;
+      const outcome =
+        update.status === "sent"
+          ? "sent"
+          : typeof update.outcome === "string" && update.outcome.trim() !== ""
+            ? update.outcome.trim()
+            : "failed";
+      const groupKey = `${sentAt ?? ""}\0${outcome}`;
+      let group = groups.get(groupKey);
+      if (!group) {
+        group = { sentAt, outcome, claims: [] };
+        groups.set(groupKey, group);
+      }
+      group.claims.push(key);
+    }
+
+    const statements: D1PreparedStatement[] = [];
+    for (const group of groups.values()) {
+      for (let i = 0; i < group.claims.length; i += CLOSE_CLAIM_CHUNK_SIZE) {
+        const chunk = group.claims.slice(i, i + CLOSE_CLAIM_CHUNK_SIZE);
+        const tuples: string[] = [];
+        const params: (string | null)[] = [group.sentAt, group.outcome];
+        for (const claim of chunk) {
+          const base = params.length + 1;
+          tuples.push(`(?${base}, ?${base + 1}, ?${base + 2}, ?${base + 3})`);
+          params.push(claim.userId, claim.kind, claim.subjectId, claim.eventInstant);
+        }
+        statements.push(
+          db
+            .prepare(
+              `UPDATE notification_log
+                  SET sent_at = ?1, outcome = ?2
+                WHERE (user_id, kind, subject_id, event_instant) IN (VALUES ${tuples.join(", ")})`,
+            )
+            .bind(...params),
+        );
+      }
+    }
+
+    await db.batch(statements);
+  }
+
+  /**
+   * Every live endpoint for a batch of users, chunked under D1's 100-bind
+   * limit so a sweep prefetches subscriptions once rather than per item.
+   */
+  static async listPushSubscriptionsForUsers(
+    db: D1Database,
+    userIds: readonly string[],
+  ): Promise<Map<string, PushSubscriptionRecord[]>> {
+    const unique = [...new Set(userIds)].filter((id) => typeof id === "string" && id !== "");
+    const map = new Map<string, PushSubscriptionRecord[]>();
+    if (unique.length === 0) return map;
+
+    const statements: D1PreparedStatement[] = [];
+    for (let i = 0; i < unique.length; i += D1_IN_CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + D1_IN_CHUNK_SIZE);
+      const placeholders = chunk.map((_, index) => `?${index + 1}`).join(",");
+      statements.push(
+        db
+          .prepare(
+            `SELECT * FROM push_subscription
+              WHERE user_id IN (${placeholders})
+              ORDER BY user_id, created_at, id`,
+          )
+          .bind(...chunk),
+      );
+    }
+
+    const batchResults =
+      statements.length === 1
+        ? [await statements[0]!.all<PushSubscriptionRow>()]
+        : await db.batch<PushSubscriptionRow>(statements);
+
+    for (const res of batchResults) {
+      for (const row of res.results ?? []) {
+        const record = toPushSubscription(row);
+        const list = map.get(record.userId);
+        if (list) list.push(record);
+        else map.set(record.userId, [record]);
+      }
+    }
+    return map;
+  }
+
+  /**
+   * Bulk counterpart to `recordPushSuccess`, `pruneEndpoint`, and
+   * `recordPushFailure`. Folds multiple outcomes for the same endpoint in
+   * order and flushes all updates/deletes in a single `db.batch()` call.
+   * Returns the set of endpoints that were actually deleted by a prune.
+   */
+  static async recordPushOutcomesBatch(
+    db: D1Database,
+    outcomes: readonly PushOutcomeUpdate[],
+  ): Promise<{ prunedEndpoints: Set<string> }> {
+    const prunedEndpoints = new Set<string>();
+    if (outcomes.length === 0) return { prunedEndpoints };
+
+    const defaultAt = new Date().toISOString();
+    const toPrune = new Set<string>();
+    const perEndpoint = new Map<
+      string,
+      { lastSuccessAt: string | null; resetFailures: boolean; failureDelta: number }
+    >();
+
+    for (const outcome of outcomes) {
+      if (outcome.kind === "prune") {
+        toPrune.add(outcome.endpoint);
+        perEndpoint.delete(outcome.endpoint);
+        continue;
+      }
+      if (toPrune.has(outcome.endpoint)) continue;
+
+      if (outcome.kind === "success") {
+        perEndpoint.set(outcome.endpoint, {
+          lastSuccessAt: outcome.at ? outcome.at.toISOString() : defaultAt,
+          resetFailures: true,
+          failureDelta: 0,
+        });
+      } else {
+        const existing = perEndpoint.get(outcome.endpoint);
+        if (existing) {
+          existing.failureDelta += 1;
+        } else {
+          perEndpoint.set(outcome.endpoint, {
+            lastSuccessAt: null,
+            resetFailures: false,
+            failureDelta: 1,
+          });
+        }
+      }
+    }
+
+    const statements: D1PreparedStatement[] = [];
+    const pruneStatementIndices: number[] = [];
+
+    const pruneList = [...toPrune];
+    for (let i = 0; i < pruneList.length; i += D1_IN_CHUNK_SIZE) {
+      const chunk = pruneList.slice(i, i + D1_IN_CHUNK_SIZE);
+      const placeholders = chunk.map((_, index) => `?${index + 1}`).join(",");
+      pruneStatementIndices.push(statements.length);
+      statements.push(
+        db
+          .prepare(
+            `DELETE FROM push_subscription WHERE endpoint IN (${placeholders}) RETURNING endpoint`,
+          )
+          .bind(...chunk),
+      );
+    }
+
+    const successGroups = new Map<string, string[]>();
+    const failureOnlyGroups = new Map<number, string[]>();
+    const successThenFailureGroups = new Map<
+      string,
+      { lastSuccessAt: string; failureCount: number; endpoints: string[] }
+    >();
+
+    for (const [endpoint, state] of perEndpoint) {
+      if (state.resetFailures && state.failureDelta === 0 && state.lastSuccessAt !== null) {
+        const list = successGroups.get(state.lastSuccessAt);
+        if (list) list.push(endpoint);
+        else successGroups.set(state.lastSuccessAt, [endpoint]);
+      } else if (!state.resetFailures && state.failureDelta > 0) {
+        const list = failureOnlyGroups.get(state.failureDelta);
+        if (list) list.push(endpoint);
+        else failureOnlyGroups.set(state.failureDelta, [endpoint]);
+      } else if (state.resetFailures && state.failureDelta > 0 && state.lastSuccessAt !== null) {
+        const key = `${state.lastSuccessAt}\0${state.failureDelta}`;
+        let group = successThenFailureGroups.get(key);
+        if (!group) {
+          group = {
+            lastSuccessAt: state.lastSuccessAt,
+            failureCount: state.failureDelta,
+            endpoints: [],
+          };
+          successThenFailureGroups.set(key, group);
+        }
+        group.endpoints.push(endpoint);
+      }
+    }
+
+    for (const [atIso, endpoints] of successGroups) {
+      for (let i = 0; i < endpoints.length; i += D1_IN_CHUNK_SIZE) {
+        const chunk = endpoints.slice(i, i + D1_IN_CHUNK_SIZE);
+        const placeholders = chunk.map((_, index) => `?${index + 2}`).join(",");
+        statements.push(
+          db
+            .prepare(
+              `UPDATE push_subscription
+                  SET last_success_at = ?1, failure_count = 0
+                WHERE endpoint IN (${placeholders})`,
+            )
+            .bind(atIso, ...chunk),
+        );
+      }
+    }
+
+    for (const [delta, endpoints] of failureOnlyGroups) {
+      for (let i = 0; i < endpoints.length; i += D1_IN_CHUNK_SIZE) {
+        const chunk = endpoints.slice(i, i + D1_IN_CHUNK_SIZE);
+        const placeholders = chunk.map((_, index) => `?${index + 2}`).join(",");
+        statements.push(
+          db
+            .prepare(
+              `UPDATE push_subscription
+                  SET failure_count = failure_count + ?1
+                WHERE endpoint IN (${placeholders})`,
+            )
+            .bind(delta, ...chunk),
+        );
+      }
+    }
+
+    for (const group of successThenFailureGroups.values()) {
+      for (let i = 0; i < group.endpoints.length; i += D1_IN_CHUNK_SIZE) {
+        const chunk = group.endpoints.slice(i, i + D1_IN_CHUNK_SIZE);
+        const placeholders = chunk.map((_, index) => `?${index + 3}`).join(",");
+        statements.push(
+          db
+            .prepare(
+              `UPDATE push_subscription
+                  SET last_success_at = ?1, failure_count = ?2
+                WHERE endpoint IN (${placeholders})`,
+            )
+            .bind(group.lastSuccessAt, group.failureCount, ...chunk),
+        );
+      }
+    }
+
+    if (statements.length === 0) return { prunedEndpoints };
+
+    const batchResults = await db.batch<{ endpoint: string }>(statements);
+    for (const idx of pruneStatementIndices) {
+      for (const row of batchResults[idx]?.results ?? []) {
+        prunedEndpoints.add(row.endpoint);
+      }
+    }
+    return { prunedEndpoints };
+  }
+
   private static async closeClaim(
     db: D1Database,
     claim: NotificationClaim,
@@ -1226,6 +1574,15 @@ function requireNonBlank(field: string, value: string): string {
     throw new ValidationError(`${field} must be a non-empty string`);
   }
   return value.trim();
+}
+
+function claimCompositeKey(
+  userId: string,
+  kind: NotificationKind,
+  subjectId: string,
+  eventInstant: string,
+): string {
+  return `${userId}\0${kind}\0${subjectId}\0${eventInstant}`;
 }
 
 function assertClaim(claim: NotificationClaim): NotificationClaim {
