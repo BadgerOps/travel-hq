@@ -26,6 +26,13 @@ one this file records.
   `Intl.supportedValuesOf("timeZone")` (with fallback to curated common zones).
   Travelers can search by region, city, or UTC offset while keeping their local,
   stored, and common timezones pinned at the top.
+- **Search, status filter chips, and grouped sections on Trips.** `/trips` now
+  includes a client-side search input (matching trip title and destination),
+  status filter chips (`All`, `Upcoming`, `Past`, `Cancelled`) with counts, and
+  grouped sections for **Active & upcoming**, **Past & completed**, and a
+  collapsible **Cancelled** disclosure that starts closed on `All` and expands
+  when searching or filtering by `Cancelled`. Historical and cancelled trip cards
+  use a muted card treatment, and cancelled badges use `tag-danger`.
 - **Rejected email visibility and inline one-click allowlist recovery.** The
   `Email extractions` tab badge now counts both `failed` and `rejected` emails,
   and an empty `Upload & review` queue shows a warning callout linking directly
