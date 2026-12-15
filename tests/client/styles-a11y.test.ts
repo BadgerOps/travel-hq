@@ -21,6 +21,27 @@ function collectCssFiles(dir: string): string[] {
   return collectFiles(dir, ".css");
 }
 
+function extractMediaBlock(css: string, mediaPrelude: string): string | null {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const startIndex = stripped.indexOf(mediaPrelude);
+  if (startIndex === -1) return null;
+  const openBraceIndex = stripped.indexOf("{", startIndex + mediaPrelude.length);
+  if (openBraceIndex === -1) return null;
+
+  let depth = 0;
+  for (let i = openBraceIndex; i < stripped.length; i += 1) {
+    if (stripped[i] === "{") {
+      depth += 1;
+    } else if (stripped[i] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return stripped.slice(openBraceIndex + 1, i);
+      }
+    }
+  }
+  return null;
+}
+
 describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () => {
   const cssFiles = collectCssFiles(CLIENT_ROOT);
 
@@ -65,6 +86,20 @@ describe("client stylesheet accessibility invariants (WCAG 1.4.4 & 1.4.10)", () 
     expect(printBlockIndex).toBeGreaterThan(-1);
     const printBlock = packetCss.slice(printBlockIndex);
     expect(printBlock).toMatch(/\.table-scroll\s*\{\s*overflow:\s*visible;\s*\}/);
+  });
+
+  it("resets .auth-hero min-height and flex growth under @media (max-width: 860px) in auth.css", () => {
+    const authCss = readFileSync(join(CLIENT_ROOT, "components/auth/auth.css"), "utf8");
+    const mobileBlock = extractMediaBlock(authCss, "@media (max-width: 860px)");
+    expect(mobileBlock).not.toBeNull();
+    const heroMatch = (mobileBlock ?? "").match(/\.auth-hero\s*\{([^}]*)\}/);
+    expect(heroMatch).not.toBeNull();
+    const heroRules = heroMatch?.[1] ?? "";
+    expect(heroRules).toMatch(/min-height:\s*(?:0|auto)\s*;/);
+    expect(heroRules).toMatch(/flex:\s*(?:0\s+0\s+auto|none)\s*;/);
+    const mainHeroMatch = (mobileBlock ?? "").match(/\.auth-main--hero\s*\{([^}]*)\}/);
+    expect(mainHeroMatch).not.toBeNull();
+    expect(mainHeroMatch?.[1] ?? "").toMatch(/justify-content:\s*flex-start\s*;/);
   });
 
   it("defines shared responsive .form-grid rules and eliminates inline 1fr 1fr form grids", () => {
