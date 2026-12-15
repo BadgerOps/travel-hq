@@ -540,7 +540,6 @@ export function BookingDialog({
 
     setBusy(true);
     setError(null);
-    resetFieldErrors();
     try {
       // MODE DIFFERENCE 3 of 3: where the typed values go.
       const cancellation = {
