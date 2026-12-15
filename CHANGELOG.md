@@ -26,6 +26,10 @@ one this file records.
   `Intl.supportedValuesOf("timeZone")` (with fallback to curated common zones).
   Travelers can search by region, city, or UTC offset while keeping their local,
   stored, and common timezones pinned at the top.
+- Scoped morning digest checklist queries for `trip_member` guests to the
+  trip-owning household's checklist items so private checklist items created by
+  collaborating households on shared trips are never included in another
+  household's guest digests.
 
 ## 0.11.1 — 2026-12-13
 
