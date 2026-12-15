@@ -48,10 +48,44 @@ type ActiveIndexState = number | "selected" | null;
 const EMPTY_OPTIONS: TimezoneOption[] = [];
 const EMPTY_SECTIONS: OptionSection[] = [];
 const WINDOW_THRESHOLD = 40;
-const ESTIMATED_ROW_HEIGHT = 48;
+/** Matches `.tz-picker-list--windowed .tz-picker-option` (`3.375rem` at 16px root). */
+const DEFAULT_ROW_HEIGHT = 54;
+/** Matches `.tz-picker-list` `gap: 2px`. */
+const DEFAULT_ROW_GAP = 2;
 const ESTIMATED_GROUP_HEADER_HEIGHT = 32;
 const DEFAULT_VIEWPORT_HEIGHT = 280;
 const OVERSCAN_ROWS = 6;
+
+interface ListLayoutMetrics {
+  viewportHeight: number;
+  rowHeight: number;
+  rowGap: number;
+  sectionOffsets: Record<string, number>;
+}
+
+const DEFAULT_LAYOUT_METRICS: ListLayoutMetrics = {
+  viewportHeight: DEFAULT_VIEWPORT_HEIGHT,
+  rowHeight: DEFAULT_ROW_HEIGHT,
+  rowGap: DEFAULT_ROW_GAP,
+  sectionOffsets: {},
+};
+
+function areLayoutMetricsEqual(a: ListLayoutMetrics, b: ListLayoutMetrics): boolean {
+  if (
+    a.viewportHeight !== b.viewportHeight ||
+    a.rowHeight !== b.rowHeight ||
+    a.rowGap !== b.rowGap
+  ) {
+    return false;
+  }
+  const aKeys = Object.keys(a.sectionOffsets);
+  const bKeys = Object.keys(b.sectionOffsets);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (a.sectionOffsets[key] !== b.sectionOffsets[key]) return false;
+  }
+  return true;
+}
 
 function preventOptionMouseDown(e: React.MouseEvent) {
   e.preventDefault();
@@ -61,6 +95,7 @@ interface TimezoneOptionRowProps {
   option: TimezoneOption;
   elementId: string;
   itemIndex: number;
+  posInSet: number;
   setSize: number;
   isActive: boolean;
   isSelected: boolean;
@@ -74,6 +109,7 @@ const TimezoneOptionRow = memo(function TimezoneOptionRow({
   option,
   elementId,
   itemIndex,
+  posInSet,
   setSize,
   isActive,
   isSelected,
@@ -116,7 +152,7 @@ const TimezoneOptionRow = memo(function TimezoneOptionRow({
         tabIndex={-1}
         aria-selected={isSelected}
         aria-setsize={setSize}
-        aria-posinset={itemIndex + 1}
+        aria-posinset={posInSet}
         data-active={isActive ? "true" : undefined}
         className={compact ? "tz-picker-option tz-picker-option--compact" : "tz-picker-option"}
         onMouseEnter={handleMouseEnter}
@@ -176,6 +212,7 @@ export function TimezonePicker({
   const [activeIndex, setActiveIndex] = useState<ActiveIndexState>(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [popoverStyle, setPopoverStyle] = useState<CSSProperties | undefined>(undefined);
+  const [layoutMetrics, setLayoutMetrics] = useState<ListLayoutMetrics>(DEFAULT_LAYOUT_METRICS);
 
   const selectedOffset = useMemo(() => (value ? getCachedUtcOffset(value) : ""), [value]);
 
@@ -317,9 +354,63 @@ export function TimezonePicker({
     });
   }, []);
 
+  const measureLayout = useCallback(() => {
+    const popover = popoverRef.current;
+    if (!popover) return;
+
+    const fallbackViewport =
+      typeof popoverStyle?.maxHeight === "number"
+        ? popoverStyle.maxHeight
+        : DEFAULT_VIEWPORT_HEIGHT;
+    const viewportHeight = popover.clientHeight > 0 ? popover.clientHeight : fallbackViewport;
+    const popoverRect = popover.getBoundingClientRect();
+
+    let rowHeight = DEFAULT_ROW_HEIGHT;
+    let rowGap = DEFAULT_ROW_GAP;
+    let measuredRow = false;
+    const sectionOffsets: Record<string, number> = {};
+
+    for (const section of sections) {
+      const listNode = sectionListRefs.current.get(section.key);
+      if (!listNode) continue;
+      const offsetTop =
+        popoverRect.height > 0
+          ? listNode.getBoundingClientRect().top -
+            popoverRect.top -
+            popover.clientTop +
+            popover.scrollTop
+          : listNode.offsetTop;
+      if (offsetTop > 0) {
+        sectionOffsets[section.key] = offsetTop;
+      }
+
+      if (!measuredRow && listNode.classList.contains("tz-picker-list--windowed")) {
+        const firstOption = listNode.querySelector<HTMLElement>(".tz-picker-option");
+        const measuredHeight = firstOption?.getBoundingClientRect().height ?? 0;
+        if (measuredHeight > 0) {
+          rowHeight = measuredHeight;
+          const computedGap = Number.parseFloat(window.getComputedStyle(listNode).rowGap);
+          if (Number.isFinite(computedGap) && computedGap >= 0) {
+            rowGap = computedGap;
+          }
+          measuredRow = true;
+        }
+      }
+    }
+
+    const next: ListLayoutMetrics = {
+      viewportHeight,
+      rowHeight,
+      rowGap,
+      sectionOffsets,
+    };
+    setLayoutMetrics((prev) => (areLayoutMetricsEqual(prev, next) ? prev : next));
+  }, [popoverStyle?.maxHeight, sections]);
+
   useLayoutEffect(() => {
     if (!open) {
       setPopoverStyle(undefined);
+      setLayoutMetrics(DEFAULT_LAYOUT_METRICS);
       return;
     }
     updatePopoverPosition();
@@ -334,6 +425,20 @@ export function TimezonePicker({
       window.removeEventListener("scroll", handleWindowScroll, true);
     };
   }, [open, updatePopoverPosition]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    measureLayout();
+    const popover = popoverRef.current;
+    if (!popover || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      measureLayout();
+    });
+    observer.observe(popover);
+    return () => {
+      observer.disconnect();
+    };
+  }, [open, measureLayout]);
 
   useEffect(() => {
     if (!open || !activeOption) return;
@@ -418,6 +523,40 @@ export function TimezonePicker({
         }
         break;
       }
+      case "PageDown": {
+        if (open && flatOptions.length > 0) {
+          e.preventDefault();
+          const pageStep = Math.max(
+            1,
+            Math.floor(
+              layoutMetrics.viewportHeight / (layoutMetrics.rowHeight + layoutMetrics.rowGap),
+            ),
+          );
+          setActiveIndex(
+            clampedActiveIndex < 0
+              ? 0
+              : Math.min(flatOptions.length - 1, clampedActiveIndex + pageStep),
+          );
+        }
+        break;
+      }
+      case "PageUp": {
+        if (open && flatOptions.length > 0) {
+          e.preventDefault();
+          const pageStep = Math.max(
+            1,
+            Math.floor(
+              layoutMetrics.viewportHeight / (layoutMetrics.rowHeight + layoutMetrics.rowGap),
+            ),
+          );
+          setActiveIndex(
+            clampedActiveIndex < 0
+              ? flatOptions.length - 1
+              : Math.max(0, clampedActiveIndex - pageStep),
+          );
+        }
+        break;
+      }
       case "Home": {
         if (open && flatOptions.length > 0) {
           e.preventDefault();
@@ -476,12 +615,8 @@ export function TimezonePicker({
   const showClearButton =
     !disabled && ((isSearching && query !== "") || (allowClear && !isSearching && value !== ""));
 
-  const viewportHeight =
-    (popoverRef.current?.clientHeight ?? 0) > 0
-      ? (popoverRef.current?.clientHeight ?? DEFAULT_VIEWPORT_HEIGHT)
-      : typeof popoverStyle?.maxHeight === "number"
-        ? popoverStyle.maxHeight
-        : DEFAULT_VIEWPORT_HEIGHT;
+  const { viewportHeight, rowHeight, rowGap, sectionOffsets } = layoutMetrics;
+  const rowStride = rowHeight + rowGap;
 
   let flatCursor = 0;
 
@@ -586,7 +721,8 @@ export function TimezonePicker({
                   option={option}
                   elementId={optionElementId(option.id)}
                   itemIndex={itemIndex}
-                  setSize={flatOptions.length}
+                  posInSet={indexInSection + 1}
+                  setSize={section.items.length}
                   isActive={itemIndex === clampedActiveIndex}
                   isSelected={option.id === value}
                   compact={Boolean(section.compact)}
@@ -601,21 +737,18 @@ export function TimezonePicker({
             if (!shouldWindow) {
               listChildren = section.items.map((option, idx) => renderRow(option, idx));
             } else {
-              const listNode = sectionListRefs.current.get(section.key);
-              const measuredOffset = listNode?.offsetTop ?? 0;
+              const measuredOffset = sectionOffsets[section.key];
               const estimatedOffset =
-                sectionStartIndex * ESTIMATED_ROW_HEIGHT +
-                (sectionIdx + 1) * ESTIMATED_GROUP_HEADER_HEIGHT;
-              const sectionOffsetTop = measuredOffset > 0 ? measuredOffset : estimatedOffset;
+                sectionStartIndex * rowStride + (sectionIdx + 1) * ESTIMATED_GROUP_HEADER_HEIGHT;
+              const sectionOffsetTop =
+                measuredOffset !== undefined && measuredOffset > 0
+                  ? measuredOffset
+                  : estimatedOffset;
               const relativeScrollTop = Math.max(0, scrollTop - sectionOffsetTop);
-              const start = Math.max(
-                0,
-                Math.floor(relativeScrollTop / ESTIMATED_ROW_HEIGHT) - OVERSCAN_ROWS,
-              );
+              const start = Math.max(0, Math.floor(relativeScrollTop / rowStride) - OVERSCAN_ROWS);
               const end = Math.min(
                 section.items.length - 1,
-                Math.floor((relativeScrollTop + viewportHeight) / ESTIMATED_ROW_HEIGHT) +
-                  OVERSCAN_ROWS,
+                Math.floor((relativeScrollTop + viewportHeight) / rowStride) + OVERSCAN_ROWS,
               );
 
               const activeInSection = clampedActiveIndex - sectionStartIndex;
@@ -625,12 +758,17 @@ export function TimezonePicker({
               const nodes: React.ReactNode[] = [];
               const pushSpacer = (key: string, rowCount: number) => {
                 if (rowCount > 0) {
+                  // Because `.tz-picker-list` is a grid with `gap: rowGap`, a
+                  // single spacer `<li>` replacing `rowCount` items receives
+                  // one grid gap instead of `rowCount` gaps, so its height is
+                  // `rowCount * (rowHeight + rowGap) - rowGap`.
+                  const spacerHeight = rowCount * rowStride - rowGap;
                   nodes.push(
                     <li
                       key={key}
                       role="presentation"
                       aria-hidden="true"
-                      style={{ height: rowCount * ESTIMATED_ROW_HEIGHT }}
+                      style={{ height: spacerHeight }}
                     />,
                   );
                 }
@@ -685,7 +823,9 @@ export function TimezonePicker({
                     else sectionListRefs.current.delete(section.key);
                   }}
                   role="presentation"
-                  className="tz-picker-list"
+                  className={
+                    shouldWindow ? "tz-picker-list tz-picker-list--windowed" : "tz-picker-list"
+                  }
                 >
                   {listChildren}
                 </ul>
