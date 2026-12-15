@@ -350,6 +350,43 @@ button.import-chip--muted:hover {
 /* Dashed waiting-queue hint row — 2b's "more emails waiting" shape doubles
    as the caught-up empty state (all pending drafts render at once here, so
    there is no "review next" pagination to point at). */
+.import-queue-empty-stack {
+  display: grid;
+  gap: 12px;
+}
+.import-rejected-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--color-warn) 32%, transparent);
+  background: var(--color-warn-bg);
+  font-size: var(--text-xs);
+  color: var(--color-text);
+}
+.import-rejected-callout-icon {
+  flex: none;
+  color: var(--color-warn);
+}
+.import-rejected-callout-body {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.import-rejected-callout-body strong {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+}
+.import-rejected-callout-body p {
+  margin: 2px 0 0;
+  color: var(--color-neutral-300);
+}
+.import-rejected-callout .btn {
+  flex: none;
+}
 .import-queue-empty {
   display: flex;
   align-items: center;
@@ -389,12 +426,13 @@ button.import-chip--muted:hover {
   display: inline-flex;
   align-items: center;
   margin-left: 6px;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--color-warn);
   background: var(--color-warn-bg);
+  border: 1px solid color-mix(in srgb, var(--color-warn) 32%, transparent);
 }
 
 /* ── Email extractions full-page tab ─────────────────────────────────────── */
@@ -512,6 +550,49 @@ button.import-chip--muted:hover {
 .extraction-card-msg {
   margin: 0;
   font-size: var(--text-sm);
+}
+.extraction-rejection-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--color-warn) 32%, transparent);
+  background: var(--color-warn-bg);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.extraction-rejection-notice-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-warn);
+}
+.extraction-rejection-notice-body {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.extraction-rejection-notice-body p {
+  margin: 0;
+  line-height: 1.45;
+}
+.extraction-raw-error {
+  font-size: var(--text-xs);
+  color: var(--color-neutral-400);
+}
+.extraction-raw-error summary {
+  cursor: pointer;
+  user-select: none;
+}
+.extraction-raw-error code {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  color: var(--color-neutral-300);
+  overflow-wrap: anywhere;
+  font-size: var(--text-2xs);
 }
 .extraction-card-success {
   display: flex;

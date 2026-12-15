@@ -119,6 +119,30 @@ describe("ImportReviewQueue", () => {
     expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("href", "/settings");
   });
 
+  it("shows a warning callout in an empty queue when rejected emails exist", async () => {
+    const onViewRejectedEmails = vi.fn();
+    const api = {
+      imports: {
+        pending: vi.fn(async () => []),
+        accept: vi.fn(),
+        createTrip: vi.fn(),
+        dismiss: vi.fn(),
+      },
+      trips: { list: vi.fn(async () => [trip]) },
+    };
+    render(
+      <ImportReviewQueue
+        api={api as never}
+        rejectedCount={2}
+        onViewRejectedEmails={onViewRejectedEmails}
+      />,
+    );
+
+    expect(await screen.findByText("2 forwarded emails were rejected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View rejected emails" }));
+    expect(onViewRejectedEmails).toHaveBeenCalledTimes(1);
+  });
+
   it("groups one source and accepts all uniquely matched drafts into its suggested trip", async () => {
     const first = draft("DL2586", { suggestedTrip: trip });
     const second = draft("DL162", { suggestedTrip: trip });
