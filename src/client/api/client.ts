@@ -57,6 +57,7 @@ import type {
   TripCollaboratorInvite,
   TripCollaborators,
   TripInvitePreview,
+  AccountInvitePreview,
   BookingSubscriptionState,
   NotificationSettingsResponse,
   PushDeviceView,
@@ -499,6 +500,18 @@ export function createApi(config: ApiConfig = {}) {
           displayName: string | null;
           theme: Identity["theme"];
         }>("/api/account", jsonBody("PATCH", input)),
+      invites: {
+        preview: (token: string) =>
+          request<AccountInvitePreview>(
+            "/api/account/invites/preview",
+            jsonBody("POST", { token }),
+          ),
+        redeem: (token: string) =>
+          request<{ householdId: string }>(
+            "/api/account/invites/redeem",
+            jsonBody("POST", { token }),
+          ),
+      },
     },
     auth: {
       /** Revokes the server session (Travel HQ's own sign-in only). */

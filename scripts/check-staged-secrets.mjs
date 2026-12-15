@@ -66,9 +66,7 @@ const SECRET_LINE_RULES = [
   {
     name: "private key header",
     pattern: new RegExp(
-      "-----BEGIN " +
-        "(?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?" +
-        "PRIVATE KEY-----",
+      "-----BEGIN " + "(?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?" + "PRIVATE KEY-----",
     ),
   },
   {
@@ -83,9 +81,7 @@ const SECRET_LINE_RULES = [
   },
   {
     name: "Cloudflare API token literal",
-    pattern: new RegExp(
-      "\\b(?:(?:cfut|cfat)_[A-Za-z0-9_-]{20,}|v1\\.0-[A-Za-z0-9_-]{20,})\\b",
-    ),
+    pattern: new RegExp("\\b(?:(?:cfut|cfat)_[A-Za-z0-9_-]{20,}|v1\\.0-[A-Za-z0-9_-]{20,})\\b"),
   },
   {
     name: "Cloudflare Access AUD assignment",
@@ -96,8 +92,7 @@ const SECRET_LINE_RULES = [
   },
 ];
 
-const EMAIL_PATTERN =
-  /(?<![A-Za-z0-9._%+-/])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
+const EMAIL_PATTERN = /(?<![A-Za-z0-9._%+-/])([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
 
 export function isAllowlistedEmail(email) {
   const normalized = email.toLowerCase();
@@ -106,15 +101,11 @@ export function isAllowlistedEmail(email) {
   if (atIndex === -1) return true;
   const domain = normalized.slice(atIndex + 1);
   if (ALLOWLISTED_EMAIL_DOMAINS.has(domain)) return true;
-  return ALLOWLISTED_EMAIL_DOMAIN_SUFFIXES.some((suffix) =>
-    domain.endsWith(suffix),
-  );
+  return ALLOWLISTED_EMAIL_DOMAIN_SUFFIXES.some((suffix) => domain.endsWith(suffix));
 }
 
 export function isEmailAllowlistedPath(filePath) {
-  return ALLOWLISTED_EMAIL_PATH_PREFIXES.some((prefix) =>
-    filePath.startsWith(prefix),
-  );
+  return ALLOWLISTED_EMAIL_PATH_PREFIXES.some((prefix) => filePath.startsWith(prefix));
 }
 
 export function checkForbiddenPaths(stagedPaths) {
@@ -177,8 +168,8 @@ export function scanStagedDiff(diffText) {
 
     if (!isEmailAllowlistedPath(currentFile)) {
       EMAIL_PATTERN.lastIndex = 0;
-      let match;
-      while ((match = EMAIL_PATTERN.exec(content)) !== null) {
+      let match = EMAIL_PATTERN.exec(content);
+      while (match !== null) {
         const email = match[1];
         if (!isAllowlistedEmail(email)) {
           violations.push({
@@ -187,6 +178,7 @@ export function scanStagedDiff(diffText) {
             rule: `non-example email address (${email})`,
           });
         }
+        match = EMAIL_PATTERN.exec(content);
       }
     }
   }
@@ -250,10 +242,7 @@ function getTrackedPaths(options = {}) {
 }
 
 function getRangePaths(effectiveRange, options = {}) {
-  return runGit(
-    ["diff", "--name-only", "--diff-filter=ACMR", effectiveRange],
-    options,
-  )
+  return runGit(["diff", "--name-only", "--diff-filter=ACMR", effectiveRange], options)
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
@@ -266,11 +255,7 @@ export function parseRangeSpec(rangeSpec) {
     );
   }
   const trimmed = rangeSpec.trim();
-  const separator = trimmed.includes("...")
-    ? "..."
-    : trimmed.includes("..")
-      ? ".."
-      : null;
+  const separator = trimmed.includes("...") ? "..." : trimmed.includes("..") ? ".." : null;
   if (!separator) {
     throw new Error(
       `Invalid --range value "${rangeSpec}". Expected "<base>..<head>" or "<base>...<head>".`,
@@ -289,9 +274,7 @@ export function resolveEffectiveRange(rangeSpec, options = {}) {
   }
 
   const needsFallback =
-    base.length === 0 ||
-    ALL_ZERO_SHA.test(base) ||
-    !canResolveCommit(base, options);
+    base.length === 0 || ALL_ZERO_SHA.test(base) || !canResolveCommit(base, options);
 
   if (needsFallback) {
     const parentRef = `${head}^`;
@@ -329,13 +312,7 @@ export function runRangeSecretCheck(rangeSpec, options = {}) {
 
   if (rangePaths.length > 0) {
     const diffOutput = runGit(
-      [
-        "diff",
-        "--unified=0",
-        "--no-color",
-        "--diff-filter=ACMR",
-        resolved.range,
-      ],
+      ["diff", "--unified=0", "--no-color", "--diff-filter=ACMR", resolved.range],
       options,
     );
     violations.push(...scanStagedDiff(diffOutput));
@@ -359,15 +336,7 @@ export function runStagedSecretCheck(options = {}) {
 
     const violations = checkForbiddenPaths(mergePaths);
     const diffVsHead = runGit(
-      [
-        "diff",
-        "--cached",
-        "--unified=0",
-        "--no-color",
-        "--diff-filter=ACMR",
-        "--",
-        ...mergePaths,
-      ],
+      ["diff", "--cached", "--unified=0", "--no-color", "--diff-filter=ACMR", "--", ...mergePaths],
       options,
     );
     const diffVsMergeHead = runGit(
@@ -384,9 +353,7 @@ export function runStagedSecretCheck(options = {}) {
       options,
     );
     const mergeHeadViolationKeys = new Set(
-      scanStagedDiff(diffVsMergeHead).map(
-        (v) => `${v.file}:${v.line}:${v.rule}`,
-      ),
+      scanStagedDiff(diffVsMergeHead).map((v) => `${v.file}:${v.line}:${v.rule}`),
     );
     for (const v of scanStagedDiff(diffVsHead)) {
       if (mergeHeadViolationKeys.has(`${v.file}:${v.line}:${v.rule}`)) {
@@ -429,9 +396,7 @@ export function parseCliArgs(argv, env = process.env) {
     } else if (arg.startsWith("--range=")) {
       const value = arg.slice("--range=".length);
       if (!value.trim()) {
-        throw new Error(
-          'Option "--range=" requires a non-empty commit range argument.',
-        );
+        throw new Error('Option "--range=" requires a non-empty commit range argument.');
       }
       mode = "range";
       range = value;
@@ -445,23 +410,17 @@ export function parseCliArgs(argv, env = process.env) {
   return { mode, range };
 }
 
-const isMain =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isMain) {
   try {
     const cli = parseCliArgs(process.argv.slice(2));
     const violations =
-      cli.mode === "range"
-        ? runRangeSecretCheck(cli.range)
-        : runStagedSecretCheck();
+      cli.mode === "range" ? runRangeSecretCheck(cli.range) : runStagedSecretCheck();
 
     if (violations.length > 0) {
       const scope =
-        cli.mode === "range"
-          ? `commit range (${cli.range}) or tracked files`
-          : "staged changes";
+        cli.mode === "range" ? `commit range (${cli.range}) or tracked files` : "staged changes";
       console.error(
         `[check:secrets] Blocked — potential secret or sensitive data detected in ${scope}:\n`,
       );
