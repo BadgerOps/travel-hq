@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { Home } from "../../../src/client/pages/Home.js";
 import { ApiError } from "../../../src/client/api/client.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
+import { LiveAnnouncerProvider } from "../../../src/client/components/LiveAnnouncer.js";
 
 const TRIP_ACTIVE = {
   id: "t1",
@@ -91,11 +92,13 @@ function renderHome(
   };
   const { hook } = memoryLocation({ path: "/" });
   const rendered = render(
-    <Router hook={hook}>
-      <Home api={api as never} today={today} now={now} />
-    </Router>,
+    <LiveAnnouncerProvider>
+      <Router hook={hook}>
+        <Home api={api as never} today={today} now={now} />
+      </Router>
+    </LiveAnnouncerProvider>,
   );
-  return { ...rendered, api };
+  return { ...rendered, api, hook };
 }
 
 describe("Home", () => {
@@ -421,7 +424,7 @@ describe("Home", () => {
       new Date("2026-10-09T14:20:00Z"),
     );
 
-    expect(await screen.findByRole("heading", { name: "Upcoming trips" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Other trips" })).toBeInTheDocument();
     const grid = container.querySelector(".grid-cards") as HTMLElement;
     expect(grid).not.toBeNull();
     expect(within(grid).getByText("Spring Break — Kauai")).toBeInTheDocument();
@@ -461,7 +464,7 @@ describe("Home", () => {
 
     expect(await screen.findByText(/Next trip/i)).toBeInTheDocument();
     expect(container.querySelector(".grid-cards")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Upcoming trips" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Other trips" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /View all trips/i })).toHaveAttribute("href", "/trips");
   });
 
@@ -522,8 +525,8 @@ describe("Home", () => {
       },
     });
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/Could not load today's schedule/i);
+    const alertTitle = await screen.findByText(/Could not load today's schedule/i);
+    expect(alertTitle.closest('[role="alert"]')).not.toBeNull();
     expect(screen.queryByText(/Nothing scheduled today/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open day view/i })).toHaveAttribute(
       "href",
@@ -535,13 +538,122 @@ describe("Home", () => {
     );
 
     const retryBtn = screen.getByRole("button", { name: /^Retry$/i });
+    retryBtn.focus();
     fireEvent.click(retryBtn);
 
-    expect(await screen.findByText(/NEXT UP · IN 40 MIN/i)).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: /NEXT UP · IN 40 MIN/i });
     expect(screen.getByText("DL1422 BOI → ATL")).toBeInTheDocument();
+    expect(document.activeElement).toBe(heading);
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Schedule loaded");
+    });
     expect(itineraryMock).toHaveBeenCalledTimes(2);
     expect(itineraryMock).toHaveBeenNthCalledWith(1, "t1");
     expect(itineraryMock).toHaveBeenNthCalledWith(2, "t1");
+  });
+
+  it("ignores a late retry response after today and the active trip have changed", async () => {
+    const tripTwo = {
+      ...TRIP_ACTIVE,
+      id: "t2",
+      title: "Napa Retreat",
+      startsOn: "2026-10-12",
+      endsOn: "2026-10-14",
+      status: "planning" as const,
+    };
+    const tripOne = {
+      ...TRIP_ACTIVE,
+      status: "planning" as const,
+    };
+    const tripTwoBooking = booking({
+      id: "b2",
+      tripId: "t2",
+      title: "Winery Tour",
+      startsAt: "2026-10-12T16:00:00Z",
+    });
+
+    let resolveLateRetry!: (value: unknown) => void;
+    const lateRetryPromise = new Promise((resolve) => {
+      resolveLateRetry = resolve;
+    });
+
+    const itineraryMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Temporary outage"))
+      .mockReturnValueOnce(lateRetryPromise)
+      .mockResolvedValueOnce([{ date: "2026-10-12", bookings: [tripTwoBooking] }]);
+
+    const api = {
+      me: vi.fn(async () => {
+        throw new Error("not used");
+      }),
+      trips: {
+        list: vi.fn(async () => [tripOne, tripTwo]),
+        summaries: vi.fn(async () => ({
+          trips: [tripOne, tripTwo],
+          bookingsByTrip: { t1: [BOOKING], t2: [tripTwoBooking] },
+        })),
+        bookings: vi.fn(async () => []),
+        itinerary: itineraryMock,
+        revealConfirmation: vi.fn(async () => ({ value: "ABCDX4T2" })),
+      },
+      people: { list: vi.fn(async () => PEOPLE), reveal: vi.fn() },
+      imports: { pending: vi.fn(async () => []), createTrip: vi.fn() },
+    };
+
+    const { hook } = memoryLocation({ path: "/" });
+    const { rerender } = render(
+      <LiveAnnouncerProvider>
+        <Router hook={hook}>
+          <Home api={api as never} today="2026-10-09" now={new Date("2026-10-09T14:20:00Z")} />
+        </Router>
+      </LiveAnnouncerProvider>,
+    );
+
+    const retryBtn = await screen.findByRole("button", { name: /^Retry$/i });
+    fireEvent.click(retryBtn);
+
+    // Date advances to tripTwo before the retry for tripOne resolves.
+    rerender(
+      <LiveAnnouncerProvider>
+        <Router hook={hook}>
+          <Home api={api as never} today="2026-10-12" now={new Date("2026-10-12T15:00:00Z")} />
+        </Router>
+      </LiveAnnouncerProvider>,
+    );
+
+    expect(await screen.findByText("Winery Tour")).toBeInTheDocument();
+
+    // Now the stale retry from tripOne resolves — it must not overwrite tripTwo's schedule.
+    resolveLateRetry([{ date: "2026-10-12", bookings: [BOOKING] }]);
+    await waitFor(() => {
+      expect(screen.getByText("Winery Tour")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("DL1422 BOI → ATL")).not.toBeInTheDocument();
+  });
+
+  it("shows booked/to-go counts and highlights unbooked items in the active hero", async () => {
+    const unbookedDinner = booking({
+      id: "b-dinner",
+      kind: "activity",
+      title: "Book anniversary dinner",
+      startsAt: "2026-10-09T20:00:00Z",
+      status: "planned",
+    });
+
+    renderHome(
+      [TRIP_ACTIVE],
+      [{ date: "2026-10-09", bookings: [BOOKING, unbookedDinner] }],
+      "2026-10-09",
+      new Date("2026-10-09T14:20:00Z"),
+    );
+
+    const kicker = await screen.findByText(/NEXT UP · IN 40 MIN/i);
+    const hero = kicker.closest(".hero-active") as HTMLElement;
+    expect(within(hero).getByText(/1 booked/)).toBeInTheDocument();
+    const toGo = within(hero).getByText("1 to go");
+    expect(toGo).toHaveClass("warning");
+    expect(within(hero).getByText("Book anniversary dinner")).toHaveClass("warning");
   });
 
   it("links every rest-of-today booking row directly to that day in the trip day view", async () => {

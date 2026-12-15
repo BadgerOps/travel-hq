@@ -89,6 +89,8 @@ export function Home({
   const [retryingItinerary, setRetryingItinerary] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const itineraryRequestRef = useRef(0);
+  const activeTripIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -108,7 +110,13 @@ export function Home({
     .sort((a, b) => compareTrips(a, b, today));
 
   useEffect(() => {
+    activeTripIdRef.current = active?.id ?? null;
+  }, [active?.id]);
+
+  useEffect(() => {
     let cancelled = false;
+    const reqId = ++itineraryRequestRef.current;
+    setRetryingItinerary(false);
     (async () => {
       try {
         const [{ trips: t, bookingsByTrip: b }, p] = await Promise.all([
@@ -129,17 +137,17 @@ export function Home({
         if (current) {
           try {
             const d = await api.trips.itinerary(current.id);
-            if (!cancelled) {
+            if (!cancelled && itineraryRequestRef.current === reqId) {
               setDays(d);
               setItineraryError(null);
             }
           } catch (err) {
-            if (!cancelled) {
+            if (!cancelled && itineraryRequestRef.current === reqId) {
               setDays([]);
               setItineraryError(errorMessage(err));
             }
           }
-        } else {
+        } else if (itineraryRequestRef.current === reqId) {
           setDays([]);
           setItineraryError(null);
         }
@@ -149,6 +157,7 @@ export function Home({
     })();
     return () => {
       cancelled = true;
+      itineraryRequestRef.current += 1;
     };
   }, [api, today]);
 
@@ -239,19 +248,29 @@ export function Home({
 
   async function retryItinerary() {
     if (!active || retryingItinerary) return;
+    const tripId = active.id;
+    const reqId = ++itineraryRequestRef.current;
     setRetryingItinerary(true);
     try {
-      const d = await api.trips.itinerary(active.id);
-      if (mountedRef.current) {
+      const d = await api.trips.itinerary(tripId);
+      if (
+        mountedRef.current &&
+        itineraryRequestRef.current === reqId &&
+        activeTripIdRef.current === tripId
+      ) {
         setDays(d);
         setItineraryError(null);
       }
     } catch (err) {
-      if (mountedRef.current) {
+      if (
+        mountedRef.current &&
+        itineraryRequestRef.current === reqId &&
+        activeTripIdRef.current === tripId
+      ) {
         setItineraryError(errorMessage(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && itineraryRequestRef.current === reqId) {
         setRetryingItinerary(false);
       }
     }
@@ -319,6 +338,7 @@ export function Home({
             trip={active}
             day={todayDay}
             people={people}
+            bookings={bookingsByTrip[active.id] ?? []}
             now={now}
             itineraryError={itineraryError}
             onRetry={retryItinerary}
@@ -343,7 +363,7 @@ export function Home({
           <section className="home-upcoming-section" aria-labelledby="home-upcoming-heading">
             <div className="home-section-head">
               <h2 id="home-upcoming-heading" className="heading-subsection home-section-title">
-                Upcoming trips
+                Other trips
               </h2>
               <div className="home-section-actions">
                 {extraSummary && <span className="home-section-meta">{extraSummary}</span>}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Link } from "wouter";
 import {
   AirplaneTakeoff,
@@ -8,11 +9,12 @@ import {
   Confetti,
   Ticket,
 } from "@phosphor-icons/react";
-import type { Booking, ItineraryDay, Person, Trip } from "../api/types.js";
+import type { Booking, BookingSummary, ItineraryDay, Person, Trip } from "../api/types.js";
 import { formatTimeInZone } from "../lib/dates.js";
 import { PersonChips } from "../components/PersonChip.js";
 import { MaskedValue } from "../components/MaskedValue.js";
 import { StatusMessage } from "../components/StatusMessage.js";
+import { useAnnounce } from "../components/LiveAnnouncer.js";
 
 const KIND_ICON = {
   flight: AirplaneTakeoff,
@@ -43,8 +45,25 @@ function untilLabel(minutes: number): string {
   return `in ${Math.round(minutes / 60)} h`;
 }
 
+function HeroBookingCounts({ bookings }: { bookings: BookingSummary[] }) {
+  if (bookings.length === 0) return null;
+  const booked = bookings.filter((b) => b.status === "booked").length;
+  const open = bookings.length - booked;
+  return (
+    <span className="hero-booking-counts">
+      {booked} booked
+      {open > 0 && (
+        <>
+          {" · "}
+          <span className="warning">{open} to go</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 /** The two 2a buttons — shared by the with-next and nothing-left states. */
-function HeroActions({ tripId }: { tripId: string }) {
+function HeroActions({ tripId, bookings = [] }: { tripId: string; bookings?: BookingSummary[] }) {
   return (
     <div className="hero-actions">
       <Link href={`/trips/${tripId}#days`} className="btn btn-primary">
@@ -53,6 +72,7 @@ function HeroActions({ tripId }: { tripId: string }) {
       <Link href={`/trips/${tripId}`} className="btn btn-secondary">
         Trip details
       </Link>
+      <HeroBookingCounts bookings={bookings} />
     </div>
   );
 }
@@ -61,6 +81,7 @@ export function ActiveTripHero({
   trip,
   day,
   people,
+  bookings = [],
   now,
   onReveal,
   itineraryError = null,
@@ -76,12 +97,26 @@ export function ActiveTripHero({
    */
   day: ItineraryDay | undefined;
   people: Pick<Person, "id" | "displayName">[];
+  bookings?: BookingSummary[];
   now: Date;
   onReveal: (bookingId: string) => Promise<string | null>;
   itineraryError?: string | null;
   onRetry?: () => void;
   retrying?: boolean;
 }) {
+  const announce = useAnnounce();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryPendingRef = useRef(false);
+
+  useEffect(() => {
+    if (!retryPendingRef.current || retrying) return;
+    retryPendingRef.current = false;
+    if (!itineraryError) {
+      headingRef.current?.focus();
+      announce("Schedule loaded");
+    }
+  }, [itineraryError, retrying, announce]);
+
   if (itineraryError) {
     return (
       <div className="hero-active hero-main">
@@ -94,7 +129,15 @@ export function ActiveTripHero({
         </StatusMessage>
         <div className="hero-actions">
           {onRetry && (
-            <button type="button" className="btn btn-primary" onClick={onRetry} disabled={retrying}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                retryPendingRef.current = true;
+                onRetry();
+              }}
+              disabled={retrying}
+            >
               {retrying ? "Retrying…" : "Retry"}
             </button>
           )}
@@ -104,6 +147,7 @@ export function ActiveTripHero({
           <Link href={`/trips/${trip.id}`} className="btn btn-secondary">
             Trip details
           </Link>
+          <HeroBookingCounts bookings={bookings} />
         </div>
       </div>
     );
@@ -120,7 +164,12 @@ export function ActiveTripHero({
   if (!next) {
     return (
       <div className="hero-active hero-main">
-        <h2 className="heading-kicker" style={{ color: "var(--color-accent-300)" }}>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="heading-kicker hero-focus-heading"
+          style={{ color: "var(--color-accent-300)" }}
+        >
           {trip.title}
         </h2>
         <p className="text-muted">
@@ -128,7 +177,7 @@ export function ActiveTripHero({
             ? "Nothing else scheduled today."
             : "Nothing scheduled today."}
         </p>
-        <HeroActions tripId={trip.id} />
+        <HeroActions tripId={trip.id} bookings={bookings} />
       </div>
     );
   }
@@ -140,7 +189,12 @@ export function ActiveTripHero({
   return (
     <div className="hero-active hero-main">
       <div className="hero-kicker-row">
-        <h2 className="heading-kicker" style={{ color: "var(--color-accent-300)" }}>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="heading-kicker hero-focus-heading"
+          style={{ color: "var(--color-accent-300)" }}
+        >
           Next up · {untilLabel(minutesUntil(next.startsAt!, now))}
         </h2>
         {rest.length > 0 && <span className="hero-more">then {rest.length} more today</span>}
@@ -149,7 +203,9 @@ export function ActiveTripHero({
       <div className="hero-next">
         <NextIcon size={30} color="var(--color-accent)" aria-hidden="true" />
         <div className="hero-next-main">
-          <div className="hero-next-title">{next.title}</div>
+          <div className={next.status === "booked" ? "hero-next-title" : "hero-next-title warning"}>
+            {next.title}
+          </div>
           <div className="hero-next-sub">
             {formatTimeInZone(next.startsAt!, next.startsAtTz ?? "UTC")}
             {next.confirmationNumberMasked && (
@@ -185,7 +241,13 @@ export function ActiveTripHero({
                       {formatTimeInZone(b.startsAt!, b.startsAtTz ?? "UTC")}
                     </span>
                     <Icon size={16} color="var(--color-accent)" aria-hidden="true" />
-                    <span className="hero-rest-title">{b.title}</span>
+                    <span
+                      className={
+                        b.status === "booked" ? "hero-rest-title" : "hero-rest-title warning"
+                      }
+                    >
+                      {b.title}
+                    </span>
                     <span className="hero-rest-chips">
                       <PersonChips people={peopleOn(b)} />
                     </span>
@@ -198,7 +260,7 @@ export function ActiveTripHero({
         </>
       )}
 
-      <HeroActions tripId={trip.id} />
+      <HeroActions tripId={trip.id} bookings={bookings} />
     </div>
   );
 }
