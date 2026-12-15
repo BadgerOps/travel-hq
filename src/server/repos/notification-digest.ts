@@ -195,6 +195,7 @@ export class NotificationDigestRepo {
                 ci.label   AS label,
                 ci.due_on  AS due_on
            FROM checklist_item ci
+           JOIN trip t ON t.id = ci.trip_id
           WHERE ci.done_at IS NULL
             AND ci.due_on IS NOT NULL
             AND ci.due_on <= ?2
@@ -208,8 +209,11 @@ export class NotificationDigestRepo {
                   EXISTS (SELECT 1 FROM household_member hm
                            WHERE hm.user_id = ?1 AND hm.household_id = ci.household_id
                              AND hm.role IN ('owner', 'admin'))
-               OR EXISTS (SELECT 1 FROM trip_member tm
-                           WHERE tm.user_id = ?1 AND tm.trip_id = ci.trip_id)
+               OR (
+                    ci.household_id = t.household_id
+                    AND EXISTS (SELECT 1 FROM trip_member tm
+                                 WHERE tm.user_id = ?1 AND tm.trip_id = ci.trip_id)
+                  )
                 )
           ORDER BY ci.due_on, ci.id`,
       )

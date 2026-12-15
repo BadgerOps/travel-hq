@@ -26,6 +26,10 @@ one this file records.
   claims, claim closures, and push delivery outcomes via `db.batch()`. `POST /api/notifications/test`
   now fans out device pushes concurrently (bounded by `DEFAULT_CONCURRENCY`), preserves device
   result order, and records prune/success updates in a single `db.batch()` call.
+- Scoped morning digest checklist queries for `trip_member` guests to the
+  trip-owning household's checklist items so private checklist items created by
+  collaborating households on shared trips are never included in another
+  household's guest digests.
 
 ## 0.11.1 — 2026-12-13
 

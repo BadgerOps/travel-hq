@@ -164,6 +164,7 @@ beforeEach(async () => {
     "booking_person",
     "trip_person",
     "trip_member",
+    "trip_collaborator_household",
     "booking",
     "person",
     "trip",
@@ -947,6 +948,138 @@ describe("household role checks and revoked trip guest subscription pruning", ()
     await sweep({ now: TICK, fetchImpl });
     expect(posted.sort()).toEqual([AVA_PHONE, BO_PHONE].sort());
     expect(posted).not.toContain(VIEWER_PHONE);
+  });
+
+  it("scopes trip_member checklist digest items to the trip-owning household", async () => {
+    const created = "2026-09-01T00:00:00.000Z";
+    const ring = new Keyring("server-v1", {
+      "server-v1": crypto.getRandomValues(new Uint8Array(32)),
+    });
+    const appEnv = { DB: env.DB } as unknown as AppBindings;
+    const appAs = (identity: Identity) => createApp({ verify: async () => identity, ring });
+
+    // Seed trip_member viewer u-guest on Household A's trip t1, linked to a Household A person.
+    await env.DB.prepare(
+      "INSERT INTO user (id,email,created_at) VALUES ('u-guest','guest-scope@example.com',?)",
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO household_member (household_id,user_id,role) VALUES ('hh-a','u-guest','viewer')",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES ('p-guest','hh-a','Guest','u-guest',?)",
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO trip_member (trip_id,user_id,role,invited_by_user_id,created_at) VALUES ('t1','u-guest','viewer','u-ava',?)",
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO notification_subscription (id,user_id,booking_id,trip_id,subscribed,created_at)
+       VALUES ('ns-guest-t1','u-guest',NULL,'t1',1,?)`,
+    )
+      .bind(created)
+      .run();
+    await enableDigest("u-guest", "07:00");
+    await setTimezone("u-guest", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    // Seed collaborating Household B as a contributor on t1.
+    await env.DB.prepare(
+      `INSERT INTO trip_collaborator_household (trip_id,household_id,role,invited_by_user_id,created_at)
+       VALUES ('t1','hh-b','contributor','u-ava',?)`,
+    )
+      .bind(created)
+      .run();
+
+    // Collaborating Household B creates a private unassigned due checklist item on t1 via POST /api/checklist.
+    const collabOwnerApp = appAs({
+      userId: "u-zed",
+      email: "zed@example.com",
+      householdId: "hh-b",
+      role: "owner",
+    });
+    const collabRes = await collabOwnerApp.request(
+      "/api/checklist",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tripId: "t1",
+          label: "MARKER-PRIVATE-HH-B",
+          dueOn: "2026-10-08",
+        }),
+      },
+      appEnv,
+    );
+    expect(collabRes.status).toBe(201);
+
+    // u-guest must not see Household B's private checklist item in findChecklistItems or buildDigest.
+    const itemsBeforeOwnerTask = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      "u-guest",
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(itemsBeforeOwnerTask).toEqual([]);
+
+    const digestBeforeOwnerTask = await buildDigest(env.DB, {
+      userId: "u-guest",
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: DIGEST_AT.toISOString(),
+    });
+    expect(digestBeforeOwnerTask).not.toBeNull();
+    expect(digestBeforeOwnerTask?.checklistCount).toBe(0);
+    expect(digestBeforeOwnerTask?.payload.body).not.toContain("task due");
+
+    // Collaborating household owner (u-zed) still matches their own household's item via the household_member branch.
+    const collabOwnerItems = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      "u-zed",
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(collabOwnerItems.map((item) => item.label)).toEqual(["MARKER-PRIVATE-HH-B"]);
+
+    // Household A adds an unassigned due item and an item assigned to u-guest's person_id on t1.
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-hh-a-unassigned','hh-a','t1',NULL,'Household A family task','2026-10-08',NULL,?)`,
+    )
+      .bind(created)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+       VALUES ('c-hh-a-guest','hh-a','t1','p-guest','Guest assigned task','2026-10-08',NULL,?)`,
+    )
+      .bind(created)
+      .run();
+
+    // u-guest sees both Household A items and still never Household B's private item.
+    const itemsAfterOwnerTask = await NotificationDigestRepo.findChecklistItems(
+      env.DB,
+      "u-guest",
+      ["t1"],
+      "2026-10-08",
+    );
+    expect(itemsAfterOwnerTask.map((item) => item.label)).toEqual([
+      "Guest assigned task",
+      "Household A family task",
+    ]);
+
+    const digestAfterOwnerTask = await buildDigest(env.DB, {
+      userId: "u-guest",
+      timezone: "Asia/Tokyo",
+      localDate: "2026-10-08",
+      sendTime: "07:00",
+      sendAt: DIGEST_AT.toISOString(),
+    });
+    expect(digestAfterOwnerTask?.checklistCount).toBe(2);
+    expect(digestAfterOwnerTask?.payload.body).toContain("2 tasks due");
   });
 });
 
