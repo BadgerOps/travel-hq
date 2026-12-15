@@ -31,6 +31,13 @@ one this file records.
   directions across `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`,
   `TravelPacketTab` (hidden in print), and `DecisionBoard`, and multi-stop
   "Open day route in Maps" links in `DayView` and `Map`.
+- **Searchable IANA timezone combobox in booking and decision option forms.**
+  Replaced the hardcoded timezone `<select>` lists in `BookingDialog` (start,
+  arrival, and cancellation deadline timezones) and `DecisionBoard` (pre-booking
+  option timezone) with a shared accessible `TimezonePicker` combobox backed by
+  `Intl.supportedValuesOf("timeZone")` (with fallback to curated common zones).
+  Travelers can search by region, city, or UTC offset while keeping their local,
+  stored, and common timezones pinned at the top.
 - **Google OIDC error redirects into the sign-in SPA with tab-scoped invite recovery.**
   `GET /auth/google/callback` now clears `OIDC_STATE_COOKIE` and returns a `302`
   redirect to `/invite?auth_error=<code>` (when the verified state cookie

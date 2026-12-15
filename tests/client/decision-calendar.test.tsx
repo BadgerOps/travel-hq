@@ -190,7 +190,7 @@ describe("decisions and calendar UI", () => {
     expect(within(form).getByLabelText("Option title")).toHaveClass("input");
     expect(within(form).getByLabelText("Start")).toHaveAttribute("type", "datetime-local");
     expect(within(form).getByLabelText("End")).toHaveAttribute("type", "datetime-local");
-    expect(within(form).getByLabelText("Timezone").tagName).toBe("SELECT");
+    expect(within(form).getByLabelText("Timezone")).toHaveAttribute("role", "combobox");
     expect(within(form).queryByLabelText(/ISO time/i)).toBeNull();
     expect(within(form).queryByLabelText(/IANA/i)).toBeNull();
     expect(within(form).getByRole("button", { name: "Add option" })).toHaveClass("btn-primary");

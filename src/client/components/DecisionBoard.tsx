@@ -16,28 +16,15 @@ import {
 } from "@phosphor-icons/react";
 import { SharingSlider } from "./SharingSlider.js";
 import { DirectionsLink } from "./DirectionsLink.js";
+import { TimezonePicker } from "./TimezonePicker.js";
 import { useAnnounce } from "./LiveAnnouncer.js";
 import { useIdentity } from "../api/identity.js";
 import { UpgradePrompt, isFeatureLocked, useBilling } from "./UpgradePrompt.js";
 import { CARDS_OPTIMIZER_ENABLED } from "../lib/features.js";
 import { zonedToUtc } from "../lib/dates.js";
+import { getBrowserTimezone } from "../lib/timezones.js";
 import "./decision-board.css";
 import type { Sharing } from "../api/types.js";
-
-const OPTION_ZONES = [
-  "America/Los_Angeles",
-  "America/Denver",
-  "America/Boise",
-  "America/Chicago",
-  "America/New_York",
-  "Pacific/Honolulu",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Lisbon",
-  "Asia/Tokyo",
-  "Australia/Sydney",
-  "UTC",
-] as const;
 
 const KIND_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "other", label: "Other" },
@@ -46,20 +33,6 @@ const KIND_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "car", label: "Car" },
   { value: "activity", label: "Activity" },
 ];
-
-function defaultOptionTimezone(): string {
-  try {
-    const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (z) return z;
-  } catch {
-    // Fall back to UTC if Intl cannot determine a local zone.
-  }
-  return "UTC";
-}
-
-function optionZones(defaultTz: string): string[] {
-  return [...new Set<string>([defaultTz, ...OPTION_ZONES])];
-}
 
 function toOptionIso(raw: string, tz: string): string | null {
   const trimmed = raw.trim();
@@ -641,8 +614,8 @@ function OptionForm({
 }) {
   const [kind, setKind] = useState("other");
   const id = useId();
-  const defaultTz = defaultOptionTimezone();
-  const zones = optionZones(defaultTz);
+  const [defaultTz] = useState(() => getBrowserTimezone());
+  const [timezone, setTimezone] = useState(defaultTz);
   const [sharing, setSharing] = useState<Sharing>({
     visibility: "private",
     shareCost: false,
@@ -656,7 +629,7 @@ function OptionForm({
         e.preventDefault();
         if (busy) return;
         const f = new FormData(e.currentTarget);
-        const tz = String(f.get("timezone")) || defaultTz;
+        const tz = timezone || defaultTz;
         const startIso = toOptionIso(String(f.get("start") ?? ""), tz);
         const endIso = toOptionIso(String(f.get("end") ?? ""), tz);
         void save({
@@ -766,19 +739,13 @@ function OptionForm({
           <input id={`${id}-end`} className="input" type="datetime-local" name="end" />
         </F>
         <F id={id} name="timezone" label="Timezone">
-          <select
+          <TimezonePicker
             id={`${id}-timezone`}
-            className="input"
             name="timezone"
-            defaultValue={defaultTz}
+            value={timezone}
+            onChange={setTimezone}
             required
-          >
-            {zones.map((z) => (
-              <option key={z} value={z}>
-                {z}
-              </option>
-            ))}
-          </select>
+          />
         </F>
         <F id={id} name="cash" label="Cash ($)">
           <input
