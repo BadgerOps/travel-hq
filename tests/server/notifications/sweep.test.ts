@@ -1498,4 +1498,116 @@ describe("batched sweep D1 efficiency and in-memory subscription cache", () => {
     ]);
     expect((byUser.get("u-guest") ?? []).map((item) => item.id)).toEqual(["ci-owner"]);
   });
+
+  it("handles a sweep with more than 90 users across multi-chunk bulk reads and writes", async () => {
+    const DIGEST_AT = new Date("2026-10-07T22:00:00Z");
+    const created = "2026-09-01T00:00:00.000Z";
+    const keys = await subscriptionKeys();
+    const userCount = 95;
+
+    // Seed 95 independent users (> 90 chunk limit) so listPushSubscriptionsForUsers,
+    // findEntriesForUsers, findChecklistItemsForUsers, claimBatch, closeClaimsBatch,
+    // and recordPushOutcomesBatch all execute across multiple chunks.
+    const setupStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < userCount; i++) {
+      const uid = `u-chunk-${i}`;
+      const hid = `hh-chunk-${i}`;
+      const tid = `t-chunk-${i}`;
+      const pid = `p-chunk-${i}`;
+      const bid = `b-chunk-${i}`;
+      const cid = `c-chunk-${i}`;
+      setupStmts.push(
+        env.DB.prepare("INSERT INTO household (id,name,created_at) VALUES (?,?,?)").bind(
+          hid,
+          `HH Chunk ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO user (id,email,timezone,timezone_source,timezone_updated_at,created_at) VALUES (?,?,?,?,?,?)",
+        ).bind(
+          uid,
+          `chunk-${i}@example.com`,
+          "Asia/Tokyo",
+          "manual",
+          "2026-10-06T00:00:00.000Z",
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO household_member (household_id,user_id,role) VALUES (?,?,?)",
+        ).bind(hid, uid, "owner"),
+        env.DB.prepare("INSERT INTO trip (id,household_id,title,created_at) VALUES (?,?,?,?)").bind(
+          tid,
+          hid,
+          `Trip Chunk ${i}`,
+          created,
+        ),
+        env.DB.prepare(
+          "INSERT INTO person (id,household_id,display_name,user_id,created_at) VALUES (?,?,?,?,?)",
+        ).bind(pid, hid, `Traveller Chunk ${i}`, uid, created),
+        env.DB.prepare(
+          `INSERT INTO booking (id,household_id,trip_id,kind,title,location,starts_at,starts_at_tz,status,created_at)
+           VALUES (?,?,?,'flight',?,'Narita',?,'Asia/Tokyo','booked',?)`,
+        ).bind(bid, hid, tid, `Flight Chunk ${i}`, DEPARTURE, created),
+        env.DB.prepare("INSERT INTO booking_person (booking_id,person_id) VALUES (?,?)").bind(
+          bid,
+          pid,
+        ),
+        env.DB.prepare(
+          `INSERT INTO checklist_item (id,household_id,trip_id,person_id,label,due_on,done_at,created_at)
+           VALUES (?,?,?,NULL,?,'2026-10-08',NULL,?)`,
+        ).bind(cid, hid, tid, `Task Chunk ${i}`, created),
+        env.DB.prepare(
+          `INSERT INTO notification_preference
+             (user_id,digest_enabled,digest_send_time,reminders_enabled,reminder_lead_minutes,created_at,updated_at)
+           VALUES (?,1,'07:00',1,60,?,?)`,
+        ).bind(uid, created, created),
+        env.DB.prepare(
+          `INSERT INTO push_subscription (id,user_id,endpoint,p256dh,auth,created_at,failure_count)
+           VALUES (?,?,?,?,?,?,0)`,
+        ).bind(
+          `s-chunk-${i}`,
+          uid,
+          `https://updates.push.services.mozilla.com/wpush/v2/chunk-${i}`,
+          keys.p256dh,
+          keys.auth,
+          created,
+        ),
+      );
+    }
+    await env.DB.batch(setupStmts);
+
+    const { fetchImpl, posted } = stubPush();
+    const stats = await runNotificationSweep(
+      { DB: env.DB },
+      { now: new Date(DIGEST_AT.getTime() + 60_000), fetchImpl, vapid },
+    );
+
+    expect(stats.digestsDue).toBe(userCount);
+    expect(stats.digestsSent).toBe(userCount);
+    expect(stats.pushesSent).toBe(userCount);
+    expect(stats.errors).toBe(0);
+    expect(posted).toHaveLength(userCount);
+
+    const { results } = await logRows();
+    const sentDigests = results.filter((r) => r.kind === "digest" && r.outcome === "sent");
+    expect(sentDigests).toHaveLength(userCount);
+  });
+
+  it("propagates claimBatch failure without sending any push notifications", async () => {
+    await enableDigest("u-ava", "09:00");
+    await setTimezone("u-ava", "Asia/Tokyo", "2026-10-06T00:00:00.000Z");
+
+    const faultyDb = wrapDbWithFault(env.DB, {
+      failBatchIf: (sqls) => sqls.some((sql) => /INSERT INTO notification_log/i.test(sql)),
+    });
+    const { fetchImpl, posted } = stubPush();
+
+    await expect(
+      runNotificationSweep({ DB: faultyDb }, { now: TICK, fetchImpl, vapid }),
+    ).rejects.toThrow(/Injected D1 batch failure/);
+
+    // Property 2: no push is ever sent when claiming fails.
+    expect(posted).toEqual([]);
+    expect((await logRows()).results).toEqual([]);
+  });
 });
