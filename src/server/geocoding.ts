@@ -4,9 +4,48 @@ import { BookingRepo, type Booking } from "./repos/booking.js";
 import { isValidLatitude, isValidLongitude, resolveGeocodableQuery } from "../shared/location.js";
 import { tripScopeOf } from "./trip-authorization.js";
 
-const DEFAULT_GEOCODING_API_URL = "https://nominatim.openstreetmap.org/search";
 const DEFAULT_GEOCODING_USER_AGENT = "TravelHQ/1.0 (+https://thetravelhq.app)";
 const DEFAULT_GEOCODE_TIMEOUT_MS = 4_000;
+export const GEOCODE_RETRY_COOLDOWN_MS = 60_000;
+const MAX_THROTTLE_ENTRIES = 2_000;
+
+/**
+ * Best-effort per-isolate cooldown for manual `POST /api/bookings/:id/geocode`
+ * retries, keyed by `${householdId}:${bookingId}`.
+ */
+const geocodeRetryTimestamps = new Map<string, number>();
+
+export function resetGeocodeThrottleForTests(): void {
+  geocodeRetryTimestamps.clear();
+}
+
+/**
+ * Checks whether a manual geocode retry for `(householdId, bookingId)` is
+ * currently throttled. Returns the remaining cooldown in whole seconds (> 0)
+ * if throttled, or `0` after recording the attempt when allowed.
+ */
+export function claimGeocodeRetrySlot(
+  householdId: string,
+  bookingId: string,
+  nowMs = Date.now(),
+  cooldownMs = GEOCODE_RETRY_COOLDOWN_MS,
+): number {
+  const key = `${householdId}:${bookingId}`;
+  const last = geocodeRetryTimestamps.get(key);
+  if (last !== undefined) {
+    const elapsed = nowMs - last;
+    if (elapsed < cooldownMs) {
+      return Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000));
+    }
+  }
+  if (geocodeRetryTimestamps.size >= MAX_THROTTLE_ENTRIES) {
+    for (const [entryKey, ts] of geocodeRetryTimestamps) {
+      if (nowMs - ts >= cooldownMs) geocodeRetryTimestamps.delete(entryKey);
+    }
+  }
+  geocodeRetryTimestamps.set(key, nowMs);
+  return 0;
+}
 
 export type GeocodedCoordinates = {
   latitude: number;
@@ -21,12 +60,13 @@ export type GeocodeOptions = {
 };
 
 /**
- * Resolves a street address or place name to WGS84 coordinates via a
- * Nominatim-compatible search endpoint.
+ * Resolves a street address or place name to WGS84 coordinates via an
+ * operator-configured Nominatim-compatible search endpoint (`apiUrl`).
  *
- * Fail-soft by design: timeouts, rate limits (429), network errors, and empty
- * results return `null` so booking creation and edits never fail or stall on
- * geocoding latency.
+ * Opt-in and fail-soft by design: when `apiUrl` is not configured, or on
+ * timeouts, rate limits (429), network errors, and empty results, returns
+ * `null` so booking creation and edits never send data to an unconfigured
+ * third party and never fail or stall on geocoding latency.
  */
 export async function geocodeAddress(
   query: string,
@@ -35,7 +75,9 @@ export async function geocodeAddress(
   const trimmed = query.trim();
   if (!trimmed) return null;
 
-  const baseUrl = options.apiUrl?.trim() || DEFAULT_GEOCODING_API_URL;
+  const baseUrl = options.apiUrl?.trim();
+  if (!baseUrl) return null;
+
   const userAgent = options.userAgent?.trim() || DEFAULT_GEOCODING_USER_AGENT;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GEOCODE_TIMEOUT_MS;
   const fetchFn = options.fetchFn ?? globalThis.fetch;
@@ -77,10 +119,22 @@ export async function geocodeAddress(
   }
 }
 
+/**
+ * Geocoding is strictly opt-in: disabled unless `GEOCODING_API_URL` is
+ * configured (and not explicitly disabled via `GEOCODING_DISABLED=true`).
+ */
 export function isGeocodingEnabled(c: Context<AppEnv>): boolean {
-  // Tests can inject a fake fetch even when GEOCODING_DISABLED is set in wrangler.test.toml.
-  if (c.get("geocodeFetch")) return true;
-  return c.env.GEOCODING_DISABLED !== "true";
+  if (c.env.GEOCODING_DISABLED === "true") return false;
+  return Boolean(c.env.GEOCODING_API_URL?.trim());
+}
+
+function locationSnapshotOf(booking: Booking) {
+  return {
+    kind: booking.kind,
+    title: booking.title,
+    location: booking.location,
+    detailsJson: JSON.stringify(booking.details),
+  };
 }
 
 /**
@@ -90,11 +144,13 @@ export function isGeocodingEnabled(c: Context<AppEnv>): boolean {
 export async function geocodeAndPersistBooking(
   c: Context<AppEnv>,
   booking: Booking,
+  options: { onlyIfUnmapped?: boolean } = {},
 ): Promise<Booking> {
   if (!isGeocodingEnabled(c)) return booking;
   const query = resolveGeocodableQuery(booking);
   if (!query) return booking;
 
+  const expectedSnapshot = locationSnapshotOf(booking);
   const coords = await geocodeAddress(query, {
     apiUrl: c.env.GEOCODING_API_URL,
     userAgent: c.env.GEOCODING_USER_AGENT,
@@ -103,16 +159,26 @@ export async function geocodeAndPersistBooking(
   if (!coords) return booking;
 
   const repo = new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring"));
-  return (await repo.setCoordinates(booking.id, coords.latitude, coords.longitude)) ?? booking;
+  return (
+    (await repo.setCoordinates(booking.id, coords.latitude, coords.longitude, {
+      onlyIfUnmapped: options.onlyIfUnmapped,
+      expectedSnapshot,
+    })) ?? booking
+  );
 }
 
 /**
  * Schedules geocoding in the background via Cloudflare's `executionCtx.waitUntil`
  * so booking creation and updates return immediately without blocking on
  * external geocoding latency.
+ *
+ * Uses `onlyIfUnmapped: true` + `expectedSnapshot` so a stale background result
+ * can never overwrite manually placed coordinates or an address edited after
+ * geocoding began.
  */
 export function scheduleBookingGeocode(c: Context<AppEnv>, booking: Booking): void {
   if (!isGeocodingEnabled(c)) return;
+  if (booking.ownedByViewer === false) return;
   if (
     booking.latitude !== null &&
     booking.latitude !== undefined &&
@@ -136,7 +202,9 @@ export function scheduleBookingGeocode(c: Context<AppEnv>, booking: Booking): vo
   // `app.request()` without a Worker ExecutionContext or injected `geocodeFetch`.
   if (!ctx && !customFetch) return;
 
-  const work = geocodeAndPersistBooking(c, booking).catch(() => undefined);
+  const work = geocodeAndPersistBooking(c, booking, { onlyIfUnmapped: true }).catch(
+    () => undefined,
+  );
   if (ctx) {
     ctx.waitUntil(work);
   } else {

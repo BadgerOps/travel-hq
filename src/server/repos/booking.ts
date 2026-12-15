@@ -1331,26 +1331,59 @@ export class BookingRepo extends BookingAwareRepo {
    * Stores resolved geocoded coordinates for a booking owned by the caller's
    * household. Used by background geocoding after create/update and by the
    * on-demand retry endpoint (`POST /api/bookings/:bookingId/geocode`).
+   *
+   * Callers may pass `onlyIfUnmapped` (so a background geocode never overwrites
+   * a manually placed pin or a newer geocode) and `expectedSnapshot` (so a
+   * stale geocode whose address was edited mid-flight cannot write wrong
+   * coordinates).
    */
   async setCoordinates(
     bookingId: string,
     latitude: number | null,
     longitude: number | null,
+    options?: {
+      onlyIfUnmapped?: boolean;
+      expectedSnapshot?: {
+        kind: string;
+        title: string;
+        location: string | null;
+        detailsJson: string;
+      };
+    },
   ): Promise<Booking | undefined> {
     this.requireWrite();
     assertCoordinatePair(latitude, longitude);
     const row = await this.ownedRow(bookingId);
     const geocodedAt = latitude !== null && longitude !== null ? new Date().toISOString() : null;
-    const fence = this.writerFence(row.trip_id, 7);
+
+    const conditions: string[] = ["{scope}", "id = ?5", "owner_household_id = ?6"];
+    const params: unknown[] = [latitude, longitude, geocodedAt, bookingId, this.callerHouseholdId];
+    let next = 7;
+
+    if (options?.onlyIfUnmapped) {
+      conditions.push("latitude IS NULL", "longitude IS NULL");
+    }
+    if (options?.expectedSnapshot) {
+      conditions.push(
+        `kind = ?${next++}`,
+        `title = ?${next++}`,
+        `location IS ?${next++}`,
+        `details = ?${next++}`,
+      );
+      params.push(
+        options.expectedSnapshot.kind,
+        options.expectedSnapshot.title,
+        options.expectedSnapshot.location,
+        options.expectedSnapshot.detailsJson,
+      );
+    }
+
+    const fence = this.writerFence(row.trip_id, next);
     const changed = await this.runChanges(
       `UPDATE booking
           SET latitude = ?2, longitude = ?3, geocoded_at = ?4
-        WHERE {scope} AND id = ?5 AND owner_household_id = ?6${fence.sql}`,
-      latitude,
-      longitude,
-      geocodedAt,
-      bookingId,
-      this.callerHouseholdId,
+        WHERE ${conditions.join(" AND ")}${fence.sql}`,
+      ...params,
       ...fence.params,
     );
     if (changed === 0) return undefined;

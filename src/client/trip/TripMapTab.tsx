@@ -33,8 +33,6 @@ import {
 } from "../../shared/location.js";
 import "./map.css";
 
-const DEFAULT_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-
 type MapStop = {
   booking: Booking;
   address: string | null;
@@ -168,13 +166,18 @@ export function TripMapTab({
     [activeStops],
   );
 
-  // Leaflet map instance management — only initialized when online.
+  const configuredTileUrl =
+    (import.meta.env?.VITE_MAP_TILE_URL as string | undefined)?.trim() || null;
+  const configuredTileAttribution =
+    (import.meta.env?.VITE_MAP_TILE_ATTRIBUTION as string | undefined)?.trim() || "";
+
+  // Leaflet map instance management — only initialized when online and a tile URL is configured.
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
-    if (offline || !mapContainerRef.current) {
+    if (offline || !configuredTileUrl || !mapContainerRef.current) {
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -185,15 +188,13 @@ export function TripMapTab({
 
     if (!mapRef.current) {
       try {
-        const tileUrl =
-          (import.meta.env?.VITE_MAP_TILE_URL as string | undefined)?.trim() || DEFAULT_TILE_URL;
         const map = L.map(mapContainerRef.current, {
           zoomControl: false,
-          attributionControl: true,
+          attributionControl: Boolean(configuredTileAttribution),
         }).setView([35.0116, 135.7681], 12);
 
-        L.tileLayer(tileUrl, {
-          attribution: "&copy; OpenStreetMap contributors",
+        L.tileLayer(configuredTileUrl, {
+          attribution: configuredTileAttribution,
           maxZoom: 19,
         }).addTo(map);
 
@@ -219,7 +220,7 @@ export function TripMapTab({
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
-    if (!map || !group || offline) return;
+    if (!map || !group || offline || !configuredTileUrl) return;
 
     group.clearLayers();
 
@@ -623,7 +624,7 @@ export function TripMapTab({
           )}
         </section>
 
-        {/* Right Column: Interactive Leaflet map or graceful offline fallback */}
+        {/* Right Column: Interactive Leaflet map, unconfigured state, or graceful offline fallback */}
         <section className="trip-map-canvas-wrap" aria-label="Interactive trip map">
           {offline ? (
             <div className="trip-map-offline" data-testid="map-offline-fallback">
@@ -636,6 +637,74 @@ export function TripMapTab({
                 </p>
               </div>
             </div>
+          ) : !configuredTileUrl ? (
+            <>
+              <div className="trip-map-offline" data-testid="map-tiles-unconfigured">
+                <div className="trip-map-offline-card" role="status">
+                  <MapPin size={28} aria-hidden="true" />
+                  <h3>Map tiles not configured</h3>
+                  <p>
+                    Set <code>VITE_MAP_TILE_URL</code> to enable interactive map tiles. Your stops,
+                    addresses, and one-tap Directions links remain available in the stop list beside
+                    this panel.
+                  </p>
+                </div>
+              </div>
+
+              {selectedStop && (
+                <div
+                  className="trip-map-popover"
+                  role="dialog"
+                  aria-label={selectedStop.booking.title}
+                  data-testid="map-stop-popover"
+                >
+                  <div className="trip-map-popover-top">
+                    <h3 className="trip-map-popover-title">{selectedStop.booking.title}</h3>
+                    <button
+                      type="button"
+                      className="trip-map-popover-close"
+                      aria-label="Close stop popover"
+                      onClick={() => setSelectedStopId(null)}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <p className="trip-map-popover-time">
+                    {formatPopoverSubtitle(selectedStop.booking)}
+                  </p>
+                  {selectedStop.address && (
+                    <p className="trip-map-popover-addr">{selectedStop.address}</p>
+                  )}
+                  <div className="trip-map-popover-actions">
+                    {(() => {
+                      const href = selectedStop.target
+                        ? buildDirectionsUrl(selectedStop.target, provider)
+                        : null;
+                      return href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-primary"
+                          style={{ textDecoration: "none" }}
+                        >
+                          Directions
+                        </a>
+                      ) : null;
+                    })()}
+                    {onBookingClick && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => onBookingClick(selectedStop.booking)}
+                      >
+                        View details
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
             <>
               <div

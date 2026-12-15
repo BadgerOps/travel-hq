@@ -297,6 +297,26 @@ export class ImportReviewRepo extends TenantRepo {
   }
 
   /**
+   * Returns the booking IDs created by accepting the given draft IDs.
+   * Used after import acceptance to schedule optional background geocoding
+   * without altering the `ImportReviewResult` response shape.
+   */
+  async bookingIdsForDrafts(draftIds: string[]): Promise<string[]> {
+    const unique = [...new Set(draftIds)];
+    if (unique.length === 0) return [];
+    const placeholders = unique.map((_, index) => `?${index + 2}`).join(", ");
+    const rows = await this.all<{ booking_id: string | null }>(
+      `SELECT booking_id
+         FROM draft_booking
+        WHERE {scope} AND id IN (${placeholders}) AND booking_id IS NOT NULL`,
+      ...unique,
+    );
+    return rows
+      .map((row) => row.booking_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+  }
+
+  /**
    * What each pending draft looks like a repeat of — an existing booking
    * anywhere in the household, or another draft still in the queue.
    *

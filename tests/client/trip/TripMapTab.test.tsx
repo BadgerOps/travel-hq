@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import L from "leaflet";
 import { TripMapTab } from "../../../src/client/trip/TripMapTab.js";
 import type { Booking, ItineraryDay, Person, Trip } from "../../../src/client/api/types.js";
 import { resetMapProviderForTests } from "../../../src/client/lib/maps.js";
@@ -166,7 +167,12 @@ function makeApi(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   offlineState.value = false;
   resetMapProviderForTests("google");
+  vi.stubEnv("VITE_MAP_TILE_URL", "https://tiles.example/{z}/{x}/{y}.png");
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("TripMapTab", () => {
@@ -186,6 +192,10 @@ describe("TripMapTab", () => {
     );
 
     expect(await screen.findByText("3 mapped stops")).toBeInTheDocument();
+    expect(L.tileLayer).toHaveBeenCalledWith(
+      "https://tiles.example/{z}/{x}/{y}.png",
+      expect.any(Object),
+    );
     expect(screen.getByRole("button", { name: /Fushimi Inari Taisha Tour/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Nishiki Market Food Walk/i })).toBeInTheDocument();
     expect(screen.getByText("(Planned)")).toBeInTheDocument();
@@ -286,5 +296,25 @@ describe("TripMapTab", () => {
     expect(screen.queryByTestId("leaflet-map-container")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Hotel The Mitsui Kyoto/i })).toBeInTheDocument();
     expect(screen.getByText(/284 Nijoaburanokojicho, Nakagyo Ward/)).toBeInTheDocument();
+  });
+
+  it("does not load default third-party tiles when VITE_MAP_TILE_URL is unset", async () => {
+    vi.stubEnv("VITE_MAP_TILE_URL", "");
+    const api = makeApi();
+
+    render(
+      <TripMapTab
+        trip={trip}
+        bookings={[fushimi, hotel, flight]}
+        people={people}
+        api={api as never}
+      />,
+    );
+
+    expect(await screen.findByTestId("map-tiles-unconfigured")).toBeInTheDocument();
+    expect(screen.getByText("Map tiles not configured")).toBeInTheDocument();
+    expect(screen.queryByTestId("leaflet-map-container")).not.toBeInTheDocument();
+    expect(L.tileLayer).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Hotel The Mitsui Kyoto/i })).toBeInTheDocument();
   });
 });

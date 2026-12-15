@@ -104,10 +104,13 @@ export type AppBindings = {
   STRIPE_PRICE_ID_PRO_ANNUAL?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
-  /** Optional Nominatim-compatible geocoding endpoint & User-Agent header. */
+  /**
+   * Opt-in Nominatim-compatible geocoding endpoint & User-Agent header.
+   * Geocoding is disabled unless `GEOCODING_API_URL` is configured.
+   */
   GEOCODING_API_URL?: string;
   GEOCODING_USER_AGENT?: string;
-  /** "true" disables live external geocoding (used in wrangler.test.toml). */
+  /** "true" acts as an emergency kill switch even when GEOCODING_API_URL is set. */
   GEOCODING_DISABLED?: string;
 };
 

@@ -18,7 +18,13 @@ import { parseMime } from "../ingest/mime.js";
 import type { AppEnv } from "../index.js";
 import { tripScopeOf } from "../trip-authorization.js";
 import { isJsonAction, readJsonBody } from "./request.js";
-import { geocodeAndPersistBooking, scheduleBookingGeocode } from "../geocoding.js";
+import {
+  claimGeocodeRetrySlot,
+  geocodeAndPersistBooking,
+  isGeocodingEnabled,
+  scheduleBookingGeocode,
+} from "../geocoding.js";
+import { resolveGeocodableQuery } from "../../shared/location.js";
 
 /** The Private <-> Shared slider (#96). Strict: nothing else rides along. */
 const sharingSchema = z
@@ -190,15 +196,20 @@ bookings.put("/:bookingId", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid booking", details: parsed.error.issues }, 400);
   }
+  const repo = new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring"));
+  const bookingId = c.req.param("bookingId");
+  const before = await repo.findById(bookingId);
   // NotFoundError (404), ForbiddenError (403), the repo's ValidationErrors
   // (400 — unpaired timezone, masked confirmation number, details that do not
   // match the kind) and a ZodError from parseDetails all reach app.onError,
   // which is the single place that decides status. No local try/catch.
-  const updated = await new BookingRepo(c.get("db"), tripScopeOf(c), c.get("ring")).update(
-    c.req.param("bookingId"),
-    parsed.data satisfies UpdateBookingInput,
-  );
-  if (parsed.data.latitude === undefined && parsed.data.longitude === undefined) {
+  const updated = await repo.update(bookingId, parsed.data satisfies UpdateBookingInput);
+  if (
+    parsed.data.latitude === undefined &&
+    parsed.data.longitude === undefined &&
+    before &&
+    resolveGeocodableQuery(before) !== resolveGeocodableQuery(updated)
+  ) {
     scheduleBookingGeocode(c, updated);
   }
   return c.json(updated);
@@ -269,6 +280,14 @@ bookings.post("/:bookingId/geocode", async (c) => {
   const identity = tripScopeOf(c);
   if (identity.role === "viewer") {
     throw new ForbiddenError("Viewers may not geocode bookings");
+  }
+  if (!isGeocodingEnabled(c)) {
+    return c.json({ error: "Geocoding is not configured for this deployment" }, 503);
+  }
+  const retryAfterSec = claimGeocodeRetrySlot(identity.householdId, booking.id);
+  if (retryAfterSec > 0) {
+    c.header("Retry-After", String(retryAfterSec));
+    return c.json({ error: "Please wait before retrying geocoding for this booking." }, 429);
   }
   const updated = await geocodeAndPersistBooking(c, booking);
   return c.json(updated);

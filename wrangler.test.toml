@@ -29,6 +29,3 @@ bucket_name = "travel-hq-test-blobs"
 [[r2_buckets]]
 binding = "TRIP_PHOTOS"
 bucket_name = "travel-hq-test-photos"
-
-[vars]
-GEOCODING_DISABLED = "true"

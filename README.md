@@ -76,6 +76,38 @@ The complete ingest contract — the DKIM fallback rules, the fail-soft
 guarantees, and the Email Routing setup — is in
 [`docs/cloudflare-github-setup.md`](docs/cloudflare-github-setup.md) § 5.
 
+### Maps and geocoding — where addresses and tile requests go
+
+Both external map integrations are **opt-in and off by default**. No booking
+addresses or map tile requests are sent to any third-party map or geocoding
+provider unless the deployment operator explicitly configures one:
+
+1. **Server-side geocoding (`GEOCODING_API_URL`, optional):** disabled unless
+   `GEOCODING_API_URL` is set in Worker `[vars]` to a Nominatim-compatible
+   search endpoint (plus an optional `GEOCODING_USER_AGENT` header). There is
+   no built-in default endpoint. When configured, the Worker sends booking
+   addresses and venue/property names to `GEOCODING_API_URL` asynchronously
+   via `waitUntil` when bookings are created, imported from email, promoted
+   from decision options, or have their location edited, as well as on manual
+   retry (`POST /api/bookings/:bookingId/geocode`, which is throttled per
+   booking). Setting `GEOCODING_DISABLED = "true"` disables geocoding even if a
+   URL is set. Choose a geocoding provider whose terms, rate limits, and
+   caching rules fit your deployment (public OpenStreetMap Nominatim is capped
+   at 1 req/s and prohibits uncached or commercial use).
+2. **Browser map tiles (`VITE_MAP_TILE_URL`, optional):** the interactive
+   `Map` tab loads map tiles directly from the user's browser only when
+   `VITE_MAP_TILE_URL` (and optionally `VITE_MAP_TILE_ATTRIBUTION`) is set at
+   build time. There is no built-in default tile server — when unset, the Map
+   tab still renders day/traveler-filtered stop lists, plain-text addresses,
+   manual pin coordinates, and one-tap directions without making any tile
+   requests. When configured, the browser requests `z/x/y` tiles directly from
+   the configured tile host (sending standard browser headers such as IP
+   address and User-Agent).
+3. **One-tap Directions links:** clicking a `Directions` or `Open day route in
+   Maps` link opens Google Maps or Apple Maps in a new tab with the stop's
+   coordinates or address in the URL. Nothing is sent until a user clicks the
+   link.
+
 ## Run locally
 
 ```bash

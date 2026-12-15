@@ -19,16 +19,18 @@ one this file records.
 
 ## Unreleased
 
-- **Interactive Map tab, async booking geocoding, and one-tap external directions.**
+- **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**
   Added migration `0033_booking_coordinates.sql` (`latitude`, `longitude`,
-  `geocoded_at` on `booking`), non-blocking Nominatim-compatible geocoding on
-  booking create/update, `POST /api/bookings/:bookingId/geocode` retry support,
-  a lazy-loaded Leaflet `Map` tab in `TripDetail` with day/traveler filters,
-  confirmed vs. planned numbered pins, manual coordinate editing, and offline
-  fallback, plus one-tap Google/Apple Maps directions across
-  `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`, `TravelPacketTab`
-  (hidden in print), and `DecisionBoard`, and multi-stop "Open day route in
-  Maps" links in `DayView` and `Map`.
+  `geocoded_at` on `booking`), opt-in non-blocking Nominatim-compatible
+  geocoding (`GEOCODING_API_URL`) on booking create, location edit, email
+  import accept, and decision promotion, throttled
+  `POST /api/bookings/:bookingId/geocode` retry support, a lazy-loaded Leaflet
+  `Map` tab in `TripDetail` (with config-only `VITE_MAP_TILE_URL` tiles,
+  day/traveler filters, confirmed vs. planned numbered pins, manual coordinate
+  editing, and offline/unconfigured fallbacks), plus one-tap Google/Apple Maps
+  directions across `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`,
+  `TravelPacketTab` (hidden in print), and `DecisionBoard`, and multi-stop
+  "Open day route in Maps" links in `DayView` and `Map`.
 
 ## 0.11.1 — 2026-12-13
 

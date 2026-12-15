@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../index.js";
 import { DecisionRepo } from "../repos/decision.js";
+import { BookingRepo } from "../repos/booking.js";
 import { BillingRepo } from "../repos/billing.js";
+import { isGeocodingEnabled, scheduleBookingGeocode } from "../geocoding.js";
 import { isJsonAction, readJsonBody } from "./request.js";
 import { tripScopeOf } from "../trip-authorization.js";
 export const decisions = new Hono<AppEnv>();
@@ -93,15 +95,21 @@ decisions.put("/:tripId/decisions/:groupId/options/:optionId/vote", async (c) =>
   );
   return c.body(null, 204);
 });
-decisions.post("/:tripId/decisions/:groupId/options/:optionId/choose", async (c) =>
-  c.json(
-    await new DecisionRepo(c.get("db"), tripScopeOf(c)).chooseOption(
-      c.req.param("tripId"),
-      c.req.param("groupId"),
-      c.req.param("optionId"),
-    ),
-  ),
-);
+decisions.post("/:tripId/decisions/:groupId/options/:optionId/choose", async (c) => {
+  const scope = tripScopeOf(c);
+  const result = await new DecisionRepo(c.get("db"), scope).chooseOption(
+    c.req.param("tripId"),
+    c.req.param("groupId"),
+    c.req.param("optionId"),
+  );
+  if (isGeocodingEnabled(c)) {
+    const promoted = await new BookingRepo(c.get("db"), scope, c.get("ring")).findById(
+      result.bookingId,
+    );
+    if (promoted) scheduleBookingGeocode(c, promoted);
+  }
+  return c.json(result);
+});
 decisions.put("/:tripId/decisions/:groupId/options/:optionId/sharing", async (c) => {
   await new DecisionRepo(c.get("db"), tripScopeOf(c)).setOptionSharing(
     c.req.param("tripId"),

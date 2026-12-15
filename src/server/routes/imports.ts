@@ -22,6 +22,8 @@ import { InboundEmailRepo, rawUnavailableReason } from "../repos/inbound-email.j
 import type { InboundEmail, InboundEmailStatus } from "../repos/inbound-email.js";
 import { ImportReviewRepo } from "../repos/import-review.js";
 import type { CreateTripFromDraftsInput } from "../repos/import-review.js";
+import { BookingRepo } from "../repos/booking.js";
+import { isGeocodingEnabled, scheduleBookingGeocode } from "../geocoding.js";
 import { isValidCalendarDate } from "../time.js";
 
 export const MAX_IMPORT_PDF_BYTES = 10 * 1024 * 1024;
@@ -122,6 +124,21 @@ imports.get("/pending", async (c) =>
   c.json(await new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring")).listPending()),
 );
 
+async function scheduleImportedBookingGeocodes(
+  c: Context<AppEnv>,
+  reviewRepo: ImportReviewRepo,
+  acceptedDraftIds: string[],
+): Promise<void> {
+  if (!isGeocodingEnabled(c) || acceptedDraftIds.length === 0) return;
+  const bookingIds = await reviewRepo.bookingIdsForDrafts(acceptedDraftIds);
+  if (bookingIds.length === 0) return;
+  const bookingRepo = new BookingRepo(c.get("db"), c.get("identity"), c.get("ring"));
+  for (const bookingId of bookingIds) {
+    const booking = await bookingRepo.findById(bookingId);
+    if (booking) scheduleBookingGeocode(c, booking);
+  }
+}
+
 imports.post("/accept", async (c) => {
   const parsed = acceptSchema.safeParse(await readJson(c.req.raw));
   if (!parsed.success) {
@@ -130,11 +147,13 @@ imports.post("/accept", async (c) => {
   // A draft that repeats a booking already on the trip throws ConflictError
   // (409) here, which app.onError surfaces with its message so the reviewer
   // can retry with allowDuplicates.
-  const result = await new ImportReviewRepo(
-    c.get("db"),
-    c.get("identity"),
-    c.get("ring"),
-  ).acceptIntoTrip(parsed.data.draftIds, parsed.data.tripId, parsed.data.allowDuplicates ?? false);
+  const reviewRepo = new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring"));
+  const result = await reviewRepo.acceptIntoTrip(
+    parsed.data.draftIds,
+    parsed.data.tripId,
+    parsed.data.allowDuplicates ?? false,
+  );
+  await scheduleImportedBookingGeocodes(c, reviewRepo, result.acceptedDraftIds);
   // After the accept, never before: the sweep must not be able to delete the
   // message a failing accept would want re-read.
   await sweepExpiredRaw(
@@ -149,11 +168,11 @@ imports.post("/create-trip", async (c) => {
     return c.json({ error: "Invalid imported trip", details: parsed.error.issues }, 400);
   }
   await new BillingRepo(c.get("db"), c.get("identity")).requireTripSlot(c.env);
-  const created = await new ImportReviewRepo(
-    c.get("db"),
-    c.get("identity"),
-    c.get("ring"),
-  ).createTripFromDrafts(parsed.data satisfies CreateTripFromDraftsInput);
+  const reviewRepo = new ImportReviewRepo(c.get("db"), c.get("identity"), c.get("ring"));
+  const created = await reviewRepo.createTripFromDrafts(
+    parsed.data satisfies CreateTripFromDraftsInput,
+  );
+  await scheduleImportedBookingGeocodes(c, reviewRepo, created.acceptedDraftIds);
   await sweepExpiredRaw(
     new InboundEmailRepo(c.get("db"), c.get("identity"), c.get("ring"), c.env.BLOBS),
   );
