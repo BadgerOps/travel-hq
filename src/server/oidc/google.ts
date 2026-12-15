@@ -245,21 +245,4 @@ export async function verifyIdToken(
   };
 }
 
-/** Only a same-origin absolute path; anything else (//evil, https://..., \\) becomes "/". */
-export function safeNextPath(next: string | null | undefined): string {
-  if (
-    typeof next !== "string" ||
-    !next.startsWith("/") ||
-    next.startsWith("//") ||
-    next.includes("\\")
-  ) {
-    return "/";
-  }
-  // Browsers strip tab/CR/LF while parsing a URL, so "/\t/evil.example"
-  // would become the protocol-relative "//evil.example". Refuse every
-  // control character outright.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally rejects control characters in redirect paths
-  if (/[\u0000-\u001f\u007f]/.test(next)) return "/";
-  if (next.startsWith("/auth/") || next.startsWith("/invite/")) return "/";
-  return next.length > 512 ? "/" : next;
-}
+export { safeNextPath } from "../../shared/safe-next-path.js";
