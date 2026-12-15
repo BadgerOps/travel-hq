@@ -44,31 +44,17 @@ import "./auth.css";
  * Every successful step answers `{ next }` and the browser does a full
  * navigation there, so the app boots fresh with the new session cookie.
  */
-export type AuthView = "signin" | "signup" | "verify" | "email-code" | "forgot" | "reset";
+import type { AuthView } from "../../lib/auth-routes.js";
 
-export const SIGNUP_PATH = "/signup";
-export const FORGOT_PASSWORD_PATH = "/forgot-password";
-const AUTH_PATHS = new Set([SIGNUP_PATH, FORGOT_PASSWORD_PATH, "/signin"]);
+export {
+  FORGOT_PASSWORD_PATH,
+  SIGNUP_PATH,
+  initialAuthView,
+  returnPath,
+  type AuthView,
+} from "../../lib/auth-routes.js";
 export const MIN_PASSWORD_CHARS = 12;
 export const INTERACTIVE_DEMO_URL = "https://thetravelhq.app/demo.html";
-
-/** Which screen a signed-out visitor lands on, from the address they opened. */
-export function initialAuthView(pathname: string): AuthView {
-  if (pathname === SIGNUP_PATH) return "signup";
-  if (pathname === FORGOT_PASSWORD_PATH) return "forgot";
-  return "signin";
-}
-
-/** Where to go after signing in: back to the page that needed it, never to an auth screen. */
-export function returnPath(
-  loc: Pick<Location, "pathname" | "search" | "hash"> = window.location,
-): string {
-  if (AUTH_PATHS.has(loc.pathname)) return "/";
-  const params = new URLSearchParams(loc.search);
-  params.delete("auth_error");
-  const search = params.toString();
-  return `${loc.pathname}${search ? `?${search}` : ""}${loc.hash}`;
-}
 
 export function signInHref(next: string): string {
   return `/auth/google/start?next=${encodeURIComponent(next)}`;

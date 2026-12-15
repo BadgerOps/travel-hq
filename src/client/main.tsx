@@ -14,23 +14,23 @@ import { createRoot } from "react-dom/client";
 import { IconContext } from "@phosphor-icons/react";
 import { Shell } from "./components/Shell.js";
 import { AuthGate } from "./components/AuthGate.js";
-import {
-  INVITE_PATH,
-  InviteLanding,
-  clearPendingInvite,
-  takeInviteToken,
-} from "./components/InviteLanding.js";
-import {
-  MAGIC_SIGNIN_PATH,
-  MagicSignInLanding,
-  takeMagicSignInToken,
-} from "./components/auth/MagicSignInLanding.js";
+import { ChunkErrorBoundary, RetryableChunk } from "./components/ChunkErrorBoundary.js";
+import { INVITE_PATH, clearPendingInvite, takeInviteToken } from "./lib/invite-token.js";
+import { MAGIC_SIGNIN_PATH, takeMagicSignInToken } from "./lib/magic-signin-token.js";
 import { AppRoutes } from "./routes.js";
 import { TRIP_INVITE_PATH, takeTripInviteToken } from "./lib/trip-invite-token.js";
 import { IdentityProvider, useIdentity } from "./api/identity.js";
 import { BillingProvider } from "./api/billing.js";
 import { api } from "./api/client.js";
 import { createTimezoneReporter, ensureServiceWorker } from "./lib/push.js";
+
+const InviteLanding = React.lazy(() =>
+  import("./components/InviteLanding.js").then((m) => ({ default: m.InviteLanding })),
+);
+const loadMagicSignIn = () =>
+  import("./components/auth/MagicSignInLanding.js").then((m) => ({
+    default: m.MagicSignInLanding,
+  }));
 
 function ShellWithIdentity({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
@@ -70,9 +70,24 @@ createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <IconContext.Provider value={{ "aria-hidden": true, focusable: "false" }}>
       {onInvitePage ? (
-        <InviteLanding token={inviteToken} />
+        <ChunkErrorBoundary>
+          <React.Suspense
+            fallback={
+              <p className="text-muted" role="status">
+                Loading…
+              </p>
+            }
+          >
+            <InviteLanding token={inviteToken} />
+          </React.Suspense>
+        </ChunkErrorBoundary>
       ) : onMagicSignInPage ? (
-        <MagicSignInLanding token={magicSignIn.token} next={magicSignIn.next} />
+        <RetryableChunk
+          load={loadMagicSignIn}
+          render={(MagicSignIn) => (
+            <MagicSignIn token={magicSignIn.token} next={magicSignIn.next} />
+          )}
+        />
       ) : (
         <App />
       )}

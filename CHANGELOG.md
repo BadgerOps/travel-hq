@@ -19,6 +19,14 @@ one this file records.
 
 ## Unreleased
 
+- **Lazy-load cold auth, invite, and upgrade flows for faster initial page loads.**
+  Extracted standalone pre-render route/token helpers (`src/client/lib/magic-signin-token.ts`
+  and `src/client/lib/auth-routes.ts`), imported invite helpers directly from
+  `src/client/lib/invite-token.ts`, and converted `InviteLanding`,
+  `MagicSignInLanding`, `SignInScreen`, and `UpgradeModal` to `React.lazy` with
+  `Suspense` and `ChunkErrorBoundary` so signed-in sessions no longer download
+  unused auth/invite/upgrade JavaScript or `auth.css` on initial boot.
+
 ## 0.12.0 — 2026-12-15
 
 - **Interactive Map tab, opt-in async booking geocoding, and one-tap external directions.**

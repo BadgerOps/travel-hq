@@ -1,10 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { Suspense, lazy, useState, type ReactNode } from "react";
 import { api as defaultApi } from "../api/client.js";
 import { useHouseholds } from "../api/identity.js";
+import { initialAuthView, returnPath } from "../lib/auth-routes.js";
 import { errorMessage } from "../lib/errors.js";
 import { usePageTitle } from "../lib/usePageTitle.js";
 import type { SignInMethods } from "../api/client.js";
-import { SignInScreen, initialAuthView, returnPath } from "./auth/SignInScreen.js";
+import { ChunkErrorBoundary } from "./ChunkErrorBoundary.js";
+
+const SignInScreen = lazy(() =>
+  import("./auth/SignInScreen.js").then((m) => ({ default: m.SignInScreen })),
+);
 
 /**
  * The two states that are not an ordinary page (#85, #90):
@@ -40,13 +45,23 @@ function SignedOut({ methods }: { methods: SignInMethods | null }) {
   usePageTitle("Sign in");
   if (methods && (methods.google || methods.password || methods.emailCode || methods.passkey)) {
     return (
-      <SignInScreen
-        methods={methods}
-        next={returnPath()}
-        initialView={
-          typeof window === "undefined" ? "signin" : initialAuthView(window.location.pathname)
-        }
-      />
+      <ChunkErrorBoundary>
+        <Suspense
+          fallback={
+            <p className="text-muted" role="status">
+              Loading…
+            </p>
+          }
+        >
+          <SignInScreen
+            methods={methods}
+            next={returnPath()}
+            initialView={
+              typeof window === "undefined" ? "signin" : initialAuthView(window.location.pathname)
+            }
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
   return (

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { AuthGate } from "../../../src/client/components/AuthGate.js";
 import { IdentityProvider } from "../../../src/client/api/identity.js";
@@ -9,6 +9,13 @@ import { ApiError, setActiveHousehold } from "../../../src/client/api/client.js"
  * supports. Behind Cloudflare Access, /auth/google/start is a 404, so a
  * "Sign in with Google" link there is a dead end.
  */
+beforeAll(async () => {
+  // Warm Vitest's on-demand transform of SignInScreen (+ @phosphor-icons/react)
+  // before individual test timers start so React.lazy does not time out under
+  // CI CPU contention.
+  await import("../../../src/client/components/auth/SignInScreen.js");
+}, 15_000);
+
 afterEach(() => setActiveHousehold(null));
 
 function renderSignedOut(
