@@ -31,6 +31,15 @@ one this file records.
   directions across `BookingDetailDialog`, `SharedAgenda`, `OverviewTab`,
   `TravelPacketTab` (hidden in print), and `DecisionBoard`, and multi-stop
   "Open day route in Maps" links in `DayView` and `Map`.
+- **Rejected email visibility and inline one-click allowlist recovery.** The
+  `Email extractions` tab badge now counts both `failed` and `rejected` emails,
+  and an empty `Upload & review` queue shows a warning callout linking directly
+  to the `Rejected` filter when blocked forwards exist. Rejected status pills
+  use `tag-warn` across `Email extractions`, `InboundEmailDetailDialog`, and
+  `Settings`. Raw `verifySender` / DKIM rejection strings are mapped to
+  plain-language guidance (with expandable technical details), and owners and
+  admins can allowlist unallowlisted senders in one click via `GET`/`PUT /api/settings`
+  without duplicates before re-forwarding the confirmation.
 - **Session-aware invite flow with tab-scoped storage and one-click redemption.**
   `/invite#<token>` now persists the token in tab-scoped `sessionStorage` for
   30 minutes after erasing the URL fragment so reloads and browser Back from
