@@ -89,6 +89,30 @@ const DEFAULT_EXPIRY_SECONDS = 12 * 60 * 60;
 /** RFC 8292 §2: `exp` MUST NOT be more than 24 hours in the future. */
 export const MAX_VAPID_EXPIRY_SECONDS = 24 * 60 * 60;
 
+/** Refresh cached VAPID tokens once less than 1 hour remains before `exp`. */
+const VAPID_TOKEN_REFRESH_MARGIN_SECONDS = 60 * 60;
+
+const MAX_VAPID_KEY_CACHE_ENTRIES = 4;
+const MAX_VAPID_TOKEN_CACHE_ENTRIES = 16;
+
+type CachedVapidAuthorization = {
+  exp: number;
+  header: Promise<string>;
+};
+
+const vapidKeyCache = new Map<string, Promise<CryptoKey>>();
+const vapidTokenCache = new Map<string, CachedVapidAuthorization>();
+
+function setBounded<K, V>(cache: Map<K, V>, maxEntries: number, key: K, value: V): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
 /**
  * Trusted Web Push service host suffixes (Chrome/FCM, Firefox/Autopush,
  * Safari/Apple Push, Edge/WNS). Endpoints are restricted to HTTPS on these
@@ -183,13 +207,7 @@ function assertSubject(subject: string): void {
   }
 }
 
-/**
- * Reassemble the configured halves into an ECDSA P-256 signing key.
- *
- * `extractable: false` — nothing needs the private scalar back out, and a
- * non-extractable key cannot be exported into a log line by a later edit.
- */
-export async function importVapidPrivateKey(keys: VapidKeys): Promise<CryptoKey> {
+async function importVapidPrivateKeyUncached(keys: VapidKeys): Promise<CryptoKey> {
   const publicPoint = decodeFixed(
     keys.publicKey,
     "VAPID public key",
@@ -215,6 +233,32 @@ export async function importVapidPrivateKey(keys: VapidKeys): Promise<CryptoKey>
   } catch {
     throw new PushError("invalid_vapid_key", "VAPID keypair could not be imported as ECDSA P-256");
   }
+}
+
+/**
+ * Reassemble the configured halves into an ECDSA P-256 signing key.
+ *
+ * `extractable: false` — nothing needs the private scalar back out, and a
+ * non-extractable key cannot be exported into a log line by a later edit.
+ * Memoized in a small bounded isolate cache; rejected imports are evicted so
+ * invalid or transiently failing keys never poison subsequent calls.
+ */
+export async function importVapidPrivateKey(keys: VapidKeys): Promise<CryptoKey> {
+  const cacheKey = `${keys.publicKey}\0${keys.privateKey}`;
+  let pending = vapidKeyCache.get(cacheKey);
+  if (pending) {
+    setBounded(vapidKeyCache, MAX_VAPID_KEY_CACHE_ENTRIES, cacheKey, pending);
+    return await pending;
+  }
+
+  pending = importVapidPrivateKeyUncached(keys).catch((err: unknown) => {
+    if (vapidKeyCache.get(cacheKey) === pending) {
+      vapidKeyCache.delete(cacheKey);
+    }
+    throw err;
+  });
+  setBounded(vapidKeyCache, MAX_VAPID_KEY_CACHE_ENTRIES, cacheKey, pending);
+  return await pending;
 }
 
 async function importVapidPublicKey(publicKey: string): Promise<CryptoKey> {
@@ -285,25 +329,15 @@ export type VapidHeaderOptions = {
  * base64url of every segment and the header/claims serialization right, and a
  * hand-rolled JWT is a large surface for a small saving.
  */
-export async function createVapidAuthorization(
-  endpoint: string,
+async function signVapidAuthorization(
+  audience: string,
   config: VapidConfig,
-  options: VapidHeaderOptions = {},
+  exp: number,
 ): Promise<string> {
-  assertSubject(config.subject);
-
-  const nowMs = options.nowMs ?? Date.now();
-  const requested = options.expiresInSeconds ?? DEFAULT_EXPIRY_SECONDS;
-  if (requested <= 0) {
-    throw new PushError("invalid_vapid_key", "VAPID token lifetime must be positive");
-  }
-  const lifetime = Math.min(requested, MAX_VAPID_EXPIRY_SECONDS);
-  const exp = Math.floor(nowMs / 1000) + lifetime;
-
   const privateKey = await importVapidPrivateKey(config);
   const jwt = await new SignJWT({})
     .setProtectedHeader({ typ: "JWT", alg: "ES256" })
-    .setAudience(vapidAudience(endpoint))
+    .setAudience(audience)
     .setExpirationTime(exp)
     .setSubject(config.subject)
     .sign(privateKey);
@@ -315,6 +349,56 @@ export async function createVapidAuthorization(
   // browser pinned... except that it is validated for length/shape by
   // importVapidPrivateKey above, which runs first.
   return `vapid t=${jwt}, k=${config.publicKey}`;
+}
+
+export async function createVapidAuthorization(
+  endpoint: string,
+  config: VapidConfig,
+  options: VapidHeaderOptions = {},
+): Promise<string> {
+  // Always validate subject and endpoint before any cache lookup so invalid
+  // inputs still throw PushError even on a warm cache.
+  assertSubject(config.subject);
+  const audience = vapidAudience(endpoint);
+
+  const nowMs = options.nowMs ?? Date.now();
+  const hasExplicitExpiry = options.expiresInSeconds !== undefined;
+  const requested = options.expiresInSeconds ?? DEFAULT_EXPIRY_SECONDS;
+  if (requested <= 0) {
+    throw new PushError("invalid_vapid_key", "VAPID token lifetime must be positive");
+  }
+  const nowSec = Math.floor(nowMs / 1000);
+  const lifetime = Math.min(requested, MAX_VAPID_EXPIRY_SECONDS);
+  const exp = nowSec + lifetime;
+
+  if (hasExplicitExpiry) {
+    return await signVapidAuthorization(audience, config, exp);
+  }
+
+  const tokenCacheKey = `${audience}\0${config.subject}\0${config.publicKey}\0${config.privateKey}`;
+  const cached = vapidTokenCache.get(tokenCacheKey);
+  if (cached) {
+    const remainingSeconds = cached.exp - nowSec;
+    if (
+      remainingSeconds >= VAPID_TOKEN_REFRESH_MARGIN_SECONDS &&
+      remainingSeconds <= MAX_VAPID_EXPIRY_SECONDS
+    ) {
+      setBounded(vapidTokenCache, MAX_VAPID_TOKEN_CACHE_ENTRIES, tokenCacheKey, cached);
+      return await cached.header;
+    }
+  }
+
+  const headerPromise = signVapidAuthorization(audience, config, exp).catch((err: unknown) => {
+    if (vapidTokenCache.get(tokenCacheKey)?.header === headerPromise) {
+      vapidTokenCache.delete(tokenCacheKey);
+    }
+    throw err;
+  });
+  setBounded(vapidTokenCache, MAX_VAPID_TOKEN_CACHE_ENTRIES, tokenCacheKey, {
+    exp,
+    header: headerPromise,
+  });
+  return await headerPromise;
 }
 
 /**

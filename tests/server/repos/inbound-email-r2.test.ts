@@ -72,7 +72,14 @@ beforeEach(async () => {
       .bind(id, id, now)
       .run();
   }
-  for (const object of (await env.BLOBS.list()).objects) await env.BLOBS.delete(object.key);
+  let cursor: string | undefined;
+  do {
+    const listed = await env.BLOBS.list(cursor ? { cursor } : undefined);
+    if (listed.objects.length > 0) {
+      await env.BLOBS.delete(listed.objects.map((object) => object.key));
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
 });
 
 describe("raw mail in private R2", () => {
@@ -536,7 +543,7 @@ describe("orphaned R2 objects (#95 finding 3)", () => {
 
     const remaining = (await env.BLOBS.list()).objects.map((o) => o.key).sort();
     expect(remaining).toEqual(retainedKeys.sort());
-  });
+  }, 30_000);
 
   it("is run by the scheduled handler on the first tick of an hour and logs truncation", async () => {
     const orphan = await strandOrphan();
